@@ -1,0 +1,118 @@
+{
+  "study": "early_vs_live",
+  "cadence": "half_season",
+  "decays": [
+    0.95,
+    0.985,
+    0.992,
+    1.0
+  ],
+  "data_sha": "6ea04ce67849e9acec9c81a62df7fa8cbfeedcffe8a36f8f01f9bbf17426f1f2",
+  "window_count": 6,
+  "smoke": false,
+  "paired": {
+    "paired": [
+      {
+        "top_k": 3,
+        "n_rounds": 94,
+        "n_picks": 280,
+        "delta_unb_pct": -2.127659574468085,
+        "unb_ci_lo": -6.737588652482269,
+        "unb_ci_hi": 2.127659574468085,
+        "p_unb_boot": 0.3428,
+        "delta_win_pct": -3.546099290780141,
+        "delta_unit": -0.05851063829787233,
+        "unit_ci_lo": -0.14716312056737588,
+        "unit_ci_hi": 0.026595744680851064,
+        "p_unit_boot": 0.1764,
+        "mcnemar_b10": 2,
+        "mcnemar_b01": 1,
+        "p_mcnemar": 1.0,
+        "block_bootstrap_diff": {
+          "n_blocks": 94,
+          "mean_diff": -2.127659574468085,
+          "ci_low": -6.737588652482269,
+          "ci_high": 2.127659574468085,
+          "p_two_sided": 0.3428
+        },
+        "block_bootstrap_by_match": {
+          "n_blocks": 4374,
+          "mean_diff": -0.0021719250114311845,
+          "ci_low": -0.018747142203932327,
+          "ci_high": 0.01440329218106996,
+          "p_two_sided": 0.8148
+        },
+        "block_bootstrap_by_week": {
+          "n_blocks": 94,
+          "mean_diff": -0.003721729438068646,
+          "ci_low": -0.019919249615867413,
+          "ci_high": 0.011636899838250038,
+          "p_two_sided": 0.6308
+        },
+        "candidate_id_paired": {
+          "n_blocks": 188,
+          "mean_diff": 0.0,
+          "ci_low": 0.0,
+          "ci_high": 0.0,
+          "p_two_sided": 1.0,
+          "n_paired_candidates": 188
+        },
+        "delta_real_net_u": -15.105000000000004
+      },
+      {
+        "top_k": 5,
+        "n_rounds": 94,
+        "n_picks": 466,
+        "delta_unb_pct": -4.042553191489361,
+        "unb_ci_lo": -7.0212765957446805,
+        "unb_ci_hi": -1.0638297872340419,
+        "p_unb_boot": 0.0112,
+        "delta_win_pct": -3.8297872340425534,
+        "delta_unit": -0.07659574468085106,
+        "unit_ci_lo": -0.13404255319148936,
+        "unit_ci_hi": -0.019122340425532295,
+        "p_unit_boot": 0.008,
+        "mcnemar_b10": 3,
+        "mcnemar_b01": 1,
+        "p_mcnemar": 0.625,
+        "block_bootstrap_diff": {
+          "n_blocks": 94,
+          "mean_diff": -4.042553191489361,
+          "ci_low": -7.0212765957446805,
+          "ci_high": -1.0638297872340419,
+          "p_two_sided": 0.0112
+        },
+        "block_bootstrap_by_match": {
+          "n_blocks": 4374,
+          "mean_diff": -0.0021719250114311845,
+          "ci_low": -0.018747142203932327,
+          "ci_high": 0.01440329218106996,
+          "p_two_sided": 0.8148
+        },
+        "block_bootstrap_by_week": {
+          "n_blocks": 94,
+          "mean_diff": -0.003721729438068646,
+          "ci_low": -0.019919249615867413,
+          "ci_high": 0.011636899838250038,
+          "p_two_sided": 0.6308
+        },
+        "candidate_id_paired": {
+          "n_blocks": 349,
+          "mean_diff": 0.0,
+          "ci_low": 0.0,
+          "ci_high": 0.0,
+          "p_two_sided": 1.0,
+          "n_paired_candidates": 349
+        },
+        "delta_real_net_u": -33.8725
+      }
+    ]
+  },
+  "budget": {
+    "resource_mode": "balanced",
+    "cpu_budget": 16,
+    "ram_budget_gb": 18.0,
+    "outer_workers": 4,
+    "inner_threads": 2
+  }
+}

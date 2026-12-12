@@ -1,0 +1,111 @@
+{
+  "views": [
+    "L6d",
+    "L6c",
+    "L3c",
+    "L7d",
+    "Lfh",
+    "L1c"
+  ],
+  "cal_rounds": [
+    134.0,
+    135.0,
+    136.0,
+    137.0,
+    138.0,
+    139.0,
+    140.0,
+    141.0,
+    142.0,
+    143.0,
+    144.0,
+    145.0,
+    146.0,
+    157.0,
+    158.0,
+    159.0,
+    160.0,
+    162.0,
+    163.0,
+    164.0,
+    165.0,
+    167.0,
+    168.0,
+    169.0,
+    170.0,
+    172.0,
+    173.0
+  ],
+  "data_snapshot_sha": "C1_early_d991_2seed_v1",
+  "protocol_sha": "72c45cf7be7dfd4100a3",
+  "train_cutoff_utc": "2025-12-01 11:00:00+00:00",
+  "fit_count": 229238,
+  "feature_set": "V3_1_EARLY_CLEAN",
+  "decay": 0.991,
+  "seeds": [
+    42,
+    2024
+  ],
+  "family_weights": {
+    "lin_reg": 1.0,
+    "cls_bt": 1.0,
+    "krr_nys": 1.0,
+    "lgb_reg": 1.0,
+    "xgb_reg": 1.0,
+    "lgb_cls": 1.0
+  },
+  "components": [
+    {
+      "name": "v32_early_clean_seed42",
+      "weight": 0.5,
+      "views": [
+        "L6d",
+        "L6c",
+        "L3c",
+        "L7d",
+        "Lfh",
+        "L1c"
+      ],
+      "family_weights": {
+        "lin_reg": 1.0,
+        "cls_bt": 1.0,
+        "krr_nys": 1.0,
+        "lgb_reg": 1.0,
+        "xgb_reg": 1.0,
+        "lgb_cls": 1.0
+      },
+      "zpen_gamma": 0.3,
+      "mkt_zcal": false
+    },
+    {
+      "name": "v32_early_clean_seed2024",
+      "weight": 0.5,
+      "views": [
+        "L6d",
+        "L6c",
+        "L3c",
+        "L7d",
+        "Lfh",
+        "L1c"
+      ],
+      "family_weights": {
+        "lin_reg": 1.0,
+        "cls_bt": 1.0,
+        "krr_nys": 1.0,
+        "lgb_reg": 1.0,
+        "xgb_reg": 1.0,
+        "lgb_cls": 1.0
+      },
+      "zpen_gamma": 0.3,
+      "mkt_zcal": false
+    }
+  ],
+  "window_id": "2025-26_2025-12",
+  "model_name": "C1_early_d991_2seed",
+  "valid_row_count": 6800,
+  "cal_row_count": 46858,
+  "schema_ver": 2,
+  "generation_id": "aebbcdbbf920443f8f393e1cc5469228",
+  "valid_raw_sha256": "dc0e12609967d20f17d1a8577e5db417bf795616ef5b6882ed9ee82112d7ccc8",
+  "cal_tail_raw_sha256": "41e99722f959891aa0d11ee701078073acbd850b6dab7fcaa2d1ad968e83fd1b"
+}

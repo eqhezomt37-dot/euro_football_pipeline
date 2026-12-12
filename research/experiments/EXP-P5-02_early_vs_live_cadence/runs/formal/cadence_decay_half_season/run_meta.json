@@ -1,0 +1,23 @@
+{
+  "study": "cadence_decay",
+  "cadence": "half_season",
+  "decays": [
+    0.95,
+    0.985,
+    0.992,
+    1.0
+  ],
+  "data_sha": "6ea04ce67849e9acec9c81a62df7fa8cbfeedcffe8a36f8f01f9bbf17426f1f2",
+  "window_count": 6,
+  "smoke": false,
+  "paired": {
+    "paired": []
+  },
+  "budget": {
+    "resource_mode": "balanced",
+    "cpu_budget": 16,
+    "ram_budget_gb": 18.0,
+    "outer_workers": 4,
+    "inner_threads": 2
+  }
+}

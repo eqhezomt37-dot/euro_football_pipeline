@@ -1,0 +1,44 @@
+﻿{
+  "generated_at": "2026-12-07 03:02:34",
+  "elapsed_sec": 12.34,
+  "total_rows": 310744,
+  "total_matches": 7676,
+  "any_col_changed_rows": 0,
+  "any_col_changed_rows_pct": 0.0,
+  "any_col_changed_matches": 0,
+  "columns": {
+    "state_adj_event_edge": {
+      "changed_rows": 0,
+      "changed_rows_pct": 0.0,
+      "changed_matches": 0,
+      "total_matches": 7676,
+      "changed_matches_pct": 0.0,
+      "max_abs_diff": 0.0,
+      "mean_abs_diff_on_changed": 0.0,
+      "p95_abs_diff_on_changed": 0.0,
+      "corr_old_new": 1.0
+    },
+    "state_adj_corner_shift": {
+      "changed_rows": 0,
+      "changed_rows_pct": 0.0,
+      "changed_matches": 0,
+      "total_matches": 7676,
+      "changed_matches_pct": 0.0,
+      "max_abs_diff": 0.0,
+      "mean_abs_diff_on_changed": 0.0,
+      "p95_abs_diff_on_changed": 0.0,
+      "corr_old_new": 1.0
+    },
+    "ad_event_edge": {
+      "changed_rows": 0,
+      "changed_rows_pct": 0.0,
+      "changed_matches": 0,
+      "total_matches": 7676,
+      "changed_matches_pct": 0.0,
+      "max_abs_diff": 0.0,
+      "mean_abs_diff_on_changed": 0.0,
+      "p95_abs_diff_on_changed": 0.0,
+      "corr_old_new": 1.0
+    }
+  }
+}

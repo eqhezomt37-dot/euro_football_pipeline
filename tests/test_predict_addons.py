@@ -1,0 +1,327 @@
+"""首波三大新增产品线核心业务规则与不变量离线单测。"""
+from __future__ import annotations
+
+from datetime import date
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from model.pipelines import predict_addons as mod
+
+
+def test_jc_parlays_rule_b_no_single_draw_and_cap1():
+    cands = [
+        {
+            "match_id": "101", "round_no": 4, "league": "英超",  # 前 4 轮必须停推
+            "home_team": "A", "away_team": "B", "kickoff_bjt": "2026-12-12T20:00",
+            "p7": [0.02, 0.05, 0.08, 0.15, 0.25, 0.25, 0.20],
+            "had_h": 1.60, "had_d": 3.80, "had_a": 5.00, "hhad_goal_line": "-1", "hhad_h": 2.60, "hhad_d": 3.50, "hhad_a": 2.20,
+        },
+        {
+            "match_id": "201", "round_no": 12, "league": "英超",
+            "home_team": "主1", "away_team": "客1", "kickoff_bjt": "2026-12-12T20:30",
+            "p7": [0.02, 0.05, 0.08, 0.22, 0.30, 0.20, 0.13],
+            "had_h": 1.55, "had_d": 3.90, "had_a": 5.20, "hhad_goal_line": "-1", "hhad_h": 2.55, "hhad_d": 3.40, "hhad_a": 2.25,
+        },
+        {
+            "match_id": "202", "round_no": 12, "league": "西甲",
+            "home_team": "主2", "away_team": "客2", "kickoff_bjt": "2026-12-12T23:00",
+            "p7": [0.03, 0.05, 0.09, 0.20, 0.28, 0.21, 0.14],
+            "had_h": 1.52, "had_d": 4.00, "had_a": 5.50, "hhad_goal_line": "-1", "hhad_h": 2.50, "hhad_d": 3.50, "hhad_a": 2.30,
+        },
+        {
+            "match_id": "203", "round_no": 12, "league": "意甲",
+            "home_team": "主3", "away_team": "客3", "kickoff_bjt": "2026-12-13T01:00",
+            "p7": [0.03, 0.05, 0.09, 0.20, 0.28, 0.21, 0.14],
+            "had_h": 1.20, "had_d": 5.00, "had_a": 9.00, "hhad_goal_line": "-1", "hhad_h": 1.70, "hhad_d": 3.80, "hhad_a": 3.50,
+        },
+    ]
+    parlays = mod.build_jc_parlays_rule_b(cands)
+    assert len(parlays) >= 1
+    used_ids = set()
+    for p in parlays:
+        assert 2.00 <= p["combined_odds"] <= 2.70
+        assert p["p_hit"] >= 0.35 and p["ev"] >= -0.08
+        for leg in p["legs"]:
+            assert leg["match_id"] != "101"  # R4 停推
+            assert leg["odds"] >= 1.25  # 1.20 必须被拒
+            assert leg["option"] not in ("had_d", "hhad_d")  # 绝无单平
+            assert leg["match_id"] not in used_ids  # cap = 1 零复场
+            used_ids.add(leg["match_id"])
+
+
+def test_ww_win_dd_dedup_and_b365_haircut_guard():
+    cands = [
+        # 场 301：V3.3 早盘已主推，胜单必须被去重，但双平不去重
+        {
+            "match_id": "301", "round_no": 10, "league": "英超",
+            "home_team": "曼城", "away_team": "切尔西", "kickoff_bjt": "2026-12-12T23:00",
+            "ah_line": -1.0, "lh_mkt": 1.85, "la_mkt": 0.95,
+            "b365_h": 1.55, "b365_d": 4.20, "b365_a": 5.20,
+            "p7": [0.02, 0.04, 0.06, 0.28, 0.36, 0.16, 0.08],  # p_win=0.60, p_dd_h=0.64
+        },
+        # 场 302：未在 V3.3 早盘主推中，胜单正常入选
+        {
+            "match_id": "302", "round_no": 10, "league": "德甲",
+            "home_team": "拜仁", "away_team": "对手", "kickoff_bjt": "2026-12-12T22:30",
+            "ah_line": -1.25, "lh_mkt": 2.40, "la_mkt": 0.70,
+            "b365_h": 1.48, "b365_d": 4.50, "b365_a": 6.00,
+            "p7": [0.01, 0.03, 0.05, 0.18, 0.23, 0.25, 0.25],  # p_win=0.73
+        },
+        # 场 303：双平实盘欧让极低，触发 -0.06 折价保护闸门被拦截
+        {
+            "match_id": "303", "round_no": 10, "league": "西甲",
+            "home_team": "主", "away_team": "客", "kickoff_bjt": "2026-12-12T23:00",
+            "ah_line": -0.75, "lh_mkt": 1.65, "la_mkt": 0.95,
+            "b365_h": 1.75, "b365_d": 3.60, "b365_a": 4.50,
+            "b365_eh_h1_draw": 2.40,  # 明显低于估算导致折价超 -0.06
+            "p7": [0.03, 0.05, 0.08, 0.30, 0.35, 0.13, 0.06],
+        },
+    ]
+    picks = mod.select_ww_win_dd_v2(cands, v33_early_main_ids={"301"})
+    by_id = {p["match_id"]: p for p in picks}
+    assert by_id["301"]["kind"] == "双平"
+    assert by_id["301"]["odds_source"] == "bet365_eh_calibrated"
+    assert by_id["302"]["kind"] == "胜负" and by_id["302"]["option"] == "win_home"
+    assert "303" not in by_id
+
+
+def test_zc_window_solvers_red_flags_and_prize_eval():
+    assert mod.in_zc_golden_window(date(2026, 9, 15)) is True
+    assert mod.in_zc_golden_window(date(2026, 5, 10)) is True
+    assert mod.in_zc_golden_window(date(2026, 5, 11)) is False
+    assert mod.in_zc_golden_window(date(2026, 9, 14)) is False
+
+    # 红灯标签只对热门场 (>=55%) 生效
+    flags = mod.compute_zc_red_flags((0.62, 0.22, 0.16), tot_line=2.25, elo_diff=-50.0)
+    assert "低大小球闷战(<=2.25)" in flags
+    assert mod.compute_zc_red_flags((0.45, 0.30, 0.25), tot_line=2.0) == []
+
+    probs14 = [(0.65, 0.20, 0.15)] * 9 + [(0.40, 0.32, 0.28)] * 5
+    rj9 = mod.solve_rj9_multi_rects(probs14, budget_yuan=1024, max_slips=4)
+    sfc14 = mod.solve_sfc14_rect1(probs14, budget_yuan=4096)
+    assert rj9 is not None and rj9["stake_yuan"] <= 1024 and 1 <= rj9["slip_count"] <= 4
+    assert sfc14 is not None and sfc14["stake_yuan"] <= 4096 and len(sfc14["selections"]) == 14
+
+    # 核算命中：全部命中首选项 + 取消场 *
+    res14 = ["3"] * 13 + ["*"]
+    ev = mod.evaluate_zc_hits(res14, rj9, sfc14, rj9_amount=1500.0, sfc_first_amount=100000.0, sfc_second_amount=2000.0)
+    assert ev["all_finished"] is True
+    assert ev["rj9_hits"] >= 1 and ev["rj9_payout_yuan"] >= 1500.0
+    assert ev["sfc_first_hits"] >= 1 and ev["sfc_payout_yuan"] >= 100000.0
+
+def test_zc_slip_probabilities():
+    # 从票面独立枚举，验证单票完整覆盖与整套去重概率，包含缺盘跨场和单票回退。
+    from itertools import product
+    from math import prod
+
+    probs = [(0.63, 0.22, 0.15), None] + [(0.56, 0.27, 0.17)] * 12
+    for budget in (2, 1024):
+        plan = mod.solve_rj9_multi_rects(probs, budget_yuan=budget)
+        indices = plan["selected_indices"]
+        assert 1 not in indices and len(indices) == 9
+        assert (plan["slip_count"] > 1) == (budget == 1024)
+        combined = {}
+        for slip in plan["slips"]:
+            outcomes = {row: prod(probs[i][mod.ZC_OPTS.index(code)] for i, code in zip(indices, row))
+                        for row in product(*slip["selections"])}
+            assert len(outcomes) == slip["bets"]
+            assert round(sum(outcomes.values()), 4) == slip["p_pred"]
+            combined.update(outcomes)
+        assert round(sum(combined.values()), 4) == plan["p_pred"]
+        assert sum(s["stake_yuan"] for s in plan["slips"]) == plan["stake_yuan"] <= budget
+
+
+def test_zc_scores_and_official_override(tmp_path, monkeypatch):
+    import json
+    import sqlite3
+    from ingest.sync_sporttery_zc import init_zc_tables
+
+    now = mod.datetime.now(mod.BJT)
+    ko = now - mod.timedelta(minutes=115)
+    match = dict(match_num=1, match_name="英超", start_time=ko.date().isoformat(),
+                 home_team="富勒姆", home_team_all="富勒姆", away_team="布伦特福德", away_team_all="布伦特福德")
+    fx = ("英超", 42, ko.isoformat(), "Fulham", "Brentford")
+    mod.bind_zc_fixtures([match], [fx, ("英超", 43, *fx[2:])])
+    assert "fixture_id" not in match
+    mod.bind_zc_fixtures([match], [fx, fx])
+    assert match["fixture_id"] == "42"
+    for status in ("scheduled", "aet", "pen", "postponed"):
+        mod.update_zc_score(match, dict(id=42, status=status, goals=dict(home=0, away=0)))
+        assert not match.get("result")
+    db = tmp_path / "lot.sqlite3"
+    with sqlite3.connect(db) as conn:
+        init_zc_tables(conn)
+    path = tmp_path / "zc_issue_26183.json"
+    path.write_text(json.dumps(dict(draw_num="26183", status="recommended", rj9=None,
+        sfc14=dict(selections=[["3"]] * 14), matches=[match]+[dict(match_num=i, result="3") for i in range(2,15)])), encoding="utf8")
+    other = tmp_path / f"jc_parlay_{now.date()}.json"
+    other.write_text('{"parlays":[{"result":"won"}]}', encoding="utf8")
+    monkeypatch.setattr(mod, "load_keys", lambda: None)
+    class FakeClient:
+        def get(self, url):
+            assert url == "/fixtures/42"
+            return {"data": dict(id=42, status="finished", goals=dict(home=2, away=0))}
+    monkeypatch.setattr(mod, "Client", lambda *a, **kw: FakeClient())
+    mod.settle_addons(lottery_db=db, snapshots_dir=tmp_path, check_zc=True)
+    doc = json.loads(path.read_text(encoding="utf8"))
+    assert doc["matches"][0]["full_score"] == "2:0"
+    assert doc["settlement"]["official"] is False and doc["settlement"]["sfc_first_hits"] == 1
+    assert json.loads(other.read_text())["parlays"][0]["result"] == "won"
+    with sqlite3.connect(db) as conn:
+        conn.executemany("INSERT INTO zc_issue_matches (draw_num,match_num,result,full_score) VALUES ('26183',?,?,?)",
+                         [(1,"0","0:1")]+[(i,"3","1:0") for i in range(2,15)])
+    mod.settle_zc(db, tmp_path)
+    doc = json.loads(path.read_text(encoding="utf8"))
+    assert doc["settlement"]["official"] and doc["matches"][0]["result"] == "0"
+    assert doc["settlement"]["sfc_second_hits"] == 1 and doc["settlement"]["sfc_payout_yuan"] is None
+    assert mod.evaluate_zc_hits(["3"]*14, None, None)["prize_tier_label"] == "本期轮空"
+
+def test_zc_issue_uses_pre_cutoff_markets_and_elo(tmp_path, monkeypatch):
+    """只有俱乐部场次时也要保留初盘，不能用未来赔率或当日 Elo。"""
+    import json
+    import sqlite3
+    import pytest
+    import numpy as np
+    import pandas as pd
+    from ingest.sync_sporttery_zc import init_zc_tables
+
+    lot, main = tmp_path / "lot.db", tmp_path / "main.db"
+    with sqlite3.connect(lot) as c:
+        init_zc_tables(c)
+        c.execute("INSERT INTO zc_onsale_issues(draw_num,sale_end_time,fetched_at) VALUES "
+                  "('26182','2026-12-11 22:00:00','2026-12-11 12:00:00')")
+        c.executemany("INSERT INTO zc_onsale_matches(draw_num,match_num,match_name,start_time,home_team,away_team) "
+                      "VALUES ('26182',?,'英超','2026-12-12',?,?)",
+                      [(1, "富勒姆", "布伦特福德")] + [(i, f"主{i}", f"客{i}") for i in range(2, 15)])
+    with sqlite3.connect(main) as c:
+        c.executescript("""
+            CREATE TABLE upcoming_fixtures(league,fixture_id,kickoff_utc,home_team,away_team);
+            INSERT INTO upcoming_fixtures VALUES ('英超',42,'2026-12-11T20:00:00+00:00','Fulham','Brentford');
+            CREATE TABLE odds_snapshots(fixture_id,bookmaker,kickoff_utc,collected_at,odds_json);
+            CREATE TABLE elo_club_ratings(snapshot_date,club,elo);
+            INSERT INTO elo_club_ratings VALUES ('2026-12-10','Fulham',1600),('2026-12-10','Brentford',1550),
+                                                 ('2026-12-11','Fulham',1900);
+            CREATE TABLE elo_national_teams(team_code,team_name,aliases);
+            INSERT INTO elo_national_teams VALUES ('ENG','England','');
+            CREATE TABLE elo_national_matches(match_date,team1_code,team2_code,team1_elo_pre,team2_elo_pre,is_neutral);
+            INSERT INTO elo_national_matches VALUES ('2026-10-01','ENG','FRA',1800,1750,0);
+        """)
+        initial = {"1x2":dict(home=2.1,draw=3.1,away=3.6),
+                   "asian_handicap":dict(line=-0.25,home=1.9,away=1.95),
+                   "goal_line":dict(line=2.5,over=1.92,under=1.98)}
+        c.executemany("INSERT INTO odds_snapshots VALUES (42,'Bet365','2026-12-11T20:00:00+00:00',?,?)",
+                      [("2026-12-11T10:"+t+":00+00:00",json.dumps(raw)) for t,raw in [
+                          ("20",initial),("54",{"1x2":dict(home=2.,draw=3.3,away=3.7)}),
+                          ("56",{"1x2":dict(home=5.,draw=3.,away=1.4)})]])
+        c.execute("CREATE TABLE fixture_odds_history(fixture_id,bookmaker,market,is_complete,ticks_json)")
+        ticks = [dict(recorded_at=f"2026-12-11T10:{minute}:00Z",home=h,draw=3.2,away=3.5)
+                 for minute,h in [(52,2.1),(55,2.0),(56,1.5)]]
+        c.execute("INSERT INTO fixture_odds_history VALUES (42,'bet365','1x2',1,?)",(json.dumps(ticks),))
+    history = pd.DataFrame([dict(main_fixture_id=42,main_home="Fulham",main_away="Brentford",domain="M1",
+                                 sale_end_time="2026-12-11 22:00:00",kickoff_utc=pd.Timestamp("2026-12-11T20:00:00Z"))])
+    with mod.open_readonly_db(main) as conn:
+        hist = mod.zc_history(conn,history).iloc[0]
+    assert hist.ww_open_h==2.1 and hist.ww_h==2.0 and hist.club_elo_diff==50
+    bundle = dict(med=np.zeros(5),mu=np.zeros(5),sd=np.ones(5),theta=np.r_[1.,0.,0.,0.,np.tile([.3,-.2,.1],5)])
+    mod.joblib.dump(bundle,tmp_path / "zc_leadgen_base.joblib")
+    monkeypatch.setattr(mod,"fetch_zc_extra_odds",lambda *a,**kw: pytest.fail("历史回放不应联网"))
+    doc = mod.run_zc_issue("26182",main_db=main,lottery_db=lot,addons_dir=tmp_path,snapshots_dir=tmp_path,
+                           jc_onsale_json=tmp_path / "missing.json",as_of=mod.datetime(2026,12,11,18,55,tzinfo=mod.BJT))
+    row = dict(club_elo_diff=50,national_elo_diff=np.nan)
+    for prefix,prices in [("ww_",[2.,3.3,3.7]),("ww_open_",[2.1,3.1,3.6])]:
+        row.update(zip([prefix+k for k in "h d a ah_line ah_h ah_a total_line total_o total_u".split()],
+                       prices+[-.25,1.9,1.95,2.5,1.92,1.98]))
+    base,features,*_ = mod.zc_features(pd.DataFrame([row]))
+    expected = mod.zc_calibrate(base,features,bundle)[0]
+    assert doc["matches"][0]["fixture_id"]=="42"
+    np.testing.assert_allclose(doc["matches"][0]["probs"],expected,atol=.000051)
+    assert len(doc["matches"])==14 and all(m["probs"] is None for m in doc["matches"][1:])
+    assert doc["rj9_reason"]==doc["sfc14_reason"]=="missing_data" and doc["status"]=="skipped_chaotic" and doc["ref_selections"] is None and doc["reference_strategy"] is None; assert (mod._norm_cn_team("伊普斯"), mod._norm_cn_team("布伦特"), mod._norm_cn_team("诺丁汉"), mod._norm_cn_team("拉科")) == ("伊普斯维奇", "布伦特福德", "诺丁汉森林", "拉科鲁尼亚")
+
+
+def test_sporttery_short_name_and_prefix_fallback():
+    """验证体彩简称统一走球队别名表，且同日唯一前缀兜底只匹配长度 >= 2 的严格前缀。"""
+    assert mod._norm_cn_team("伯恩茅", league="英超") == "伯恩茅斯"
+    assert mod._norm_cn_team("佛罗伦", league="意甲") == "佛罗伦萨"
+    assert mod._norm_cn_team("勒  沃", league="德甲") == "勒沃库森"
+    assert mod._is_unique_prefix_match("伊普斯", "伊普斯维奇") is True
+    assert mod._is_unique_prefix_match("伊", "伊普斯维奇") is False
+    assert mod._is_unique_prefix_match("伊", "伊") is False
+    assert mod._is_unique_prefix_match("阿森纳", "切尔西") is False
+
+
+def test_onsale_match_requires_same_league_day_and_bidirectional_uniqueness():
+    """即使存在精确名，异联赛、异日和双向歧义也不能自动绑定。"""
+    stamp = "2026-12-12 18:56:00"
+    row = dict(league="英超", kickoff_bjt="2026-12-12T20:00:00+08:00",
+               home_team="伊普斯维奇", away_team="布伦特福德")
+    base = dict(snapshot_time_bjt=stamp, sell_status="1", match_date="2026-12-12",
+                home_team="伊普斯", home_team_all="伊普斯维奇",
+                away_team="布伦特", away_team_all="布伦特福德", league_abbr="英超")
+    resolved, unmatched = mod._match_onsale_rows([row], [base], date(2026, 12, 12),
+                                                  mod.datetime(2026, 12, 12, 18, 57, tzinfo=mod.BJT))
+    assert resolved == {0: base} and unmatched == []
+
+    # 精确候选优先，不因另一个可能构成前缀的在售队名而被拒绝。
+    prefix_conflict = {**base, "home_team_all": "伊普斯维奇青年队", "home_team": "伊普斯"}
+    resolved, unmatched = mod._match_onsale_rows([row], [base, prefix_conflict], date(2026, 12, 12),
+                                                  mod.datetime(2026, 12, 12, 18, 57, tzinfo=mod.BJT))
+    assert resolved == {0: base} and unmatched == [prefix_conflict]
+
+    # 体彩简称即使只有一个字符，也由简称精确阶段处理，不走前缀兜底。
+    short_exact = {**base, "home_team_all": "未映射主队全名", "home_team": "甲",
+                   "away_team_all": "未映射客队全名", "away_team": "乙"}
+    short_row = {**row, "home_team": "甲", "away_team": "乙"}
+    resolved, unmatched = mod._match_onsale_rows([short_row], [short_exact], date(2026, 12, 12),
+                                                  mod.datetime(2026, 12, 12, 18, 57, tzinfo=mod.BJT))
+    assert resolved == {0: short_exact} and unmatched == []
+
+    # 销售日批次可以覆盖次日 00:00 后开球，按比赛日对齐体彩日期。
+    after_midnight = {**base, "match_date": "2026-12-13"}
+    midnight_row = {**row, "kickoff_bjt": "2026-12-13T00:30:00+08:00"}
+    resolved, unmatched = mod._match_onsale_rows([midnight_row], [after_midnight], date(2026, 12, 12),
+                                                  mod.datetime(2026, 12, 12, 18, 57, tzinfo=mod.BJT))
+    assert resolved == {0: after_midnight} and unmatched == []
+
+    # 同一在售场也能匹配到另一条模型记录时，双向不唯一，不能靠列表顺序选中。
+    duplicate_row = {**row, "home_team": "伊普斯", "away_team": "布伦特"}
+    resolved, unmatched = mod._match_onsale_rows([row, duplicate_row], [base], date(2026, 12, 12),
+                                                  mod.datetime(2026, 12, 12, 18, 57, tzinfo=mod.BJT))
+    assert resolved == {} and unmatched == [base]
+
+    other_league = {**base, "league_abbr": "西甲"}
+    other_day = {**base, "match_date": "2026-12-13"}
+    resolved, unmatched = mod._match_onsale_rows([row], [other_league, other_day], date(2026, 12, 12),
+                                                  mod.datetime(2026, 12, 12, 18, 57, tzinfo=mod.BJT))
+    assert resolved == {} and unmatched == [other_league, other_day]
+
+    empty_team = {**base, "home_team": "", "home_team_all": ""}
+    resolved, unmatched = mod._match_onsale_rows([row], [empty_team], date(2026, 12, 12),
+                                                  mod.datetime(2026, 12, 12, 18, 57, tzinfo=mod.BJT))
+    assert resolved == {} and unmatched == [empty_team]
+
+
+def test_early_onsale_batch_reads_sales_day_db_not_late_latest(tmp_path):
+    """晚盘 latest 被覆盖后，复算仍固定读取数据库里的早盘批次。"""
+    import json
+    import sqlite3
+
+    db = tmp_path / "lottery.db"
+    with sqlite3.connect(db) as conn:
+        conn.execute("CREATE TABLE jc_onsale_snapshots (snapshot_time_bjt TEXT, match_id INTEGER, sell_status TEXT, league_abbr TEXT, match_date TEXT, home_team TEXT, away_team TEXT)")
+        conn.executemany("INSERT INTO jc_onsale_snapshots VALUES (?,?,?,?,?,?,?)", [
+            ("2026-12-12 18:55:00", 1, "1", "英超", "2026-12-12", "早", "盘"),
+            ("2026-12-12 18:56:37", 2, "1", "英超", "2026-12-12", "锚", "点"),
+        ])
+    latest = tmp_path / "sporttery_onsale_latest.json"
+    latest.write_text(json.dumps({"snapshot_time_bjt": "2026-12-12 19:29:00", "matches": []}), encoding="utf-8")
+    batch = mod._load_onsale_batch(date(2026, 12, 12), mod.datetime(2026, 12, 12, 22, tzinfo=mod.BJT), db, latest)
+    assert len(batch) == 1 and batch[0]["match_id"] == 1
+    with sqlite3.connect(db) as conn:
+        conn.execute("INSERT INTO jc_onsale_snapshots VALUES ('2026-12-12 18:56:01',3,'1','英超','2026-12-12','新','批次')")
+    repeated = mod._load_onsale_batch(date(2026, 12, 12), mod.datetime(2026, 12, 12, 23, tzinfo=mod.BJT), db, latest)
+    assert len(repeated) == 1 and repeated[0]["match_id"] == 1

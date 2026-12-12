@@ -1,0 +1,102 @@
+{
+  "views": [
+    "L6d",
+    "L6c",
+    "L3c",
+    "L7d",
+    "Lfh",
+    "L1c"
+  ],
+  "cal_rounds": [
+    88.0,
+    89.0,
+    90.0,
+    91.0,
+    92.0,
+    93.0,
+    94.0,
+    95.0,
+    105.0,
+    106.0,
+    107.0,
+    108.0,
+    110.0,
+    111.0,
+    112.0,
+    113.0,
+    115.0,
+    116.0
+  ],
+  "data_snapshot_sha": "C1_early_d991_2seed_v1",
+  "protocol_sha": "72c45cf7be7dfd4100a3",
+  "train_cutoff_utc": "2024-11-01 11:00:00+00:00",
+  "fit_count": 152958,
+  "feature_set": "V3_1_EARLY_CLEAN",
+  "decay": 0.991,
+  "seeds": [
+    42,
+    2024
+  ],
+  "family_weights": {
+    "lin_reg": 1.0,
+    "cls_bt": 1.0,
+    "krr_nys": 1.0,
+    "lgb_reg": 1.0,
+    "xgb_reg": 1.0,
+    "lgb_cls": 1.0
+  },
+  "components": [
+    {
+      "name": "v32_early_clean_seed42",
+      "weight": 0.5,
+      "views": [
+        "L6d",
+        "L6c",
+        "L3c",
+        "L7d",
+        "Lfh",
+        "L1c"
+      ],
+      "family_weights": {
+        "lin_reg": 1.0,
+        "cls_bt": 1.0,
+        "krr_nys": 1.0,
+        "lgb_reg": 1.0,
+        "xgb_reg": 1.0,
+        "lgb_cls": 1.0
+      },
+      "zpen_gamma": 0.3,
+      "mkt_zcal": false
+    },
+    {
+      "name": "v32_early_clean_seed2024",
+      "weight": 0.5,
+      "views": [
+        "L6d",
+        "L6c",
+        "L3c",
+        "L7d",
+        "Lfh",
+        "L1c"
+      ],
+      "family_weights": {
+        "lin_reg": 1.0,
+        "cls_bt": 1.0,
+        "krr_nys": 1.0,
+        "lgb_reg": 1.0,
+        "xgb_reg": 1.0,
+        "lgb_cls": 1.0
+      },
+      "zpen_gamma": 0.3,
+      "mkt_zcal": false
+    }
+  ],
+  "window_id": "2024-25_2024-11",
+  "model_name": "C1_early_d991_2seed",
+  "valid_row_count": 6508,
+  "cal_row_count": 29456,
+  "schema_ver": 2,
+  "generation_id": "bd50b308e2664779bac4cfd207f8a2a4",
+  "valid_raw_sha256": "89340d46b93976f7e754dcc63892e278c0bcf589992678753fbc41036119d10a",
+  "cal_tail_raw_sha256": "05f1c56718720360b2835a400ed4ff4a52d87b56b197616447d77123108dad5b"
+}

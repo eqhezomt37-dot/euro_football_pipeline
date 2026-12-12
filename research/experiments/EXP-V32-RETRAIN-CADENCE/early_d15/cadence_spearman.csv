@@ -1,0 +1,6 @@
+﻿subset,cadence,rows,spearman
+H1_D01_14(上半月对照),monthly,60032,0.06949
+H2_D15_31(下半月老模型),monthly,77098,0.06638
+H2_D15_31(下半月中补训),biweekly,77098,0.06668
+ALL_两季全量,monthly,137130,0.06772
+ALL_两季全量,biweekly,137130,0.06788

@@ -1,0 +1,478 @@
+"""临场 6 小时逆势避雷针、独立角球跨庄 VIP 加权与赛前多庄落盘不变量测试。"""
+from __future__ import annotations
+
+from datetime import datetime, timedelta, timezone
+import json
+import sqlite3
+import sys
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+if str(ROOT / "code") not in sys.path:
+    sys.path.insert(0, str(ROOT / "code"))
+
+from ingest import sync_presnap
+from model.pipelines import predict_daily
+
+
+def _mk_test_db(tmp_path: Path) -> Path:
+    db = tmp_path / "guards.sqlite3"
+    conn = sqlite3.connect(db)
+    sync_presnap._ensure_odds_tables(conn)
+    # 写入场次 101：6 小时前小牌 4.5 @ 1.80/2.00 -> 临场变为 1.98/1.82（买小明显被庄家升水逆势）
+    q_ref = {"card_line": {"closing": {"line": 4.5, "over": 2.00, "under": 1.80}}}
+    q_cur = {"card_line": {"closing": {"line": 4.5, "over": 1.82, "under": 1.98}}}
+    # 写入场次 102：顺势降水（1.95 -> 1.80）
+    q_ref2 = {"card_line": {"closing": {"line": 4.5, "over": 1.85, "under": 1.95}}}
+    q_cur2 = {"card_line": {"closing": {"line": 4.5, "over": 2.00, "under": 1.80}}}
+    rows = [
+        ("5Dollar", "英超", "2026-27", "101", "2026-12-07T20:00:00+00:00", "A", "B", "2026-12-07T13:30:00+00:00", "Bet365", json.dumps(q_ref)),
+        ("5Dollar", "英超", "2026-27", "101", "2026-12-07T20:00:00+00:00", "A", "B", "2026-12-07T19:35:00+00:00", "Bet365", json.dumps(q_cur)),
+        ("5Dollar", "英超", "2026-27", "102", "2026-12-07T20:00:00+00:00", "C", "D", "2026-12-07T13:30:00+00:00", "Bet365", json.dumps(q_ref2)),
+        ("5Dollar", "英超", "2026-27", "102", "2026-12-07T20:00:00+00:00", "C", "D", "2026-12-07T19:35:00+00:00", "Bet365", json.dumps(q_cur2)),
+    ]
+    conn.executemany(
+        "INSERT INTO odds_snapshots (source,league,season,fixture_id,kickoff_utc,home_team,away_team,collected_at,bookmaker,odds_json) VALUES (?,?,?,?,?,?,?,?,?,?)",
+        rows,
+    )
+    # 写入场次 201 跨庄角球开盘价：Bet365 小 10.5 @ 1.95/1.85，皇冠/平博把小水压低到 1.78/2.05（外庄力挺小角 > +2%）
+    b365_201 = {"corner_line": {"opening": {"line": 10.5, "over": 1.85, "under": 1.95}}}
+    ext_201 = {"corner_line": {"opening": {"line": 10.5, "over": 2.05, "under": 1.78}}}
+    conn.executemany(
+        "INSERT INTO fixture_odds_multi VALUES (?,?,?,?,?)",
+        [
+            (201, "bet365", "Bet 365", json.dumps(b365_201), "2026-12-07T13:00:00+00:00"),
+            (201, "crown", "Crown", json.dumps(ext_201), "2026-12-07T13:00:00+00:00"),
+            (201, "pinnacle", "Pinnacle", json.dumps(ext_201), "2026-12-07T13:00:00+00:00"),
+        ],
+    )
+    conn.commit()
+    conn.close()
+    return db
+
+
+def test_historical_peer_quote_uses_only_quote_collected_by_as_of(tmp_path):
+    db = tmp_path / "peer_quotes.sqlite3"
+    with sqlite3.connect(db) as conn:
+        conn.execute("CREATE TABLE fixture_odds_multi (fixture_id INTEGER, bookmaker TEXT, name TEXT, odds_json TEXT, fetched_at TEXT)")
+        conn.executemany(
+            "INSERT INTO fixture_odds_multi VALUES (?, ?, ?, ?, ?)",
+            [
+                (900, "crown", "Crown", json.dumps({"corner_line": {"opening": {"line": 10.5, "under": 1.90}}}), "2026-12-07T18:30:00+00:00"),
+                (900, "crown", "Crown", json.dumps({"corner_line": {"opening": {"line": 10.5, "under": 1.70}}}), "2026-12-07T20:00:00+00:00"),
+            ],
+        )
+    shown = pd.DataFrame([{
+        "fixture_id": 900, "match_id": 900, "market_key": "corner_line", "side_tag": "under",
+        "option": "小", "line": 10.5, "decision_time_utc": "2026-12-07T19:00:00+00:00",
+    }])
+
+    got = predict_daily.attach_peer_bookmaker_quotes(
+        shown, db, as_of_utc=datetime(2026, 12, 7, 19, tzinfo=timezone.utc),
+    )
+    assert got.loc[0, "crown_hk"] == 0.9
+    assert got.loc[0, "crown_quote_time_status"] == "已核验"
+
+
+def test_cli_passes_aware_as_of_and_no_report(monkeypatch):
+    seen = {}
+    monkeypatch.setattr(sys, "argv", [
+        "predict_daily", "--as-of-utc", "2026-12-07T19:00:00Z", "--no-report", "--fetch-oddspapi",
+    ])
+    monkeypatch.setattr(predict_daily, "run_daily_v2", lambda day, **kwargs: seen.update(kwargs))
+
+    assert predict_daily.main() == 0
+    assert seen["as_of_utc"] == datetime(2026, 12, 7, 19, tzinfo=timezone.utc)
+    assert seen["no_report"] is True and seen["fetch_oddspapi"] is True
+
+
+def test_cli_rejects_naive_as_of(monkeypatch):
+    monkeypatch.setattr(sys, "argv", ["predict_daily", "--as-of-utc", "2026-12-07T19:00:00"])
+    try:
+        predict_daily.main()
+    except SystemExit as exc:
+        assert exc.code == 2
+    else:
+        raise AssertionError("不带时区的 --as-of-utc 应由 argparse 拒绝")
+
+
+def test_live_steam_6h_veto_blocks_reverse_main_and_spares_corner_and_missing(tmp_path):
+    db = _mk_test_db(tmp_path)
+    as_of = datetime(2026, 12, 7, 19, 40, tzinfo=timezone.utc)
+    frame = pd.DataFrame([
+        # 101 主推逆势 -> 必须拦截
+        {"match_id": 101, "fixture_id": 101, "league": "英超", "matchup": "A vs B", "market": "全场大小牌", "market_key": "card_line", "side_tag": "under", "signal_track": "main"},
+        # 102 主推顺势 -> 必须保留
+        {"match_id": 102, "fixture_id": 102, "league": "英超", "matchup": "C vs D", "market": "全场大小牌", "market_key": "card_line", "side_tag": "under", "signal_track": "main"},
+        # 103 无 6h 快照 -> 优雅放行（fail-open）
+        {"match_id": 103, "fixture_id": 103, "league": "英超", "matchup": "E vs F", "market": "全场大小牌", "market_key": "card_line", "side_tag": "under", "signal_track": "main"},
+        # 101 若为独立角球 -> 严格豁免不拦截
+        {"match_id": 101, "fixture_id": 101, "league": "英超", "matchup": "A vs B", "market": "全场大小角", "market_key": "corner_line", "side_tag": "under", "signal_track": "corner_solo"},
+    ])
+    kept, vetoed = predict_daily._apply_live_steam_veto(
+        frame, db_path=db, active={"live_steam_veto_threshold": -0.035},
+        track_name="live", as_of=as_of, history_fetcher=lambda *_: None,
+    )
+    assert len(vetoed) == 1
+    assert int(vetoed.iloc[0]["match_id"]) == 101
+    assert str(vetoed.iloc[0]["signal_track"]) == "main"
+    assert "steam_6h_reverse_veto" in str(vetoed.iloc[0]["veto_reason"])
+    assert len(kept) == 3
+    # 早盘轨道与开关关闭时绝不触发拦截
+    kept_early, vetoed_early = predict_daily._apply_live_steam_veto(
+        frame, db_path=db, active={"live_steam_veto_threshold": -0.035},
+        track_name="early", as_of=as_of, history_fetcher=lambda *_: None,
+    )
+    assert len(vetoed_early) == 0 and len(kept_early) == 4
+
+
+def test_live_steam_poisson_handles_line_shift_and_handicap_sign(tmp_path, monkeypatch):
+    """无参数泊松等效线应正确处理升盘/换盘、让球正负号，且缺环境变量时优雅放行不报错。"""
+    as_of = datetime(2026, 12, 7, 19, 40, tzinfo=timezone.utc)
+    empty_db = tmp_path / "empty.sqlite3"
+
+    # 1) 大小牌纯升盘 4.5 -> 4.75（同水 1.90/1.90）：买小严格逆势（<-0.035），买大严格顺势（>+0.035）
+    ticks_up = [
+        {"recorded_at": "2026-12-07T13:00:00+00:00", "line": 4.5, "over": 1.90, "under": 1.90},
+        {"recorded_at": "2026-12-07T19:30:00+00:00", "line": 4.75, "over": 1.90, "under": 1.90},
+    ]
+    z_under, src1 = predict_daily._calc_live_steam_6h(
+        {"fixture_id": 501, "market_key": "card_line", "side_tag": "under"},
+        db_path=empty_db, as_of=as_of, history_fetcher=lambda *_: ticks_up,
+    )
+    z_over, _ = predict_daily._calc_live_steam_6h(
+        {"fixture_id": 501, "market_key": "card_line", "side_tag": "over"},
+        db_path=empty_db, as_of=as_of, history_fetcher=lambda *_: ticks_up,
+    )
+    assert src1 == "api_history"
+    assert z_under is not None and z_over is not None
+    assert z_under < -0.035 and z_over > 0.035 and abs(z_under + z_over) < 1e-6
+
+    # 2) 让牌盘主让从 -0.5 顺势升盘到 -0.75（同水）：买主为正（顺势不误拦），买客为负（逆势）
+    ticks_hc = [
+        {"recorded_at": "2026-12-07T13:00:00+00:00", "handicap": -0.5, "home": 1.90, "away": 1.90},
+        {"recorded_at": "2026-12-07T19:30:00+00:00", "handicap": -0.75, "home": 1.90, "away": 1.90},
+    ]
+    z_home, _ = predict_daily._calc_live_steam_6h(
+        {"fixture_id": 502, "market_key": "card_asian", "side_tag": "home"},
+        db_path=empty_db, as_of=as_of, history_fetcher=lambda *_: ticks_hc,
+    )
+    z_away, _ = predict_daily._calc_live_steam_6h(
+        {"fixture_id": 502, "market_key": "card_asian", "side_tag": "away"},
+        db_path=empty_db, as_of=as_of, history_fetcher=lambda *_: ticks_hc,
+    )
+    assert z_home is not None and z_away is not None
+    assert z_home > 0.035 and z_away < -0.035
+
+    # 3) 默认走 os.getenv 分支且无 API key 时不抛 NameError，优雅返回 no_6h_data
+    monkeypatch.delenv("FIVEDOLLAR_API_KEY", raising=False)
+    z_none, src_none = predict_daily._calc_live_steam_6h(
+        {"fixture_id": 503, "market_key": "card_line", "side_tag": "under"},
+        db_path=empty_db, as_of=as_of, history_fetcher=None,
+    )
+    assert z_none is None and src_none == "no_6h_data"
+
+
+def test_corner_ext_open_vip_preserves_90_iff_vip_invariant(tmp_path, monkeypatch):
+    db = _mk_test_db(tmp_path)
+    as_of = datetime(2026, 12, 7, 19, 40, tzinfo=timezone.utc)
+
+    class FakeHead:
+        def predict(self, decisions, extra_cols=()):
+            # 构造 3 条：第 1 条普通正 EV 角球（外庄强挺应升 VIP+90+）；第 2 条负 EV 角球（严禁升 VIP）；第 3 条罚牌主推（不受角球外庄影响）
+            n = len(decisions)
+            return pd.DataFrame({
+                "p_unb": [0.62, 0.62, 0.62][:n],
+                "ev": [0.05, -0.02, 0.05][:n],
+                "cold_start": [False, False, False][:n],
+            })
+
+    monkeypatch.setattr("model.core.settlement_probability_head.SettlementProbabilityHead.load", lambda _: (FakeHead(), {}))
+    monkeypatch.setattr("model.features.v33_micro_features.build_f2_features", lambda df, db_path=None: pd.DataFrame({"foul_supply_demand_edge": np.zeros(len(df))}))
+
+    frame = pd.DataFrame([
+        {"match_id": 201, "fixture_id": 201, "market_key": "corner_line", "mcat": "corner", "side_tag": "under", "line": 10.5, "hk_odds": 0.85, "score": 1.88, "signal_track": "main"},
+        {"match_id": 201, "fixture_id": 201, "market_key": "away_corner_ft", "mcat": "corner", "side_tag": "under", "line": 4.5, "hk_odds": 0.85, "score": 1.85, "signal_track": "main"},
+        {"match_id": 201, "fixture_id": 201, "market_key": "card_line", "mcat": "card", "side_tag": "under", "line": 4.5, "hk_odds": 0.85, "score": 1.85, "signal_track": "main"},
+    ])
+    predict_daily._apply_board_fields(
+        (frame,), db_path=db, active={"corner_ext_vip_threshold": 0.02},
+        track_name="live", as_of=as_of,
+    )
+    # 1) 正 EV 主推角球因外庄开盘强挺升级 VIP=True, stake=1.5, board_score>=90
+    assert bool(frame.loc[0, "is_vip"]) is True
+    assert bool(frame.loc[0, "ext_vip_boost"]) is True
+    assert float(frame.loc[0, "stake_units"]) == 1.5
+    assert float(frame.loc[0, "board_score"]) >= 90.0
+    # 2) 负 EV 角球与罚牌主推均不升级
+    assert bool(frame.loc[1, "is_vip"]) is False and float(frame.loc[1, "board_score"]) < 90.0
+    assert bool(frame.loc[2, "is_vip"]) is False and float(frame.loc[2, "board_score"]) < 90.0
+    # 3) 全表硬不变量：90+ <=> VIP
+    for vip, bs in zip(frame["is_vip"], frame["board_score"]):
+        assert bool(vip) == (float(bs) >= 90.0)
+
+    # 4) 开关关闭（threshold=None）时主推角球不得升级；显式开启 enable_corner_solo 仍兼容独立角球副赛道
+    frame_off = frame.iloc[[0]].copy()
+    predict_daily._apply_board_fields(
+        (frame_off,), db_path=db, active={"corner_ext_vip_threshold": None},
+        track_name="live", as_of=as_of,
+    )
+    assert bool(frame_off.loc[0, "is_vip"]) is False and float(frame_off.loc[0, "stake_units"]) == 1.0
+
+    frame_solo = pd.DataFrame([
+        {"match_id": 201, "fixture_id": 201, "market_key": "corner_line", "mcat": "corner", "side_tag": "under", "line": 10.5, "hk_odds": 0.85, "score": 1.60, "signal_track": "corner_solo"},
+    ])
+    predict_daily._apply_board_fields(
+        (frame_solo,), db_path=db, active={"corner_ext_vip_threshold": 0.02, "enable_corner_solo": True},
+        track_name="live", as_of=as_of,
+    )
+    assert bool(frame_solo.loc[0, "is_vip"]) is True and float(frame_solo.loc[0, "board_score"]) >= 90.0
+
+
+def test_v33_feature_aliases_and_strategy_plugins_invariants():
+    """V3_3_* 别名应与底层列完全一致且保持 recipe_hash 不变；策略插件开关解析应无损一致。"""
+    from dataclasses import replace
+    from model.configs import V33_EARLY_CLEAN, V33_LIVE_CLEAN
+    from model.core.feature_sets import get_feature_set
+    from model.core.strategy_plugins import StrategyPlugins, resolve_stake_units
+
+    assert V33_EARLY_CLEAN.feature_set == "V3_3_EARLY_CLEAN"
+    assert V33_LIVE_CLEAN.feature_set == "V3_3_LIVE_CLEAN"
+    assert get_feature_set("V3_3_EARLY_CLEAN") == get_feature_set("V3_1_EARLY_CLEAN")
+    assert get_feature_set("V3_3_LIVE_CLEAN") == get_feature_set("V3_2_LIVE_CLEAN")
+    assert V33_EARLY_CLEAN.recipe_hash == replace(V33_EARLY_CLEAN, feature_set="V3_1_EARLY_CLEAN").recipe_hash
+    assert V33_LIVE_CLEAN.recipe_hash == replace(V33_LIVE_CLEAN, feature_set="V3_2_LIVE_CLEAN").recipe_hash
+
+    plugins = StrategyPlugins.from_active({
+        "min_season_round": 5, "min_hk": 0.76, "live_confirm_policy": "route_b_layered",
+        "live_steam_veto_threshold": -0.035, "corner_ext_vip_threshold": None, "enable_corner_solo": False,
+    })
+    assert plugins.min_season_round == 5 and plugins.corner_ext_vip_threshold is None
+    assert resolve_stake_units(is_vip=True, is_s2_core=True, live_confirm_policy="route_b_layered") == 1.5
+    assert resolve_stake_units(is_vip=True, is_s2_core=False, live_confirm_policy="route_b_layered") == 1.0
+    assert resolve_stake_units(is_vip=True, is_s2_core=False, live_confirm_policy="route_b_layered", use_prob_head_vip=False) == 1.0
+    assert resolve_stake_units(is_vip=True, is_s2_core=False, live_confirm_policy="route_b_layered", boosted_by_ext=True) == 1.5
+
+
+def test_presnap_extracts_multi_bookmakers_zero_extra_calls(tmp_path):
+    payload = {
+        "data": {
+            "fixture_id": 999,
+            "bookmakers": [
+                {"slug": "bet365", "name": "Bet 365", "odds": {"corner_line": {"opening": {"line": 10.5, "over": 1.9, "under": 1.9}}}},
+                {"slug": "crown", "name": "Crown", "odds": {"corner_line": {"opening": {"line": 10.5, "over": 2.0, "under": 1.8}}}},
+                {"slug": "pinnacle", "name": "Pinnacle", "odds": {"corner_line": {"opening": {"line": 10.5, "over": 2.02, "under": 1.79}}}},
+                {"slug": "other_bm", "name": "Other", "odds": {"corner_line": {"opening": {"line": 10.5, "over": 1.9, "under": 1.9}}}},
+            ],
+        }
+    }
+    rows = sync_presnap._extract_presnap_multi_rows(payload, 999, "2026-12-07T12:00:00+00:00")
+    slugs = {r[1] for r in rows}
+    assert slugs == {"bet365", "crown", "pinnacle"}
+    db = tmp_path / "multi.sqlite3"
+    with sqlite3.connect(db) as conn:
+        sync_presnap._write_odds_data(conn, [], [], ok_leagues=set(), multi_rows=rows)
+        cnt = conn.execute("SELECT COUNT(*) FROM fixture_odds_multi WHERE fixture_id = 999").fetchone()[0]
+    assert cnt == 3
+
+
+def test_presnap_fetch_odds_passes_multi_bookmakers_and_downgrades_on_403(monkeypatch):
+    """单场赔率请求应附带 bet365/crown/pinnacle（零额外请求），遇 403 时自动降级回默认 Bet365。"""
+    kickoff = (datetime.now(timezone.utc) + timedelta(hours=3)).isoformat().replace("+00:00", "Z")
+    fixture = {
+        "id": 777,
+        "kickoff_utc": kickoff,
+        "teams": {"home": {"name": "Arsenal"}, "away": {"name": "Chelsea"}},
+    }
+    odds_ok = {
+        "success": 1,
+        "data": {
+            "fixture_id": 777,
+            "bookmakers": [
+                {"slug": "bet365", "name": "Bet 365", "odds": {"goal_line": {"opening": {"line": 2.5, "over": 1.9, "under": 1.9}}}},
+                {"slug": "crown", "name": "Crown", "odds": {"corner_line": {"opening": {"line": 10.5, "over": 2.0, "under": 1.8}}}},
+                {"slug": "pinnacle", "name": "Pinnacle", "odds": {"corner_line": {"opening": {"line": 10.5, "over": 2.02, "under": 1.79}}}},
+            ],
+        },
+    }
+    monkeypatch.setattr(sync_presnap, "LEAGUES", {"英超": "1"})
+
+    seen_normal = []
+
+    class NormalClient:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def get(self, path, **params):
+            seen_normal.append((path, params))
+            if path.startswith("/leagues/"):
+                return {"data": [fixture], "pagination": {"has_more": False}}
+            return odds_ok
+
+    monkeypatch.setattr(sync_presnap, "Client", NormalClient)
+    multi_out = []
+    _, _, snaps, failures, _ = sync_presnap._fetch_odds_data(multi_out=multi_out)
+    assert not failures and len(snaps) == 1
+    assert any(p == "/fixtures/777/odds" and kw.get("bookmakers") == "bet365,crown,pinnacle" for p, kw in seen_normal)
+    assert {r[1] for r in multi_out} == {"bet365", "crown", "pinnacle"}
+
+    seen_pro = []
+
+    class ProClient:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def get(self, path, **params):
+            seen_pro.append((path, params))
+            if path.startswith("/leagues/"):
+                return {"data": [fixture], "pagination": {"has_more": False}}
+            if "bookmakers" in params:
+                raise sync_presnap.APIError("HTTP 403: plan does not allow multiple bookmakers")
+            return {"success": 1, "data": {"fixture_id": 777, "bookmakers": [odds_ok["data"]["bookmakers"][0]]}}
+
+    monkeypatch.setattr(sync_presnap, "Client", ProClient)
+    multi_pro = []
+    _, _, snaps_pro, failures_pro, _ = sync_presnap._fetch_odds_data(multi_out=multi_pro)
+    assert not failures_pro and len(snaps_pro) == 1
+    assert [kw for p, kw in seen_pro if p == "/fixtures/777/odds"] == [{"bookmakers": "bet365,crown,pinnacle"}, {}]
+    assert {r[1] for r in multi_pro} == {"bet365"}
+
+
+def test_live_steam_6h_rejects_short_span_and_sorts_mixed_timezones(tmp_path):
+    """5 分钟短跨度 API 报价不得冒充 6 小时避雷针；混时区时间戳须按 UTC 排序。"""
+    as_of = datetime(2026, 12, 7, 19, 40, tzinfo=timezone.utc)
+    empty_db = tmp_path / "empty.sqlite3"
+
+    # 1) 仅有决策前 10 分钟与 5 分钟两条 ticks：严禁触发 6h steam veto
+    short_ticks = [
+        {"recorded_at": "2026-12-07T19:30:00+00:00", "line": 4.5, "over": 1.90, "under": 1.90},
+        {"recorded_at": "2026-12-07T19:35:00+00:00", "line": 4.75, "over": 1.90, "under": 1.90},
+    ]
+    z_short, src_short = predict_daily._calc_live_steam_6h(
+        {"fixture_id": 601, "market_key": "card_line", "side_tag": "under"},
+        db_path=empty_db, as_of=as_of, history_fetcher=lambda *_: short_ticks,
+    )
+    assert z_short is None and src_short == "no_6h_data"
+
+    # 2) 混时区：06:00Z (4.5) -> 19:00+08:00 (=11:00Z, 5.0) -> 12:00Z (4.0)，真实走势 4.5->4.0 对买小应为正顺势
+    as_of_mix = datetime(2026, 12, 7, 12, 10, tzinfo=timezone.utc)
+    mixed_ticks = [
+        {"recorded_at": "2026-12-07T06:00:00Z", "line": 4.5, "over": 1.90, "under": 1.90},
+        {"recorded_at": "2026-12-07T12:00:00Z", "line": 4.0, "over": 1.90, "under": 1.90},
+        {"recorded_at": "2026-12-07T19:00:00+08:00", "line": 5.0, "over": 1.90, "under": 1.90},
+    ]
+    z_mix, src_mix = predict_daily._calc_live_steam_6h(
+        {"fixture_id": 602, "market_key": "card_line", "side_tag": "under"},
+        db_path=empty_db, as_of=as_of_mix, history_fetcher=lambda *_: mixed_ticks,
+    )
+    assert src_mix == "api_history"
+    assert z_mix is not None and z_mix > 0.05
+
+
+def test_board_fields_consumes_score_raw_odd_and_degrades_on_incompatible_head(tmp_path, monkeypatch):
+    """概率头必须优先消费严格奇对称 score_raw_odd；元数据不兼容时优雅降级为普通 1u。"""
+    db = _mk_test_db(tmp_path)
+    as_of = datetime(2026, 12, 7, 19, 40, tzinfo=timezone.utc)
+    seen_z = []
+
+    class CaptureHead:
+        def predict(self, decisions, extra_cols=()):
+            seen_z.extend(decisions["z"].astype(float).tolist())
+            return pd.DataFrame({"p_unb": [0.68], "ev": [0.10], "cold_start": [False]})
+
+    monkeypatch.setattr("model.features.v33_micro_features.build_f2_features", lambda df, db_path=None: pd.DataFrame({"foul_supply_demand_edge": np.zeros(len(df))}))
+    monkeypatch.setattr(
+        "model.core.settlement_probability_head.SettlementProbabilityHead.load",
+        lambda _: (CaptureHead(), {"base_score_definition": "raw_odd_v1"}),
+    )
+    frame = pd.DataFrame([{
+        "match_id": 201, "fixture_id": 201, "market_key": "corner_line", "side_tag": "under",
+        "line": 10.5, "hk_odds": 0.85, "score": 1.90, "score_raw_odd": 2.50, "signal_track": "main",
+    }])
+    predict_daily._apply_board_fields((frame,), db_path=db, active={}, track_name="live", as_of=as_of)
+    assert seen_z == [2.50]
+    assert bool(frame.loc[0, "is_vip"]) is True and float(frame.loc[0, "stake_units"]) == 1.5
+
+    # 不兼容的旧分数口径必须降级，绝不误出 VIP
+    monkeypatch.setattr(
+        "model.core.settlement_probability_head.SettlementProbabilityHead.load",
+        lambda _: (CaptureHead(), {"base_score_definition": "legacy_policy_v0"}),
+    )
+    frame_bad = frame.copy()
+    predict_daily._apply_board_fields((frame_bad,), db_path=db, active={}, track_name="live", as_of=as_of)
+    assert bool(frame_bad.loc[0, "is_vip"]) is False
+    assert float(frame_bad.loc[0, "stake_units"]) == 1.0
+    assert pd.isna(frame_bad.loc[0, "p_unb"])
+
+
+def test_corner_routing_monotonic_after_main_steam_veto(tmp_path):
+    """三类角球 1.81 分进主推被 6h 避雷针拦下后，仍应保留其合法 corner_solo 资格（与 1.79 单调一致）。"""
+    as_of = datetime(2026, 12, 7, 19, 40, tzinfo=timezone.utc)
+    empty_db = tmp_path / "empty.sqlite3"
+    reverse_ticks = [
+        {"recorded_at": "2026-12-07T13:00:00+00:00", "line": 9.5, "over": 1.90, "under": 1.90},
+        {"recorded_at": "2026-12-07T19:30:00+00:00", "line": 10.0, "over": 1.90, "under": 1.90},
+    ]
+    eligible = pd.DataFrame([{
+        "match_id": 701, "fixture_id": 701, "league": "英超", "matchup": "X vs Y",
+        "market": "全场大小角", "market_key": "corner_line", "side_tag": "under",
+        "line": 9.5, "pair_id": "701|corner_line|9.5", "score": 1.81, "signal_track": "main",
+    }])
+    surviving_main, vetoed = predict_daily._apply_live_steam_veto(
+        eligible, db_path=empty_db, active={"live_steam_veto_threshold": -0.035},
+        track_name="live", as_of=as_of, history_fetcher=lambda *_: reverse_ticks,
+    )
+    assert len(vetoed) == 1 and surviving_main.empty
+    solo = predict_daily._corner_candidates(eligible, surviving_main)
+    assert len(solo) == 1 and str(solo.iloc[0]["signal_track"]) == "corner_solo"
+
+
+def test_v33_c1_serving_applies_zero_nongoal_luck_and_canonical_centerer_without_mutating_input(tmp_path, monkeypatch):
+    """V3.3 C1 推理包加载后应自动把非进球 luck_overperf 置 0 并执行冻结中心化，且不改写调用方原表、保反对称性。"""
+    from model.core.canonical_center import CanonicalPrefixCenterer
+    from model.core.serving import V2ResidentPredictor, save_v2_model_package
+
+    tr_df = pd.DataFrame([
+        {"match_id": 1, "league": "英超", "mcat": "card", "kind": "total", "is_half": 0, "side_tag": "over", "ref_cards_bayes": 4.0, "luck_overperf": 1.2},
+        {"match_id": 2, "league": "英超", "mcat": "card", "kind": "total", "is_half": 0, "side_tag": "over", "ref_cards_bayes": 5.0, "luck_overperf": 0.8},
+        {"match_id": 3, "league": "英超", "mcat": "card", "kind": "total", "is_half": 0, "side_tag": "over", "ref_cards_bayes": 6.0, "luck_overperf": 0.4},
+    ])
+    centerer = CanonicalPrefixCenterer(cols=("ref_cards_bayes",)).fit(tr_df)
+    pkg_path = tmp_path / "v33_c1_pkg.joblib"
+    save_v2_model_package(
+        {"components": [], "zero_nongoal_luck": True, "canonical_centerer": centerer},
+        {"deployable": True},
+        pkg_path,
+    )
+    captured = {}
+
+    def _fake_predict(bundle, batch, return_bundle=False):
+        captured["batch"] = batch.copy()
+        return np.zeros(len(batch), dtype=float)
+
+    monkeypatch.setattr("model.core.v2_engine.predict_v2_spec_bundle", _fake_predict)
+    predictor = V2ResidentPredictor(pkg_path)
+    df_in = pd.DataFrame([
+        {"match_id": 99, "league": "英超", "mcat": "card", "kind": "total", "is_half": 0, "side_tag": "over", "ref_cards_bayes": 5.5, "luck_overperf": 1.5},
+        {"match_id": 99, "league": "英超", "mcat": "card", "kind": "total", "is_half": 0, "side_tag": "under", "ref_cards_bayes": -5.5, "luck_overperf": -1.5},
+        {"match_id": 99, "league": "英超", "mcat": "goal", "kind": "total", "is_half": 0, "side_tag": "over", "ref_cards_bayes": 5.5, "luck_overperf": 0.9},
+    ])
+    orig_luck = df_in["luck_overperf"].tolist()
+    orig_ref = df_in["ref_cards_bayes"].tolist()
+    predictor.predict_batch(df_in, check_cutoff=False)
+
+    # 1. 不修改调用方输入原表
+    assert df_in["luck_overperf"].tolist() == orig_luck
+    assert df_in["ref_cards_bayes"].tolist() == orig_ref
+    # 2. 非进球 luck_overperf 严格置 0，进球保留原值
+    got = captured["batch"]
+    assert got.loc[0, "luck_overperf"] == 0.0 and got.loc[1, "luck_overperf"] == 0.0
+    assert abs(float(got.loc[2, "luck_overperf"]) - 0.9) < 1e-12
+    # 3. 冻结前缀中心化后正反双边严格反对称（和为 0）
+    assert abs(float(got.loc[0, "ref_cards_bayes"]) - 5.5) > 1e-6
+    assert abs(float(got.loc[0, "ref_cards_bayes"]) + float(got.loc[1, "ref_cards_bayes"])) < 1e-12

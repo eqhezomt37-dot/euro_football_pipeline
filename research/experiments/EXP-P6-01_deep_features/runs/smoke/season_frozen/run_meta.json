@@ -1,0 +1,40 @@
+{
+  "cadence": "season_frozen",
+  "groups": [
+    "shared_context",
+    "attack_defense_elo",
+    "score_state_rates",
+    "corner_card_special",
+    "player_uncertainty",
+    "all_deep"
+  ],
+  "windows": 1,
+  "window_limit": 1,
+  "data_sha": "1916d27e4af4adabfe50fe48ebc4384ea3b2c5321943c542d3a6f5969415c9be",
+  "availability_buffer_min": 150,
+  "tree_backend": "sklearn",
+  "resource_budget": {
+    "resource_mode": "balanced",
+    "cpu_budget": 16,
+    "ram_budget_gb": 18.0,
+    "outer_workers": 4,
+    "inner_threads": 2
+  },
+  "deep_match_count": 22519,
+  "cache_stats": {
+    "hits_l1": 0,
+    "hits_l2": 0,
+    "misses": 1040,
+    "writes": 520,
+    "corrupt_fallbacks": 0,
+    "singleflight_waits": 0,
+    "write_errors": 0,
+    "miss_reasons": {
+      "not_found": 1040
+    },
+    "l1_entries": 256,
+    "l1_bytes": 35403073
+  },
+  "decision": "reject",
+  "reference_season": "2026-27"
+}

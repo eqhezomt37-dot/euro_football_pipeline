@@ -1,0 +1,10 @@
+﻿experiment,mcat,bets,pnl,roi_pct
+B0,goal,94,-3.71,-3.95
+B0,corner,383,9.6,2.51
+B0,card,481,48.42,10.07
+F14_core,goal,89,-2.27,-2.55
+F14_core,corner,367,-2.09,-0.57
+F14_core,card,517,49.6,9.6
+F09_F14core,goal,85,-4.81,-5.66
+F09_F14core,corner,408,0.8,0.2
+F09_F14core,card,563,61.41,10.91

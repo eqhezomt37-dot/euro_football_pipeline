@@ -1,0 +1,104 @@
+{
+  "artifacts": [
+    "model\\artifacts\\predictions\\challenger_pk.json",
+    "model\\artifacts\\cache\\checkpoints\\research_v24_dev\\ablation_oof_5e090bdfc6a2_V2_4_EARLY_CLEAN.parquet"
+  ],
+  "conclusion": "概率挑战者结果存在 schema 错配，现有门禁统计不能作为结论，需修复数据合同后重跑。",
+  "conclusion_status": "invalidated",
+  "date": "2026-11-29",
+  "experiment_id": "2026-11-29_challenger_pk",
+  "legacy_status": "legacy_unbound",
+  "metadata": {
+    "artifacts": [
+      "model\\artifacts\\predictions\\challenger_pk.json",
+      "model\\artifacts\\cache\\checkpoints\\research_v24_dev\\ablation_oof_5e090bdfc6a2_V2_4_EARLY_CLEAN.parquet"
+    ],
+    "data_fingerprint": "",
+    "date": "2026-11-29",
+    "experiment_id": "2026-11-29_challenger_pk",
+    "legacy_status": "legacy_unbound",
+    "model_and_baseline": "V2.4 EARLY CLEAN; see report/experiment-specific baseline",
+    "sample_count": 182186,
+    "source_report": "model\\artifacts\\predictions\\v24_research_report.md",
+    "unique_variable": "probability challenger and rolling Platt calibration"
+  },
+  "metrics": {
+    "challenger": {
+      "brier": 0.35106488572749783,
+      "decided_win_rate": 0.5001350725532572,
+      "drawdown": 64.0,
+      "logloss": 1.812953993769133,
+      "n": 182186,
+      "selected": 110355,
+      "unbeaten_rate": 0.53051515563409,
+      "win_rate": 0.4697385709754882
+    },
+    "gate": {
+      "checks": {
+        "calibration": false,
+        "drawdown": false,
+        "sample_size": true,
+        "win_rate": false
+      },
+      "promote_recommended": false,
+      "reasons": [
+        "calibration 未通过",
+        "win_rate 未通过",
+        "drawdown 未通过"
+      ]
+    },
+    "metadata": {
+      "calibration": "expanding-window Platt scaling with LogisticRegression(solver='lbfgs', max_iter=1000), trained only on rows from strictly earlier win_id windows; window 0 used neutral 0.5 because no prior OOF history",
+      "calibration_windows": [
+        {
+          "method": "neutral 0.5 prior; no eligible calibration history",
+          "n_train": 0,
+          "win_id": 0
+        },
+        {
+          "method": "expanding Platt logistic; strictly earlier win_id rows only",
+          "n_train": 35148,
+          "win_id": 1
+        },
+        {
+          "method": "expanding Platt logistic; strictly earlier win_id rows only",
+          "n_train": 71666,
+          "win_id": 2
+        },
+        {
+          "method": "expanding Platt logistic; strictly earlier win_id rows only",
+          "n_train": 106296,
+          "win_id": 3
+        },
+        {
+          "method": "expanding Platt logistic; strictly earlier win_id rows only",
+          "n_train": 144140,
+          "win_id": 4
+        },
+        {
+          "method": "expanding Platt logistic; strictly earlier win_id rows only",
+          "n_train": 180286,
+          "win_id": 5
+        }
+      ],
+      "comparison": "compare_challenger strict expanding window, min_train=50, grouped by win_id and sorted by kickoff_utc",
+      "dataset": "model\\artifacts\\cache\\checkpoints\\research_v24_dev\\ablation_oof_5e090bdfc6a2_V2_4_EARLY_CLEAN.parquet",
+      "probability_column": "v24_p_win",
+      "score_column": "s_v24_full"
+    },
+    "n_oof": 182186,
+    "v24_baseline": {
+      "brier": 0.2478714065701033,
+      "decided_win_rate": 0.5506914202765681,
+      "drawdown": 44.0,
+      "logloss": 0.688876007138638,
+      "n": 182186,
+      "selected": 27978,
+      "unbeaten_rate": 0.5795982557723925,
+      "win_rate": 0.5152619915648009
+    }
+  },
+  "negative_findings": [
+    "calibration、win_rate 与 drawdown 检查未通过。"
+  ]
+}

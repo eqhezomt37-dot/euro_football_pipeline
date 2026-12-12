@@ -1,0 +1,4 @@
+﻿candidate,real_asian_rows,real_asian_opening_rows,derived_rows,derived_opening_rows,opening_1x2_fixtures,total_fixtures,line_compared_rows,same_line_rows,same_line_pct,opening_coverage_pct
+v30_early_base,1748,738,1908,820,0,98,1722,1128,65.51,42.69
+v30_no_water_skew,1748,738,1908,820,0,98,1722,1128,65.51,42.69
+v30_open_water_skew,1748,738,1908,820,0,98,1722,1128,65.51,42.69

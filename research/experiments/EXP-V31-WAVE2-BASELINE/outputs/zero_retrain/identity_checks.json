@@ -1,0 +1,386 @@
+﻿{
+  "contract_check": "passed",
+  "cash_check": "passed",
+  "increment_check": "passed",
+  "selection_count": 42,
+  "selections": [
+    {
+      "scope": "Dev",
+      "pool": "Real_Executable",
+      "candidate": "B0_raw",
+      "contract_rows": 969,
+      "contract_count": 969,
+      "contract_hash": "e7ea2575d8d3dfd4099169b51d1969b9f63afa2855a33fba15a55b3d42505d10",
+      "cash_max_abs_error": 0.0
+    },
+    {
+      "scope": "Dev",
+      "pool": "Real_Executable",
+      "candidate": "T2_raw",
+      "contract_rows": 976,
+      "contract_count": 976,
+      "contract_hash": "ed9f697abb73aecbb1961562f2ed6d15ca0c737ccb112bb16abe79c2f58d2c33",
+      "cash_max_abs_error": 0.0
+    },
+    {
+      "scope": "Dev",
+      "pool": "Real_Executable",
+      "candidate": "T3_raw",
+      "contract_rows": 995,
+      "contract_count": 995,
+      "contract_hash": "92c0016c824e589b591d76cab92a8acd6a447a95a0ee07c555d432b5fd2402c5",
+      "cash_max_abs_error": 0.0
+    },
+    {
+      "scope": "Dev",
+      "pool": "Real_Executable",
+      "candidate": "T3_global_equiv",
+      "contract_rows": 975,
+      "contract_count": 975,
+      "contract_hash": "48248f439660e807f3ed8495e14554113c7972fa15c0ae1ed6ace42dd8f0d718",
+      "cash_max_abs_error": 0.0
+    },
+    {
+      "scope": "Dev",
+      "pool": "Real_Executable",
+      "candidate": "T3_M06A_lam005",
+      "contract_rows": 972,
+      "contract_count": 972,
+      "contract_hash": "aa21e4f6ee93a808b9311f5a7b8d275b564a11593b645b842583890ecc9c92f0",
+      "cash_max_abs_error": 0.0
+    },
+    {
+      "scope": "Dev",
+      "pool": "Real_Executable",
+      "candidate": "Blend_T3_T2_global_50_50",
+      "contract_rows": 979,
+      "contract_count": 979,
+      "contract_hash": "e6d3d1a33af8eddfe9597c01f43ba97ce3087a7a3763f20c84469d908b969285",
+      "cash_max_abs_error": 0.0
+    },
+    {
+      "scope": "Dev",
+      "pool": "Real_Executable",
+      "candidate": "Blend_T3_T2_M06A_50_50",
+      "contract_rows": 975,
+      "contract_count": 975,
+      "contract_hash": "37b373c97eff92f007adbea2ce10766c4dc314a436af12e5db72f052aca1a58d",
+      "cash_max_abs_error": 0.0
+    },
+    {
+      "scope": "Dev",
+      "pool": "Derived_Star",
+      "candidate": "B0_raw",
+      "contract_rows": 356,
+      "contract_count": 356,
+      "contract_hash": "f6068eddd5bb77103d479ef652780b13a2b12b7551aa99d2bc5ad1ea78ac4dd1",
+      "cash_max_abs_error": 0.0
+    },
+    {
+      "scope": "Dev",
+      "pool": "Derived_Star",
+      "candidate": "T2_raw",
+      "contract_rows": 354,
+      "contract_count": 354,
+      "contract_hash": "8ba3b9900d4d112b631d15918d6564a3e2b658080b2f5c2fd955bca389cbf14b",
+      "cash_max_abs_error": 0.0
+    },
+    {
+      "scope": "Dev",
+      "pool": "Derived_Star",
+      "candidate": "T3_raw",
+      "contract_rows": 310,
+      "contract_count": 310,
+      "contract_hash": "b3c51302f53832d00d7dd1643e72cd33f0916841b113b5ca1de6143c21c27353",
+      "cash_max_abs_error": 0.0
+    },
+    {
+      "scope": "Dev",
+      "pool": "Derived_Star",
+      "candidate": "T3_global_equiv",
+      "contract_rows": 299,
+      "contract_count": 299,
+      "contract_hash": "0db54ff7c8c36cc50ad84f4e20a28062a16c4560e2cefca80d78550a94032969",
+      "cash_max_abs_error": 0.0
+    },
+    {
+      "scope": "Dev",
+      "pool": "Derived_Star",
+      "candidate": "T3_M06A_lam005",
+      "contract_rows": 299,
+      "contract_count": 299,
+      "contract_hash": "0db54ff7c8c36cc50ad84f4e20a28062a16c4560e2cefca80d78550a94032969",
+      "cash_max_abs_error": 0.0
+    },
+    {
+      "scope": "Dev",
+      "pool": "Derived_Star",
+      "candidate": "Blend_T3_T2_global_50_50",
+      "contract_rows": 321,
+      "contract_count": 321,
+      "contract_hash": "4ad613df79c4b922e56d279ca6c05f4ff293f6e3ae83222775e24def2be2ee36",
+      "cash_max_abs_error": 0.0
+    },
+    {
+      "scope": "Dev",
+      "pool": "Derived_Star",
+      "candidate": "Blend_T3_T2_M06A_50_50",
+      "contract_rows": 320,
+      "contract_count": 320,
+      "contract_hash": "2dfc534ad9417d2eb141caa06fe199fe6c039d73eb40182fcbc5648ba27bf232",
+      "cash_max_abs_error": 0.0
+    },
+    {
+      "scope": "Dev",
+      "pool": "all_20",
+      "candidate": "B0_raw",
+      "contract_rows": 1148,
+      "contract_count": 1148,
+      "contract_hash": "45aa002980bc16cd06b6056029a54627a86f493164841ad38141f56742b79bd3",
+      "cash_max_abs_error": 0.0
+    },
+    {
+      "scope": "Dev",
+      "pool": "all_20",
+      "candidate": "T2_raw",
+      "contract_rows": 1147,
+      "contract_count": 1147,
+      "contract_hash": "362ce71b0ef43675f0c84f54e42db6c46e69db3a3acb00774e573023adc25941",
+      "cash_max_abs_error": 0.0
+    },
+    {
+      "scope": "Dev",
+      "pool": "all_20",
+      "candidate": "T3_raw",
+      "contract_rows": 1144,
+      "contract_count": 1144,
+      "contract_hash": "cc0a41fca201e1d5374be1fbc9c303eebe8f7ad03abf20992fd8b1e78625d036",
+      "cash_max_abs_error": 0.0
+    },
+    {
+      "scope": "Dev",
+      "pool": "all_20",
+      "candidate": "T3_global_equiv",
+      "contract_rows": 1119,
+      "contract_count": 1119,
+      "contract_hash": "dd2b699c651b3a9b67055a8185b27ae0f35f683baf416a76febc5328e5e4718b",
+      "cash_max_abs_error": 0.0
+    },
+    {
+      "scope": "Dev",
+      "pool": "all_20",
+      "candidate": "T3_M06A_lam005",
+      "contract_rows": 1117,
+      "contract_count": 1117,
+      "contract_hash": "f8cc1f9c331a7a8e83ea7152b803316ba8feb3ae8d5782d51440cd67f6b591ba",
+      "cash_max_abs_error": 0.0
+    },
+    {
+      "scope": "Dev",
+      "pool": "all_20",
+      "candidate": "Blend_T3_T2_global_50_50",
+      "contract_rows": 1133,
+      "contract_count": 1133,
+      "contract_hash": "06a880ec82b1633375a354ffd72a8cedc10cc27eb1bf3e5443cedeb33dcfc39e",
+      "cash_max_abs_error": 0.0
+    },
+    {
+      "scope": "Dev",
+      "pool": "all_20",
+      "candidate": "Blend_T3_T2_M06A_50_50",
+      "contract_rows": 1127,
+      "contract_count": 1127,
+      "contract_hash": "0b801f57ae7d3a8d6180cbb38beecdb010fdd3b058db04cb21de4e16781612fe",
+      "cash_max_abs_error": 0.0
+    },
+    {
+      "scope": "2026-27",
+      "pool": "Real_Executable",
+      "candidate": "B0_raw",
+      "contract_rows": 58,
+      "contract_count": 58,
+      "contract_hash": "43c56a81a593d34ace01b96e6e0275c418ba9a35e64742fe50a22cc8a0bc15f3",
+      "cash_max_abs_error": 0.0
+    },
+    {
+      "scope": "2026-27",
+      "pool": "Real_Executable",
+      "candidate": "T2_raw",
+      "contract_rows": 52,
+      "contract_count": 52,
+      "contract_hash": "65de55b3865649264ad2e5182528fa7d4729a49f9f53c7711ca548096eb9bb20",
+      "cash_max_abs_error": 0.0
+    },
+    {
+      "scope": "2026-27",
+      "pool": "Real_Executable",
+      "candidate": "T3_raw",
+      "contract_rows": 60,
+      "contract_count": 60,
+      "contract_hash": "b08d0b75fbbf7352e79df4a64f86aa523d35e79a1d3c4ef78929f08bdf0df092",
+      "cash_max_abs_error": 0.0
+    },
+    {
+      "scope": "2026-27",
+      "pool": "Real_Executable",
+      "candidate": "T3_global_equiv",
+      "contract_rows": 60,
+      "contract_count": 60,
+      "contract_hash": "b08d0b75fbbf7352e79df4a64f86aa523d35e79a1d3c4ef78929f08bdf0df092",
+      "cash_max_abs_error": 0.0
+    },
+    {
+      "scope": "2026-27",
+      "pool": "Real_Executable",
+      "candidate": "T3_M06A_lam005",
+      "contract_rows": 59,
+      "contract_count": 59,
+      "contract_hash": "6f715b002945e077cb602f6a747a100aed98df0bf98ebc9b5bcbd74dd5cb243a",
+      "cash_max_abs_error": 0.0
+    },
+    {
+      "scope": "2026-27",
+      "pool": "Real_Executable",
+      "candidate": "Blend_T3_T2_global_50_50",
+      "contract_rows": 51,
+      "contract_count": 51,
+      "contract_hash": "5094245eec36120884ff1c5a5bc6377ba354a45b051480e4bef9358e10a1a793",
+      "cash_max_abs_error": 0.0
+    },
+    {
+      "scope": "2026-27",
+      "pool": "Real_Executable",
+      "candidate": "Blend_T3_T2_M06A_50_50",
+      "contract_rows": 51,
+      "contract_count": 51,
+      "contract_hash": "5094245eec36120884ff1c5a5bc6377ba354a45b051480e4bef9358e10a1a793",
+      "cash_max_abs_error": 0.0
+    },
+    {
+      "scope": "2026-27",
+      "pool": "Derived_Star",
+      "candidate": "B0_raw",
+      "contract_rows": 6,
+      "contract_count": 6,
+      "contract_hash": "7fd03df8e324a1ae38a716a84f68dd9368021cca612a2031173c3e0fe059a50a",
+      "cash_max_abs_error": 0.0
+    },
+    {
+      "scope": "2026-27",
+      "pool": "Derived_Star",
+      "candidate": "T2_raw",
+      "contract_rows": 7,
+      "contract_count": 7,
+      "contract_hash": "797119500f16e34057d81b3078a757f729833444ddcfb047c38c986730c3c399",
+      "cash_max_abs_error": 0.0
+    },
+    {
+      "scope": "2026-27",
+      "pool": "Derived_Star",
+      "candidate": "T3_raw",
+      "contract_rows": 6,
+      "contract_count": 6,
+      "contract_hash": "bffc5ca757b0f5e63604fb7ba1e308ccb7522233579aea9db64a5e4c808ae115",
+      "cash_max_abs_error": 0.0
+    },
+    {
+      "scope": "2026-27",
+      "pool": "Derived_Star",
+      "candidate": "T3_global_equiv",
+      "contract_rows": 6,
+      "contract_count": 6,
+      "contract_hash": "bffc5ca757b0f5e63604fb7ba1e308ccb7522233579aea9db64a5e4c808ae115",
+      "cash_max_abs_error": 0.0
+    },
+    {
+      "scope": "2026-27",
+      "pool": "Derived_Star",
+      "candidate": "T3_M06A_lam005",
+      "contract_rows": 6,
+      "contract_count": 6,
+      "contract_hash": "bffc5ca757b0f5e63604fb7ba1e308ccb7522233579aea9db64a5e4c808ae115",
+      "cash_max_abs_error": 0.0
+    },
+    {
+      "scope": "2026-27",
+      "pool": "Derived_Star",
+      "candidate": "Blend_T3_T2_global_50_50",
+      "contract_rows": 6,
+      "contract_count": 6,
+      "contract_hash": "a2ac23358c2dc078b952f96a8c51e1d3230a05048941caa4786e66cebabdb97d",
+      "cash_max_abs_error": 0.0
+    },
+    {
+      "scope": "2026-27",
+      "pool": "Derived_Star",
+      "candidate": "Blend_T3_T2_M06A_50_50",
+      "contract_rows": 6,
+      "contract_count": 6,
+      "contract_hash": "a2ac23358c2dc078b952f96a8c51e1d3230a05048941caa4786e66cebabdb97d",
+      "cash_max_abs_error": 0.0
+    },
+    {
+      "scope": "2026-27",
+      "pool": "all_20",
+      "candidate": "B0_raw",
+      "contract_rows": 62,
+      "contract_count": 62,
+      "contract_hash": "59f6fa136a5ae02cb52edcabee4ee705f167b4573184b8696acf3a58a21793ca",
+      "cash_max_abs_error": 0.0
+    },
+    {
+      "scope": "2026-27",
+      "pool": "all_20",
+      "candidate": "T2_raw",
+      "contract_rows": 57,
+      "contract_count": 57,
+      "contract_hash": "b03a592e64c10410394f99f6059b72c6534653a21d7d215fc567826b24b45ae4",
+      "cash_max_abs_error": 0.0
+    },
+    {
+      "scope": "2026-27",
+      "pool": "all_20",
+      "candidate": "T3_raw",
+      "contract_rows": 64,
+      "contract_count": 64,
+      "contract_hash": "0a6aec0d4fc826d08f2e3fe7f4e063b6fd99dc49cdd150d0c5787da810630224",
+      "cash_max_abs_error": 0.0
+    },
+    {
+      "scope": "2026-27",
+      "pool": "all_20",
+      "candidate": "T3_global_equiv",
+      "contract_rows": 64,
+      "contract_count": 64,
+      "contract_hash": "0a6aec0d4fc826d08f2e3fe7f4e063b6fd99dc49cdd150d0c5787da810630224",
+      "cash_max_abs_error": 0.0
+    },
+    {
+      "scope": "2026-27",
+      "pool": "all_20",
+      "candidate": "T3_M06A_lam005",
+      "contract_rows": 63,
+      "contract_count": 63,
+      "contract_hash": "b353b5d6df54c3ea99ce6e84abfd017c235cdfa2dc617790c995cde2bb1915cb",
+      "cash_max_abs_error": 0.0
+    },
+    {
+      "scope": "2026-27",
+      "pool": "all_20",
+      "candidate": "Blend_T3_T2_global_50_50",
+      "contract_rows": 56,
+      "contract_count": 56,
+      "contract_hash": "d0bc06eb7df44dc591fb70b1136912238a40a8d965d71204ee199b78398099ba",
+      "cash_max_abs_error": 0.0
+    },
+    {
+      "scope": "2026-27",
+      "pool": "all_20",
+      "candidate": "Blend_T3_T2_M06A_50_50",
+      "contract_rows": 56,
+      "contract_count": 56,
+      "contract_hash": "d0bc06eb7df44dc591fb70b1136912238a40a8d965d71204ee199b78398099ba",
+      "cash_max_abs_error": 0.0
+    }
+  ]
+}

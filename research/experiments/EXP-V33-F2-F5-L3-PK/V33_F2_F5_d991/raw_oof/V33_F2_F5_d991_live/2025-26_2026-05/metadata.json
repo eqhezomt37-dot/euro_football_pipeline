@@ -1,0 +1,101 @@
+{
+  "views": [
+    "L6d",
+    "L6c",
+    "L3c",
+    "L7d",
+    "Lfh",
+    "L1c"
+  ],
+  "cal_rounds": [
+    160.0,
+    162.0,
+    163.0,
+    164.0,
+    165.0,
+    167.0,
+    168.0,
+    169.0,
+    170.0,
+    172.0,
+    173.0,
+    174.0,
+    175.0,
+    176.0,
+    177.0,
+    178.0,
+    179.0,
+    180.0,
+    181.0,
+    182.0,
+    183.0,
+    184.0,
+    185.0,
+    186.0,
+    187.0,
+    188.0,
+    189.0,
+    191.0,
+    192.0,
+    193.0,
+    194.0
+  ],
+  "data_snapshot_sha": "8e4ee0cdf1c16370",
+  "protocol_sha": "1ea876c1c25e06ed",
+  "train_cutoff_utc": "2026-05-01 18:25:00+00:00",
+  "fit_count": 520,
+  "components": [
+    {
+      "name": "V33_F2_F5_d991_seed42",
+      "weight": 0.5,
+      "views": [
+        "L6d",
+        "L6c",
+        "L3c",
+        "L7d",
+        "Lfh",
+        "L1c"
+      ],
+      "family_weights": {
+        "lin_reg": 1.0,
+        "cls_bt": 1.0,
+        "krr_nys": 1.0,
+        "lgb_reg": 1.0,
+        "xgb_reg": 1.0,
+        "lgb_cls": 1.0
+      },
+      "zpen_gamma": 0.3,
+      "mkt_zcal": false
+    },
+    {
+      "name": "V33_F2_F5_d991_seed2024",
+      "weight": 0.5,
+      "views": [
+        "L6d",
+        "L6c",
+        "L3c",
+        "L7d",
+        "Lfh",
+        "L1c"
+      ],
+      "family_weights": {
+        "lin_reg": 1.0,
+        "cls_bt": 1.0,
+        "krr_nys": 1.0,
+        "lgb_reg": 1.0,
+        "xgb_reg": 1.0,
+        "lgb_cls": 1.0
+      },
+      "zpen_gamma": 0.3,
+      "mkt_zcal": false
+    }
+  ],
+  "window_id": "2025-26_2026-05",
+  "model_name": "V33_F2_F5_d991_live",
+  "valid_row_count": 7154,
+  "cal_row_count": 58700,
+  "schema_ver": 2,
+  "generation_id": "5915acf077d741daafa327d658a4a5eb",
+  "valid_raw_sha256": "99e227a13ca57db28dc9edbbe8369dd0626a1db8161f7e52adde53cafd834681",
+  "cal_tail_raw_sha256": "3cbaebbdb406b0f72301af1e3657f95f66c7f10507cf101a462452c8a2dd9388"
+}

@@ -1,0 +1,16 @@
+﻿{
+  "A": {
+    "status": "pending",
+    "started_at": "2026-12-04T08:59:36+08:00",
+    "log": "step_A_20261204_085936_305134.log"
+  },
+  "B": {
+    "status": "pending"
+  },
+  "C": {
+    "status": "pending"
+  },
+  "D": {
+    "status": "pending"
+  }
+}

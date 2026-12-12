@@ -1,0 +1,7 @@
+﻿{
+  "base_dataset_sha256": "e9181966cf729b8eba7f48bd43bd6468b8b9686354159195cf7162484c0a382b",
+  "feature_code_sha256": "68e9c6b59c3a4fb1f6d0999cf1710741e114bb38e34a309bc6ea86077a97ecce",
+  "rules_version": "wave4_live_t2_t3_from_kickoff_v1",
+  "rows": 310744,
+  "contract_key_unique": true
+}

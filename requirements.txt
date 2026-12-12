@@ -1,0 +1,22 @@
+# 基础采集：抓取公开赛前数据所需依赖
+requests>=2.32.0
+beautifulsoup4>=4.12.0
+
+# 模型训练：表格处理、科学计算与树模型
+pandas>=2.2.0
+numpy>=1.26.0
+scipy>=1.13.0
+scikit-learn>=1.5.0
+lightgbm>=4.5.0
+xgboost>=2.0.0
+pyarrow>=14.0.0
+joblib>=1.4.0
+
+# 研究输出：Markdown 表格导出
+tabulate>=0.9.0
+
+# 自动化测试
+pytest>=8.0.0
+
+# 可选：仅本地浏览器补抓球探网角球时需要（云端纯 API 模式可不装）
+# playwright>=1.50.0

@@ -1,0 +1,52 @@
+.env
+__pycache__/
+.pytest_cache/
+pytest-cache-files-*/
+*.pyc
+catboost_info/
+
+# 数据库、下载缓存和运行日志不入库；data/reference/ 下的球队对照表需要版本管理。
+data/*.sqlite3
+data/*.sqlite3-wal
+data/*.sqlite3-shm
+data/*.db
+data/*.db
+*.key
+*.pem
+data/runtime/_pytest_tmp/
+data/runtime/titan_browser_profile/
+data/runtime/*.log
+data/raw/
+data/runtime/
+
+output/
+logs/
+
+# 模型二进制特征集、冻结权重与导出预测明细不入库（通过 model.features / model.pipelines 可一键重建）
+model/artifacts/datasets/*.pkl
+model/artifacts/datasets/*.parquet
+model/artifacts/weights/*.pkl
+model/artifacts/weights/*.joblib
+model/artifacts/predictions/
+model/artifacts/cache/
+model/artifacts/runs/**
+!model/artifacts/runs/**/
+!model/artifacts/runs/**/summary.md
+!model/artifacts/runs/**/run.json
+!model/artifacts/runs/**/ledger.csv
+!model/artifacts/runs/**/model_card.md
+
+# 研究运行可重建的大型数据与模型文件不入库，保留可审阅记录与发布卡。
+research/**/artifacts/
+research/**/*.pkl
+research/**/*.parquet
+research/**/*.joblib
+
+# 本地浏览器侧边栏与换肤扩展不入业务仓库。
+tools/gemini_antigravity_ext/
+
+# 超大实验明细表与二进制检查点不入库（本地保留，避免超出 GitHub 100MB 限制及拖慢仓库体积）
+research/**/*.npz
+research/experiments/EXP-V31-WAVE2-BASELINE/outputs/audit_tables/settlement_diff.csv
+research/experiments/EXP-P7-05_derived_star_eval/reprice_rows.csv
+research/experiments/EXP-JC-v1/outputs/parlays_ledger.csv

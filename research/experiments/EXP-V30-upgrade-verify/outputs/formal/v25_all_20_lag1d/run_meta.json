@@ -1,0 +1,11 @@
+{
+  "recipe": "v25",
+  "model_id": "big5.closing_proxy_early.multi.v25_clean-v2.5.0",
+  "pool": "all_20",
+  "absence_mode": "lag1d",
+  "dry_run_window": false,
+  "dev_only": true,
+  "tree_backend": "sklearn",
+  "window_count": 31,
+  "dataset": "D:\\euro_football_pipeline\\model\\artifacts\\datasets\\big5_v3_dataset.parquet"
+}

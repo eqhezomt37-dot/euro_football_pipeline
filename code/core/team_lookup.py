@@ -1,0 +1,242 @@
+"""读取球队对照表，仅返回唯一匹配的球队 ID。"""
+import sys as _sys
+from pathlib import Path as _Path
+_CODE_DIR = str(_Path(__file__).resolve().parents[1])
+if _CODE_DIR not in _sys.path:
+    _sys.path.insert(0, _CODE_DIR)
+
+import csv
+import re
+import unicodedata
+from collections import defaultdict
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+# 非 NFKD 分解的欧洲特殊拉丁字母统一折叠为 ASCII 等价形式
+_LATIN_FOLD = str.maketrans({
+    'ß': 'ss', 'ø': 'o', 'æ': 'ae', 'ł': 'l',
+    'đ': 'd', 'œ': 'oe', 'ı': 'i', 'ð': 'd', 'þ': 'th',
+})
+
+
+def fold_latin(value):
+    """统一转小写、折叠特殊拉丁字母并去除组合重音。"""
+    text = str(value or '').casefold().translate(_LATIN_FOLD)
+    text = unicodedata.normalize('NFKD', text)
+    return ''.join(ch for ch in text if not unicodedata.combining(ch))
+
+
+def name_key(value):
+    return ''.join(char for char in fold_latin(value) if char.isalnum())
+
+
+def normalize_person_name(name):
+    """去掉常见头衔前后缀，折叠重音与特殊字符，并把连字符/标点视作空格。"""
+    text = fold_latin(name).strip()
+    text = re.sub(r'^(?:dr|mr|mrs|ms|miss|prof)\.?\s+', '', text)
+    text = re.sub(r'\s+(?:jr|sr)\.?$', '', text)
+    text = re.sub(r'[^0-9a-z\u4e00-\u9fff]+', ' ', text)
+    return ' '.join(text.split())
+
+
+# 各来源对同一支球队会加 FC/CD/SV/USL/SBV 这类前后缀，比对时先去掉
+GENERIC_TOKENS = {
+    'fc', 'cf', 'cd', 'ad', 'sc', 'ac', 'afc', 'us', 'as', 'rc', 'club', 'the',
+    'de', 'real', 'sp', 'sporting', 'balompie', 'foot', 'football',
+    'usl', 'sbv', 'acd', 'rcd', 'sv', 'tsv', 'vfb', 'vfl', 'fsv', 'ssv',
+    'spvgg', 'sg', 'tsg', 'mfc', 'stade', 'olympique', 'calcio', 'losc',
+    'kaa', 'sk', 'fk', 'aif', 'ud', 'sd', 'ca', 'cp', 'vv', 'nv',
+    'sm', 'es', 'cs', 'ksv', 'ssc', 'ss', 'acf', 'bc', 'cfc', 'uc', 'usd',
+    'bsc', 'ea', 'sco', 'ogc', 'hsc', 'af', 'estac', 'aj', 'racing', 'deportivo', 'rb',
+}
+TEAM_ABBREV_MAP = {
+    'utd': 'united',
+    'sheff': 'sheffield',
+    'wed': 'wednesday',
+    'weds': 'wednesday',
+    'ath': 'athletic',
+    'st': 'saint',
+}
+
+
+def loose_key(value):
+    """去掉括号缩写、通用前后缀与纯数字并展开常见缩写，用于跨来源宽松比对。"""
+    plain = fold_latin(value)
+    plain = re.sub(r'\([^)]*\)', ' ', plain)
+    plain = ''.join(char if char.isascii() and char.isalnum() else ' ' for char in plain)
+    tokens = [TEAM_ABBREV_MAP.get(token, token) for token in plain.split()]
+    filtered = [token for token in tokens if token not in GENERIC_TOKENS and not token.isdigit()]
+    return ''.join(filtered) or ''.join(tokens)
+
+
+def load_team_names():
+    master = ROOT / 'data' / 'reference' / '球队对照.csv'
+    aliases_path = ROOT / 'data' / 'reference' / '球队别名.csv'
+    index = defaultdict(set)
+    if not master.exists() or not aliases_path.exists():
+        return index
+    with master.open(encoding='utf-8-sig', newline='') as stream:
+        teams = {row['球队ID']: row for row in csv.DictReader(stream)}
+    for team_id, row in teams.items():
+        if row.get('核对状态') == '已确认':
+            chinese = name_key(row.get('标准中文名'))
+            if chinese:
+                for league in row['本赛季赛事'].split('|'):
+                    if league:
+                        index[(league, chinese)].add(team_id)
+    with aliases_path.open(encoding='utf-8-sig', newline='') as stream:
+        for row in csv.DictReader(stream):
+            name, team_id = name_key(row['名称']), row['球队ID']
+            # 候选译名须人工确认后才参与自动匹配。
+            if name and team_id in teams and '待核对' not in row.get('依据', ''):
+                for league in teams[team_id]['本赛季赛事'].split('|'):
+                    if league:
+                        index[(league, name)].add(team_id)
+    return index
+
+
+def resolve_team(index, league, name):
+    matches = index.get((league, name_key(name)), set())
+    return next(iter(matches)) if len(matches) == 1 else None
+
+
+# 名称 → 标准中文名的缓存与冲突记录，只在首次调用时读表
+_NAME_MAP = None
+_DISPLAY_NAMES = None
+NAME_CONFLICTS = []
+
+
+def load_name_map():
+    """构建 归一化名称 → 标准中文名 的映射。
+
+    同一名称对应多个来源球队时，只要这些球队的中文名一致就直接采用，中文名不一致的记为冲突。
+    再用去掉 FC/CD/Real 这类通用词的宽松名称补一层，解决 CD Castellon 与 Castellón 的写法差异。
+    """
+    global _NAME_MAP, NAME_CONFLICTS
+    if _NAME_MAP is not None:
+        return _NAME_MAP
+    master = ROOT / 'data' / 'reference' / '球队对照.csv'
+    aliases_path = ROOT / 'data' / 'reference' / '球队别名.csv'
+    teams = {}
+    if master.exists():
+        with master.open(encoding='utf-8-sig', newline='') as stream:
+            teams = {row['球队ID']: row for row in csv.DictReader(stream)}
+    owners, names, alias_rows = defaultdict(set), defaultdict(set), []
+    if aliases_path.exists():
+        with aliases_path.open(encoding='utf-8-sig', newline='') as stream:
+            for row in csv.DictReader(stream):
+                key = name_key(row['名称'])
+                if not key:
+                    continue
+                alias_rows.append((row['名称'], row['球队ID']))
+                owners[key].add(row['球队ID'])
+                chinese = (teams.get(row['球队ID']) or {}).get('标准中文名', '').strip()
+                if chinese:
+                    names[key].add(chinese)
+    mapping, conflicts = {}, []
+    for key, team_ids in owners.items():
+        candidates = names.get(key, set())
+        if len(candidates) == 1:
+            mapping[key] = next(iter(candidates))
+        elif len(candidates) > 1:
+            # 国家队与俱乐部跨类型同名且各自类型内中文名唯一时，属于合法重名，
+            # 不写入无赛事上下文的全局映射，也不记为冲突，交由 league 上下文消歧。
+            by_type = defaultdict(set)
+            for tid in team_ids:
+                row = teams.get(tid) or {}
+                cn = row.get('标准中文名', '').strip()
+                if cn:
+                    by_type[row.get('球队类型') or ''].add(cn)
+            if len(by_type) > 1 and all(len(v) == 1 for v in by_type.values()):
+                continue
+            conflicts.append((key, sorted(team_ids), sorted(candidates)))
+    # 宽松名称只作兜底，中文名不一致时不写入，避免把不同球队混在一起
+    loose = defaultdict(set)
+    for alias, team_id in alias_rows:
+        chinese = (teams.get(team_id) or {}).get('标准中文名', '').strip()
+        key = loose_key(alias)
+        if key and chinese:
+            loose[key].add(chinese)
+    for key, candidates in loose.items():
+        if len(candidates) == 1 and key not in mapping:
+            mapping[key] = next(iter(candidates))
+    _NAME_MAP, NAME_CONFLICTS = mapping, conflicts
+    return mapping
+
+
+def translate_name(name, league=None):
+    """把队名换成标准中文名；传了赛事上下文时优先按赛事精确消歧，否则走全局唯一映射。"""
+    if not name:
+        return name
+    # 确保全局冲突统计与映射已初始化
+    mapping = load_name_map()
+    if league:
+        global _DISPLAY_NAMES
+        if _DISPLAY_NAMES is None:
+            _DISPLAY_NAMES = load_display_names()
+        teams, _, aliases = _DISPLAY_NAMES
+        team_id = resolve_team(aliases, league, name)
+        if team_id and teams.get(team_id):
+            return teams[team_id]
+    return mapping.get(name_key(name)) or mapping.get(loose_key(name)) or name
+
+
+def translate_fixture(text, league=None):
+    """把“客队 at 主队”或“主队 vs 客队”里的两队名都换成中文，分隔符保持不变。"""
+    for separator in (' at ', ' vs '):
+        if separator in (text or ''):
+            left, right = text.split(separator, 1)
+            return f'{translate_name(left, league=league)}{separator}{translate_name(right, league=league)}'
+    return translate_name(text, league=league)
+
+
+def load_display_names():
+    """按来源球队 ID 和唯一别名查中文显示名，歧义时保留原名。"""
+    master = ROOT / 'data' / 'reference' / '球队对照.csv'
+    aliases = ROOT / 'data' / 'reference' / '球队别名.csv'
+    if not master.exists() or not aliases.exists():
+        return {}, {}, {}
+    with master.open(encoding='utf-8-sig', newline='') as stream:
+        teams = {row['球队ID']: row['标准中文名'] for row in csv.DictReader(stream)}
+    ids = defaultdict(set)
+    with aliases.open(encoding='utf-8-sig', newline='') as stream:
+        for row in csv.DictReader(stream):
+            if row['来源球队ID'] and row['球队ID'] in teams:
+                ids[(row['来源'], row['来源球队ID'])].add(row['球队ID'])
+    return teams, ids, load_team_names()
+
+
+def display_team(names, source, source_id, league, name):
+    teams, ids, aliases = names
+    matches = ids.get((source, str(source_id or '')), set()) if source_id else set()
+    team_id = next(iter(matches)) if len(matches) == 1 else None
+    if not matches:
+        team_id = resolve_team(aliases, league, name)
+    return teams.get(team_id) or name
+
+
+# 手写的西甲中文名与来源别名，sync_teams 生成球队对照表时作为种子。
+TEAMS = {
+    '阿拉维斯': ('Alaves', 'CD Alaves'),
+    '毕尔巴鄂竞技': ('Ath Bilbao', 'Athletic Club', 'Athletic Bilbao'),
+    '马德里竞技': ('Ath Madrid', 'Atletico Madrid'),
+    '巴塞罗那': ('Barcelona', 'FC Barcelona'),
+    '皇家贝蒂斯': ('Betis', 'Real Betis'),
+    '塞尔塔': ('Celta', 'Celta Vigo'),
+    '埃尔切': ('Elche',),
+    '西班牙人': ('Espanol', 'Espanyol'),
+    '赫塔费': ('Getafe',),
+    '拉科鲁尼亚': ('La Coruna', 'Deportivo A Coruna', 'Deportivo La Coruna'),
+    '莱万特': ('Levante',),
+    '马拉加': ('Malaga',),
+    '奥萨苏纳': ('Osasuna',),
+    '桑坦德竞技': ('Santander', 'Racing Santander'),
+    '皇家马德里': ('Real Madrid',),
+    '塞维利亚': ('Sevilla',),
+    '皇家社会': ('Sociedad', 'Real Sociedad'),
+    '瓦伦西亚': ('Valencia',),
+    '巴列卡诺': ('Vallecano', 'Rayo Vallecano'),
+    '比利亚雷亚尔': ('Villarreal',),
+}

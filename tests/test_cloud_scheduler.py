@@ -1,0 +1,512 @@
+"""云端调度规划、幂等与在线备份的离线契约测试。"""
+from datetime import date, datetime
+import json
+import sqlite3
+import sys
+from pathlib import Path
+
+import pytest
+
+CODE_DIR = Path(__file__).resolve().parents[1] / "code"
+if str(CODE_DIR) not in sys.path:
+    sys.path.insert(0, str(CODE_DIR))
+from app import cloud_scheduler as scheduler
+
+
+def make_db(path, rows):
+    conn = sqlite3.connect(path)
+    conn.execute("CREATE TABLE upcoming_fixtures (league TEXT, fixture_id TEXT, kickoff_utc TEXT, home_team TEXT, away_team TEXT, fetched_at TEXT)")
+    conn.executemany("INSERT INTO upcoming_fixtures VALUES (?, ?, ?, ?, ?, 'test')", rows)
+    conn.commit()
+    conn.close()
+
+
+def test_sales_window_and_wave_grouping_filters_out_of_window_and_other_leagues(tmp_path):
+    db_path = tmp_path / "fixtures.sqlite3"
+    make_db(db_path, [
+        ("英超", "1", "2026-12-03T14:00:00Z", "A", "B"),  # 22:00
+        ("西甲", "2", "2026-12-03T14:10:00Z", "C", "D"),  # 22:10，同波
+        ("意甲", "3", "2026-12-03T19:00:00Z", "E", "F"),  # 次日 03:00
+        ("德乙", "4", "2026-12-03T05:00:00Z", "G", "H"),  # 13:00，窗口外
+        ("法甲", "5", "2026-12-03T09:00:00Z", "I", "J"),  # 17:00，窗口外
+    ])
+    plan = scheduler.build_plan(db_path, date(2026, 12, 3))
+    early_job = next(job for job in plan if job["kind"] == "early")
+    assert early_job["at"].strftime("%H:%M") == "18:55"
+    waves = [job for job in plan if job["kind"] == "live"]
+    assert [(job["at"].strftime("%H:%M"), len(job["fixtures"])) for job in waves] == [("21:40", 1), ("21:50", 1), ("02:40", 1)]
+    assert scheduler.sales_date(datetime(2026, 12, 4, 3, tzinfo=scheduler.BJT)) == date(2026, 12, 3)
+    assert scheduler.sales_date(datetime(2026, 12, 4, 12, tzinfo=scheduler.BJT)) == date(2026, 12, 4)
+
+
+def test_dry_run_prints_plan_without_state_write(tmp_path, monkeypatch, capsys):
+    db_path = tmp_path / "empty.sqlite3"
+    conn = sqlite3.connect(db_path)
+    conn.execute("CREATE TABLE upcoming_fixtures (league TEXT, fixture_id TEXT, kickoff_utc TEXT, home_team TEXT, away_team TEXT, fetched_at TEXT)")
+    conn.execute("INSERT INTO upcoming_fixtures VALUES ('英超', '1', '2026-12-03T14:00:00Z', 'A', 'B', 'test')")
+    conn.commit()
+    conn.close()
+    state_path = tmp_path / "state.json"
+    monkeypatch.setenv("CLOUD_DB_PATH", str(db_path))
+    monkeypatch.setenv("CLOUD_STATE_PATH", str(state_path))
+    assert scheduler.main(["--dry-run", "--date", "2026-12-03"]) == 0
+    output = capsys.readouterr().out
+    assert "early" in output and "live" in output and "backup" in output
+    assert not state_path.exists()
+
+
+def test_file_lock_and_success_state_prevent_duplicate_job(tmp_path, monkeypatch):
+    lock_path = tmp_path / "scheduler.lock"
+    with scheduler.file_lock(lock_path) as acquired:
+        assert acquired
+        with scheduler.file_lock(lock_path) as nested:
+            assert not nested
+    state_path = tmp_path / "state.json"
+    monkeypatch.setattr(scheduler.subprocess, "run", lambda *args, **kwargs: None)
+    job = {"job_key": "early:2026-12-03", "kind": "early"}
+    paths = (tmp_path / "db.sqlite3", tmp_path / "backups", state_path, lock_path)
+    assert scheduler.run_job(job, date(2026, 12, 3), *paths) == "success"
+    assert scheduler.run_job(job, date(2026, 12, 3), *paths) == "skipped"
+    assert json.loads(state_path.read_text(encoding="utf-8"))["jobs"][job["job_key"]]["status"] == "success"
+
+
+def test_failed_job_cooldown_retry_limit_and_exhaustion(tmp_path, monkeypatch):
+    monkeypatch.setenv("CLOUD_RETRY_COOLDOWN_SEC", "300")
+    monkeypatch.setenv("CLOUD_MAX_RETRIES", "2")
+    monkeypatch.setattr(scheduler.subprocess, "run", lambda *args, **kwargs: (_ for _ in ()).throw(RuntimeError("failed")))
+    job = {"job_key": "early:2026-12-03", "kind": "early"}
+    state_path, lock_path = tmp_path / "state.json", tmp_path / "scheduler.lock"
+    paths = (tmp_path / "db.sqlite3", tmp_path / "backups", state_path, lock_path)
+    first_try = datetime(2026, 12, 3, 19, tzinfo=scheduler.BJT)
+    try:
+        scheduler.run_job(job, date(2026, 12, 3), *paths, now=first_try)
+    except RuntimeError:
+        pass
+    else:
+        raise AssertionError("失败任务应保留原异常")
+    assert scheduler.run_job(job, date(2026, 12, 3), *paths, now=first_try + scheduler.timedelta(minutes=4)) == "cooldown"
+    try:
+        scheduler.run_job(job, date(2026, 12, 3), *paths, now=first_try + scheduler.timedelta(minutes=5))
+    except RuntimeError:
+        pass
+    else:
+        raise AssertionError("冷却结束后应允许重试")
+    assert scheduler.run_job(job, date(2026, 12, 3), *paths, now=first_try + scheduler.timedelta(minutes=10)) == "exhausted"
+    failed = json.loads(state_path.read_text(encoding="utf-8"))["jobs"][job["job_key"]]
+    assert failed["attempts"] == 2
+    assert failed["error"] == "failed"
+
+
+def test_schedule_overview_reports_live_waves_and_empty_schedules(tmp_path):
+    db_path = tmp_path / "fixtures.sqlite3"
+    make_db(db_path, [
+        ("英超", "1", "2026-12-03T14:00:00Z", "A", "B"),
+        ("西甲", "2", "2026-12-03T14:10:00Z", "C", "D"),
+        ("意甲", "3", "2026-12-03T19:00:00Z", "E", "F"),
+    ])
+    overview = scheduler.schedule_overview(
+        db_path, date(2026, 12, 3), now=datetime(2026, 12, 3, 22, tzinfo=scheduler.BJT),
+    )
+    assert overview == {
+        "sales_date": "2026-12-03",
+        "fixture_count": 3,
+        "early_at_bjt": "2026-12-03T19:00:00+08:00",
+        "live_waves_total": 3,
+        "live_waves_past": 2,
+        "live_waves": [
+            {"at_bjt": "2026-12-03T21:40:00+08:00", "kickoff_bjt": "2026-12-03T22:00:00+08:00",
+             "fixture_count": 1, "leagues": ["英超"], "sample_matchup": "A vs B"},
+            {"at_bjt": "2026-12-03T21:50:00+08:00", "kickoff_bjt": "2026-12-03T22:10:00+08:00",
+             "fixture_count": 1, "leagues": ["西甲"], "sample_matchup": "C vs D"},
+            {"at_bjt": "2026-12-04T02:40:00+08:00", "kickoff_bjt": "2026-12-04T03:00:00+08:00",
+             "fixture_count": 1, "leagues": ["意甲"], "sample_matchup": "E vs F"},
+        ],
+    }
+    empty_db = tmp_path / "empty.sqlite3"
+    make_db(empty_db, [])
+    empty = scheduler.schedule_overview(empty_db, date(2026, 12, 3))
+    assert empty["fixture_count"] == empty["live_waves_total"] == empty["live_waves_past"] == 0
+    assert empty["live_waves"] == []
+    assert scheduler.schedule_overview(tmp_path / "missing.sqlite3", date(2026, 12, 3)) == {
+        "sales_date": "2026-12-03", "fixture_count": 0,
+        "early_at_bjt": "2026-12-03T19:00:00+08:00", "live_waves_total": 0,
+        "live_waves_past": 0, "live_waves": [],
+    }
+
+
+def test_settle_job_tracks_last_kickoff_plus_three_hours_and_skips_empty(tmp_path, monkeypatch):
+    db_path = tmp_path / "fixtures.sqlite3"
+    make_db(db_path, [
+        ("英超", "1", "2026-12-03T14:00:00Z", "A", "B"),
+        ("西甲", "2", "2026-12-03T19:00:00Z", "C", "D"),
+    ])
+    jobs = scheduler.build_plan(db_path, date(2026, 12, 3))
+    settle = next(job for job in jobs if job["kind"] == "settle")
+    assert settle["job_key"] == "settle:2026-12-03"
+    assert settle["at"] == datetime(2026, 12, 4, 6, tzinfo=scheduler.BJT)
+    assert [fixture["fixture_id"] for fixture in settle["fixtures"]] == ["2"]
+
+    empty_db = tmp_path / "empty.sqlite3"
+    make_db(empty_db, [])
+    assert not any(job["kind"] == "settle" for job in scheduler.build_plan(empty_db, date(2026, 12, 3)))
+
+    monkeypatch.setenv("CLOUD_SETTLE_COMMAND", '["settle", "{sales_date}", "{kickoff_bj}", "{fixture_ids}"]')
+    assert scheduler.command_for("settle", date(2026, 12, 3), settle) == [
+        "settle", "2026-12-03", "2026-12-04T03:00:00+08:00", "2",
+    ]
+    monkeypatch.delenv("CLOUD_SETTLE_COMMAND")
+    assert scheduler.command_for("settle", date(2026, 12, 3), settle) == [
+        sys.executable, "-B", "code/app/local_auto_refresh.py", "--once", "--slot", "settle", "--date", "2026-12-03",
+    ]
+
+
+def test_rescheduled_fixture_moves_t20_and_settle_plan(tmp_path):
+    db_path = tmp_path / "fixtures.sqlite3"
+    make_db(db_path, [
+        ("英超", "man-utd", "2026-12-05T16:00:00Z", "Man Utd", "Coventry"),
+    ])
+    plan = scheduler.build_plan(db_path, date(2026, 12, 5))
+    live = next(job for job in plan if job["kind"] == "live")
+    settle = next(job for job in plan if job["kind"] == "settle")
+    assert live["at"] == datetime(2026, 12, 5, 23, 40, tzinfo=scheduler.BJT)
+    assert settle["at"] == datetime(2026, 12, 6, 3, 0, tzinfo=scheduler.BJT)
+
+
+def test_sqlite_online_backup_integrity_and_expired_cleanup(tmp_path):
+    source_path = tmp_path / "source.sqlite3"
+    conn = sqlite3.connect(source_path)
+    conn.execute("CREATE TABLE sample (value TEXT)")
+    conn.execute("INSERT INTO sample VALUES ('完整')")
+    conn.commit()
+    conn.close()
+    backup_dir = tmp_path / "backups"
+    expired = backup_dir / "europe_football_2026-11-30.sqlite3"
+    backup_dir.mkdir()
+    expired.touch()
+    result = scheduler.backup_database(source_path, backup_dir, keep_days=3, today=date(2026, 12, 3))
+    with sqlite3.connect(result) as backup:
+        assert backup.execute("SELECT value FROM sample").fetchone() == ("完整",)
+    assert not expired.exists()
+    assert result.exists()
+
+
+def test_alert_email_sent_on_first_failure_and_skips_when_unconfigured(tmp_path, monkeypatch):
+    sent = []
+
+    class FakeSMTP:
+        def __init__(self, host, port, timeout=10):
+            self.host, self.port = host, port
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def login(self, user, password):
+            sent.append(("login", self.host, self.port, user, password))
+
+        def send_message(self, msg):
+            sent.append(("msg", msg["Subject"], msg["To"], msg.get_content()))
+
+    def fail_job(command, *, env, stderr, **kwargs):
+        assert env["CLOUD_MANAGES_FAILURE_ALERT"] == "1"
+        stderr.write("保存档期快照失败：PermissionError: /tmp/snapshot.csv\n".encode())
+        raise scheduler.subprocess.CalledProcessError(1, command)
+
+    monkeypatch.setattr(scheduler.smtplib, "SMTP_SSL", FakeSMTP, raising=False)
+    monkeypatch.setattr(scheduler.subprocess, "run", fail_job)
+    monkeypatch.setenv("CLOUD_MAX_RETRIES", "2")
+    monkeypatch.delenv("ALERT_SMTP_USER", raising=False)
+    monkeypatch.delenv("ALERT_SMTP_PASS", raising=False)
+    monkeypatch.delenv("ALERT_EMAIL_TO", raising=False)
+
+    job = {"job_key": "early:2026-12-06", "kind": "early"}
+    paths = (tmp_path / "db.sqlite3", tmp_path / "backups", tmp_path / "state.json", tmp_path / "s.lock")
+    try:
+        scheduler.run_job(job, date(2026, 12, 6), *paths, now=datetime(2026, 12, 6, 19, tzinfo=scheduler.BJT))
+    except scheduler.subprocess.CalledProcessError:
+        pass
+    assert sent == []
+
+    monkeypatch.setenv("ALERT_SMTP_USER", "1262653451@qq.com")
+    monkeypatch.setenv("ALERT_SMTP_PASS", "dummy_auth_code")
+    monkeypatch.setenv("ALERT_EMAIL_TO", "1262653451@qq.com")
+    paths2 = (tmp_path / "db.sqlite3", tmp_path / "backups", tmp_path / "state2.json", tmp_path / "s2.lock")
+    try:
+        scheduler.run_job(job, date(2026, 12, 6), *paths2, now=datetime(2026, 12, 6, 19, tzinfo=scheduler.BJT))
+    except scheduler.subprocess.CalledProcessError:
+        pass
+    assert len(sent) == 2
+    assert sent[0] == ("login", "smtp.qq.com", 465, "1262653451@qq.com", "dummy_auth_code")
+    assert "early:2026-12-06" in sent[1][1] and "1/2" in sent[1][1]
+    assert "PermissionError: /tmp/snapshot.csv" in sent[1][3]
+
+
+def test_alert_email_failure_does_not_mask_job_exception(tmp_path, monkeypatch):
+    def broken_smtp(*args, **kwargs):
+        raise OSError("smtp unreachable")
+
+    monkeypatch.setattr(scheduler.smtplib, "SMTP_SSL", broken_smtp, raising=False)
+    monkeypatch.setattr(scheduler.subprocess, "run", lambda *args, **kwargs: (_ for _ in ()).throw(RuntimeError("real_error")))
+    monkeypatch.setenv("ALERT_SMTP_USER", "1262653451@qq.com")
+    monkeypatch.setenv("ALERT_SMTP_PASS", "dummy_auth_code")
+
+    job = {"job_key": "early:2026-12-06", "kind": "early"}
+    state_path = tmp_path / "state.json"
+    paths = (tmp_path / "db.sqlite3", tmp_path / "backups", state_path, tmp_path / "s.lock")
+    try:
+        scheduler.run_job(job, date(2026, 12, 6), *paths, now=datetime(2026, 12, 6, 19, tzinfo=scheduler.BJT))
+    except RuntimeError as exc:
+        assert str(exc) == "real_error"
+    else:
+        raise AssertionError("邮件失败不应掩盖原任务异常")
+    assert json.loads(state_path.read_text(encoding="utf-8"))["jobs"][job["job_key"]]["status"] == "failed"
+
+
+def test_cli_test_alert_sends_mail(monkeypatch, capsys):
+    called = []
+    monkeypatch.setattr(scheduler, "send_alert_email", lambda subject, body: called.append((subject, body)) or True)
+    assert scheduler.main(["--test-alert"]) == 0
+    assert len(called) == 1 and "测试" in called[0][0]
+    assert "成功" in capsys.readouterr().out
+
+
+
+def test_custom_wave_window_and_job_expiry(tmp_path):
+    db_path = tmp_path / "fixtures.sqlite3"
+    make_db(db_path, [
+        ("英超", "1", "2026-12-03T14:00:00Z", "A", "B"),
+        ("西甲", "2", "2026-12-03T14:10:00Z", "C", "D"),
+    ])
+    plan = scheduler.build_plan(db_path, date(2026, 12, 3), wave_minutes=15)
+    waves = [job for job in plan if job["kind"] == "live"]
+    assert len(waves) == 1 and len(waves[0]["fixtures"]) == 2
+    assert all("expires_at" not in job for job in plan if job["kind"] != "live")
+    assert waves[0]["expires_at"] == waves[0]["fixtures"][0]["kickoff"]
+
+
+def test_expired_jobs_are_not_started(tmp_path, monkeypatch):
+    job = {"job_key": "early:2026-12-03", "kind": "early",
+           "expires_at": datetime(2026, 12, 3, 19, 15, tzinfo=scheduler.BJT)}
+    paths = (tmp_path / "db.sqlite3", tmp_path / "backups", tmp_path / "state.json", tmp_path / "lock")
+    assert scheduler.run_job(job, date(2026, 12, 3), *paths,
+                             now=datetime(2026, 12, 3, 19, 15, tzinfo=scheduler.BJT)) == "expired"
+    assert not paths[2].exists()
+
+
+def test_running_state_uses_cooldown_and_retries_crashed_attempt(tmp_path, monkeypatch):
+    monkeypatch.setenv("CLOUD_RETRY_COOLDOWN_SEC", "300")
+    job = {"job_key": "early:2026-12-03", "kind": "early"}
+    state_path, lock_path = tmp_path / "state.json", tmp_path / "lock"
+    started = datetime(2026, 12, 3, 19, tzinfo=scheduler.BJT)
+    scheduler.state_write(state_path, {"jobs": {job["job_key"]: {
+        "status": "running", "started_at": started.isoformat(), "attempts": 0,
+    }}})
+    called = []
+    monkeypatch.setattr(scheduler.subprocess, "run", lambda *a, **k: called.append((a, k)))
+    args = (job, date(2026, 12, 3), tmp_path / "db", tmp_path / "backups", state_path, lock_path)
+    assert scheduler.run_job(*args, now=started + scheduler.timedelta(minutes=4)) == "cooldown"
+    assert scheduler.run_job(*args, now=started + scheduler.timedelta(minutes=5)) == "success"
+    assert called[0][1]["timeout"] == 1800
+
+
+def test_early_addons_retry_is_independent_and_bounded(tmp_path):
+    day = date(2026, 12, 3)
+    now = datetime(2026, 12, 3, 20, tzinfo=scheduler.BJT)
+    snapshots = tmp_path / "snapshots"
+    scheduler.state_write(snapshots / f"run_status_{day}.json", {"early": {"status": "success"}})
+    scheduler.state_write(snapshots / f"addons_status_{day}.json", {"status": "failed", "attempts": 1})
+    job = scheduler.early_addons_job(snapshots, day, now)
+    assert job == {"job_key": f"early_addons:{day}:compute", "kind": "early_addons", "at": now, "fixtures": []}
+    assert scheduler.command_for("early_addons", day, job) == [
+        sys.executable, "-B", "code/app/local_auto_refresh.py", "--once", "--slot", "early", "--date", str(day),
+    ]
+    scheduler.state_write(snapshots / f"addons_status_{day}.json", {"status": "missing_data", "attempts": 1})
+    assert scheduler.early_addons_job(snapshots, day, now) is None
+    scheduler.state_write(snapshots / f"addons_status_{day}.json", {"status": "failed", "attempts": 3})
+    assert scheduler.early_addons_job(snapshots, day, now) is None
+    scheduler.state_write(snapshots / f"addons_status_{day}.json", {
+        "status": "pending_publish", "attempts": 3, "publish_attempts": 1,
+    })
+    assert scheduler.early_addons_job(snapshots, day, now)["job_key"] == f"early_addons:{day}:publish"
+    scheduler.state_write(snapshots / f"addons_status_{day}.json", {
+        "status": "pending_publish", "attempts": 3, "publish_attempts": 3,
+    })
+    assert scheduler.early_addons_job(snapshots, day, now) is None
+
+
+def test_early_addons_parent_timeout_exceeds_child_timeout(tmp_path, monkeypatch):
+    called = []
+    monkeypatch.setattr(scheduler.subprocess, "run", lambda *a, **k: called.append(k))
+    job = {"job_key": "early_addons:2026-12-03", "kind": "early_addons"}
+    paths = (tmp_path / "db", tmp_path / "backups", tmp_path / "state.json", tmp_path / "lock")
+    assert scheduler.run_job(job, date(2026, 12, 3), *paths) == "success"
+    assert called[0]["timeout"] == 600  # local 扩展推理 180 秒 + 发布 300 秒仍留有父级余量
+
+
+def test_early_addons_job_passes_addons_flag(tmp_path, monkeypatch):
+    captured = {}
+    monkeypatch.setattr(scheduler.subprocess, "run", lambda *a, **k: captured.update(k))
+    monkeypatch.setenv("CLOUD_RUN_ADDONS", "1")
+    job = {"job_key": "early_addons:2026-12-03:compute", "kind": "early_addons"}
+    paths = (tmp_path / "db", tmp_path / "backups", tmp_path / "state.json", tmp_path / "lock")
+    assert scheduler.run_job(job, date(2026, 12, 3), *paths) == "success"
+    assert captured["env"]["CLOUD_RUN_ADDONS"] == "1"
+
+
+def test_settle_job_uses_bounded_timeout(tmp_path, monkeypatch):
+    called = []
+    monkeypatch.setattr(scheduler.subprocess, "run", lambda *a, **k: called.append((a, k)))
+    job = {"job_key": "settle:2026-12-03", "kind": "settle"}
+    paths = (tmp_path / "db", tmp_path / "backups", tmp_path / "state.json", tmp_path / "lock")
+    assert scheduler.run_job(job, date(2026, 12, 3), *paths) == "success"
+    assert called[0][1]["timeout"] == 300
+
+
+def test_one_job_failure_does_not_block_later_due_job(tmp_path, monkeypatch, capsys):
+    jobs = [
+        {"job_key": "early:2026-12-03", "kind": "early", "at": datetime(2026, 12, 3, 19, tzinfo=scheduler.BJT),
+         "expires_at": datetime(2026, 12, 3, 20, 15, tzinfo=scheduler.BJT), "fixtures": []},
+        {"job_key": "backup:2026-12-03", "kind": "backup", "at": datetime(2026, 12, 3, 20, tzinfo=scheduler.BJT),
+         "expires_at": datetime(2026, 12, 3, 22, tzinfo=scheduler.BJT), "fixtures": []},
+    ]
+    outcomes = []
+    def fake_run(job, *args):
+        outcomes.append(job["kind"])
+        if job["kind"] == "early":
+            raise RuntimeError("failed")
+        return "success"
+    monkeypatch.setattr(scheduler, "build_plan", lambda *a, **k: jobs)
+    monkeypatch.setattr(scheduler, "run_job", fake_run)
+    monkeypatch.setenv("CLOUD_DB_PATH", str(tmp_path / "db"))
+    monkeypatch.setenv("CLOUD_STATE_PATH", str(tmp_path / "state.json"))
+    monkeypatch.setenv("CLOUD_BACKUP_DIR", str(tmp_path / "backups"))
+    monkeypatch.setattr(scheduler, "datetime", type("Now", (), {"now": staticmethod(lambda tz: datetime(2026, 12, 3, 20, tzinfo=scheduler.BJT))}))
+    assert scheduler.main(["--once", "--date", "2026-12-03"]) == 0
+    assert outcomes == ["early", "backup"]
+
+
+@pytest.mark.parametrize("cloud_manages_alert", [False, True])
+def test_missing_early_output_keeps_previous_snapshot_and_records_failure(tmp_path, monkeypatch, capsys, cloud_manages_alert):
+    from app import local_auto_refresh as refresh
+    snapshots = tmp_path / "snapshots"
+    snapshots.mkdir()
+    existing = snapshots / "early_2026-12-03.csv"
+    # 固定在有效运行窗口内，本用例只检查 CSV 丢失，超时拒绝另测。
+    class EarlyClock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return cls(2026, 12, 3, 18, 56, tzinfo=tz)
+    monkeypatch.setattr(refresh, "datetime", EarlyClock)
+    old_content = "match_id,kickoff_utc\nold,2026-12-03T14:00:00Z\n"
+    existing.write_text(old_content, encoding="utf-8-sig")
+    monkeypatch.setattr(refresh, "SNAPSHOTS", snapshots)
+    monkeypatch.setattr(refresh, "run_command", lambda *args, **kwargs: None)
+    sent = []
+    monkeypatch.setattr(refresh, "send_alert_email", lambda *args: sent.append(args))
+    monkeypatch.delenv("CLOUD_MANAGES_FAILURE_ALERT", raising=False)
+    if cloud_manages_alert:
+        monkeypatch.setenv("CLOUD_MANAGES_FAILURE_ALERT", "1")
+    try:
+        refresh.run_refresh("early", date(2026, 12, 3))
+    except RuntimeError as exc:
+        assert "保存档期快照失败" in str(exc)
+    else:
+        raise AssertionError("缺少模型输出应记录失败")
+    assert existing.read_text(encoding="utf-8-sig") == old_content
+    status = json.loads((snapshots / "run_status_2026-12-03.json").read_text(encoding="utf-8"))
+    assert status["early"]["status"] == "failed"
+    assert len(sent) == int(not cloud_manages_alert)
+    assert "现役模型未生成档期 CSV" in capsys.readouterr().err
+
+
+def test_checkpoint_only_command_requires_checkpoint_and_uses_exact_cli(tmp_path, monkeypatch):
+    monkeypatch.setattr(scheduler, "ROOT", tmp_path)
+    monkeypatch.setenv("CLOUD_SYNC_UPSTREAM", "1")
+    checkpoint = tmp_path / "model" / "artifacts" / "cache" / "builder_ckpt" / "big5_v3_dataset_state.joblib"
+    checkpoint.parent.mkdir(parents=True)
+    checkpoint.touch()
+    calls = []
+    monkeypatch.setattr(scheduler.subprocess, "run", lambda command, **kwargs: calls.append((command, kwargs)))
+    scheduler._refresh_upstream_context_tables()
+    expected = [
+        sys.executable, "-B", "model/features/build_big5_v2.py", "--feature-version", "v3",
+        "--kappa-profile", "poisson", "--ckpt-path", str(checkpoint), "--incremental", "--ckpt-only",
+    ]
+    assert calls[-1][0] == expected
+    assert calls[-1][1]["timeout"] == 300
+    upstream_cmds = [call[0] for call in calls[:-1]]
+    assert len(upstream_cmds) == 4
+    assert all("code/ingest/sync_absences_tm.py" not in cmd for cmd in upstream_cmds)
+    assert all("code/ingest/sync_coaches_tm.py" not in cmd for cmd in upstream_cmds)
+    assert [sys.executable, "-B", "code/ingest/sync_football_data_history.py", "--current-only"] in upstream_cmds
+    assert [sys.executable, "-B", "code/ingest/sync_clubelo.py", "--today"] in upstream_cmds
+
+    checkpoint.unlink()
+    calls.clear()
+    scheduler._refresh_upstream_context_tables()
+    assert not any("model/features/build_big5_v2.py" in call[0] for call in calls)
+    assert any("code/ingest/sync_football_data_history.py" in call[0] for call in calls)
+    assert any("code/ingest/sync_clubelo.py" in call[0] for call in calls)
+
+
+def test_backup_at_0800_zc_t3h_buffer_and_wave_settle_recheck(tmp_path, monkeypatch):
+    db_path = tmp_path / "fixtures.sqlite3"
+    conn = sqlite3.connect(db_path)
+    conn.execute("CREATE TABLE upcoming_fixtures (league TEXT, fixture_id TEXT, kickoff_utc TEXT, home_team TEXT, away_team TEXT, fetched_at TEXT)")
+    conn.execute("CREATE TABLE fixtures (fixture_id TEXT, home_goals INTEGER, away_goals INTEGER)")
+    conn.execute("INSERT INTO upcoming_fixtures VALUES ('英超', '10', '2026-12-11T12:30:00Z', 'A', 'B', 'test')")  # BJT 20:30
+    conn.commit()
+    conn.close()
+
+    lot_db = tmp_path / "lottery.sqlite3"
+    lconn = sqlite3.connect(lot_db)
+    lconn.execute("CREATE TABLE zc_onsale_issues (draw_num TEXT PRIMARY KEY, sale_end_time TEXT)")
+    lconn.execute("CREATE TABLE zc_issues (draw_num TEXT PRIMARY KEY, rj9_amount REAL, sfc_first_amount REAL, sfc_second_amount REAL)")
+    # 22:00 截售 -> T-3h 为 19:00 与早盘同为 18:55 启动，优先计算传足；且次日待官宣奖金应生成 10:00/11:00 轮询
+    lconn.execute("INSERT INTO zc_onsale_issues VALUES ('26182', '2026-12-11 22:00:00')")
+    lconn.commit()
+    lconn.close()
+
+    plan = scheduler.build_plan(db_path, date(2026, 12, 11), lottery_db=lot_db)
+    backup_job = next(j for j in plan if j["kind"] == "backup")
+    assert backup_job["at"] == datetime(2026, 12, 12, 8, 0, tzinfo=scheduler.BJT)
+    zc_scan = next(j for j in plan if j["kind"] == "zc_scan")
+    assert zc_scan["at"] == datetime(2026, 12, 11, 12, 5, tzinfo=scheduler.BJT)
+    zc_pred = next(j for j in plan if j["kind"] == "zc_predict")
+    assert zc_pred["at"] == datetime(2026, 12, 11, 18, 55, tzinfo=scheduler.BJT)
+    assert plan.index(zc_pred) < next(i for i, j in enumerate(plan) if j["kind"] == "early")
+    zc_prizes = [j for j in plan if j["kind"] == "zc_prize"]
+    assert [j["at"].strftime("%H:%M") for j in zc_prizes] == ["10:00", "11:00"]
+
+    sw_job = next(j for j in plan if j["kind"] == "settle_wave")
+    assert sw_job["at"] == datetime(2026, 12, 11, 23, 0, tzinfo=scheduler.BJT)  # 20:30 + 2.5h = 23:00
+
+    # 模拟 23:00 首次波次结算时尚未拿到终场比分 -> 自动进入 recheck_pending，20 分钟内冷却，30 分钟后补查完赛即转 success
+    monkeypatch.setattr(scheduler.subprocess, "run", lambda *a, **k: None)
+    state_path, lock_path = tmp_path / "state.json", tmp_path / "s.lock"
+    t0 = datetime(2026, 12, 11, 23, 0, tzinfo=scheduler.BJT)
+    assert scheduler.run_job(sw_job, date(2026, 12, 11), db_path, tmp_path / "bak", state_path, lock_path, now=t0) == "recheck_pending"
+    assert scheduler.run_job(sw_job, date(2026, 12, 11), db_path, tmp_path / "bak", state_path, lock_path, now=t0 + scheduler.timedelta(minutes=20)) == "cooldown"
+
+    # 30 分钟后终场比分入库 -> 补查立即标记 success
+    conn = sqlite3.connect(db_path)
+    conn.execute("INSERT INTO fixtures VALUES ('10', 2, 1)")
+    conn.commit()
+    conn.close()
+    assert scheduler.run_job(sw_job, date(2026, 12, 11), db_path, tmp_path / "bak", state_path, lock_path, now=t0 + scheduler.timedelta(minutes=30)) == "success"
+
+
+def test_zc_score_independent_of_big5(tmp_path):
+    ko = datetime(2026, 12, 12, 23, 30, tzinfo=scheduler.BJT)
+    match = dict(fixture_id="101", kickoff_bjt=ko.isoformat())
+    path = tmp_path / "zc_issue_26183.json"
+    def due(minutes):
+        path.write_text(json.dumps({"matches": [match]}), encoding="utf8")
+        return scheduler.zc_score_job(tmp_path, ko + scheduler.timedelta(minutes=minutes))
+    assert not due(109) and due(110)["kind"] == "zc_score"
+    match["checked_at_bjt"] = (ko + scheduler.timedelta(minutes=110)).isoformat()
+    assert not due(119) and due(120) and due(240) and not due(250)
+    match["result"] = "0"
+    assert not due(130)

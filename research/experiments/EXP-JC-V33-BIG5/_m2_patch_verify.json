@@ -1,0 +1,119 @@
+{
+  "by_league": {
+    "德国乙级联赛": {
+      "jc_total": 404,
+      "bridged": 390,
+      "unbridged": 14,
+      "bridge_pct": 96.53,
+      "valid_early": 356,
+      "elo_ok": 356,
+      "elo_miss": 0,
+      "elo_pct": 100.0
+    },
+    "法国乙级联赛": {
+      "jc_total": 270,
+      "bridged": 269,
+      "unbridged": 1,
+      "bridge_pct": 99.63,
+      "valid_early": 269,
+      "elo_ok": 269,
+      "elo_miss": 0,
+      "elo_pct": 100.0
+    },
+    "英格兰冠军联赛": {
+      "jc_total": 637,
+      "bridged": 628,
+      "unbridged": 9,
+      "bridge_pct": 98.59,
+      "valid_early": 610,
+      "elo_ok": 608,
+      "elo_miss": 2,
+      "elo_pct": 99.67
+    },
+    "荷兰甲级联赛": {
+      "jc_total": 452,
+      "bridged": 447,
+      "unbridged": 5,
+      "bridge_pct": 98.89,
+      "valid_early": 417,
+      "elo_ok": 415,
+      "elo_miss": 2,
+      "elo_pct": 99.52
+    },
+    "葡萄牙超级联赛": {
+      "jc_total": 527,
+      "bridged": 516,
+      "unbridged": 11,
+      "bridge_pct": 97.91,
+      "valid_early": 516,
+      "elo_ok": 513,
+      "elo_miss": 3,
+      "elo_pct": 99.42
+    }
+  },
+  "totals": {
+    "jc_total": 2290,
+    "bridged": 2250,
+    "unbridged": 40,
+    "bridge_pct": 98.25,
+    "valid_early": 2168,
+    "elo_ok": 2161,
+    "elo_miss": 7,
+    "elo_pct": 99.68,
+    "portsmouth_total": 35,
+    "portsmouth_bridged": 32,
+    "munster_early_total": 24,
+    "munster_early_elo_ok": 24
+  },
+  "remaining_elo_miss": [
+    {
+      "season": "24/25",
+      "league": "葡萄牙超级联赛",
+      "date": "2025-04-29",
+      "home": "Casa Pia",
+      "away": "Estoril"
+    },
+    {
+      "season": "25/26",
+      "league": "荷兰甲级联赛",
+      "date": "2025-08-10",
+      "home": "Ajax",
+      "away": "Telstar"
+    },
+    {
+      "season": "25/26",
+      "league": "荷兰甲级联赛",
+      "date": "2025-08-15",
+      "home": "Telstar",
+      "away": "PEC Zwolle"
+    },
+    {
+      "season": "26/27",
+      "league": "葡萄牙超级联赛",
+      "date": "2026-08-09",
+      "home": "Benfica",
+      "away": "Academico Viseu"
+    },
+    {
+      "season": "26/27",
+      "league": "葡萄牙超级联赛",
+      "date": "2026-08-15",
+      "home": "Academico Viseu",
+      "away": "Santa Clara"
+    },
+    {
+      "season": "26/27",
+      "league": "英格兰冠军联赛",
+      "date": "2026-09-01",
+      "home": "Lincoln City",
+      "away": "Blackburn"
+    },
+    {
+      "season": "26/27",
+      "league": "英格兰冠军联赛",
+      "date": "2026-09-05",
+      "home": "Lincoln City",
+      "away": "Southampton"
+    }
+  ]
+}

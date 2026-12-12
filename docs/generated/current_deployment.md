@@ -1,0 +1,32 @@
+<!-- 本文件由 `code/app/sync_docs.py` 自动生成，请勿手工修改。 -->
+# 当前部署机器视图
+
+## 日常部署
+
+addons=`{'jc_big5_2x1': {'model_name': 'jc_big5_lin_avg_06_12_20', 'package_path': 'model/artifacts/addons/jc_big5_lin_avg.joblib', 'package_sha256': '8b8ce7f1b24e717c39f05f15bb77e84c6c07d37dafe0f50695123a6c10b0fc9f', 'trained_at_utc': '2026-12-12T04:59:25+00:00', 'train_matches': 7673}, 'ww_win_dd': {'model_name': 'ww_win_dd_v2_ens_l2_120', 'package_path': 'model/artifacts/addons/ww_win_dd_ens.joblib', 'package_sha256': '4659dd1afd6a53b0267337d287e22a49d967641b0f3945c06116c47cd161b0e5', 'trained_at_utc': '2026-12-12T04:59:25+00:00', 'train_matches': 7673}, 'zc_leadgen': {'model_name': 'zc_leadgen_5feat_temp_v1', 'package_path': 'model/artifacts/addons/zc_leadgen_base.joblib', 'package_sha256': '87311ea7ec985a2fe710bedc0a92e55bf2e9ad9cac223b7011b8fb602c0984d3', 'trained_at_utc': '2026-12-12T04:59:25+00:00', 'train_matches': 8843, 'max_sale_end': '2026-11-30 22:00:00', 'rj9_top50_threshold': 0.35905, 'sfc14_top50_threshold': 0.04111}}`, baseline_run_id=`EXP-V33-C0-C1`, corner_ext_vip_threshold=`0.02`, daily_watchlist_top_n=`2`, default_track=`early`, enable_corner_solo=`False`, feature_version=`v3`, kappa_profile=`poisson`, live_confirm_policy=`route_b_layered`, live_steam_veto_threshold=`-0.035`, max_picks_per_match=`1`, min_hk=`0.76`, min_season_round=`5`, packages=`{'prod': {'canonical_id': 'big5.closing_proxy_early.multi.v33_clean-v3.3.0', 'run_id': 'prod-v33-early-20261207-c1', 'kappa_profile': 'poisson', 'package_path': 'model/artifacts/runs/prod-v33-early-20261207-c1/model_package.joblib', 'package_sha256': '6c9a48155bad182f64ed0f6d277407166024bdb1946bff6747f77519576e639d'}, 'prod_live': {'canonical_id': 'big5.closing_proxy_live.multi.v33_clean-v3.3.0', 'run_id': 'prod-v33-live-20261207-c1', 'kappa_profile': 'poisson', 'package_path': 'model/artifacts/runs/prod-v33-live-20261207-c1/model_package.joblib', 'package_sha256': 'ba821edf736f9f4c55e9799774eb572a6264f1cf312f48654d17cc8d50c860e2'}, 'rollback_target': {'canonical_id': 'big5.closing_proxy_early.multi.v30_clean-v3.0.0', 'run_id': 'prod-v30-early-20261202', 'package_path': 'model/artifacts/runs/prod-v30-early-20261202/model_package.joblib', 'package_sha256': 'c005c9f6b5f8de40dbd3f6024ed188e400d71b419c1c8a90cec176d7b2a12014'}}`, pool=`all_20`, prob_head_path=`model/artifacts/prob_heads/h0_f2_live_v33.joblib`, prod=`big5.closing_proxy_early.multi.v33_clean-v3.3.0`, prod_live=`big5.closing_proxy_live.multi.v33_clean-v3.3.0`, rollback_target=`big5.closing_proxy_early.multi.v30_clean-v3.0.0`, schema_version=`1.0`, shadow=`已下线`, shift_min_hk=`0.72`, thresholds=`{'reference': 1.6, 'regular': 1.8, 'high_confidence': 2.0, 'super_signal': 2.2}`, updated_at_utc=`2026-12-08T07:00:00+00:00`, watchlist_only_markets=`['全场让角', '半场主让角*', '半场大小角', '半场主队角球*', '全场主队角球*', '半场大小球', '半场让球']`
+
+## 已登记模型配方
+
+| canonical_id | recipe_id | status |
+| --- | --- | --- |
+| `big5.closing_proxy.multi.btri-v1.0.0` | `btri_v3` | `deployable` |
+| `big5.closing_proxy.multi.dist_challenger-v1.0.0` | `dist_challenger` | `prototype` |
+| `big5.closing_proxy.multi.het6v-v1.1.0` | `het6v_zpen30` | `deployable` |
+| `big5.closing_proxy_early.multi.v23_clean-v2.3.0` | `v23_early_clean` | `trainable` |
+| `big5.closing_proxy_early.multi.v24_clean-v2.4.0` | `v24_early_clean` | `trainable` |
+| `big5.closing_proxy_early.multi.v25_clean-v2.5.0` | `v25_early_clean` | `trainable` |
+| `big5.closing_proxy_early.multi.v30_clean-v3.0.0` | `v30_early_clean` | `trainable` |
+| `big5.closing_proxy_early.multi.v31_clean-v3.1.0` | `v31_early_clean` | `trainable` |
+| `big5.closing_proxy_early.multi.v32_clean-v3.2.0` | `v32_early_clean` | `trainable` |
+| `big5.closing_proxy_early.multi.v33_clean-v3.3.0` | `v33_early_clean` | `trainable` |
+| `big5.closing_proxy_live.multi.v23_clean-v2.3.0` | `v23_live_clean` | `trainable` |
+| `big5.closing_proxy_live.multi.v24_clean-v2.4.0` | `v24_live_clean` | `trainable` |
+| `big5.closing_proxy_live.multi.v30_clean-v3.0.0` | `v30_live_clean` | `trainable` |
+| `big5.closing_proxy_live.multi.v31_clean-v3.1.0` | `v31_live_clean` | `trainable` |
+| `big5.closing_proxy_live.multi.v32_clean-v3.2.0` | `v32_live_clean` | `trainable` |
+| `big5.closing_proxy_live.multi.v33_clean-v3.3.0` | `v33_live_clean` | `trainable` |
+
+## 已废弃老简称
+
+- `v2_early_champ`：老冠军简称已废弃，请改用 v23_early_clean / v24_early_clean 等显式早盘规范 ID。
+- `v2_live_champ`：老冠军简称已废弃，请改用 v23_live_clean / v24_live_clean 等显式临场规范 ID。

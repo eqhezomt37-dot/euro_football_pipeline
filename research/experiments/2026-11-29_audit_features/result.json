@@ -1,0 +1,40 @@
+{
+  "artifacts": [
+    "model\\artifacts\\predictions\\feature_audit.csv"
+  ],
+  "conclusion": "现有审计文件早于本次研究运行，且按域审计与复核尚未完成。当前计数仅作历史记录，不能据此判断特征有效性。",
+  "conclusion_status": "inconclusive",
+  "date": "2026-11-29",
+  "experiment_id": "2026-11-29_audit_features",
+  "legacy_status": "legacy_unbound",
+  "metadata": {
+    "artifacts": [
+      "model\\artifacts\\predictions\\feature_audit.csv"
+    ],
+    "audit_source_mtime": "2026-11-28T19:09:59.925292969",
+    "audit_source_note": "Existing audit artifact; predates this research_v24 rerun.",
+    "data_fingerprint": "",
+    "date": "2026-11-29",
+    "experiment_id": "2026-11-29_audit_features",
+    "legacy_status": "legacy_unbound",
+    "model_and_baseline": "V2.4 EARLY CLEAN; see report/experiment-specific baseline",
+    "sample_count": 260,
+    "source_report": "model\\artifacts\\predictions\\v24_research_report.md",
+    "unique_variable": "feature audit summary"
+  },
+  "metrics": {
+    "action_counts": {
+      "保留": 205,
+      "死特征待删": 24,
+      "跨季不稳定": 23,
+      "高缺失告警": 8
+    },
+    "feature_count": 260,
+    "mean_icir": 1.1239088983050851,
+    "mean_sign_consistency": 0.7223076923076923,
+    "source_file": "model\\artifacts\\predictions\\feature_audit.csv"
+  },
+  "negative_findings": [
+    "审计 CSV 时间早于本次 research_v24 运行；此处按现存文件归档并标注来源时间。"
+  ]
+}

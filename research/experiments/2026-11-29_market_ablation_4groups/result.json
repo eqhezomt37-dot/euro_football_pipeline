@@ -1,0 +1,68 @@
+{
+  "artifacts": [
+    "model\\artifacts\\predictions\\v24_research_report.md",
+    "model\\artifacts\\predictions\\v24_research_ledger.csv"
+  ],
+  "conclusion": "组间结果仅作描述性比较，缺少可绑定本次运行的原始数据指纹与完整复验链。",
+  "conclusion_status": "inconclusive",
+  "date": "2026-11-29",
+  "experiment_id": "2026-11-29_market_ablation_4groups",
+  "legacy_status": "legacy_unbound",
+  "metadata": {
+    "artifacts": [
+      "model\\artifacts\\predictions\\v24_research_report.md",
+      "model\\artifacts\\predictions\\v24_research_ledger.csv"
+    ],
+    "data_fingerprint": "",
+    "date": "2026-11-29",
+    "experiment_id": "2026-11-29_market_ablation_4groups",
+    "legacy_status": "legacy_unbound",
+    "model_and_baseline": "V2.4 EARLY CLEAN; see report/experiment-specific baseline",
+    "sample_count": 96364,
+    "source_report": "model\\artifacts\\predictions\\v24_research_report.md",
+    "unique_variable": "market feature group"
+  },
+  "metrics": {
+    "n_matches": 7068,
+    "source_rows": 96364,
+    "variants": [
+      {
+        "n_rows": 96364.0,
+        "r3_unb": 60.2374,
+        "r5_unb": 59.0018,
+        "r5_unit": 0.106952,
+        "r8_unb": 59.5318,
+        "rho": 0.0321536,
+        "variant": "A_clean_single_book"
+      },
+      {
+        "n_rows": 96364.0,
+        "r3_unb": 61.1276,
+        "r5_unb": 59.18,
+        "r5_unit": 0.113191,
+        "r8_unb": 59.3088,
+        "rho": 0.032164,
+        "variant": "B_with_cross_book"
+      },
+      {
+        "n_rows": 96364.0,
+        "r3_unb": 57.5668,
+        "r5_unb": 58.8235,
+        "r5_unit": 0.11943,
+        "r8_unb": 57.6366,
+        "rho": 0.00963898,
+        "variant": "C_fundamentals_only"
+      },
+      {
+        "n_rows": 96364.0,
+        "r3_unb": 56.0831,
+        "r5_unb": 57.2193,
+        "r5_unit": 0.0677362,
+        "r8_unb": 57.3021,
+        "rho": 0.0346495,
+        "variant": "D_market_only"
+      }
+    ]
+  },
+  "negative_findings": []
+}

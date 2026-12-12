@@ -1,0 +1,749 @@
+"""云端值班调度骨架：只读规划赛程，按销售日执行早盘、临场与备份任务。"""
+from __future__ import annotations
+
+import argparse
+from collections import deque
+from contextlib import contextmanager
+from datetime import date, datetime, time, timedelta, timezone
+from email.message import EmailMessage
+from email.utils import formatdate, make_msgid
+import json
+import os
+from pathlib import Path
+import smtplib
+import sqlite3
+import subprocess
+import sys
+from tempfile import TemporaryFile
+import time as clock
+
+if __package__ in (None, ""):
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from core.common import build_subprocess_env, load_env_vars, open_readonly_db
+from core.picks_common import parse_utc as _parse_utc
+
+
+ROOT = Path(__file__).resolve().parents[2]
+BJT = timezone(timedelta(hours=8))
+BIG5 = {"英超", "西甲", "意甲", "德甲", "法甲"}
+DEFAULT_DB = ROOT / "data" / "europe_football.sqlite3"
+DEFAULT_LOTTERY_DB = ROOT / "data" / "jingcai_lottery.sqlite3"
+DEFAULT_STATE = ROOT / "data" / "runtime" / "cloud_scheduler_state.json"
+DEFAULT_BACKUPS = ROOT / "data" / "backups"
+
+
+def load_env() -> None:
+    """读取项目 .env 中 CLOUD_/ALERT_ 配置，已有系统环境变量优先。"""
+    load_env_vars(prefixes=("CLOUD_", "ALERT_"), env_file=ROOT / ".env")
+
+
+def send_alert_email(subject: str, body: str) -> bool:
+    """通过 SMTP SSL 发送告警邮件；未配置关键环境变量时静默跳过，发信失败不抛出异常。"""
+    smtp_user = os.getenv("ALERT_SMTP_USER", "").strip()
+    smtp_pass = os.getenv("ALERT_SMTP_PASS", "").strip()
+    recipients = [addr.strip() for addr in os.getenv("ALERT_EMAIL_TO", smtp_user).split(",") if addr.strip()]
+    if not (smtp_user and smtp_pass and recipients):
+        return False
+    try:
+        smtp_host = os.getenv("ALERT_SMTP_HOST", "smtp.qq.com").strip() or "smtp.qq.com"
+        smtp_port = int(os.getenv("ALERT_SMTP_PORT", "465"))
+        msg = EmailMessage()
+        msg["Subject"] = subject
+        msg["From"] = smtp_user
+        msg["To"] = ", ".join(recipients)
+        msg["Date"] = formatdate(localtime=True)
+        msg["Message-ID"] = make_msgid(domain=smtp_user.split("@")[-1] if "@" in smtp_user else None)
+        msg.set_content(body)
+        with smtplib.SMTP_SSL(smtp_host, smtp_port, timeout=10) as client:
+            client.login(smtp_user, smtp_pass)
+            client.send_message(msg)
+        return True
+    except Exception as exc:
+        print(f"[告警邮件发送失败] {type(exc).__name__}: {exc}", file=sys.stderr)
+        return False
+
+
+def sales_date(now: datetime) -> date:
+    """销售日从北京时间当日 12:00 开始；中午前归入前一销售日。"""
+    local = now.astimezone(BJT)
+    return local.date() if local.time() >= time(12) else local.date() - timedelta(days=1)
+
+
+def parse_utc(value: str) -> datetime:
+    """解析 ISO UTC 时间文本并统一转换为北京时间（BJT）datetime。"""
+    parsed = _parse_utc(value, tz=BJT, strict=True)
+    if parsed is None:
+        raise ValueError("空时间文本无法解析")
+    return parsed
+
+
+def load_fixtures(db_path: Path, target_day: date, *, start_at: time = time(19)) -> list[dict]:
+    """只读读取目标销售日至次日 12:00 的五大联赛赛程，云端默认从 19:00 开始。"""
+    start = datetime.combine(target_day, start_at, BJT)
+    end = datetime.combine(target_day + timedelta(days=1), time(12), BJT)
+    conn = open_readonly_db(db_path)
+    try:
+        rows = conn.execute(
+            "SELECT league, fixture_id, kickoff_utc, home_team, away_team "
+            "FROM upcoming_fixtures"
+        ).fetchall()
+    except sqlite3.OperationalError:
+        return []
+    finally:
+        conn.close()
+    fixtures = []
+    for league, fixture_id, kickoff, home, away in rows:
+        if league not in BIG5:
+            continue
+        kickoff_bj = parse_utc(kickoff)
+        if start <= kickoff_bj < end:
+            fixtures.append({
+                "league": league, "fixture_id": str(fixture_id),
+                "kickoff": kickoff_bj, "home": home, "away": away,
+            })
+    return sorted(fixtures, key=lambda item: (item["kickoff"], item["fixture_id"]))
+
+
+def zc_deadline(sale_end: datetime) -> datetime:
+    """客户看到的定稿时间固定为截售前 3 小时，调度另留 5 分钟计算。"""
+    return sale_end - timedelta(hours=3)
+
+
+def zc_score_due(match: dict, now: datetime) -> bool:
+    """只查有可靠比赛 ID 的未结场次。开球后 110 分钟起每 10 分钟查至 4 小时。"""
+    if match.get("result") or not match.get("fixture_id") or not match.get("kickoff_bjt"):
+        return False
+    minute = now.replace(second=0, microsecond=0)
+    elapsed = minute - datetime.fromisoformat(match["kickoff_bjt"])
+    last = match.get("checked_at_bjt")
+    return (timedelta(minutes=110) <= elapsed <= timedelta(hours=4)
+            and (not last or minute - datetime.fromisoformat(last).replace(second=0, microsecond=0) >= timedelta(minutes=10)))
+
+
+def zc_score_job(snapshots: Path, now: datetime) -> dict | None:
+    # 按已定稿的跨日赛程独立触发，不依赖五大波次，也不补跑错过的每个时间点。
+    for path in sorted(snapshots.glob("zc_issue_*.json"))[-5:]:
+        try:
+            doc = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            # 单期损坏不阻断当天早盘和临场。
+            continue
+        if any(zc_score_due(m, now) for m in doc.get("matches", [])):
+            return {"kind": "zc_score", "job_key": f"zc_score:{now:%Y%m%d%H%M}",
+                    "at": now, "fixtures": []}
+    return None
+
+
+def _load_zc_onsale_for_sales_day(lottery_db: Path, target_day: date) -> list[dict]:
+    """只读读取隔离体彩库中计算启动时间落在目标销售日内的传足在售期次。"""
+    if not lottery_db.is_file():
+        return []
+    start = datetime.combine(target_day, time(12), BJT)
+    end = datetime.combine(target_day + timedelta(days=1), time(12), BJT)
+    try:
+        conn = open_readonly_db(lottery_db)
+    except Exception:
+        return []
+    try:
+        rows = conn.execute(
+            "SELECT draw_num, sale_end_time FROM zc_onsale_issues WHERE sale_end_time IS NOT NULL"
+        ).fetchall()
+    except sqlite3.OperationalError:
+        return []
+    finally:
+        conn.close()
+    out = []
+    for dn, se_raw in rows:
+        try:
+            se_dt = datetime.strptime(str(se_raw)[:19], "%Y-%m-%d %H:%M:%S").replace(tzinfo=BJT)
+        except ValueError:
+            continue
+        if start <= zc_deadline(se_dt) - timedelta(minutes=5) < end:
+            out.append({"draw_num": str(dn), "sale_end_bjt": se_dt})
+    return sorted(out, key=lambda x: (x["sale_end_bjt"], x["draw_num"]))
+
+
+def _has_pending_zc_draws(lottery_db: Path, target_day: date) -> bool:
+    """只读检查是否存在已截售但尚未公布官方奖金（任 9 / 胜负彩）的近期传足期次。"""
+    if not lottery_db.is_file():
+        return False
+    lookback = (target_day - timedelta(days=4)).isoformat()
+    cutoff = datetime.combine(target_day + timedelta(days=1), time(10), BJT).strftime("%Y-%m-%d %H:%M:%S")
+    try:
+        conn = open_readonly_db(lottery_db)
+    except Exception:
+        return False
+    try:
+        onsale_nums = {
+            str(r[0])
+            for r in conn.execute(
+                "SELECT draw_num FROM zc_onsale_issues WHERE sale_end_time >= ? AND sale_end_time <= ?",
+                (lookback, cutoff),
+            ).fetchall()
+        }
+        if not onsale_nums:
+            return False
+        ph = ",".join("?" for _ in onsale_nums)
+        settled_nums = {
+            str(r[0])
+            for r in conn.execute(
+                f"SELECT draw_num FROM zc_issues WHERE draw_num IN ({ph}) "
+                f"AND rj9_amount IS NOT NULL AND sfc_first_amount IS NOT NULL AND sfc_second_amount IS NOT NULL",
+                list(onsale_nums),
+            ).fetchall()
+        }
+        return bool(onsale_nums - settled_nums)
+    except sqlite3.OperationalError:
+        return False
+    finally:
+        conn.close()
+
+
+def _wave_has_unfinished_fixtures(db_path: Path, fixture_ids: list[str]) -> bool:
+    """只读检查指定波次是否仍有未拿到终场比分（90 分钟）的场次。"""
+    if not fixture_ids or not db_path.is_file():
+        return False
+    try:
+        conn = open_readonly_db(db_path)
+    except Exception:
+        return False
+    try:
+        ph = ",".join("?" for _ in fixture_ids)
+        done = {
+            str(r[0])
+            for r in conn.execute(
+                f"SELECT fixture_id FROM fixtures WHERE fixture_id IN ({ph}) "
+                f"AND home_goals IS NOT NULL AND away_goals IS NOT NULL",
+                fixture_ids,
+            ).fetchall()
+        }
+        return len(done) < len(set(fixture_ids))
+    except sqlite3.OperationalError:
+        return False
+    finally:
+        conn.close()
+
+
+def build_plan(
+    db_path: Path,
+    target_day: date,
+    wave_minutes: int = 0,
+    *,
+    start_at: time = time(19),
+    lottery_db: Path | None = None,
+) -> list[dict]:
+    """按开球间隔聚合临场波次，加入早盘、波次动态结算、传足排程和 08:00 绝对低峰维护。"""
+    fixtures = load_fixtures(db_path, target_day, start_at=start_at)
+    lot_db = lottery_db if lottery_db is not None else Path(os.getenv("CLOUD_LOTTERY_DB_PATH", str(DEFAULT_LOTTERY_DB)))
+    # 每日 12:05 切日巡检体彩传足在售期次与精确截售时间。
+    zc_scan_at = datetime.combine(target_day, time(12, 5), BJT)
+    # 早盘提前 5 分钟于 18:55 启动，保障 19:00 整点前出单；赛程窗口与对外文案仍锚定 19:00。
+    early = datetime.combine(target_day, time(18, 55), BJT)
+    plan = [
+        {"job_key": f"zc_scan:{target_day}", "kind": "zc_scan", "at": zc_scan_at, "fixtures": []},
+        {"job_key": f"early:{target_day}", "kind": "early", "at": early, "fixtures": []},
+    ]
+    # 同时到期先跑耗时较短的传足，随后早盘复用同一销售日。
+    for zc_iss in _load_zc_onsale_for_sales_day(lot_db, target_day):
+        trigger_at = zc_deadline(zc_iss["sale_end_bjt"]) - timedelta(minutes=5)
+        plan.append({
+            "job_key": f"zc_predict:{target_day}:{zc_iss['draw_num']}",
+            "kind": "zc_predict",
+            "at": trigger_at, "expires_at": zc_iss["sale_end_bjt"],
+            "draw_num": zc_iss["draw_num"],
+            "sale_end_bjt": zc_iss["sale_end_bjt"].isoformat(timespec="minutes"),
+            "fixtures": [],
+        })
+    waves: list[list[dict]] = []
+    for fixture in fixtures:
+        if not waves or fixture["kickoff"] - waves[-1][-1]["kickoff"] > timedelta(minutes=wave_minutes):
+            waves.append([fixture])
+        else:
+            waves[-1].append(fixture)
+    for wave in waves:
+        kickoff = wave[0]["kickoff"]
+        plan.append({
+            "job_key": f"live:{target_day}:{kickoff.isoformat()}",
+            "kind": "live", "at": kickoff - timedelta(minutes=20), "expires_at": kickoff, "fixtures": wave,
+        })
+        # 每波开球满 2.5 小时自动动态结算；未完赛在 run_job 内按 30 分钟冷却自动补查至 +4.0h。
+        plan.append({
+            "job_key": f"settle_wave:{target_day}:{kickoff.isoformat()}",
+            "kind": "settle_wave",
+            "at": kickoff + timedelta(hours=2, minutes=30),
+            "fixtures": wave,
+        })
+    if fixtures:
+        last_fixture = fixtures[-1]
+        plan.append({
+            "job_key": f"settle:{target_day}", "kind": "settle",
+            "at": last_fixture["kickoff"] + timedelta(hours=3), "fixtures": [last_fixture],
+        })
+    # 绝对低峰维护由 04:00 迁至次日 08:00，覆盖冬令时 04:00 晚场 150 分钟完赛冲刷线且避开深夜临场。
+    backup_at = datetime.combine(target_day + timedelta(days=1), time(8), BJT)
+    plan.append({"job_key": f"backup:{target_day}", "kind": "backup", "at": backup_at, "fixtures": []})
+    # 若有已截售但未出官方奖金的传足期次，次日 10:00 / 11:00 轮询官方开奖公告回填奖级与金额。
+    if _has_pending_zc_draws(lot_db, target_day):
+        for hh in (10, 11):
+            poll_at = datetime.combine(target_day + timedelta(days=1), time(hh, 0), BJT)
+            plan.append({
+                "job_key": f"zc_prize:{target_day}:{hh:02d}",
+                "kind": "zc_prize",
+                "at": poll_at,
+                "fixtures": [],
+            })
+    return sorted(plan, key=lambda item: (item["at"], item["kind"] != "zc_predict", item["kind"]))
+
+
+def schedule_overview(db_path: Path, target_day: date, now: datetime | None = None,
+                      *, start_at: time = time(19)) -> dict:
+    """只读汇总销售日早盘和临场波次，数据库不可用时返回空排程。"""
+    now = now or datetime.now(BJT)
+    overview = {
+        "sales_date": target_day.isoformat(),
+        "fixture_count": 0,
+        "early_at_bjt": datetime.combine(target_day, time(19), BJT).isoformat(timespec="seconds"),
+        "live_waves_total": 0,
+        "live_waves_past": 0,
+        "live_waves": [],
+    }
+    if not db_path.is_file():
+        return overview
+    try:
+        waves = [job for job in build_plan(db_path, target_day, start_at=start_at) if job["kind"] == "live"]
+    except Exception:
+        return overview
+    overview["live_waves_total"] = len(waves)
+    overview["live_waves_past"] = sum(job["at"] <= now for job in waves)
+    overview["fixture_count"] = sum(len(job["fixtures"]) for job in waves)
+    overview["live_waves"] = [
+        {
+            "at_bjt": job["at"].isoformat(timespec="seconds"),
+            "kickoff_bjt": job["fixtures"][0]["kickoff"].isoformat(timespec="seconds"),
+            "fixture_count": len(job["fixtures"]),
+            "leagues": sorted({fixture["league"] for fixture in job["fixtures"]}),
+            "sample_matchup": f"{job['fixtures'][0]['home']} vs {job['fixtures'][0]['away']}",
+        }
+        for job in waves
+    ]
+    return overview
+
+
+def state_read(path: Path) -> dict:
+    if not path.is_file():
+        return {"jobs": {}}
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (json.JSONDecodeError, OSError):
+        return {"jobs": {}}
+
+
+def state_write(path: Path, state: dict) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_name(path.name + f".{os.getpid()}.tmp")
+    temporary.write_text(json.dumps(state, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    os.replace(temporary, path)
+
+
+def early_addons_job(snapshots: Path, target_day: date, now: datetime) -> dict | None:
+    """主线成功后，只为可恢复的扩展失败创建独立任务；缺数据与超限不重试。"""
+    run_status = state_read(snapshots / f"run_status_{target_day}.json")
+    addons_status = state_read(snapshots / f"addons_status_{target_day}.json")
+    if run_status.get("early", {}).get("status") != "success":
+        return None
+    status = addons_status.get("status")
+    retry_count = (int(addons_status.get("publish_attempts", 0)) if status == "pending_publish"
+                   else int(addons_status.get("attempts", 0)))
+    if status not in ("failed", "pending_publish") or retry_count >= 3:
+        return None
+    phase = "publish" if status == "pending_publish" else "compute"
+    return {"job_key": f"early_addons:{target_day}:{phase}", "kind": "early_addons",
+            "at": now, "fixtures": []}
+
+
+@contextmanager
+def file_lock(path: Path):
+    """用独占创建加锁；按令牌校验锁归属，避免清理其他进程新建的锁。"""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    token = f"{os.getpid()} {clock.time()} {os.urandom(16).hex()}"
+    for _ in range(2):
+        try:
+            fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+            os.write(fd, token.encode("ascii"))
+            os.close(fd)
+            break
+        except FileExistsError:
+            try:
+                old_stat = path.stat()
+                if clock.time() - old_stat.st_mtime <= 6 * 3600:
+                    yield False
+                    return
+                # 仅清理仍是刚检查过的陈旧锁，避免误删已替换的新锁。
+                current_stat = path.stat()
+                if (old_stat.st_ino, old_stat.st_mtime_ns) == (current_stat.st_ino, current_stat.st_mtime_ns):
+                    path.unlink()
+            except FileNotFoundError:
+                continue
+    else:
+        yield False
+        return
+    try:
+        yield True
+    finally:
+        try:
+            if path.read_text(encoding="ascii") == token:
+                path.unlink()
+        except FileNotFoundError:
+            pass
+
+
+def backup_database(db_path: Path, backup_dir: Path, keep_days: int = 7, today: date | None = None) -> Path:
+    """通过 SQLite 在线备份接口复制数据库，并清除超过保留期的本函数备份。"""
+    today = today or datetime.now(BJT).date()
+    backup_dir.mkdir(parents=True, exist_ok=True)
+    destination = backup_dir / f"europe_football_{today.isoformat()}.sqlite3"
+    source = open_readonly_db(db_path)
+    target = sqlite3.connect(destination)
+    try:
+        source.backup(target)
+    finally:
+        target.close()
+        source.close()
+    cutoff = today - timedelta(days=keep_days - 1)
+    for old in backup_dir.glob("europe_football_????-??-??.sqlite3"):
+        try:
+            backup_day = date.fromisoformat(old.stem.removeprefix("europe_football_"))
+        except ValueError:
+            continue
+        if backup_day < cutoff:
+            old.unlink()
+    return destination
+
+
+def command_for(kind: str, target_day: date, job: dict) -> list[str]:
+    fixtures = job.get("fixtures", [])
+    day_text = target_day.isoformat()
+    if kind == "early_addons":
+        # 固定走本地 early 恢复入口，由其只计算或重发扩展，不接受可改成主预测的覆盖命令。
+        return [sys.executable, "-B", "code/app/local_auto_refresh.py",
+                "--once", "--slot", "early", "--date", day_text]
+    values = {
+        "{sales_date}": day_text,
+        "{kickoff_bj}": fixtures[0]["kickoff"].isoformat() if fixtures else "",
+        "{fixture_ids}": ",".join(item["fixture_id"] for item in fixtures),
+    }
+    # 默认临场回退命令必须显式指定 --track live 且不写早盘台账，避免误跑早盘包与合同冲突。
+    specs = {
+        "early": ("CLOUD_PREDICT_COMMAND", ("{sales_date}",), [
+            sys.executable, "-B", "code/app/local_auto_refresh.py",
+            "--once", "--slot", "early", "--date", day_text,
+        ]),
+        "live": ("CLOUD_LIVE_COMMAND", ("{sales_date}", "{kickoff_bj}", "{fixture_ids}"), [
+            sys.executable, "-B", "-m", "model.pipelines.predict_daily",
+            "--date", day_text, "--engine", "v2", "--track", "live", "--fetch-oddspapi",
+        ]),
+        "settle": ("CLOUD_SETTLE_COMMAND", ("{sales_date}", "{kickoff_bj}", "{fixture_ids}"), [
+            sys.executable, "-B", "code/app/local_auto_refresh.py",
+            "--once", "--slot", "settle", "--date", day_text,
+        ]),
+        "settle_wave": ("CLOUD_SETTLE_COMMAND", ("{sales_date}", "{kickoff_bj}", "{fixture_ids}"), [
+            sys.executable, "-B", "code/app/local_auto_refresh.py",
+            "--once", "--slot", "settle", "--date", day_text,
+        ]),
+        "zc_scan": ("CLOUD_ZC_SCAN_COMMAND", ("{sales_date}",), [
+            sys.executable, "-B", "code/app/local_auto_refresh.py",
+            "--once", "--slot", "zc_scan", "--date", day_text,
+        ]),
+        "zc_score": ("CLOUD_ZC_SCORE_COMMAND", ("{sales_date}",), [
+            sys.executable, "-B", "code/app/local_auto_refresh.py",
+            "--once", "--slot", "zc_score", "--date", day_text,
+        ]),
+        "zc_predict": ("CLOUD_ZC_PREDICT_COMMAND", ("{sales_date}",), [
+            sys.executable, "-B", "code/app/local_auto_refresh.py",
+            "--once", "--slot", "zc", "--date", day_text,
+            *(["--draw-num", str(job["draw_num"])] if job.get("draw_num") else []),
+        ]),
+        "zc_prize": ("CLOUD_ZC_PRIZE_COMMAND", ("{sales_date}",), [
+            sys.executable, "-B", "code/app/local_auto_refresh.py",
+            "--once", "--slot", "zc_prize", "--date", day_text,
+        ]),
+    }
+    if kind not in specs:
+        raise ValueError(f"未知任务类型：{kind}")
+    env_name, keys, default_cmd = specs[kind]
+    override = os.getenv(env_name)
+    if not override:
+        return default_cmd
+    command = json.loads(override)
+    if not isinstance(command, list) or not command:
+        raise ValueError(f"{env_name} 必须是非空 JSON 字符串数组")
+    rendered = []
+    for part in command:
+        text = str(part)
+        for token in keys:
+            text = text.replace(token, values[token])
+        rendered.append(text)
+    return rendered
+
+
+def _refresh_upstream_context_tables() -> None:
+    """每日低峰容错增量刷新 4 张云端 API 上游表（ESPN / PitchAPI / Football-Data / ClubElo）。"""
+    if os.getenv("CLOUD_SYNC_UPSTREAM", "1").strip().lower() in ("0", "false", "no"):
+        return
+    scripts = (
+        ("ESPN上下文", [sys.executable, "-B", "code/ingest/sync_espn_context.py"]),
+        ("PitchAPI进阶裁判", [sys.executable, "-B", "code/ingest/sync_pitch_fixtures_and_officials.py"]),
+        # 保障 V3.2 现役概率头 F2 特征（读 fd_matches）与 ClubElo 实时榜单持续新鲜。
+        ("Football-Data赛果犯规", [sys.executable, "-B", "code/ingest/sync_football_data_history.py", "--current-only"]),
+        ("ClubElo俱乐部评分", [sys.executable, "-B", "code/ingest/sync_clubelo.py", "--today"]),
+    )
+    timeout_sec = int(os.getenv("CLOUD_UPSTREAM_TIMEOUT_SEC", "180"))
+    sub_env = build_subprocess_env()
+    for label, cmd in scripts:
+        try:
+            subprocess.run(cmd, cwd=ROOT, env=sub_env, check=True, timeout=timeout_sec)
+            print(f"[upstream] {label} 增量同步完成", flush=True)
+        except Exception as exc:
+            print(f"[upstream] {label} 增量同步告警（不影响主流程）：{type(exc).__name__}: {exc}", flush=True)
+    # 低内存 ECS 只滚动现役检查点，无需读写全量 Parquet。
+    v3_ckpt = ROOT / "model" / "artifacts" / "cache" / "builder_ckpt" / "big5_v3_dataset_state.joblib"
+    if v3_ckpt.is_file():
+        try:
+            subprocess.run(
+                [sys.executable, "-B", "model/features/build_big5_v2.py",
+                 "--feature-version", "v3", "--kappa-profile", "poisson",
+                 "--ckpt-path", str(v3_ckpt), "--incremental", "--ckpt-only"],
+                cwd=ROOT, env=sub_env, check=True, timeout=int(os.getenv("CLOUD_CKPT_TIMEOUT_SEC", "300")),
+            )
+            print("[upstream] V3 滚动状态检查点增量推进完成", flush=True)
+        except Exception as exc:
+            print(f"[upstream] V3 检查点增量推进告警（不影响主流程）：{type(exc).__name__}: {exc}", flush=True)
+        # 每日 08:00 同步全量对账并预热上下文旁车缓存，确保日间 18:55 早盘与各波临场秒级热命中。
+        db_file = Path(os.getenv("CLOUD_DB_PATH") or (ROOT / "data" / "europe_football.sqlite3"))
+        if db_file.is_file():
+            try:
+                subprocess.run(
+                    [sys.executable, "-B", "-c",
+                     "import sys; from pathlib import Path; r = Path.cwd(); "
+                     "sys.path[:0] = [str(r), str(r / 'code')]; "
+                     "from model.features.v2_prematch import refresh_context_state_cache; "
+                     "refresh_context_state_cache(sys.argv[1], sys.argv[2])",
+                     str(db_file), str(v3_ckpt)],
+                    cwd=ROOT, env=sub_env, check=True, timeout=int(os.getenv("CLOUD_CKPT_TIMEOUT_SEC", "300")),
+                )
+                print("[upstream] V3 上下文旁车缓存全量对账与预热完成", flush=True)
+            except Exception as exc:
+                print(f"[upstream] V3 上下文缓存预热告警（不影响主流程）：{type(exc).__name__}: {exc}", flush=True)
+
+
+def _sync_sporttery_onsale_snapshot() -> bool:
+    """每日 18:55 早盘前容错拉取体彩在售实时盘口快照（仅写隔离库与 runtime JSON，不影响主流程）。"""
+    if os.getenv("CLOUD_SYNC_SPORTTERY_ONSALE", "0").strip().lower() not in ("1", "true", "yes"):
+        return True
+    try:
+        result = subprocess.run(
+            [sys.executable, "-B", "code/ingest/sync_sporttery_onsale.py"],
+            cwd=ROOT,
+            env=build_subprocess_env(),
+            check=False,
+            timeout=int(os.getenv("CLOUD_SPORTTERY_TIMEOUT_SEC", "25")),
+        )
+        return result.returncode == 0
+    except Exception as exc:
+        print(f"[sporttery-onsale] 在售盘口快照告警（不影响主流程）：{type(exc).__name__}: {exc}", flush=True)
+        return False
+
+
+def run_job(job: dict, target_day: date, db_path: Path, backup_dir: Path,
+            state_path: Path, lock_path: Path, now: datetime | None = None) -> str:
+    """串行执行到期任务；成功跳过，失败任务按冷却和次数限制重试。"""
+    with file_lock(lock_path) as acquired:
+        if not acquired:
+            return "locked"
+        supplied_now = now is not None
+        now = now or datetime.now(BJT)
+        state = state_read(state_path)
+        jobs = state.setdefault("jobs", {})
+        previous = jobs.get(job["job_key"], {})
+        if previous.get("status") == "success":
+            return "skipped"
+        if job.get("expires_at") and now >= job["expires_at"]:
+            return "expired"
+        # 上次进程若在 running 状态崩溃，按一次失败计数并遵循冷却，不永久卡住任务。
+        crashed_running = previous.get("status") == "running"
+        prev_attempts = int(previous.get("attempts") or (1 if previous.get("status") in ("failed", "running") else 0))
+        max_retries = int(os.getenv("CLOUD_MAX_RETRIES", "3"))
+        # 波次动态结算若上次查完仍有比赛未完赛，进入 30 分钟冷却自动补查（最多补查 3 次至 +4.0h）。
+        if previous.get("status") == "recheck_pending":
+            if int(previous.get("rechecks") or 0) >= 3:
+                return "skipped"
+            next_recheck = previous.get("next_retry_at")
+            if next_recheck and now < parse_utc(next_recheck):
+                return "cooldown"
+        if previous.get("status") in ("failed", "running"):
+            if prev_attempts >= max_retries:
+                return "exhausted"
+            next_retry_at = previous.get("next_retry_at")
+            if crashed_running and not next_retry_at and previous.get("started_at"):
+                next_retry_at = (parse_utc(previous["started_at"]) + timedelta(
+                    seconds=int(os.getenv("CLOUD_RETRY_COOLDOWN_SEC", "30" if job["kind"] == "early" else "300")))).isoformat()
+            if next_retry_at and now < parse_utc(next_retry_at):
+                return "cooldown"
+        started_at = now.isoformat()
+        jobs[job["job_key"]] = {
+            "status": "running", "attempts": prev_attempts + 1, "started_at": started_at,
+        }
+        state_write(state_path, state)
+        stderr_tail: deque[str] = deque(maxlen=30)
+        try:
+            if job["kind"] == "backup":
+                result = backup_database(db_path, backup_dir, int(os.getenv("CLOUD_BACKUP_KEEP_DAYS", "7")))
+                print(f"SQLite 备份完成：{result}")
+                _refresh_upstream_context_tables()
+                # 08:00 绝对低峰顺手同步传足最新在售与昨日开奖公告（非阻塞容错）。
+                try:
+                    subprocess.run(
+                        command_for("zc_scan", target_day, job),
+                        cwd=ROOT, env=build_subprocess_env(), check=True, timeout=300,
+                    )
+                except Exception as exc:
+                    print(f"[sporttery-zc] 08:00 同步告警（不影响主流程）：{type(exc).__name__}: {exc}", flush=True)
+            else:
+                kind = job["kind"]
+                default_timeout = "300" if kind in ("settle", "settle_wave", "zc_scan", "zc_predict", "zc_prize", "zc_score") else (
+                    "600" if kind == "early_addons" else "1800" if kind == "early" else "1200"
+                )
+                timeout = int(os.getenv(f"CLOUD_{kind.upper()}_TIMEOUT_SEC", default_timeout))
+                env = build_subprocess_env()
+                env["CLOUD_MANAGES_FAILURE_ALERT"] = "1"
+                # football 无权读系统 journal，直接保留子任务 stderr，同时保留 stdout 实时日志。
+                with TemporaryFile() as stderr:
+                    try:
+                        subprocess.run(command_for(kind, target_day, job), cwd=ROOT, env=env,
+                                       check=True, timeout=timeout, stderr=stderr)
+                    finally:
+                        stderr.seek(0)
+                        for raw in stderr:
+                            line = raw.decode("utf-8", errors="replace").rstrip()
+                            print(line, file=sys.stderr, flush=True)
+                            if line:
+                                stderr_tail.append(line)
+            done_at = now if supplied_now else datetime.now(BJT)
+            # 波次动态结算跑完后核查是否仍有未完赛场次；若有则 30 分钟后自动补查（最多 3 次至 +4.0h）。
+            if job["kind"] == "settle_wave":
+                fids = [str(item["fixture_id"]) for item in job.get("fixtures", []) if item.get("fixture_id")]
+                prev_rechecks = int(previous.get("rechecks") or 0)
+                if _wave_has_unfinished_fixtures(db_path, fids) and prev_rechecks < 3:
+                    jobs[job["job_key"]] = {
+                        "status": "recheck_pending",
+                        "rechecks": prev_rechecks + 1,
+                        "attempts": prev_attempts + 1,
+                        "started_at": started_at,
+                        "finished_at": done_at.isoformat(),
+                        "next_retry_at": (done_at + timedelta(minutes=30)).isoformat(),
+                    }
+                    state_write(state_path, state)
+                    return "recheck_pending"
+            jobs[job["job_key"]] = {
+                "status": "success", "attempts": prev_attempts + 1, "started_at": started_at,
+                "finished_at": done_at.isoformat(),
+            }
+            state_write(state_path, state)
+            return "success"
+        except Exception as exc:
+            done_at = now if supplied_now else datetime.now(BJT)
+            attempts = prev_attempts + 1
+            default_cooldown = "30" if job["kind"] == "early" else "300"
+            next_retry_at = (done_at + timedelta(seconds=int(os.getenv("CLOUD_RETRY_COOLDOWN_SEC", default_cooldown)))).isoformat()
+            jobs[job["job_key"]] = {
+                "status": "failed", "attempts": attempts, "started_at": started_at,
+                "finished_at": done_at.isoformat(),
+                "next_retry_at": next_retry_at,
+                "error": str(exc),
+            }
+            state_write(state_path, state)
+            retry_note = f"下次自动重试：{next_retry_at}" if attempts < max_retries else "已达最大重试次数，任务将停止重试"
+            body_lines = [
+                f"任务：{job['job_key']}（销售日 {target_day.isoformat()}）",
+                f"失败次数：{attempts}/{max_retries}（{retry_note}）",
+                f"开始时间：{started_at}",
+                f"失败时间：{done_at.isoformat()}",
+                f"异常信息：{type(exc).__name__}: {exc}",
+            ]
+            if stderr_tail:
+                body_lines.extend(["", "子任务错误日志：", *stderr_tail])
+            send_alert_email(
+                subject=f"[足球看板告警] {job['job_key']} 失败 ({attempts}/{max_retries})",
+                body="\n".join(body_lines),
+            )
+            raise
+
+
+def print_plan(plan: list[dict]) -> None:
+    print("任务      触发时间（北京时间）       说明")
+    for job in plan:
+        matches = ", ".join(
+            f"{row['league']} {row['home']} vs {row['away']} ({row['kickoff']:%H:%M})"
+            for row in job["fixtures"]
+        ) or "每日任务"
+        print(f"{job['kind']:<8} {job['at']:%Y-%m-%d %H:%M}       {matches}")
+
+
+def main(argv: list[str] | None = None) -> int:
+    load_env()
+    parser = argparse.ArgumentParser(description=__doc__)
+    modes = parser.add_mutually_exclusive_group(required=True)
+    modes.add_argument("--dry-run", action="store_true", help="只读输出当日排程，不执行或写状态")
+    modes.add_argument("--once", action="store_true", help="执行当前到期任务一次")
+    modes.add_argument("--backup-only", action="store_true", help="立即执行一次 SQLite 在线备份")
+    modes.add_argument("--test-alert", action="store_true", help="立即发送一封测试告警邮件并退出")
+    parser.add_argument("--date", type=date.fromisoformat, help="指定销售日 YYYY-MM-DD")
+    args = parser.parse_args(argv)
+    if args.test_alert:
+        now_text = datetime.now(BJT).isoformat(timespec="seconds")
+        ok = send_alert_email(
+            subject="[足球看板告警测试] ECS 邮件通知链路正常",
+            body=f"这是一封测试邮件，发送时间（北京时间）：{now_text}\n当云端早盘/临场/结算/备份任务首次报错时，系统会自动发送同类邮件通知。",
+        )
+        if not ok:
+            print("测试告警邮件发送失败（请检查 .env 中的 ALERT_SMTP_USER / ALERT_SMTP_PASS / ALERT_EMAIL_TO）。", file=sys.stderr)
+            return 1
+        print("测试告警邮件发送成功。")
+        return 0
+    db_path = Path(os.getenv("CLOUD_DB_PATH", str(DEFAULT_DB))).expanduser()
+    state_path = Path(os.getenv("CLOUD_STATE_PATH", str(DEFAULT_STATE))).expanduser()
+    backup_dir = Path(os.getenv("CLOUD_BACKUP_DIR", str(DEFAULT_BACKUPS))).expanduser()
+    now = datetime.now(BJT)
+    target_day = args.date or sales_date(now)
+    if args.backup_only:
+        backup_path = backup_database(db_path, backup_dir, int(os.getenv("CLOUD_BACKUP_KEEP_DAYS", "7")))
+        print(f"SQLite 备份完成：{backup_path}")
+        return 0
+    plan = build_plan(db_path, target_day)
+    # 主早盘已成功时，将扩展重试独立排队；local_auto_refresh 会复用主快照，不再运行 predict_daily。
+    if target_day == sales_date(now):
+        snapshots = ROOT / "output" / "studio_feed" / "snapshots"
+        addon_job = early_addons_job(snapshots, target_day, now)
+        if addon_job:
+            plan.append(addon_job)
+    score_job = zc_score_job(ROOT / "output/studio_feed/snapshots", now) if target_day == sales_date(now) else None
+    if score_job:
+        plan.append(score_job)
+    if args.dry_run:
+        print_plan(plan)
+        return 0
+    lock_path = state_path.with_name("cloud_scheduler.lock")
+    for job in plan:
+        if job["at"] <= now and (job.get("expires_at") is None or now < job["expires_at"]):
+            try:
+                status = run_job(job, target_day, db_path, backup_dir, state_path, lock_path)
+            except Exception as exc:
+                # 单项失败留在状态文件并告警，继续处理同一排程中的其他任务。
+                status = f"failed ({type(exc).__name__})"
+            print(f"{job['job_key']}：{status}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

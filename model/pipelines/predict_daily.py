@@ -1,0 +1,1363 @@
+"""五大联赛销售日日常预测，默认使用 V2 主轨与影子轨。
+
+销售日按北京时间当日 12:00 至次日 12:00 切分。常规预测使用本地快照，
+显式启用 --fetch-oddspapi 时仅对入选角球和牌盘核价。
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import math
+import os
+import sqlite3
+import sys
+import time as _time
+import uuid
+from datetime import date, datetime, timezone
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+import numpy as np
+import pandas as pd
+
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
+_CODE_DIR = str(PROJECT_ROOT / "code")
+if _CODE_DIR not in sys.path:
+    sys.path.insert(0, _CODE_DIR)
+
+from app.cloud_scheduler import sales_date  # noqa: E402
+from core.common import BIG5_LEAGUES, DB, open_readonly_db  # noqa: E402
+from core.picks_common import (  # noqa: E402
+    _match_snapshot,
+    build_match_explanation_card,
+    build_prematch_lines,
+    closing_lines_from_row,
+    export_picks_bom_csv,
+    format_breakeven_hint,
+    format_quote_origin,
+    format_shift_072_hint,
+    load_prematch_snapshots,
+    parse_utc,
+    render_daily_report_html,
+    sales_window as sales_day_window,
+    split_daily_tiers,
+)
+from core.team_lookup import translate_name  # noqa: E402
+
+from model.configs import get_spec  # noqa: E402
+from model.core.feature_sets import get_feature_set  # noqa: E402
+from model.core.serving import V2ResidentPredictor  # noqa: E402
+from model.core.pools import paired_hk_odds  # noqa: E402
+from model.core.strategy_plugins import (  # noqa: E402
+    StrategyPlugins,
+    apply_corner_ext_vip_decision,
+    is_corner_ext_candidate,
+)
+from model.features.v2_prematch import build_v2_prematch_rows, evaluate_match_preflight_gate  # noqa: E402
+from model.features.water_lines import (  # noqa: E402
+    _TYPICAL_TOTAL_MEAN,
+    de_vig_prob,
+    solve_poisson_hcap_eff,
+    solve_poisson_total_mean,
+)
+from model.features.v2_schedule_reader import (  # noqa: E402
+    discover_sales_day_matches as _discover_v2_sales_day_matches,
+    load_v2_history_state,
+)
+from model.registry.deployment import (
+    get_active_thresholds,
+    load_active_deployment,
+    resolve_deployed_package,
+    select_track_deployment as _select_track_deployment,
+)  # noqa: E402
+
+QUOTE_LOG_COLUMNS = [
+    "推荐日期", "开赛时间", "联赛", "对阵", "档位", "玩法", "方向", "365盘口", "365港水", "模型分",
+    "皇冠盘口", "皇冠港水", "平博盘口", "平博港水", "核价状态", "保本底线参考", "实盘手填平台",
+    "实盘手填盘口", "实盘手填港水", "赛果结算", "fixture_id", "market_key", "side_tag",
+]
+
+
+class DailyDataNotReady(RuntimeError):
+    """有目标赛程，但输入尚不足以生成可发布的预测。"""
+
+
+def _compute_daily_ablation(context_rows: pd.DataFrame, feature_candidates: list[str], predictor):
+    """批量构造隔离的单特征消融，并保留每场完整时段 peer 的评分语境。"""
+    blocks = []
+    for feat_idx, feature in enumerate(feature_candidates):
+        block = context_rows.copy()
+        block[feature] = 0.0
+        block["_abl_feature"] = feat_idx
+        block["pair_id"] = block["pair_id"].astype(str) + f"__abl_{feat_idx}"
+        block["match_id"] = block["match_id"].astype(str) + f"__abl_{feat_idx}"
+        blocks.append(block)
+    ablated = pd.concat(blocks, ignore_index=True) if blocks else context_rows.iloc[:0].copy()
+    if ablated.empty:
+        return np.empty((len(feature_candidates), 0)), ablated
+    scores, _ = predictor.predict_batch(ablated)
+    return np.asarray(scores, dtype=float).reshape(len(feature_candidates), len(context_rows)), ablated
+QUOTE_LOG_MANUAL_COLUMNS = ("实盘手填平台", "实盘手填盘口", "实盘手填港水", "赛果结算")
+
+
+def _format_quote_line(line, market_key: str) -> str:
+    """盘口展示统一去掉多余小数；让分正数显式保留正号。"""
+    value = float(line)
+    if market_key in ("asian_handicap", "corner_asian", "card_asian") and value > 0:
+        return f"+{value:g}"
+    return f"{value:g}"
+
+
+def _quote_values(odds_json: str, market_key: str, side_tag: str, target_line=None):
+    """按玩法和选单方向读取主盘，并返回 Bet365 同线副盘水位（若存在）。"""
+    try:
+        markets = json.loads(odds_json) if isinstance(odds_json, str) else odds_json
+    except (TypeError, ValueError):
+        return None, None, None
+    market = markets.get(market_key) if isinstance(markets, dict) else None
+    if not isinstance(market, dict):
+        return None, None, None
+    for period in ("closing", "opening"):
+        quote = market.get(period)
+        if not isinstance(quote, dict):
+            continue
+        line, dec = quote.get("line"), quote.get(side_tag)
+        try:
+            dec = float(dec)
+            if line is not None and dec > 1.0:
+                # 让分盘 line 以主队视角存储，客队选单展示时统一翻转为客队视角。
+                is_hcap = "handicap" in market_key or "_asian" in market_key
+                view_line = -float(line) if is_hcap and side_tag == "away" else float(line)
+                if view_line == 0:
+                    view_line = 0.0
+                same_hk = None
+                if target_line is not None and abs(view_line - float(target_line)) > 1e-6:
+                    for alt in market.get("alts", []):
+                        try:
+                            alt_line = -float(alt["line"]) if is_hcap and side_tag == "away" else float(alt["line"])
+                            alt_price = float(alt.get(side_tag))
+                            if abs(alt_line - float(target_line)) <= 1e-6 and alt_price > 1.0:
+                                same_hk = round(alt_price - 1.0, 3)
+                                break
+                        except (KeyError, TypeError, ValueError):
+                            continue
+                return view_line, round(dec - 1.0, 3), same_hk
+        except (TypeError, ValueError):
+            continue
+    return None, None, None
+
+
+def _v2_quote_fields(row: dict, as_of_iso: str | None = None) -> dict:
+    """只保留真实报价来源与采集时间；推算盘使用独立台账标签。"""
+    derived = (int(row.get("is_star", 0) or 0) == 1 or str(row.get("pool_tag", "")) == "Derived_Star"
+               or row.get("price_origin") == "model_derived")
+    return {
+        "bookmaker": row.get("bookmaker") or None,
+        "quote_time_utc": row.get("quote_time") or row.get("odds_collected_at") or None,
+        "pool_tag": "derived_star" if derived else "real_main",
+    }
+
+
+def attach_peer_bookmaker_quotes(
+    shown_df: pd.DataFrame, db_path: Path, *, as_of_utc: datetime | None = None,
+) -> pd.DataFrame:
+    """只读查询最终展示行的皇冠和平博报价；缺表或缺价时安全降级。"""
+    result = shown_df.copy()
+    quote_columns = ["crown_line", "crown_hk", "crown_quote_text", "crown_quote_time_status",
+                     "pinnacle_line", "pinnacle_hk", "pinnacle_quote_text", "pinnacle_quote_time_status", "breakeven_hint"]
+    if result.empty:
+        for column in quote_columns:
+            result[column] = pd.Series(dtype=object)
+        return result
+    for column in quote_columns:
+        result[column] = None
+    result["crown_quote_time_status"] = ""
+    result["pinnacle_quote_time_status"] = ""
+    result["crown_quote_text"] = "待联网速查"
+    result["pinnacle_quote_text"] = "待联网速查"
+    markets = result.get("market_key", pd.Series("", index=result.index))
+    result["breakeven_hint"] = markets.map(lambda value: format_breakeven_hint(str(value or "")))
+    fixture_ids = result.get("fixture_id", result.get("match_id", pd.Series(dtype=object)))
+    ids = list(dict.fromkeys(str(value) for value in fixture_ids if pd.notna(value) and str(value)))
+    if not ids:
+        return result
+    try:
+        with open_readonly_db(db_path) as conn:
+            columns = {row[1] for row in conn.execute("PRAGMA table_info(fixture_odds_multi)")}
+            fetched_at = "fetched_at" if "fetched_at" in columns else "NULL AS fetched_at"
+            placeholders = ",".join("?" for _ in ids)
+            rows = conn.execute(
+                f"SELECT fixture_id, lower(bookmaker), odds_json, {fetched_at} FROM fixture_odds_multi "
+                f"WHERE fixture_id IN ({placeholders}) AND lower(bookmaker) IN ('crown', 'pinnacle')", ids,
+            ).fetchall()
+    except (sqlite3.Error, OSError, ValueError):
+        return result
+    odds_by_peer = {}
+    cutoff = as_of_utc.astimezone(timezone.utc) if as_of_utc is not None else None
+    # 同场同庄可能累积多条报价；历史恢复只取采集时点不晚于 as_of 的最新一条。
+    for fid, bookmaker, odds, fetched_at in rows:
+        quote_dt = parse_utc(fetched_at)
+        if cutoff is not None and (quote_dt is None or quote_dt > cutoff):
+            continue
+        key = (str(fid), bookmaker)
+        previous = odds_by_peer.get(key)
+        if previous is None or (quote_dt is not None and (previous[2] is None or quote_dt > previous[2])):
+            odds_by_peer[key] = (odds, fetched_at, quote_dt)
+    n = len(result)
+    side_map = {"over": "大", "under": "小", "home": "主", "away": "客"}
+    fids = result["fixture_id"].tolist() if "fixture_id" in result else result["match_id"].tolist()
+    mkeys = result.get("market_key", pd.Series("", index=result.index)).fillna("").astype(str).tolist()
+    stags = result.get("side_tag", pd.Series("", index=result.index)).fillna("").astype(str).tolist()
+    opts = result.get("option", pd.Series("", index=result.index)).fillna("").astype(str).tolist()
+    dtimes = pd.to_datetime(result.get("decision_time_utc", pd.Series(pd.NaT, index=result.index)), utc=True, errors="coerce").tolist()
+    cur_lines = (result["cur_line"] if "cur_line" in result else result.get("line", pd.Series(None, index=result.index))).tolist()
+    quote_ts_cache: dict[str, pd.Timestamp] = {}
+    for bookmaker, prefix in (("crown", "crown"), ("pinnacle", "pinnacle")):
+        statuses = result[f"{prefix}_quote_time_status"].tolist()
+        lines = result[f"{prefix}_line"].tolist()
+        hks = result[f"{prefix}_hk"].tolist()
+        texts = result[f"{prefix}_quote_text"].tolist()
+        for i in range(n):
+            fixture_id = fids[i]
+            if pd.isna(fixture_id):
+                continue
+            odds_json, fetched_at, _ = odds_by_peer.get((str(fixture_id), bookmaker), (None, None, None))
+            if not odds_json:
+                continue
+            decision_time = dtimes[i]
+            if fetched_at not in quote_ts_cache:
+                quote_ts_cache[fetched_at] = pd.to_datetime(fetched_at, utc=True, errors="coerce")
+            quote_time = quote_ts_cache[fetched_at]
+            time_ok = False
+            if pd.notna(decision_time) and pd.notna(quote_time):
+                age = decision_time - quote_time
+                time_ok = age >= pd.Timedelta(0) and age <= pd.Timedelta(hours=36)
+            statuses[i] = "已核验" if time_ok else "未核验"
+            if pd.notna(decision_time) and pd.notna(quote_time) and not time_ok:
+                continue
+            mk, st = mkeys[i], stags[i]
+            line, hk, same_hk = _quote_values(odds_json, mk, st, cur_lines[i])
+            lines[i] = line
+            hks[i] = hk
+            if line is not None and hk is not None:
+                side_label = side_map.get(st, opts[i] or st)
+                text = f"{side_label} {_format_quote_line(line, mk)} @ {hk:.2f}"
+                if same_hk is not None:
+                    text += f"（同线 {_format_quote_line(float(cur_lines[i]), mk)} @ {same_hk:.2f}）"
+                texts[i] = text
+        result[f"{prefix}_quote_time_status"] = statuses
+        result[f"{prefix}_line"] = pd.Series(lines, index=result.index, dtype=object)
+        result[f"{prefix}_hk"] = pd.Series(hks, index=result.index, dtype=object)
+        result[f"{prefix}_quote_text"] = texts
+    return result
+
+
+def append_quote_check_log(shown_df: pd.DataFrame, *, target_day: str, log_path: Path) -> Path:
+    """幂等更新核价台账，并保留已手填的平台、盘口、水位和赛果。"""
+    target = Path(log_path)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    old = pd.read_csv(target, encoding="utf-8-sig", dtype=str).fillna("") if target.exists() else pd.DataFrame(columns=QUOTE_LOG_COLUMNS)
+    old = old.reindex(columns=QUOTE_LOG_COLUMNS, fill_value="")
+    existing = {
+        (row["推荐日期"], row["fixture_id"], row["market_key"], row["side_tag"]): row
+        for row in old.to_dict(orient="records")
+    }
+    for row in shown_df.to_dict(orient="records"):
+        fixture_id = row.get("fixture_id", row.get("match_id", ""))
+        market_key, side_tag = row.get("market_key", ""), row.get("side_tag", "")
+        key = (str(target_day), str(fixture_id or ""), str(market_key or ""), str(side_tag or ""))
+        crown_status = str(row.get("crown_quote_time_status") or "")
+        pinnacle_status = str(row.get("pinnacle_quote_time_status") or "")
+        # 仅显式标记为“已核验”才通过核价，缺失状态不得默认放行。
+        crown_time_ok = crown_status == "已核验"
+        pinnacle_time_ok = pinnacle_status == "已核验"
+        has_unverified = (
+            crown_status == "未核验"
+            or pinnacle_status == "未核验"
+            or (pd.notna(row.get("crown_hk")) and row.get("crown_hk") is not None and not crown_time_ok)
+            or (pd.notna(row.get("pinnacle_hk")) and row.get("pinnacle_hk") is not None and not pinnacle_time_ok)
+        )
+        crown_ready = pd.notna(row.get("crown_hk")) and row.get("crown_hk") is not None and crown_time_ok
+        pinnacle_ready = pd.notna(row.get("pinnacle_hk")) and row.get("pinnacle_hk") is not None and pinnacle_time_ok
+        fresh = {
+            "推荐日期": target_day, "开赛时间": row.get("kickoff_bj", ""), "联赛": row.get("league", ""),
+            "对阵": row.get("matchup", ""), "档位": row.get("signal_tier", ""), "玩法": row.get("market", market_key),
+            "方向": row.get("option", side_tag), "365盘口": row.get("cur_line", row.get("line", "")),
+            "365港水": row.get("hk_odds", row.get("hk", "")), "模型分": row.get("score", ""),
+            "皇冠盘口": row.get("crown_line", ""), "皇冠港水": row.get("crown_hk", ""),
+            "平博盘口": row.get("pinnacle_line", ""), "平博港水": row.get("pinnacle_hk", ""),
+            "核价状态": (
+                "已核价" if crown_ready and pinnacle_ready else
+                "部分核价(缺平博)" if crown_ready else
+                "部分核价(缺皇冠)" if pinnacle_ready else
+                "未核验" if has_unverified else "待联网速查"
+            ),
+            "保本底线参考": row.get("breakeven_hint", ""), "实盘手填平台": "", "实盘手填盘口": "",
+            "实盘手填港水": "", "赛果结算": "", "fixture_id": fixture_id,
+            "market_key": market_key, "side_tag": side_tag,
+        }
+        prior = existing.get(key, {})
+        for column in QUOTE_LOG_MANUAL_COLUMNS:
+            if prior.get(column, "") != "":
+                fresh[column] = prior[column]
+        existing[key] = {column: fresh.get(column, "") for column in QUOTE_LOG_COLUMNS}
+    pd.DataFrame(existing.values(), columns=QUOTE_LOG_COLUMNS).to_csv(target, index=False, encoding="utf-8-sig")
+    return target
+
+
+BEIJING = ZoneInfo("Asia/Shanghai")
+
+discover_sales_day_matches = _discover_v2_sales_day_matches
+
+
+def _resolved_predictor(package: dict) -> V2ResidentPredictor:
+    """直接复用部署解析器已验证的反序列化包，避免再次加载模型权重。"""
+    predictor = V2ResidentPredictor()
+    predictor._pkg = package
+    predictor._pkg_path = package["path"]
+    predictor._pkg_sha256 = package["package_sha256"]
+    return predictor
+
+
+def _apply_min_season_round(eligible: pd.DataFrame, min_season_round: int | None) -> pd.DataFrame:
+    """只从推荐候选中停掉赛季前置轮次，保留原始全量评分导出。"""
+    if min_season_round is None:
+        return eligible
+    if "team_played_min" not in eligible:
+        raise ValueError("日常特征缺少 team_played_min，无法执行赛季前置停推")
+    played = pd.to_numeric(eligible["team_played_min"], errors="coerce")
+    match_round = played + 1
+    excluded = eligible[match_round < int(min_season_round)]
+    if not excluded.empty:
+        excluded_matches = excluded.drop_duplicates("match_id")
+        for row in excluded_matches.to_dict(orient="records"):
+            played_value = pd.to_numeric(row.get("team_played_min"), errors="coerce")
+            played_label = str(int(played_value)) if pd.notna(played_value) else "未知"
+            round_label = str(int(played_value) + 1) if pd.notna(played_value) else "未知"
+            print(
+                f"[停推] {row.get('league', '')} {row.get('home_team', '')} vs "
+                f"{row.get('away_team', '')}：本季已赛 {played_label} 场，"
+                f"当前第 {round_label} 轮，低于启推第 {int(min_season_round)} 轮。",
+                flush=True,
+            )
+    return eligible[match_round >= int(min_season_round)]
+
+
+def add_opposite_water(frame: pd.DataFrame) -> pd.DataFrame:
+    """在完整未去重的双边盘口上向量化补充对侧港水位置。"""
+    out = frame.copy()
+    odds = pd.to_numeric(out.get("hk_odds"), errors="coerce")
+    if "pair_id" in out and out["pair_id"].notna().all():
+        out["opp_hk_odds"] = paired_hk_odds(out)
+        valid_self = np.isfinite(odds) & (odds > 0)
+        valid_opp = np.isfinite(pd.to_numeric(out["opp_hk_odds"], errors="coerce")) & (out["opp_hk_odds"] > 0)
+        valid_pair = valid_self & valid_opp
+        out["water_side_tag"] = np.select(
+            [~valid_pair, odds < out["opp_hk_odds"], odds > out["opp_hk_odds"]],
+            ["待核验", "低水侧", "高水侧"], default="均水",
+        )
+    else:
+        out["opp_hk_odds"] = np.nan
+        out["water_side_tag"] = "待核验"
+    return out
+
+
+def _allows_derived_formal(active: dict) -> bool:
+    """18 池与 20 池允许单队派生盘参与同场正式排序，且日报与四表落库共用此口径。"""
+    from model.core.pools import POOL_ALIASES
+    resolved = POOL_ALIASES.get(str(active.get("pool") or ""), str(active.get("pool") or ""))
+    return resolved in ("all_20", "excl_corner_hcap")
+
+
+def _derived_mask(frame: pd.DataFrame) -> pd.Series:
+    """识别模型派生/星标单队盘口行，供正式过滤与观察分流共用。"""
+    mask = frame.get("price_origin", pd.Series("", index=frame.index)).eq("model_derived")
+    if "is_star" in frame:
+        mask |= pd.to_numeric(frame["is_star"], errors="coerce").eq(1)
+    return mask
+
+
+def _select_watch_observed(eligible: pd.DataFrame, watch_markets: set[str], thresholds: dict) -> pd.DataFrame:
+    """从候选池抽取观察玩法每场最高分项，并打上观察名单标记。"""
+    observed = eligible[eligible.get("market", pd.Series(index=eligible.index, dtype=object)).isin(watch_markets)]
+    observed = observed.sort_values("score", ascending=False, kind="mergesort").drop_duplicates("match_id")
+    observed = observed[observed["score"] >= float(thresholds.get("reference", thresholds["regular"]))].copy()
+    if not observed.empty:
+        observed["signal_tier"] = "观察名单"
+        observed["decision_type"] = "watchlist_only"
+        observed["stake_units"] = 0.0
+    return observed
+
+
+def _formal_daily_candidates(eligible: pd.DataFrame, observed: pd.DataFrame,
+                             active: dict, watch_markets: set[str]) -> pd.DataFrame:
+    """排除观察玩法，并按部署池决定派生盘口是否进入正式候选。"""
+    derived = _derived_mask(eligible)
+    allow_derived = _allows_derived_formal(active)
+    if allow_derived and derived.any():
+        eligible.loc[derived, "price_origin"] = "model_derived"
+        eligible.loc[derived, "quote_basis"] = "derived_research"
+    formal = eligible[~eligible.index.isin(observed.index)] if not watch_markets else eligible[
+        ~eligible.get("market", pd.Series(index=eligible.index, dtype=object)).isin(watch_markets)
+    ]
+    return formal if allow_derived else formal.loc[~derived.reindex(formal.index, fill_value=False)]
+
+
+def _corner_candidates(eligible: pd.DataFrame, main: pd.DataFrame) -> pd.DataFrame:
+    """主推限流结束后独立挑选三池临场角球，每场一条且不重复主推合同。"""
+    markets = {"corner_line", "away_corner_ft", "away_corner_h1"}
+    corner = eligible.loc[
+        eligible.get("market_key", pd.Series("", index=eligible.index)).astype(str).isin(markets)
+        & pd.to_numeric(eligible["score"], errors="coerce").ge(1.50)
+    ].copy()
+    if corner.empty:
+        return corner.assign(signal_track=pd.Series(dtype=str))
+    for column in ("market_key", "side_tag", "line", "pair_id"):
+        if column not in corner:
+            corner[column] = ""
+    if not main.empty:
+        contract = ["match_id", "market_key", "side_tag", "line"]
+        main_keys = set(map(tuple, main.reindex(columns=contract).astype(str).to_numpy()))
+        corner = corner.loc[
+            ~corner.reindex(columns=contract).astype(str).apply(tuple, axis=1).isin(main_keys)
+        ]
+    corner = corner.sort_values(
+        ["score", "market_key", "side_tag", "line", "pair_id"],
+        ascending=[False, True, True, True, True], kind="mergesort",
+    ).drop_duplicates("match_id", keep="first")
+    corner = corner.copy()
+    corner["signal_track"] = "corner_solo"
+    corner["signal_tier"] = "首发角球"
+    corner["decision_type"] = "official_pick"
+    corner["stake_units"] = 1.0
+    return corner
+
+
+# 主推临场 6 小时逆势避雷针：市场键到 5Dollar 快照字段及逐笔接口名称映射。
+_STEAM_MARKET_MAP = {
+    "asian_handicap": ("asian_handicap", "asian", True),
+    "goal_line": ("goal_line", "goalline", False),
+    "asian_handicap_half": ("asian_handicap_half", "asian_half", True),
+    "goal_line_half": ("goal_line_half", "goalline_half", False),
+    "corner_line": ("corner_line", "corner", False),
+    "corner_line_half": ("corner_line_half", "corner_half", False),
+    "corner_asian": ("corner_asian", "corner_asian", True),
+    "card_line": ("card_line", "cards", False),
+    "card_asian": ("card_asian", "cards_asian", True),
+    "home_card_ft": ("card_line", "cards", False),
+    "away_card_ft": ("card_line", "cards", False),
+    "home_corner_ft": ("corner_line", "corner", False),
+    "away_corner_ft": ("corner_line", "corner", False),
+    "home_corner_h1": ("corner_line_half", "corner_half", False),
+    "away_corner_h1": ("corner_line_half", "corner_half", False),
+    "home_goal_ft": ("goal_line", "goalline", False),
+    "away_goal_ft": ("goal_line", "goalline", False),
+}
+
+
+def _safe_float(val) -> float | None:
+    try:
+        x = float(val)
+        return x if np.isfinite(x) else None
+    except (TypeError, ValueError):
+        return None
+
+
+def _parse_quote_line_odds(quote: dict | None, is_hcap: bool) -> tuple[float | None, float | None, float | None]:
+    """从单条盘口报价中解析 (盘口线, over/home 欧赔, under/away 欧赔)。"""
+    if not isinstance(quote, dict):
+        return None, None, None
+    ln = _safe_float(quote.get("handicap") if "handicap" in quote else quote.get("line"))
+    k1, k2 = ("home", "away") if is_hcap else ("over", "under")
+    o1, o2 = _safe_float(quote.get(k1)), _safe_float(quote.get(k2))
+    if ln is not None and o1 and o2 and o1 > 1.0 and o2 > 1.0:
+        return ln, o1, o2
+    return None, None, None
+
+
+def _parse_quote_line_prob(quote: dict | None, is_hcap: bool) -> tuple[float | None, float | None]:
+    """从单条盘口报价中解析 (盘口线, over/home 侧去水隐含概率)，供角球跨庄开盘价差复用。"""
+    if not isinstance(quote, dict):
+        return None, None
+    ln = _safe_float(quote.get("handicap") if "handicap" in quote else quote.get("line"))
+    k1, k2 = ("home", "away") if is_hcap else ("over", "under")
+    return ln, de_vig_prob(_safe_float(quote.get(k1)), _safe_float(quote.get(k2)))
+
+
+def _select_6h_steam_pair(
+    entries: list[tuple[float, float, float, float]],
+    target_ref_ts: float,
+    *,
+    min_span_sec: float = 3 * 3600.0,
+) -> tuple[tuple[float, float, float], tuple[float, float, float]] | None:
+    """按真实 UTC 时间戳排序并选出 (ref_quote, cur_quote)，强制参照报价早于当前至少 min_span_sec。"""
+    if len(entries) < 2:
+        return None
+    ordered = sorted(entries, key=lambda x: x[0])
+    cur_ts, cur_ln, cur_o1, cur_o2 = ordered[-1]
+    older = [x for x in ordered[:-1] if x[0] <= cur_ts - min_span_sec]
+    if not older:
+        return None
+    _, ref_ln, ref_o1, ref_o2 = min(older, key=lambda x: abs(x[0] - target_ref_ts))
+    return (ref_ln, ref_o1, ref_o2), (cur_ln, cur_o1, cur_o2)
+
+
+def _calc_live_steam_6h(
+    row: dict, *, db_path: Path, as_of: datetime, history_fetcher=None,
+) -> tuple[float | None, str]:
+    """用无参数泊松等效线计算临场前 6 小时同方向标准差变动 z（正=顺势，负=逆势）。
+
+    统一复用 water_lines.py 的无参数泊松反解，消除经验换档系数：
+      - 大小盘：z = sgn * (μ_cur - μ_ref) / sqrt(μ_ref)；
+      - 让盘：z = -sgn * (eff_cur - eff_ref) / sqrt(typical_total_mean)，其中 eff = -(μ_h - μ_a)。
+
+    取价优先级：
+      1) 本地只读 odds_snapshots 中早于 as_of-3h 且最接近 as_of-6h 的 Bet365 快照（0 额外请求）；
+      2) 若本地无足够早的快照，按需调用 5Dollar odds_history（仅针对 1~3 场拟发主推）；
+      3) 均无数据、反解失败或网络异常返回 (None, reason)，上层优雅放行（fail-open）。
+    """
+    mkey = str(row.get("market_key") or "").strip().lower()
+    mapping = _STEAM_MARKET_MAP.get(mkey)
+    if not mapping:
+        return None, "unmapped_market"
+    snap_mkt, hist_mkt, is_hcap = mapping
+    fid_str = str(row.get("fixture_id") or row.get("match_id") or "").strip()
+    if not fid_str:
+        return None, "missing_fixture_id"
+    side = str(row.get("side_tag") or "").strip().lower()
+    sgn = 1.0 if side in ("over", "home") else -1.0
+    as_of_ts = as_of.timestamp()
+    target_ref_ts = as_of_ts - 6 * 3600
+
+    # 1) 优先只读查本地 odds_snapshots（含早盘 19:00 与临场快照），零额外 API 请求。
+    ref_quote = cur_quote = None
+    src_tag = "no_6h_data"
+    if db_path and Path(db_path).is_file():
+        try:
+            with open_readonly_db(db_path) as conn:
+                snaps = conn.execute(
+                    """SELECT collected_at, odds_json FROM odds_snapshots
+                       WHERE fixture_id = ? AND lower(bookmaker) = 'bet365'
+                       ORDER BY collected_at ASC""",
+                    (fid_str,),
+                ).fetchall()
+            parsed = []
+            for cat, ojson in snaps:
+                try:
+                    ts = datetime.fromisoformat(str(cat).replace("Z", "+00:00")).timestamp()
+                    if ts > as_of_ts:
+                        continue
+                    obj = json.loads(ojson) if ojson else {}
+                    mkt_blk = obj.get(snap_mkt) or {}
+                    q = mkt_blk.get("closing") or mkt_blk.get("opening")
+                    ln, o1, o2 = _parse_quote_line_odds(q, is_hcap)
+                    if ln is not None:
+                        parsed.append((ts, ln, o1, o2))
+                except Exception:
+                    continue
+            selected = _select_6h_steam_pair(parsed, target_ref_ts)
+            if selected is not None:
+                ref_quote, cur_quote = selected
+                src_tag = "local_snapshot"
+        except Exception:
+            pass
+
+    # 2) 本地无 3h+ 历史快照时，按需查 5Dollar odds_history（每日仅 1~3 场，失败优雅放行）。
+    if ref_quote is None or cur_quote is None:
+        ticks = None
+        if history_fetcher is not None:
+            try:
+                ticks = history_fetcher(fid_str, hist_mkt)
+            except Exception:
+                ticks = None
+        else:
+            api_key = os.getenv("FIVEDOLLAR_API_KEY")
+            if api_key:
+                try:
+                    from core.common import Client, fivedollar_min_interval
+                    client = Client(api_key, min_interval=fivedollar_min_interval(), retry_429=True)
+                    resp = client.get(f"/fixtures/{fid_str}/odds/history", bookmaker="bet365", market=hist_mkt)
+                    ticks = (resp.get("data") or {}).get("ticks") or resp.get("data") or []
+                except Exception:
+                    ticks = None
+        if isinstance(ticks, list) and ticks:
+            vts = []
+            for tk in ticks:
+                if not isinstance(tk, dict) or not tk.get("recorded_at"):
+                    continue
+                try:
+                    ts = datetime.fromisoformat(str(tk["recorded_at"]).replace("Z", "+00:00")).timestamp()
+                except Exception:
+                    continue
+                if ts <= as_of_ts:
+                    ln, o1, o2 = _parse_quote_line_odds(tk, is_hcap)
+                    if ln is not None:
+                        vts.append((ts, ln, o1, o2))
+            selected = _select_6h_steam_pair(vts, target_ref_ts)
+            if selected is not None:
+                ref_quote, cur_quote = selected
+                src_tag = "api_history"
+
+    if ref_quote is None or cur_quote is None:
+        return None, "no_6h_data"
+    ref_ln, ref_o1, ref_o2 = ref_quote
+    cur_ln, cur_o1, cur_o2 = cur_quote
+    if is_hcap:
+        er = solve_poisson_hcap_eff(ref_ln, ref_o1, ref_o2, market=snap_mkt)
+        ec = solve_poisson_hcap_eff(cur_ln, cur_o1, cur_o2, market=snap_mkt)
+        if er is None or ec is None:
+            return None, "poisson_solve_failed"
+        scale = math.sqrt(float(_TYPICAL_TOTAL_MEAN.get(snap_mkt, 4.3)))
+        steam = float((-sgn * (ec - er)) / scale)
+    else:
+        er = solve_poisson_total_mean(ref_ln, ref_o1, ref_o2)
+        ec = solve_poisson_total_mean(cur_ln, cur_o1, cur_o2)
+        if er is None or ec is None or er <= 0.1:
+            return None, "poisson_solve_failed"
+        steam = float((sgn * (ec - er)) / math.sqrt(er))
+    return steam, src_tag
+
+
+def _apply_live_steam_veto(
+    actionable: pd.DataFrame, *, db_path: Path, active: dict,
+    track_name: str, as_of: datetime, history_fetcher=None,
+) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """临场主推 6 小时逆势避雷针：拦截明显被庄家升水反对的临场主推，绝不误拦独立角球。"""
+    thr_raw = active.get("live_steam_veto_threshold")
+    if track_name != "live" or thr_raw is None or actionable.empty:
+        return actionable, actionable.iloc[0:0].copy()
+    thr = float(thr_raw)
+    keep_mask = np.ones(len(actionable), dtype=bool)
+    steam_vals = np.full(len(actionable), np.nan)
+    reasons = [""] * len(actionable)
+    records = actionable.to_dict(orient="records")
+    for idx, row in enumerate(records):
+        # 独立角球池由独立规律驱动，严格豁免主推 6h 逆势拦截。
+        if str(row.get("signal_track") or "main") == "corner_solo":
+            continue
+        steam, src = _calc_live_steam_6h(row, db_path=db_path, as_of=as_of, history_fetcher=history_fetcher)
+        if steam is None:
+            continue
+        steam_vals[idx] = steam
+        if steam < thr:
+            keep_mask[idx] = False
+            reasons[idx] = f"steam_6h_reverse_veto({src}:{steam:+.3f}<{thr:+.3f})"
+            print(
+                f"[避雷拦截] {row.get('league', '')} {row.get('matchup', row.get('match_id', ''))} "
+                f"{row.get('market', '')} {row.get('side_tag', '')}：临场6h逆势 {steam:+.3f} < {thr:+.3f}（来源 {src}）。",
+                flush=True,
+            )
+    out = actionable.copy()
+    out["steam_6h"] = steam_vals
+    out["veto_reason"] = reasons
+    return out.loc[keep_mask].copy(), out.loc[~keep_mask].copy()
+
+
+def _lookup_corner_ext_open_edge(
+    frame: pd.DataFrame, *, db_path: Path, enable_corner_solo: bool = False,
+) -> np.ndarray:
+    """只读查皇冠/平博 vs Bet365 的角球开盘价差（绝对无泄漏 opening），供跨庄角球重点插件使用。"""
+    edges = np.full(len(frame), np.nan)
+    if frame.empty or not db_path or not Path(db_path).is_file():
+        return edges
+    fids = []
+    row_fids = []
+    cand_flags = []
+    for row in frame.to_dict(orient="records"):
+        raw_fid = row.get("fixture_id") if row.get("fixture_id") not in (None, "") else row.get("match_id")
+        try:
+            fid_int = int(raw_fid)
+        except (TypeError, ValueError):
+            fid_int = None
+        row_fids.append(fid_int)
+        is_cand = fid_int is not None and is_corner_ext_candidate(
+            signal_track=str(row.get("signal_track") or "main"),
+            mcat=str(row.get("mcat") or ""),
+            market_key=str(row.get("market_key") or ""),
+            enable_corner_solo=enable_corner_solo,
+        )
+        cand_flags.append(is_cand)
+        if is_cand:
+            fids.append(fid_int)
+    uniq_fids = sorted(set(fids))
+    if not uniq_fids:
+        return edges
+    multi_by_fid: dict[int, dict[str, dict]] = {}
+    try:
+        with open_readonly_db(db_path) as conn:
+            marks = ",".join("?" for _ in uniq_fids)
+            rows = conn.execute(
+                f"""SELECT fixture_id, lower(bookmaker), odds_json FROM fixture_odds_multi
+                    WHERE lower(bookmaker) IN ('bet365', 'crown', 'pinnacle')
+                      AND fixture_id IN ({marks}) AND odds_json IS NOT NULL""",
+                uniq_fids,
+            ).fetchall()
+        for fid_int, bm, ojson in rows:
+            try:
+                multi_by_fid.setdefault(int(fid_int), {})[str(bm)] = json.loads(ojson)
+            except Exception:
+                continue
+    except Exception:
+        return edges
+
+    for idx, (row, fid_int, is_cand) in enumerate(zip(frame.to_dict(orient="records"), row_fids, cand_flags)):
+        if not is_cand or fid_int is None:
+            continue
+        bms = multi_by_fid.get(fid_int)
+        if not bms or "bet365" not in bms:
+            continue
+        qb = (bms["bet365"].get("corner_line") or {}).get("opening")
+        lb, pb = _parse_quote_line_prob(qb, is_hcap=False)
+        if pb is None:
+            continue
+        side = str(row.get("side_tag") or "").strip().lower()
+        sgn = 1.0 if side in ("over", "home") else -1.0
+        vals = []
+        for ext_bm in ("pinnacle", "crown"):
+            if ext_bm not in bms:
+                continue
+            qo = (bms[ext_bm].get("corner_line") or {}).get("opening")
+            lo, po = _parse_quote_line_prob(qo, is_hcap=False)
+            if po is None:
+                continue
+            ld = (lo - lb) if (lo is not None and lb is not None) else 0.0
+            vals.append(sgn * ((po - pb) + 0.30 * ld))
+        if vals:
+            edges[idx] = float(np.mean(vals))
+    return edges
+
+
+def _apply_board_fields(frames: tuple[pd.DataFrame, ...], *, db_path: Path, active: dict,
+                        track_name: str, as_of: datetime) -> None:
+    """给最终候选单补充统一百分制与 VIP；F2 由只读主库在临场即时重算。"""
+    from model.core.settlement_probability_head import (
+        SettlementProbabilityHead, compute_board_score, is_vip_signal,
+    )
+
+    for frame in frames:
+        if frame.empty:
+            continue
+        if "signal_track" not in frame:
+            frame["signal_track"] = "main"
+        if track_name != "live":
+            frame["p_unb"] = np.nan
+            frame["ev"] = np.nan
+            frame["is_vip"] = False
+            frame["ext_vip_boost"] = False
+            frame["board_score"] = None
+            continue
+
+        from model.features.v33_micro_features import build_f2_features
+        head_path = PROJECT_ROOT / active.get(
+            "prob_head_path", "model/artifacts/prob_heads/h0_f2_live.joblib",
+        )
+        head, head_meta = SettlementProbabilityHead.load(head_path)
+        meta_ok, _ = SettlementProbabilityHead.validate_metadata(
+            head_meta, expected_canonical_id=active.get("prod"),
+        )
+        if not meta_ok:
+            # 概率头与当前底座不兼容时安全降级为普通 1u，绝不输出伪装概率或误加仓。
+            frame["p_unb"] = np.nan
+            frame["ev"] = np.nan
+            frame["is_vip"] = False
+            frame["ext_vip_boost"] = False
+            frame["board_score"] = None
+            frame["stake_units"] = 1.0
+            continue
+        decisions = frame.copy()
+        decisions["match_id"] = decisions["match_id"].astype(str)
+        decisions["track"] = "live"
+        decisions["decision_as_of_utc"] = as_of.isoformat()
+        # v2_prematch 不产 target_team 列；按 market_key 与队名归整为规范 home/away/空串，防止旁路合同键缺失或错投。
+        mk_series = decisions.get("market_key", pd.Series("", index=decisions.index)).fillna("").astype(str).str.lower()
+        inferred_target = np.where(
+            mk_series.str.startswith("home_"),
+            "home",
+            np.where(mk_series.str.startswith("away_"), "away", ""),
+        )
+        if "target_team" not in decisions:
+            decisions["target_team"] = inferred_target
+        else:
+            raw_target = decisions["target_team"].fillna("").astype(str).str.strip()
+            home_s = decisions.get("home_team", pd.Series("", index=decisions.index)).fillna("").astype(str).str.strip()
+            away_s = decisions.get("away_team", pd.Series("", index=decisions.index)).fillna("").astype(str).str.strip()
+            norm_target = np.where(
+                raw_target.isin(["home", "away"]),
+                raw_target,
+                np.where(
+                    inferred_target != "",
+                    inferred_target,
+                    np.where(
+                        (raw_target != "") & (raw_target == home_s),
+                        "home",
+                        np.where((raw_target != "") & (raw_target == away_s), "away", raw_target),
+                    ),
+                ),
+            )
+            decisions["target_team"] = norm_target
+        decisions["line"] = pd.to_numeric(
+            decisions.get("cur_line", decisions.get("line")), errors="coerce",
+        )
+        decisions["snapshot_id"] = decisions.get("snapshot_id", decisions["match_id"])
+        micro = build_f2_features(decisions, db_path=db_path)
+        decisions["foul_supply_demand_edge"] = micro["foul_supply_demand_edge"].to_numpy()
+        # 优先喂给概率头严格奇对称的 score_raw_odd；仅缺列测试帧回退到 score。
+        z_src = decisions["score_raw_odd"] if "score_raw_odd" in decisions.columns else decisions["score"]
+        decisions["z"] = pd.to_numeric(z_src, errors="coerce")
+        decisions["hk_odds"] = pd.to_numeric(
+            decisions.get("hk_odds", decisions.get("hk")), errors="coerce",
+        )
+        prediction = head.predict(decisions, extra_cols=("foul_supply_demand_edge",))
+        frame["foul_supply_demand_edge"] = decisions["foul_supply_demand_edge"].to_numpy()
+        frame["p_unb"] = prediction["p_unb"].to_numpy()
+        frame["ev"] = prediction["ev"].to_numpy()
+        plugins = StrategyPlugins.from_active(active)
+        ext_edges = (
+            _lookup_corner_ext_open_edge(frame, db_path=db_path, enable_corner_solo=plugins.enable_corner_solo)
+            if plugins.corner_ext_vip_threshold is not None
+            else np.full(len(frame), np.nan)
+        )
+        frame["ext_corner_open_edge"] = ext_edges
+        vip_flags, board_scores, ext_boosts = [], [], []
+        tracks = frame["signal_track"].astype(str).tolist()
+        mcats = (frame["mcat"].astype(str).tolist() if "mcat" in frame else [""] * len(frame))
+        mkeys = (frame["market_key"].astype(str).tolist() if "market_key" in frame else [""] * len(frame))
+        for p, ev, cold, trk, mc, mk, ext_e in zip(
+            prediction["p_unb"], prediction["ev"], prediction["cold_start"], tracks, mcats, mkeys, ext_edges,
+        ):
+            vip = is_vip_signal(p, ev, cold) if plugins.use_prob_head_vip else False
+            bscore = compute_board_score(p, ev, cold)
+            vip, bscore, boosted = apply_corner_ext_vip_decision(
+                is_vip=vip,
+                board_score=bscore,
+                cold_start=bool(cold),
+                ev=float(ev) if np.isfinite(ev) else float("nan"),
+                ext_edge=float(ext_e) if np.isfinite(ext_e) else float("nan"),
+                threshold=plugins.corner_ext_vip_threshold,
+                signal_track=trk,
+                mcat=mc,
+                market_key=mk,
+                enable_corner_solo=plugins.enable_corner_solo,
+            )
+            vip_flags.append(vip)
+            board_scores.append(bscore)
+            ext_boosts.append(boosted)
+        frame["is_vip"] = vip_flags
+        frame["ext_vip_boost"] = ext_boosts
+        frame["board_score"] = board_scores
+        frame["stake_units"] = np.where(frame["is_vip"], 1.5, 1.0)
+
+
+def run_daily_v2(
+    target_day: date,
+    *,
+    league: str | None = None,
+    db_path: Path = DB,
+    html_out: Path | None = None,
+    csv_out: Path | None = None,
+    record: bool = False,
+    as_of_utc: datetime | None = None,
+    fetch_oddspapi: bool = False,
+    track: str | None = None,
+    no_report: bool = False,
+) -> pd.DataFrame:
+    """按 active.json 生产轨及可选影子轨打分并导出赛前日报。"""
+    as_of = as_of_utc or datetime.now(timezone.utc)
+    raw_active = load_active_deployment(PROJECT_ROOT)
+    active, track_name, shadow_id = _select_track_deployment(raw_active, track)
+    feature_version = str(active.get("feature_version", "v2"))
+    prod_spec = get_spec(active["prod"])
+    shadow_spec = get_spec(shadow_id) if shadow_id else None
+    if prod_spec.engine != "v2" or (shadow_spec is not None and shadow_spec.engine != "v2"):
+        raise ValueError("active.json 配置的 prod/shadow 必须指向 V2 配方")
+    v2_state = load_v2_history_state(PROJECT_ROOT)
+    matches = _discover_v2_sales_day_matches(
+        target_day, v2_state, league=league, db_path=db_path, as_of_utc=as_of,
+    )
+    if not matches:
+        print(f"{target_day} 未发现本地目标赛程。请先同步赛程与赛前盘口快照。")
+        # 调度的临时输出为空时仍写明赛程为空，调用方可与异常缺产物区分。
+        if csv_out is not None and not csv_out.exists():
+            csv_out.parent.mkdir(parents=True, exist_ok=True)
+            csv_out.write_text("match_id,kickoff_utc\n", encoding="utf-8-sig")
+        return pd.DataFrame()
+    playable, skipped_matches = evaluate_match_preflight_gate(
+        matches, as_of_utc=as_of, track=track_name,
+    )
+    if not playable:
+        detail = "；".join(
+            f"{m.get('matchup', m.get('match_id', ''))}({'/'.join(m.get('skip_reasons') or [])})"
+            for m in skipped_matches[:5]
+        )
+        raise DailyDataNotReady(f"目标场次未通过赛前门禁，无法执行 V2 推理：{detail or '无可用场次'}")
+
+    prod_package = resolve_deployed_package("prod_live" if track_name == "live" else "prod", active=raw_active)
+    shadow_package = resolve_deployed_package("shadow", active=active) if shadow_id else None
+    prod_predictor = _resolved_predictor(prod_package)
+    shadow_predictor = _resolved_predictor(shadow_package) if shadow_package else None
+
+    feature_cols, _ = get_feature_set(prod_spec.feature_set)
+    shadow_cols = get_feature_set(shadow_spec.feature_set)[0] if shadow_spec else ()
+    event_cols = {"state_adj_event_edge", "state_adj_corner_shift", "ad_event_edge"}
+    # 早盘包与影子包均不消费事件边时，可跳过这段计算；临场保持完整特征。
+    include_event_edges = track_name != "early" or bool(event_cols.intersection((*feature_cols, *shadow_cols)))
+    df_features = build_v2_prematch_rows(
+        playable, db_path=db_path, as_of_utc=as_of, track=track_name,
+        feature_version=feature_version,
+        include_event_edges=include_event_edges,
+        kappa_profile=(prod_package.get("meta", {}).get("kappa_profile")
+                       or (prod_package.get("meta", {}).get("metadata") or {}).get("kappa_profile")
+                       or active.get("packages", {}).get("prod", {}).get("kappa_profile")
+                       or active.get("kappa_profile", "default")),
+    )
+    if df_features.empty:
+        raise DailyDataNotReady("V2 赛前增量特征为空，无法执行 V2 推理。")
+    missing = [column for column in feature_cols if column not in df_features]
+    if missing:
+        raise ValueError(f"日常特征缺少主轨模型 {active['prod']} 必需字段，拒绝填零伪造推理：{missing[:12]}")
+    score_input = df_features.copy()
+    # serving 的推理数据不携带任何赛后监督标签。
+    score_input = score_input.drop(columns=[c for c in ("outcome", "y_unb", "y_win", "y_push", "unit") if c in score_input])
+    # 日报时间与 serving 训练成熟门禁使用同一个决策时刻。
+    score_input["decision_time_utc"] = as_of.isoformat()
+    score_input["decision_as_of_utc"] = score_input["decision_time_utc"]
+    prod_out, prod_stats = prod_predictor.predict_batch(score_input, return_bundle=True)
+    if isinstance(prod_out, dict):
+        scores_prod = prod_out["score_policy"]
+        scores_raw_odd = prod_out["score_raw_odd"]
+    else:
+        scores_prod = prod_out
+        scores_raw_odd = prod_out
+    scores_shadow, shadow_stats = (shadow_predictor.predict_batch(score_input) if shadow_predictor
+                                   else (np.full(len(score_input), np.nan), {"elapsed_ms": 0.0}))
+    meta_by_mid = {m["match_id"]: m for m in playable}
+    scored = score_input.drop(columns=["decision_as_of_utc"])
+    scored["score"] = scores_prod
+    scored["score_raw_odd"] = scores_raw_odd
+    scored["score_shadow"] = scores_shadow
+    scored["_score_row_id"] = np.arange(len(scored))
+    scored["model_prod"] = active["prod"]
+    scored["model_shadow"] = shadow_id
+    for col in ("kickoff_bj", "odds_source", "snapshot_id", "odds_collected_at", "lineup_source", "lineup_fallback"):
+        scored[col] = scored["match_id"].map(lambda mid: meta_by_mid[mid].get(col, ""))
+    # 对侧水位必须在未去重的双边盘口上先按 pair_id 计算。
+    scored = add_opposite_water(scored)
+    thresholds = active["thresholds"]
+    eligible = scored
+    # 保留全量打分明细供 scores.csv 和早临场对照使用，只在正式推荐候选中
+    # 执行赛季前四轮停推，避免影响模型诊断与原有 CSV 导出逻辑。
+    eligible = _apply_min_season_round(eligible, active.get("min_season_round"))
+    if active.get("pool"):
+        from model.core.pools import POOL_ALIASES, filter_pool
+        resolved_pool = POOL_ALIASES.get(str(active["pool"]), str(active["pool"]))
+        if {"mcat", "kind", "is_star"}.issubset(eligible.columns):
+            if feature_version == "v3" and "pool_tag" in eligible and resolved_pool in ("all_20", "excl_corner_hcap", "Real_Asian"):
+                eligible = eligible.copy()
+                eligible["pool_tag"] = eligible["pool_tag"].astype(str).where(
+                    eligible["pool_tag"].astype(str) != "Real_Executable", "Real_Asian"
+                )
+            eligible = filter_pool(eligible, resolved_pool)
+        elif "pool_tag" in eligible:
+            pool_tags = eligible["pool_tag"].astype(str)
+            if resolved_pool in ("all_20", "excl_corner_hcap"):
+                if feature_version == "v3":
+                    pool_tags = pool_tags.where(pool_tags != "Real_Executable", "Real_Asian")
+                eligible = eligible[pool_tags.isin(("Real_Asian", "Derived_Star"))]
+                if resolved_pool == "excl_corner_hcap" and {"mcat", "kind"}.issubset(eligible.columns):
+                    eligible = eligible[~((eligible["mcat"] == "corner") & (eligible["kind"] == "hcap"))]
+            else:
+                eligible = eligible[pool_tags == resolved_pool]
+        else:
+            eligible = eligible.iloc[0:0]
+    min_hk = float(active.get("min_hk", 0.76))
+    original_hk = pd.to_numeric(eligible.get("hk_odds", eligible.get("hk")), errors="coerce")
+    eligible = eligible[original_hk >= min_hk]
+    # 观察玩法不参与同场正式单竞争；只保留分数较高的单项供日报观察。
+    watch_markets = set(active.get("watchlist_only_markets") or [])
+    observed = _select_watch_observed(eligible, watch_markets, thresholds)
+    # all_20 允许推算盘参与正式排序，但必须保留来源标记；其他池仍按真盘候选处理。
+    derived_mask = _derived_mask(eligible)
+    allow_derived_formal = _allows_derived_formal(active)
+    derived_observed = eligible.iloc[0:0].copy()
+    if not allow_derived_formal:
+        derived_observed = eligible.loc[derived_mask & ~eligible.index.isin(observed.index)].copy()
+        if not derived_observed.empty:
+            derived_observed["price_origin"] = "model_derived"
+            derived_observed["quote_basis"] = "derived_research"
+            derived_observed["decision_type"] = "watchlist_only"
+            derived_observed["signal_tier"] = "派生研究观察"
+            derived_observed["stake_units"] = 0.0
+    formal_candidates = _formal_daily_candidates(eligible, observed, active, watch_markets)
+    actionable, reference, watchlist = split_daily_tiers(
+        formal_candidates, thresholds=thresholds, watchlist_top_n=active.get("daily_watchlist_top_n", 2),
+        match_cap=int(active.get("max_picks_per_match", 1)),
+    )
+    actionable = actionable.copy()
+    actionable["signal_track"] = "main"
+    if track_name == "live":
+        # 先对主推执行 6 小时逆势避雷针，再按存活主推挑选独立角球并去重，防止 1.81 角球被避雷针误杀后丢失独立角球豁免资格。
+        actionable, vetoed_main = _apply_live_steam_veto(
+            actionable, db_path=db_path, active=active, track_name=track_name, as_of=as_of,
+        )
+        if not vetoed_main.empty:
+            for row in vetoed_main.to_dict(orient="records"):
+                skipped_matches.append({
+                    "kickoff_bj": row.get("kickoff_bj", ""),
+                    "league": row.get("league", ""),
+                    "matchup": row.get("matchup", str(row.get("match_id", ""))),
+                    "skip_reasons": [str(row.get("veto_reason") or "steam_6h_reverse_veto")],
+                })
+        # 默认关闭独立角球副赛道（C1 路线 B 主推已吸收高分角球）；仅显式配置 enable_corner_solo=True 时启用。
+        if bool(active.get("enable_corner_solo", False)):
+            corner = _corner_candidates(eligible, actionable)
+            if not corner.empty:
+                actionable = pd.concat([actionable, corner], ignore_index=True, sort=False)
+    _apply_board_fields((actionable,), db_path=db_path, active=active, track_name=track_name, as_of=as_of)
+    for frame in (reference, watchlist):
+        if not frame.empty:
+            frame["signal_track"] = "main"
+            frame["board_score"] = None
+            frame["is_vip"] = False
+            frame["ext_vip_boost"] = False
+            frame["stake_units"] = frame.get("stake_units", 1.0)
+    if not observed.empty:
+        watchlist = pd.concat([watchlist, observed], ignore_index=True)
+    if not derived_observed.empty:
+        watchlist = pd.concat([watchlist, derived_observed], ignore_index=True)
+    # 只对最终展示行计算局部去水分与非水位单特征消融；目标盘口的成对两边一起置中。
+    shown = pd.concat([actionable, reference, watchlist], ignore_index=True)
+    target_matches = set(shown.get("match_id", pd.Series(dtype=object)).dropna().astype(str))
+    selected_rows = scored[scored["match_id"].astype(str).isin(target_matches)]
+    ablation_started = _time.perf_counter()
+    if not selected_rows.empty:
+        centered = selected_rows.copy()
+        for column in ("water_edge_eff", "mkt_water_skew"):
+            if column in centered:
+                centered[column] = 0.0
+        non_water, _ = prod_predictor.predict_batch(centered)
+        non_water_by_row = pd.Series(non_water, index=selected_rows["_score_row_id"].values)
+        for frame in (actionable, reference, watchlist):
+            frame["non_water_score"] = frame["_score_row_id"].map(non_water_by_row)
+            frame["water_delta"] = frame["score"] - frame["non_water_score"]
+            frame["water_share_pct"] = frame["water_delta"] / frame["score"].replace(0, np.nan) * 100
+        pick_rows = shown.drop_duplicates("pair_id", keep="first")
+        feature_candidates = [c for c in feature_cols if c not in {"water_edge_eff", "mkt_water_skew"} and c in selected_rows]
+        if feature_candidates:
+            # 每个展示场次保留全场/半场 peer；副本按特征隔离 match_id 与 pair_id。
+            n_sel = len(selected_rows)
+            ablated_matrix, _ = _compute_daily_ablation(selected_rows, feature_candidates, prod_predictor)
+            sel_pos_by_row = {int(rid): pos for pos, rid in enumerate(selected_rows["_score_row_id"].to_numpy())}
+            pick_pos = np.asarray([sel_pos_by_row[int(rid)] for rid in pick_rows["_score_row_id"].to_numpy()], dtype=int)
+            # contributions 形状为 (n_picks, n_features)：正值表示该非水位特征推高了目标盘口得分。
+            contributions = pick_rows["score"].to_numpy(dtype=float)[:, None] - ablated_matrix[:, pick_pos].T
+            support_by_pair = {
+                pair: [{"feature": name, "contribution": float(contributions[i, j])}
+                       for j, name in sorted(enumerate(feature_candidates),
+                                             key=lambda item: contributions[i, item[0]], reverse=True)[:2]
+                       if contributions[i, j] > 0]
+                for i, pair in enumerate(pick_rows["pair_id"].tolist())
+            }
+            for frame in (actionable, reference, watchlist):
+                frame["non_water_top_reasons"] = frame["pair_id"].map(support_by_pair)
+    quote_candidates = pd.concat([actionable, reference, watchlist], ignore_index=True)
+    # 补齐请求匹配所需元数据，但不扩展日报和 CSV 的展示列。
+    meta_by_mid = {str(match["match_id"]): match for match in playable}
+    for column in ("fixture_id", "kickoff_utc", "home", "away", "league"):
+        mapped = quote_candidates["match_id"].astype(str).map(
+            lambda mid: meta_by_mid.get(mid, {}).get(column)
+        )
+        if column not in quote_candidates:
+            quote_candidates[column] = mapped
+        else:
+            quote_candidates[column] = quote_candidates[column].where(quote_candidates[column].notna(), mapped)
+    # 即使首轮推理跨过整点，也不再发起新的早盘核价请求。
+    early_closed = track_name == "early" and no_report and datetime.now(BEIJING) >= datetime(
+        target_day.year, target_day.month, target_day.day, 19, tzinfo=BEIJING)
+    if fetch_oddspapi and not early_closed and not quote_candidates.empty:
+        from ingest.oddspapi_quotes import fetch_oddspapi_quotes_for_picks
+
+        summary = fetch_oddspapi_quotes_for_picks(quote_candidates, db_path)
+        print(f"OddsPapi 角球/牌盘核价：查询 {summary.get('fetched', 0)} 场，更新 {summary.get('updated', 0)} 条，错误 {len(summary.get('errors', []))} 条")
+    peer_quotes = attach_peer_bookmaker_quotes(quote_candidates, db_path, as_of_utc=as_of)
+    peer_columns = [
+        "crown_line", "crown_hk", "crown_quote_text", "crown_quote_time_status",
+        "pinnacle_line", "pinnacle_hk", "pinnacle_quote_text", "pinnacle_quote_time_status",
+        "breakeven_hint",
+    ]
+    peer_by_row = peer_quotes.set_index("_score_row_id")[peer_columns] if "_score_row_id" in peer_quotes else pd.DataFrame()
+    for frame in (actionable, reference, watchlist):
+        if not peer_by_row.empty:
+            for column in peer_columns:
+                frame[column] = frame["_score_row_id"].map(peer_by_row[column])
+        frame["quote_origin"] = [format_quote_origin(row) for row in frame.to_dict(orient="records")]
+        shift_min_hk = float(active.get("shift_min_hk", 0.72))
+        records = frame.to_dict(orient="records")
+        frame["shift_hint"] = [format_shift_072_hint(row, shift_min_hk) for row in records]
+        frame["explanation_card"] = [
+            json.dumps(build_match_explanation_card({**row, "shift_hint": hint}), ensure_ascii=False)
+            for row, hint in zip(records, frame["shift_hint"].tolist())
+        ]
+        frame.drop(columns=["_score_row_id"], errors="ignore", inplace=True)
+    shown = pd.concat([actionable, reference, watchlist], ignore_index=True)
+    best_prod = scored.sort_values("score", ascending=False, kind="mergesort").drop_duplicates("match_id")
+    shadow_compare = None
+    if shadow_id:
+        best_shadow = scored.sort_values("score_shadow", ascending=False, kind="mergesort").drop_duplicates("match_id")
+        shadow_compare = best_prod[["match_id", "matchup", "score"]].merge(
+            best_shadow[["match_id", "score_shadow"]], on="match_id", how="left", validate="one_to_one",
+        )
+        shadow_compare["score_delta"] = shadow_compare["score"] - shadow_compare["score_shadow"]
+        shadow_compare = shadow_compare.rename(columns={"score": "prod_score"})
+    report_meta = {
+        "销售日": target_day.isoformat(), "主推模型": active["prod"], "影子模型": shadow_id or "无（单轨模式）",
+        "早盘轨道": track_name, "重心精选": len(actionable), "稳健参考": len(reference),
+        "主推耗时毫秒": round(prod_stats["elapsed_ms"], 2),
+        "解释消融耗时毫秒": round((_time.perf_counter() - ablation_started) * 1000, 2),
+    }
+    if shadow_id:
+        report_meta["影子耗时毫秒"] = round(shadow_stats["elapsed_ms"], 2)
+    title = f"{target_day.isoformat()} V2 日常推荐"
+    out_dir = PROJECT_ROOT / "output" / "每日推荐"
+    md_path = out_dir / f"v2_picks_{target_day.isoformat()}.md"
+    if not no_report:
+        (html_out.parent if html_out else out_dir).mkdir(parents=True, exist_ok=True)
+        out_dir.mkdir(parents=True, exist_ok=True)
+        md_text = f"# {title}\n\n" + "\n".join(f"- **{key}**：{value}" for key, value in report_meta.items())
+        md_show_cols = [
+            "kickoff_bj", "league", "matchup", "market", "option",
+            "line", "hk_odds", "quote_origin", "crown_quote_text", "pinnacle_quote_text", "breakeven_hint",
+            "score", "signal_tier", "odds_source",
+        ]
+        if shadow_id:
+            md_show_cols.insert(md_show_cols.index("signal_tier"), "score_shadow")
+        for label, frame in (("⭐ 重心精选（全仓）", actionable), ("📌 稳健参考（半仓/参考）", reference), ("每日焦点观察（不计正式战绩）", watchlist)):
+            display_frame = frame[[c for c in md_show_cols if c in frame.columns]] if not frame.empty else frame
+            md_text += f"\n\n## {label}\n\n" + (display_frame.to_markdown(index=False) if not display_frame.empty else "暂无场次")
+            for row in frame.to_dict(orient="records"):
+                card = build_match_explanation_card(row)
+                md_text += "\n\n" + f"### {card['match']} · {card['signal_tier']}\n" + "\n".join(
+                    f"- {reason}" for reason in card["main_reasons"] + card["risk_notes"]
+                )
+        md_text += "\n\n## 单场门禁跳过明细\n\n"
+        md_text += "\n".join(
+            f"- {item['kickoff_bj']} {item['league']} {item['matchup']}：{'；'.join(item['skip_reasons'])}"
+            for item in skipped_matches
+        ) if skipped_matches else "无"
+        md_path.write_text(md_text + "\n", encoding="utf-8")
+    resolved_csv = csv_out or out_dir / f"v2_picks_{target_day.isoformat()}.csv"
+    export_picks_bom_csv(shown, resolved_csv)
+    # 轻量索引保留全量打分行，便于回看未进入展示选单的场次与玩法。
+    scores_csv = resolved_csv.with_name(f"{resolved_csv.stem}_scores.csv")
+    score_columns = [
+        "match_id", "fixture_id", "kickoff_utc", "league", "home_team", "away_team",
+        "market", "market_key", "side_tag", "line", "hk_odds", "score", "quote_origin",
+        "crown_quote_text", "pinnacle_quote_text", "lineup_fallback", "lineup_source",
+    ]
+    scores_export = scored.reindex(columns=score_columns).copy()
+    current_line = scored["cur_line"] if "cur_line" in scored else pd.Series(index=scored.index, dtype=object)
+    fallback_line = scored["line"] if "line" in scored else pd.Series("", index=scored.index)
+    current_odds = scored["hk_odds"] if "hk_odds" in scored else pd.Series(index=scored.index, dtype=object)
+    fallback_odds = scored["hk"] if "hk" in scored else pd.Series("", index=scored.index)
+    scores_export["line"] = current_line.replace("", pd.NA).fillna(fallback_line)
+    scores_export["hk_odds"] = current_odds.replace("", pd.NA).fillna(fallback_odds)
+    scores_export = scores_export.fillna("")
+    scores_export.to_csv(scores_csv, index=False, encoding="utf-8-sig")
+    if not no_report:
+        quote_log_dir = csv_out.parent if csv_out else out_dir
+        append_quote_check_log(shown, target_day=target_day.isoformat(), log_path=quote_log_dir / "crown_quote_log.csv")
+        resolved_html = html_out or out_dir / f"v2_picks_{target_day.isoformat()}.html"
+        resolved_html.parent.mkdir(parents=True, exist_ok=True)
+        html_text = render_daily_report_html(title, actionable, watchlist, meta=report_meta, shadow_df=shadow_compare, reference_df=reference)
+        import html as _html
+        skipped_html = "".join(
+            f"<li>{_html.escape(str(item['kickoff_bj']))} {_html.escape(str(item['league']))} "
+            f"{_html.escape(str(item['matchup']))}：{_html.escape('；'.join(item['skip_reasons']))}</li>"
+            for item in skipped_matches
+        ) or "<li>无</li>"
+        html_text = html_text.replace("</body>", f"<section><h2>单场门禁跳过明细</h2><ul>{skipped_html}</ul></section></body>")
+        resolved_html.write_text(html_text, encoding="utf-8")
+        print(f"V2 日报已输出：\n  Markdown: {md_path}\n  BOM CSV: {resolved_csv}\n  离线 HTML: {resolved_html}")
+    else:
+        print(f"V2 预测 CSV 已输出：\n  BOM CSV: {resolved_csv}\n  全量打分 CSV: {scores_csv}")
+
+    if record:
+        # 四表记录模块延迟导入，保持日常只读推理与落库解耦。
+        from app.predictions import (
+            build_v2_forecast_id,
+            build_v2_quote_id,
+            export_v2_tables_csv,
+            record_v2_daily_bundle,
+        )
+        from core.picks_common import classify_signal_tier
+
+        as_of_iso = as_of.isoformat()
+        run_day = target_day.isoformat()
+        # 预测快照 ID 随本次 as_of 变化，训练 run ID 仍独立保存在组合键中。
+        prediction_run_id = uuid.uuid5(uuid.NAMESPACE_URL, f"v2_prediction:{as_of_iso}").hex
+        thresholds = get_active_thresholds(active)
+        forecasts, quotes, decisions = [], [], []
+        forecast_roles = [("prod", active["prod"], "score")]
+        if shadow_id:
+            forecast_roles.append(("shadow", shadow_id, "score_shadow"))
+        for role_name, model_id, score_col in forecast_roles:
+            for row in scored.to_dict(orient="records"):
+                mid = str(row.get("match_id") or row.get("fixture_id") or "")
+                pid = str(row.get("pair_id") or f"{mid}:{row.get('market', '')}:{row.get('option', '')}")
+                sc = float(row[score_col])
+                tier = classify_signal_tier(sc, thresholds)
+                side_tag = str(row.get("side_tag") or row.get("option") or "")
+                model_package = prod_package if role_name == "prod" else shadow_package
+                training_run_id = model_package["meta"].get("run_id") or role_name
+                forecast_run_id = f"{training_run_id}:{prediction_run_id}"
+                fid = build_v2_forecast_id(forecast_run_id, role_name, mid, pid, side_tag, track_name)
+                market_key = str(row.get("market_key") or row.get("market") or "")
+                quote_line = row.get("cur_line", row.get("line"))
+                snapshot_id = row.get("snapshot_id")
+                quote_fields = _v2_quote_fields(row, as_of_iso)
+                bookmaker = quote_fields["bookmaker"]
+                qid = build_v2_quote_id(snapshot_id, bookmaker, mid, market_key, quote_line, side_tag, track_name)
+                card = build_match_explanation_card({**row, "score": sc, "signal_tier": tier})
+                forecasts.append({
+                    "forecast_id": fid, "run_date": run_day, "as_of_utc": as_of_iso,
+                    "model_id": model_id, "role": role_name, "track": track_name,
+                    "match_id": mid, "pair_id": pid, "league": row.get("league"),
+                    "kickoff_utc": row.get("kickoff_utc"), "home_team": row.get("home_team"),
+                    "away_team": row.get("away_team"), "target_team": row.get("target_team"),
+                    "mcat": row.get("mcat"),
+                    "kind": row.get("kind"), "is_half": int(row.get("is_half", 0) or 0),
+                    "side_tag": side_tag,
+                    "line": row.get("cur_line", row.get("line")), "score": sc,
+                    "signal_tier": tier, "explanation_json": json.dumps(card, ensure_ascii=False),
+                })
+                if role_name == "prod":
+                    quotes.append({
+                        "quote_id": qid, "forecast_id": fid, "snapshot_id": snapshot_id,
+                        "match_id": mid, "pair_id": pid, "market_key": market_key, "side_tag": side_tag,
+                        "quote_source": row.get("odds_source"), "bookmaker": bookmaker,
+                        "quote_time_utc": quote_fields["quote_time_utc"],
+                        "hk_odds": row.get("hk_odds", row.get("hk")),
+                        "line": row.get("cur_line", row.get("line")),
+                        "alt_hk": row.get("alt_hk"), "alt_line": row.get("alt_line"),
+                        "pool_tag": quote_fields["pool_tag"],
+                    })
+        # 记录主推正式出手与焦点观察，以及影子模型的同口径决策供周报监控对比。
+        decision_roles = [("prod", active["prod"], (actionable, reference, watchlist), prod_package)]
+        if shadow_id:
+            # 影子轨沿用生产轨的候选池（含派生盘过滤）、水位门槛与观察池过滤，只独立使用影子分数排序。
+            shadow_eligible = eligible.assign(score=eligible["score_shadow"])
+            shadow_observed = _select_watch_observed(shadow_eligible, watch_markets, thresholds)
+            shadow_formal = _formal_daily_candidates(
+                shadow_eligible, shadow_observed, active, watch_markets,
+            )
+            shadow_act, shadow_ref, shadow_watch = split_daily_tiers(
+                shadow_formal,
+                score_col="score", thresholds=thresholds,
+                watchlist_top_n=int(active.get("daily_watchlist_top_n", 2)),
+                match_cap=int(active.get("max_picks_per_match", 1)),
+            )
+            if not shadow_observed.empty:
+                shadow_watch = pd.concat([shadow_watch, shadow_observed], ignore_index=True)
+            decision_roles.append(("shadow", shadow_id, (shadow_act, shadow_ref, shadow_watch), shadow_package))
+        for role_name, model_id, frames, model_package in decision_roles:
+            for frame in frames:
+                for row in frame.to_dict(orient="records"):
+                    mid = str(row.get("match_id") or row.get("fixture_id") or "")
+                    pid = str(row.get("pair_id") or f"{mid}:{row.get('market', '')}:{row.get('option', '')}")
+                    side_tag = str(row.get("side_tag") or row.get("option") or "")
+                    training_run_id = model_package["meta"].get("run_id") or role_name
+                    forecast_run_id = f"{training_run_id}:{prediction_run_id}"
+                    fid = build_v2_forecast_id(forecast_run_id, role_name, mid, pid, side_tag, track_name)
+                    quote_fields = _v2_quote_fields(row, as_of_iso)
+                    qid = build_v2_quote_id(
+                        row.get("snapshot_id"), quote_fields["bookmaker"], mid,
+                        str(row.get("market_key") or row.get("market") or ""),
+                        row.get("cur_line", row.get("line")), side_tag, track_name,
+                    )
+                    is_derived_row = (row.get("price_origin") == "model_derived" or int(row.get("is_star", 0) or 0) == 1)
+                    force_watch = is_derived_row and not allow_derived_formal
+                    decisions.append({
+                        # 自然幂等主键不含随 as_of 变化的运行 ID，重跑保留同一业务键的首次合同。
+                        "decision_id": f"{run_day}:{track_name}:{role_name}:dec:{mid}:{pid}:{side_tag}",
+                        "forecast_id": fid, "quote_id": qid, "run_date": run_day,
+                        "model_id": model_id, "role": role_name, "track": track_name,
+                        "match_id": mid, "pair_id": pid,
+                        # SQLite 当前只允许 official_pick/watchlist_only；18/20 池下日报与四表保持同一派生单决策，纯真盘池强制观察。
+                        "decision_type": ("watchlist_only" if force_watch
+                                           else "official_pick" if row.get("decision_type") == "reference_pick"
+                                           else row.get("decision_type", "official_pick")),
+                        "signal_tier": row.get("signal_tier"),
+                        "stake_units": 0.0 if force_watch else float(row.get("stake_units", 1.0)),
+                        "exec_hk": row.get("hk_odds", row.get("hk")),
+                        "exec_line": row.get("cur_line", row.get("line")),
+                        "reason": {"official_pick": "formal_pick", "reference_pick": "reference_pick",
+                                   "watchlist_only": "watchlist_only"}.get(
+                            "watchlist_only" if force_watch else row.get("decision_type"), "formal_pick"
+                        ),
+                    })
+        record_v2_daily_bundle(db_path, forecasts=forecasts, quotes=quotes, decisions=decisions,
+                               keep_existing=track_name == "early")
+        # 显式指定日报路径时，将台账 CSV 放到同一临时/目标目录；默认实盘目录保持原样。
+        if not no_report:
+            tables_dir = csv_out.parent if csv_out else html_out.parent if html_out else out_dir
+            export_v2_tables_csv(db_path, tables_dir / "v2_tables")
+    return pd.concat([actionable, reference, watchlist], ignore_index=True)
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(
+        description="按销售日（北京时间 12:00 至次日 12:00）构建赛前特征并运行 V2 双轨预测"
+    )
+    parser.add_argument(
+        "--date",
+        default=None,
+        help="目标销售日 YYYY-MM-DD（默认按北京时间中午切换销售日）",
+    )
+    parser.add_argument(
+        "--league",
+        default=None,
+        choices=list(BIG5_LEAGUES),
+        help="可选：仅筛选单个五大联赛",
+    )
+    parser.add_argument("--save-csv", default=None, help="可选：导出当日双轨全量打分明细 CSV")
+    parser.add_argument("--html-out", default=None, help="V2 离线 HTML 报告输出路径")
+    parser.add_argument("--csv-out", default=None, help="V2 双层推荐 BOM CSV 输出路径")
+    parser.add_argument("--record", action="store_true", help="将 prod 与 shadow 预测写入四表 SQLite 并导出 CSV")
+    parser.add_argument("--track", choices=("early", "live"), default=None,
+                        help="选择早盘或临场模型轨道（默认 active.json 的 default_track）")
+    parser.add_argument("--fetch-oddspapi", action="store_true", help="对最终入选角球/牌盘执行 OddsPapi 核价")
+    parser.add_argument("--no-report", action="store_true", help="跳过 Markdown/HTML 报告与核价日志，仅输出预测 CSV")
+    parser.add_argument("--as-of-utc", default=None, help="历史恢复决策时点，ISO 8601 且必须带时区")
+    parser.add_argument("--engine", choices=("v2",), default="v2", help="推理引擎（仅支持现役 V2）")
+    args = parser.parse_args()
+
+    as_of_utc = None
+    if args.as_of_utc:
+        try:
+            as_of_utc = datetime.fromisoformat(args.as_of_utc.replace("Z", "+00:00"))
+        except ValueError as exc:
+            parser.error(f"--as-of-utc 不是有效 ISO 8601 时间：{exc}")
+        if as_of_utc.tzinfo is None or as_of_utc.utcoffset() is None:
+            parser.error("--as-of-utc 必须包含时区偏移，例如 2026-12-07T19:00:00+00:00")
+        as_of_utc = as_of_utc.astimezone(timezone.utc)
+
+    target_day = date.fromisoformat(args.date) if args.date else sales_date(datetime.now(BEIJING))
+    try:
+        run_daily_v2(
+            target_day,
+            league=args.league,
+            html_out=Path(args.html_out) if args.html_out else None,
+            csv_out=Path(args.csv_out) if args.csv_out else (Path(args.save_csv) if args.save_csv else None),
+            record=args.record,
+            fetch_oddspapi=args.fetch_oddspapi,
+            track=args.track,
+            no_report=args.no_report,
+            as_of_utc=as_of_utc,
+        )
+    except DailyDataNotReady as exc:
+        print(f"预测输入未就绪：{exc}", file=sys.stderr)
+        return 75
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

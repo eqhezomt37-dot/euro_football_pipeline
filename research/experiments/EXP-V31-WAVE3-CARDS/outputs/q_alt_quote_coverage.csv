@@ -1,0 +1,7 @@
+﻿scope,season,contracts,real_alt_quote_present,real_alt_quote_at_cutoff,real_alt_quote_selected,no_real_alt_quote,wrong_target_line,below_min_hk,missing_quote_time,quote_not_available_at_cutoff,missing_alt_settlement,coverage_rate,status
+all,all,1055,0,0,0,1055,0,0,0,0,0,0.0,no_real_alt_quote_in_scope
+Dev,Dev,995,0,0,0,995,0,0,0,0,0,0.0,no_real_alt_quote_in_scope
+2023-24,2023-24,363,0,0,0,363,0,0,0,0,0,0.0,no_real_alt_quote_in_scope
+2024-25,2024-25,387,0,0,0,387,0,0,0,0,0,0.0,no_real_alt_quote_in_scope
+2025-26,2025-26,245,0,0,0,245,0,0,0,0,0,0.0,no_real_alt_quote_in_scope
+2026-27,2026-27,60,0,0,0,60,0,0,0,0,0,0.0,no_real_alt_quote_in_scope

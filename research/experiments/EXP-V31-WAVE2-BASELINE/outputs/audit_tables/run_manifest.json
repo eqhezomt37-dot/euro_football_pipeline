@@ -1,0 +1,29 @@
+﻿{
+  "old_early_sha256": "f0ab786c1ee8717aed25576afcef6366b89fb818f27d99deb276fed71019bc72",
+  "new_early_sha256": "3358aebb097f772abcc6bc5d08990be789558c44a541d966f4c4a245913d38b3",
+  "old_models": {
+    "B0": "3ec61a05d76b68a5966f6c0e7d585c30f9a6a469a957c95852ed838d100ac88a",
+    "T2": "d5e210c5f4a2c6afeb3ccbaec909f03b39e7749008997374fefd6318b91460b6",
+    "T3": "a452761f8d7849550249029d8c4eef547acdc2c407bbd2dfc98d1dc4ec580577"
+  },
+  "new_models": {
+    "B0": "c2b384c90b08741258b33972f3df88cc4030e57fccf98436d4e1ff48e6cd67f0",
+    "T2": "1b4efd5fe65db734d82c835944448f5976f37b20bfeb84748919265878cb62b2",
+    "T3": "31f320c6eb3ee64aa88f2937dd4f5764e57a40324a852d1d3c4dd933bde863f7"
+  },
+  "cutoff": "19:00 Beijing",
+  "sales_day": "UTC 04:00 boundary (Beijing 12:00)",
+  "selector": {
+    "hk_min": 0.76,
+    "score_min": 1.8,
+    "match_cap": 1,
+    "stake": 1.0
+  },
+  "rule_version": "V3.1 Wave 2 baseline",
+  "identity_checks": {
+    "contract_key_unique": true,
+    "cash_formula_verified": true,
+    "incremental_pnl_verified": true
+  },
+  "manifest_extra": {}
+}

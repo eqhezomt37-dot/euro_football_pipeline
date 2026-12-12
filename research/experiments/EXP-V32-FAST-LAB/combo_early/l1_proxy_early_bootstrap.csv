@@ -1,0 +1,13 @@
+﻿pool,scope,experiment,delta_pnl,ci95_low,ci95_high,prob_pos,top1_rep
+excl_corner_hcap,Dev,F14_core,-9.06,-46.25,27.79,0.327,0.4301
+excl_corner_hcap,2026-27,F14_core,-6.66,-18.99,5.66,0.134,0.4407
+all_20,Dev,F14_core,-9.61,-47.22,27.84,0.279,0.4302
+all_20,2026-27,F14_core,-6.83,-19.79,7.22,0.172,0.4463
+Real_Asian,Dev,F14_core,-19.2,-51.12,13.98,0.152,0.3611
+Real_Asian,2026-27,F14_core,-2.75,-10.9,4.73,0.251,0.3947
+excl_corner_hcap,Dev,F09_F14core,3.09,-33.85,47.12,0.575,0.5026
+excl_corner_hcap,2026-27,F09_F14core,-11.16,-24.91,3.08,0.052,0.6029
+all_20,Dev,F09_F14core,5.17,-39.1,49.27,0.563,0.4961
+all_20,2026-27,F09_F14core,-8.54,-19.52,4.69,0.106,0.6312
+Real_Asian,Dev,F09_F14core,-4.91,-40.24,37.7,0.413,0.4378
+Real_Asian,2026-27,F09_F14core,-5.0,-15.32,5.91,0.204,0.5909

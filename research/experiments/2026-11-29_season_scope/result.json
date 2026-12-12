@@ -1,0 +1,45 @@
+{
+  "artifacts": [
+    "model\\artifacts\\predictions\\v24_research_report.md",
+    "model\\artifacts\\predictions\\v24_research_ledger.csv"
+  ],
+  "conclusion": "训练范围对照仍需在锁定数据指纹与同一验证合同下复验。",
+  "conclusion_status": "inconclusive",
+  "date": "2026-11-29",
+  "experiment_id": "2026-11-29_season_scope",
+  "legacy_status": "legacy_unbound",
+  "metadata": {
+    "artifacts": [
+      "model\\artifacts\\predictions\\v24_research_report.md",
+      "model\\artifacts\\predictions\\v24_research_ledger.csv"
+    ],
+    "data_fingerprint": "",
+    "date": "2026-11-29",
+    "experiment_id": "2026-11-29_season_scope",
+    "legacy_status": "legacy_unbound",
+    "model_and_baseline": "V2.4 EARLY CLEAN; see report/experiment-specific baseline",
+    "sample_count": 96364,
+    "source_report": "model\\artifacts\\predictions\\v24_research_report.md",
+    "unique_variable": "training season scope"
+  },
+  "metrics": {
+    "n_matches": 7068,
+    "scopes": [
+      {
+        "n_rows": 96364.0,
+        "r5_unb": 59.0018,
+        "r5_unit": 0.106952,
+        "rho": 0.0321536,
+        "scope": "all_history"
+      },
+      {
+        "n_rows": 49039.0,
+        "r5_unb": 56.6434,
+        "r5_unit": 0.0541958,
+        "rho": 0.0143344,
+        "scope": "current_season_only"
+      }
+    ]
+  },
+  "negative_findings": []
+}

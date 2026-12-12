@@ -1,0 +1,5 @@
+D:\Anaconda\python.exe -B model/features/build_big5_v2.py --kappa-profile v31 --out model/artifacts/datasets/big5_v31_dataset.parquet
+Traceback (most recent call last):
+  File "D:\euro_football_pipeline\model\features\build_big5_v2.py", line 50, in <module>
+    from model.features.context_align import (
+ModuleNotFoundError: No module named 'model'

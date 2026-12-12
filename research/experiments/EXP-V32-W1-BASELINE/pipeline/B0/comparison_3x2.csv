@@ -1,0 +1,13 @@
+﻿track,source,weight,bets,unbeaten_pct,win_dec_pct,unit_sum,unit_max_dd,pnl_sum,pnl_max_dd,roi_pct
+early,real_main,uniform,1709,63.37,60.0,313.0,11.0,112.113,24.8,6.56
+early,real_main,match_balanced,1709,63.37,60.0,313.0,11.0,107.151,21.238,6.999
+early,derived_star,uniform,1207,62.63,59.88,179.5,12.0,59.681,19.016,4.945
+early,derived_star,match_balanced,1207,62.63,59.88,179.5,12.0,51.674,17.353,5.152
+early,all,uniform,2916,63.07,59.95,492.5,12.5,171.793,22.933,5.891
+early,all,match_balanced,2916,63.07,59.95,492.5,12.5,127.13,19.811,6.25
+live,real_main,uniform,1478,63.46,60.32,281.0,13.0,105.037,29.0,7.107
+live,real_main,match_balanced,1478,63.46,60.32,281.0,13.0,99.105,25.113,7.368
+live,derived_star,uniform,1187,61.84,58.86,155.0,15.5,39.737,18.187,3.348
+live,derived_star,match_balanced,1187,61.84,58.86,155.0,15.5,38.791,15.514,3.974
+live,all,uniform,2665,62.74,59.67,436.0,19.0,144.774,31.972,5.432
+live,all,match_balanced,2665,62.74,59.67,436.0,19.0,100.04,25.285,5.384

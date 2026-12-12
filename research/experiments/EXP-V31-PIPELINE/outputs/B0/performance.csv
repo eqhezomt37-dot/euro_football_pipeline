@@ -1,0 +1,6 @@
+﻿state,status,elapsed_sec,cache_hit,rows,network_export
+cold_fit,not_run,,,,False
+legal_cache_reuse,not_run,,,,False
+rawoof_replay,measured,62.08344659997965,False,437896,False
+resident_local_daily,not_run,,,,False
+network_export_e2e_daily,not_run,,,,True

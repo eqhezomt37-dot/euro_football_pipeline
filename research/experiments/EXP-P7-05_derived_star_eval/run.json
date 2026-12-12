@@ -1,0 +1,27 @@
+{
+  "experiment_id": "EXP-P7-05",
+  "generated_at_utc": "2026-12-01T14:21:23.694882+00:00",
+  "dev_seasons": [
+    "2023-24",
+    "2024-25",
+    "2025-26"
+  ],
+  "reference_season": "2026-27",
+  "alpha_old": 0.4536,
+  "alpha_new": 0.5,
+  "checks": {
+    "original_unit_re_settlement": "passed",
+    "dev_ref_season_disjoint": "passed",
+    "match_cap_one": "passed"
+  },
+  "input_fingerprint": "eed00b890cc26eafe0c6e5184e21d797527a11703021758e92e8037fff37f700",
+  "rows": {
+    "scan": 1890,
+    "detail": 5670,
+    "plays": 11,
+    "reprice": 230104,
+    "line_changes": 12,
+    "contribution": 10,
+    "excluded": 4
+  }
+}

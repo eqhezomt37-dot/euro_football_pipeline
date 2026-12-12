@@ -1,0 +1,20 @@
+﻿{
+  "real_asian_rows": 134808,
+  "real_asian_opening_rows": 129428,
+  "derived_rows": 149876,
+  "derived_opening_rows": 132832,
+  "opening_1x2_fixtures": 7598,
+  "total_fixtures": 7661,
+  "line_compared_rows": 273554,
+  "same_line_rows": 237204,
+  "same_line_pct": 86.71,
+  "opening_coverage_pct": 88.17,
+  "rows": 310266,
+  "covered_rows": 273554,
+  "fixtures": 7661,
+  "covered_fixtures": 7598,
+  "pre_1900_kickoff": 60,
+  "asof_affected_fixtures": 2709,
+  "asof_seconds": 80.873,
+  "elapsed_seconds": 207.335
+}

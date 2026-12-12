@@ -1,0 +1,1010 @@
+{
+  "101000": {
+    "line": 1.0,
+    "market_key": "card_asian",
+    "outcomes": {
+      "101000": "home",
+      "101001": "away"
+    }
+  },
+  "101002": {
+    "line": 1.5,
+    "market_key": "card_asian",
+    "outcomes": {
+      "101002": "home",
+      "101003": "away"
+    }
+  },
+  "101004": {
+    "line": 2.0,
+    "market_key": "card_asian",
+    "outcomes": {
+      "101004": "home",
+      "101005": "away"
+    }
+  },
+  "101006": {
+    "line": 2.5,
+    "market_key": "card_asian",
+    "outcomes": {
+      "101006": "home",
+      "101007": "away"
+    }
+  },
+  "101008": {
+    "line": 3.0,
+    "market_key": "card_asian",
+    "outcomes": {
+      "101008": "home",
+      "101009": "away"
+    }
+  },
+  "101010": {
+    "line": 3.5,
+    "market_key": "card_asian",
+    "outcomes": {
+      "101010": "home",
+      "101011": "away"
+    }
+  },
+  "101012": {
+    "line": 4.0,
+    "market_key": "card_asian",
+    "outcomes": {
+      "101012": "home",
+      "101013": "away"
+    }
+  },
+  "101014": {
+    "line": 4.5,
+    "market_key": "card_asian",
+    "outcomes": {
+      "101014": "home",
+      "101015": "away"
+    }
+  },
+  "101016": {
+    "line": 5.0,
+    "market_key": "card_asian",
+    "outcomes": {
+      "101016": "home",
+      "101017": "away"
+    }
+  },
+  "101018": {
+    "line": 5.5,
+    "market_key": "card_asian",
+    "outcomes": {
+      "101018": "home",
+      "101019": "away"
+    }
+  },
+  "101020": {
+    "line": 6.0,
+    "market_key": "card_asian",
+    "outcomes": {
+      "101020": "home",
+      "101021": "away"
+    }
+  },
+  "10767": {
+    "line": 0.5,
+    "market_key": "corner_line",
+    "outcomes": {
+      "10767": "over",
+      "10768": "under"
+    }
+  },
+  "10769": {
+    "line": 1.0,
+    "market_key": "corner_line",
+    "outcomes": {
+      "10769": "over",
+      "10770": "under"
+    }
+  },
+  "10771": {
+    "line": 1.5,
+    "market_key": "corner_line",
+    "outcomes": {
+      "10771": "over",
+      "10772": "under"
+    }
+  },
+  "10773": {
+    "line": 2.0,
+    "market_key": "corner_line",
+    "outcomes": {
+      "10773": "over",
+      "10774": "under"
+    }
+  },
+  "10775": {
+    "line": 2.5,
+    "market_key": "corner_line",
+    "outcomes": {
+      "10775": "over",
+      "10776": "under"
+    }
+  },
+  "10777": {
+    "line": 3.0,
+    "market_key": "corner_line",
+    "outcomes": {
+      "10777": "over",
+      "10778": "under"
+    }
+  },
+  "10779": {
+    "line": 3.5,
+    "market_key": "corner_line",
+    "outcomes": {
+      "10779": "over",
+      "10780": "under"
+    }
+  },
+  "10781": {
+    "line": 4.0,
+    "market_key": "corner_line",
+    "outcomes": {
+      "10781": "over",
+      "10782": "under"
+    }
+  },
+  "10783": {
+    "line": 4.5,
+    "market_key": "corner_line",
+    "outcomes": {
+      "10783": "over",
+      "10784": "under"
+    }
+  },
+  "10785": {
+    "line": 5.0,
+    "market_key": "corner_line",
+    "outcomes": {
+      "10785": "over",
+      "10786": "under"
+    }
+  },
+  "10787": {
+    "line": 5.5,
+    "market_key": "corner_line",
+    "outcomes": {
+      "10787": "over",
+      "10788": "under"
+    }
+  },
+  "10789": {
+    "line": 6.0,
+    "market_key": "corner_line",
+    "outcomes": {
+      "10789": "over",
+      "10790": "under"
+    }
+  },
+  "10791": {
+    "line": 6.5,
+    "market_key": "corner_line",
+    "outcomes": {
+      "10791": "over",
+      "10792": "under"
+    }
+  },
+  "10793": {
+    "line": 7.0,
+    "market_key": "corner_line",
+    "outcomes": {
+      "10793": "over",
+      "10794": "under"
+    }
+  },
+  "10795": {
+    "line": 7.5,
+    "market_key": "corner_line",
+    "outcomes": {
+      "10795": "over",
+      "10796": "under"
+    }
+  },
+  "10797": {
+    "line": 8.0,
+    "market_key": "corner_line",
+    "outcomes": {
+      "10797": "over",
+      "10798": "under"
+    }
+  },
+  "10799": {
+    "line": 8.5,
+    "market_key": "corner_line",
+    "outcomes": {
+      "10799": "over",
+      "10800": "under"
+    }
+  },
+  "10801": {
+    "line": 9.0,
+    "market_key": "corner_line",
+    "outcomes": {
+      "10801": "over",
+      "10802": "under"
+    }
+  },
+  "10803": {
+    "line": 9.5,
+    "market_key": "corner_line",
+    "outcomes": {
+      "10803": "over",
+      "10804": "under"
+    }
+  },
+  "10805": {
+    "line": 10.0,
+    "market_key": "corner_line",
+    "outcomes": {
+      "10805": "over",
+      "10806": "under"
+    }
+  },
+  "10807": {
+    "line": 10.5,
+    "market_key": "corner_line",
+    "outcomes": {
+      "10807": "over",
+      "10808": "under"
+    }
+  },
+  "10809": {
+    "line": 11.0,
+    "market_key": "corner_line",
+    "outcomes": {
+      "10809": "over",
+      "10810": "under"
+    }
+  },
+  "10811": {
+    "line": 11.5,
+    "market_key": "corner_line",
+    "outcomes": {
+      "10811": "over",
+      "10812": "under"
+    }
+  },
+  "10813": {
+    "line": 12.0,
+    "market_key": "corner_line",
+    "outcomes": {
+      "10813": "over",
+      "10814": "under"
+    }
+  },
+  "10815": {
+    "line": 12.5,
+    "market_key": "corner_line",
+    "outcomes": {
+      "10815": "over",
+      "10816": "under"
+    }
+  },
+  "10817": {
+    "line": 13.0,
+    "market_key": "corner_line",
+    "outcomes": {
+      "10817": "over",
+      "10818": "under"
+    }
+  },
+  "10819": {
+    "line": 13.5,
+    "market_key": "corner_line",
+    "outcomes": {
+      "10819": "over",
+      "10820": "under"
+    }
+  },
+  "10821": {
+    "line": 14.0,
+    "market_key": "corner_line",
+    "outcomes": {
+      "10821": "over",
+      "10822": "under"
+    }
+  },
+  "10823": {
+    "line": 14.5,
+    "market_key": "corner_line",
+    "outcomes": {
+      "10823": "over",
+      "10824": "under"
+    }
+  },
+  "10825": {
+    "line": 15.0,
+    "market_key": "corner_line",
+    "outcomes": {
+      "10825": "over",
+      "10826": "under"
+    }
+  },
+  "10827": {
+    "line": 15.5,
+    "market_key": "corner_line",
+    "outcomes": {
+      "10827": "over",
+      "10828": "under"
+    }
+  },
+  "10829": {
+    "line": 16.0,
+    "market_key": "corner_line",
+    "outcomes": {
+      "10829": "over",
+      "10830": "under"
+    }
+  },
+  "10831": {
+    "line": 16.5,
+    "market_key": "corner_line",
+    "outcomes": {
+      "10831": "over",
+      "10832": "under"
+    }
+  },
+  "10833": {
+    "line": 17.0,
+    "market_key": "corner_line",
+    "outcomes": {
+      "10833": "over",
+      "10834": "under"
+    }
+  },
+  "10835": {
+    "line": 17.5,
+    "market_key": "corner_line",
+    "outcomes": {
+      "10835": "over",
+      "10836": "under"
+    }
+  },
+  "10837": {
+    "line": 18.0,
+    "market_key": "corner_line",
+    "outcomes": {
+      "10837": "over",
+      "10838": "under"
+    }
+  },
+  "10839": {
+    "line": 18.5,
+    "market_key": "corner_line",
+    "outcomes": {
+      "10839": "over",
+      "10840": "under"
+    }
+  },
+  "10841": {
+    "line": 19.0,
+    "market_key": "corner_line",
+    "outcomes": {
+      "10841": "over",
+      "10842": "under"
+    }
+  },
+  "10843": {
+    "line": 19.5,
+    "market_key": "corner_line",
+    "outcomes": {
+      "10843": "over",
+      "10844": "under"
+    }
+  },
+  "10845": {
+    "line": -8.0,
+    "market_key": "corner_asian",
+    "outcomes": {
+      "10845": "home",
+      "10846": "away"
+    }
+  },
+  "10847": {
+    "line": -7.5,
+    "market_key": "corner_asian",
+    "outcomes": {
+      "10847": "home",
+      "10848": "away"
+    }
+  },
+  "10849": {
+    "line": -7.0,
+    "market_key": "corner_asian",
+    "outcomes": {
+      "10849": "home",
+      "10850": "away"
+    }
+  },
+  "10851": {
+    "line": -6.5,
+    "market_key": "corner_asian",
+    "outcomes": {
+      "10851": "home",
+      "10852": "away"
+    }
+  },
+  "10853": {
+    "line": -6.0,
+    "market_key": "corner_asian",
+    "outcomes": {
+      "10853": "home",
+      "10854": "away"
+    }
+  },
+  "10855": {
+    "line": -5.5,
+    "market_key": "corner_asian",
+    "outcomes": {
+      "10855": "home",
+      "10856": "away"
+    }
+  },
+  "10857": {
+    "line": -5.0,
+    "market_key": "corner_asian",
+    "outcomes": {
+      "10857": "home",
+      "10858": "away"
+    }
+  },
+  "10859": {
+    "line": -4.5,
+    "market_key": "corner_asian",
+    "outcomes": {
+      "10859": "home",
+      "10860": "away"
+    }
+  },
+  "10861": {
+    "line": -4.0,
+    "market_key": "corner_asian",
+    "outcomes": {
+      "10861": "home",
+      "10862": "away"
+    }
+  },
+  "10863": {
+    "line": -3.5,
+    "market_key": "corner_asian",
+    "outcomes": {
+      "10863": "home",
+      "10864": "away"
+    }
+  },
+  "10865": {
+    "line": -3.0,
+    "market_key": "corner_asian",
+    "outcomes": {
+      "10865": "home",
+      "10866": "away"
+    }
+  },
+  "10867": {
+    "line": -2.5,
+    "market_key": "corner_asian",
+    "outcomes": {
+      "10867": "home",
+      "10868": "away"
+    }
+  },
+  "10869": {
+    "line": -2.0,
+    "market_key": "corner_asian",
+    "outcomes": {
+      "10869": "home",
+      "10870": "away"
+    }
+  },
+  "10871": {
+    "line": -1.5,
+    "market_key": "corner_asian",
+    "outcomes": {
+      "10871": "home",
+      "10872": "away"
+    }
+  },
+  "10873": {
+    "line": -1.0,
+    "market_key": "corner_asian",
+    "outcomes": {
+      "10873": "home",
+      "10874": "away"
+    }
+  },
+  "10875": {
+    "line": -0.5,
+    "market_key": "corner_asian",
+    "outcomes": {
+      "10875": "home",
+      "10876": "away"
+    }
+  },
+  "10877": {
+    "line": 0.0,
+    "market_key": "corner_asian",
+    "outcomes": {
+      "10877": "home",
+      "10878": "away"
+    }
+  },
+  "10879": {
+    "line": 0.5,
+    "market_key": "corner_asian",
+    "outcomes": {
+      "10879": "home",
+      "10880": "away"
+    }
+  },
+  "10881": {
+    "line": 1.0,
+    "market_key": "corner_asian",
+    "outcomes": {
+      "10881": "home",
+      "10882": "away"
+    }
+  },
+  "10883": {
+    "line": 1.5,
+    "market_key": "corner_asian",
+    "outcomes": {
+      "10883": "home",
+      "10884": "away"
+    }
+  },
+  "10885": {
+    "line": 2.0,
+    "market_key": "corner_asian",
+    "outcomes": {
+      "10885": "home",
+      "10886": "away"
+    }
+  },
+  "10887": {
+    "line": 2.5,
+    "market_key": "corner_asian",
+    "outcomes": {
+      "10887": "home",
+      "10888": "away"
+    }
+  },
+  "10889": {
+    "line": 3.0,
+    "market_key": "corner_asian",
+    "outcomes": {
+      "10889": "home",
+      "10890": "away"
+    }
+  },
+  "10891": {
+    "line": 3.5,
+    "market_key": "corner_asian",
+    "outcomes": {
+      "10891": "home",
+      "10892": "away"
+    }
+  },
+  "10893": {
+    "line": 4.0,
+    "market_key": "corner_asian",
+    "outcomes": {
+      "10893": "home",
+      "10894": "away"
+    }
+  },
+  "10895": {
+    "line": 4.5,
+    "market_key": "corner_asian",
+    "outcomes": {
+      "10895": "home",
+      "10896": "away"
+    }
+  },
+  "10897": {
+    "line": 5.0,
+    "market_key": "corner_asian",
+    "outcomes": {
+      "10897": "home",
+      "10898": "away"
+    }
+  },
+  "10899": {
+    "line": 5.5,
+    "market_key": "corner_asian",
+    "outcomes": {
+      "10899": "home",
+      "10900": "away"
+    }
+  },
+  "10901": {
+    "line": 6.0,
+    "market_key": "corner_asian",
+    "outcomes": {
+      "10901": "home",
+      "10902": "away"
+    }
+  },
+  "10903": {
+    "line": 6.5,
+    "market_key": "corner_asian",
+    "outcomes": {
+      "10903": "home",
+      "10904": "away"
+    }
+  },
+  "10905": {
+    "line": 7.0,
+    "market_key": "corner_asian",
+    "outcomes": {
+      "10905": "home",
+      "10906": "away"
+    }
+  },
+  "10907": {
+    "line": 7.5,
+    "market_key": "corner_asian",
+    "outcomes": {
+      "10907": "home",
+      "10908": "away"
+    }
+  },
+  "10909": {
+    "line": 8.0,
+    "market_key": "corner_asian",
+    "outcomes": {
+      "10909": "home",
+      "10910": "away"
+    }
+  },
+  "10914": {
+    "line": 0.5,
+    "market_key": "card_line",
+    "outcomes": {
+      "10914": "over",
+      "10915": "under"
+    }
+  },
+  "10916": {
+    "line": 1.0,
+    "market_key": "card_line",
+    "outcomes": {
+      "10916": "over",
+      "10917": "under"
+    }
+  },
+  "10918": {
+    "line": 1.5,
+    "market_key": "card_line",
+    "outcomes": {
+      "10918": "over",
+      "10919": "under"
+    }
+  },
+  "10920": {
+    "line": 2.0,
+    "market_key": "card_line",
+    "outcomes": {
+      "10920": "over",
+      "10921": "under"
+    }
+  },
+  "10922": {
+    "line": 2.5,
+    "market_key": "card_line",
+    "outcomes": {
+      "10922": "over",
+      "10923": "under"
+    }
+  },
+  "10924": {
+    "line": 3.0,
+    "market_key": "card_line",
+    "outcomes": {
+      "10924": "over",
+      "10925": "under"
+    }
+  },
+  "10926": {
+    "line": 3.5,
+    "market_key": "card_line",
+    "outcomes": {
+      "10926": "over",
+      "10927": "under"
+    }
+  },
+  "10928": {
+    "line": 4.0,
+    "market_key": "card_line",
+    "outcomes": {
+      "10928": "over",
+      "10929": "under"
+    }
+  },
+  "10930": {
+    "line": 4.5,
+    "market_key": "card_line",
+    "outcomes": {
+      "10930": "over",
+      "10931": "under"
+    }
+  },
+  "10932": {
+    "line": 5.0,
+    "market_key": "card_line",
+    "outcomes": {
+      "10932": "over",
+      "10933": "under"
+    }
+  },
+  "10934": {
+    "line": 5.5,
+    "market_key": "card_line",
+    "outcomes": {
+      "10934": "over",
+      "10935": "under"
+    }
+  },
+  "10936": {
+    "line": 6.0,
+    "market_key": "card_line",
+    "outcomes": {
+      "10936": "over",
+      "10937": "under"
+    }
+  },
+  "10938": {
+    "line": 6.5,
+    "market_key": "card_line",
+    "outcomes": {
+      "10938": "over",
+      "10939": "under"
+    }
+  },
+  "10940": {
+    "line": 7.0,
+    "market_key": "card_line",
+    "outcomes": {
+      "10940": "over",
+      "10941": "under"
+    }
+  },
+  "10942": {
+    "line": 7.5,
+    "market_key": "card_line",
+    "outcomes": {
+      "10942": "over",
+      "10943": "under"
+    }
+  },
+  "10944": {
+    "line": 8.0,
+    "market_key": "card_line",
+    "outcomes": {
+      "10944": "over",
+      "10945": "under"
+    }
+  },
+  "10946": {
+    "line": 8.5,
+    "market_key": "card_line",
+    "outcomes": {
+      "10946": "over",
+      "10947": "under"
+    }
+  },
+  "10948": {
+    "line": 9.0,
+    "market_key": "card_line",
+    "outcomes": {
+      "10948": "over",
+      "10949": "under"
+    }
+  },
+  "10950": {
+    "line": 9.5,
+    "market_key": "card_line",
+    "outcomes": {
+      "10950": "over",
+      "10951": "under"
+    }
+  },
+  "10952": {
+    "line": 10.0,
+    "market_key": "card_line",
+    "outcomes": {
+      "10952": "over",
+      "10953": "under"
+    }
+  },
+  "10954": {
+    "line": 10.5,
+    "market_key": "card_line",
+    "outcomes": {
+      "10954": "over",
+      "10955": "under"
+    }
+  },
+  "10956": {
+    "line": 11.0,
+    "market_key": "card_line",
+    "outcomes": {
+      "10956": "over",
+      "10957": "under"
+    }
+  },
+  "10958": {
+    "line": 11.5,
+    "market_key": "card_line",
+    "outcomes": {
+      "10958": "over",
+      "10959": "under"
+    }
+  },
+  "10960": {
+    "line": 12.0,
+    "market_key": "card_line",
+    "outcomes": {
+      "10960": "over",
+      "10961": "under"
+    }
+  },
+  "10962": {
+    "line": 12.5,
+    "market_key": "card_line",
+    "outcomes": {
+      "10962": "over",
+      "10963": "under"
+    }
+  },
+  "10964": {
+    "line": 13.0,
+    "market_key": "card_line",
+    "outcomes": {
+      "10964": "over",
+      "10965": "under"
+    }
+  },
+  "10966": {
+    "line": 13.5,
+    "market_key": "card_line",
+    "outcomes": {
+      "10966": "over",
+      "10967": "under"
+    }
+  },
+  "10968": {
+    "line": 14.0,
+    "market_key": "card_line",
+    "outcomes": {
+      "10968": "over",
+      "10969": "under"
+    }
+  },
+  "10970": {
+    "line": 14.5,
+    "market_key": "card_line",
+    "outcomes": {
+      "10970": "over",
+      "10971": "under"
+    }
+  },
+  "10972": {
+    "line": -6.0,
+    "market_key": "card_asian",
+    "outcomes": {
+      "10972": "home",
+      "10973": "away"
+    }
+  },
+  "10974": {
+    "line": -5.5,
+    "market_key": "card_asian",
+    "outcomes": {
+      "10974": "home",
+      "10975": "away"
+    }
+  },
+  "10976": {
+    "line": -5.0,
+    "market_key": "card_asian",
+    "outcomes": {
+      "10976": "home",
+      "10977": "away"
+    }
+  },
+  "10978": {
+    "line": -4.5,
+    "market_key": "card_asian",
+    "outcomes": {
+      "10978": "home",
+      "10979": "away"
+    }
+  },
+  "10980": {
+    "line": -4.0,
+    "market_key": "card_asian",
+    "outcomes": {
+      "10980": "home",
+      "10981": "away"
+    }
+  },
+  "10982": {
+    "line": -3.5,
+    "market_key": "card_asian",
+    "outcomes": {
+      "10982": "home",
+      "10983": "away"
+    }
+  },
+  "10984": {
+    "line": -3.0,
+    "market_key": "card_asian",
+    "outcomes": {
+      "10984": "home",
+      "10985": "away"
+    }
+  },
+  "10986": {
+    "line": -2.5,
+    "market_key": "card_asian",
+    "outcomes": {
+      "10986": "home",
+      "10987": "away"
+    }
+  },
+  "10988": {
+    "line": -2.0,
+    "market_key": "card_asian",
+    "outcomes": {
+      "10988": "home",
+      "10989": "away"
+    }
+  },
+  "10990": {
+    "line": -1.5,
+    "market_key": "card_asian",
+    "outcomes": {
+      "10990": "home",
+      "10991": "away"
+    }
+  },
+  "10992": {
+    "line": -1.0,
+    "market_key": "card_asian",
+    "outcomes": {
+      "10992": "home",
+      "10993": "away"
+    }
+  },
+  "10994": {
+    "line": -0.5,
+    "market_key": "card_asian",
+    "outcomes": {
+      "10994": "home",
+      "10995": "away"
+    }
+  },
+  "10996": {
+    "line": 0.0,
+    "market_key": "card_asian",
+    "outcomes": {
+      "10996": "home",
+      "10997": "away"
+    }
+  },
+  "10998": {
+    "line": 0.5,
+    "market_key": "card_asian",
+    "outcomes": {
+      "10998": "home",
+      "10999": "away"
+    }
+  }
+}

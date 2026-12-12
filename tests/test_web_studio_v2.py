@@ -1,0 +1,467 @@
+"""FastAPI 看板服务与纯网页前端的离线验收。"""
+from __future__ import annotations
+
+import importlib
+import json
+from pathlib import Path
+import sys
+from types import ModuleType
+
+from fastapi.testclient import TestClient
+
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def studio():
+    return importlib.import_module("web_studio.app")
+
+
+def make_feed():
+    return {"schema_version": 1, "current_sales_date": "2026-12-04", "picks": [{"pick_id": "private-pick"}]}
+
+
+def test_index_is_static_safe_and_has_four_tabs(monkeypatch):
+    monkeypatch.delenv("VIEWER_PASSWORD", raising=False)
+    client = TestClient(studio().create_app())
+    response = client.get("/")
+    assert response.status_code == 200
+    assert "text/html" in response.headers["content-type"]
+    assert response.headers["cache-control"] == "no-cache"
+    html = response.text
+    for tab in ("主任 2串1", "任9 · 任14", "全维足球", "历史回顾"):
+        assert tab in html
+    assert "早盘稳选" in html and "临场多维" in html
+    assert "赢全+1 / 赢半+0.5" in html
+    assert 'data-recap-range="all"' in html and ">累计</button>" in html
+    assert "<svg" in html
+    assert "fonts.googleapis.com" not in html and "fonts.gstatic.com" not in html
+    assert "https://" not in html and "gradio" not in html.lower()
+    assert "🪈" not in html
+    assert "private-pick" not in html
+    app_src = (ROOT / "web_studio" / "app.py").read_text(encoding="utf-8")
+    assert '"min-height:920px' not in app_src and "min-height:920px;" not in app_src
+
+
+def test_index_contains_member_board_sections_and_desensitized_display(monkeypatch):
+    import re
+    monkeypatch.delenv("VIEWER_PASSWORD", raising=False)
+    html = TestClient(studio().create_app()).get("/").text
+    html_no_b64 = re.sub(r'data:image/[^"]+', "", html)
+    for text in (
+        "早盘稳选", "19:00 定稿", "临场多维", "赛前 15 分复核",
+        "★ 重点", "赛前 15 分", "已撤回",
+        "早盘初筛", "双轮确认", "已复核", "仅初筛", "仅临场",
+    ):
+        assert text in html
+    assert "★ 早盘稳选" not in html
+    forbidden = (
+        "亚盘", "欧赔", "外盘", "盘口", "赔率", "水位", "稳胆", "博弈",
+        "竞彩", "推单", "出单", "跟单", "推荐", "不推", "仓位", "轻仓", "重仓",
+        "1u", "0.5u", "1.5u", "VIP", "今日主推", "临场角球", "每单", "0单",
+        "高胜率", "高回报", "高收益", "稳赚", "必红", "包中",
+    )
+    assert not [word for word in forbidden if word in html_no_b64], f"前端包含脱敏禁用词: {[w for w in forbidden if w in html_no_b64]}"
+    assert "[0,1,2].map(offset=>" in html
+    assert "[0,1,2,3].map(offset=>" not in html
+    assert "波次已扫" not in html and "波</" not in html
+    assert "已更新 ${done}/${total}" not in html
+    assert "赛前 20 分钟" not in html and "赛前20分" not in html
+
+
+def test_health_and_feed_cache_force_and_headers(monkeypatch):
+    monkeypatch.delenv("VIEWER_PASSWORD", raising=False)
+    reads = []
+
+    def reader():
+        reads.append(1)
+        return make_feed()
+
+    cache = studio().FeedCache(reader=reader)
+    client = TestClient(studio().create_app(cache))
+    assert client.get("/healthz").json() == {"status": "ok"}
+    first = client.get("/api/feed")
+    second = client.get("/api/feed")
+    forced = client.get("/api/feed?force=1")
+    assert first.status_code == second.status_code == forced.status_code == 200
+    assert first.headers["cache-control"] == "no-store"
+    assert first.json()["schema_version"] == 1
+    assert first.json()["auth_required"] is False
+    assert first.json()["server_now_bjt"].endswith("+08:00")
+    assert len(reads) == 2
+
+
+def test_feed_cache_keeps_last_success_on_remote_errors_and_recovers():
+    responses = [
+        make_feed(),
+        {"_error": "读取魔搭数据超时", "schema_version": 1, "picks": []},
+        TimeoutError("network timeout"),
+        {"schema_version": 1, "picks": [{"pick_id": "recovered"}]},
+    ]
+
+    def reader():
+        value = responses.pop(0)
+        if isinstance(value, Exception):
+            raise value
+        return value
+
+    cache = studio().FeedCache(reader=reader)
+    original = cache.get()
+    stale_error = cache.get(force=True)
+    assert stale_error["picks"] == original["picks"]
+    assert stale_error["stale"] is True and "超时" in stale_error["warning"]
+    stale_timeout = cache.get(force=True)
+    assert stale_timeout["picks"] == original["picks"]
+    assert stale_timeout["stale"] is True and "TimeoutError" in stale_timeout["warning"]
+    fresh = cache.get(force=True)
+    assert fresh["picks"] == [{"pick_id": "recovered"}]
+    assert "stale" not in fresh and "warning" not in fresh
+
+
+def test_password_gate_login_cookie_logout_and_rate_limit(monkeypatch):
+    monkeypatch.setenv("VIEWER_PASSWORD", "correct-password")
+    client = TestClient(studio().create_app(studio().FeedCache(reader=make_feed)))
+    denied = client.get("/api/feed")
+    assert denied.status_code == 401
+    assert denied.json() == {"error": "unauthorized", "auth_required": True}
+    assert "private-pick" not in denied.text
+    for _ in range(10):
+        assert client.post("/api/login", json={"password": "wrong"}).status_code == 401
+    assert client.post("/api/login", json={"password": "wrong"}).status_code == 429
+
+    # 新客户端模拟另一个来源 IP，避免失败限流影响正确口令验证。
+    login_client = TestClient(studio().create_app(studio().FeedCache(reader=make_feed)))
+    login = login_client.post("/api/login", json={"password": "correct-password"})
+    assert login.status_code == 200
+    cookie_header = login.headers["set-cookie"].lower()
+    assert "httponly" in cookie_header and "samesite=lax" in cookie_header
+    assert login_client.get("/api/feed").status_code == 200
+    assert login_client.post("/api/logout").status_code == 200
+    assert login_client.get("/api/feed").status_code == 401
+
+
+def test_default_reader_download_timeout_returns_error(monkeypatch, tmp_path):
+    monkeypatch.delenv("LOCAL_FEED_PATH", raising=False)
+    monkeypatch.setenv("MODELSCOPE_TOKEN", "token")
+    monkeypatch.setenv("FEED_REPO_ID", "private/dataset")
+    monkeypatch.setattr(studio(), "DATA_TIMEOUT", 0.01)
+    modelscope = ModuleType("modelscope")
+    hub = ModuleType("modelscope.hub")
+    downloader = ModuleType("modelscope.hub.file_download")
+
+    def wait_forever(**kwargs):
+        import time
+        time.sleep(0.15)
+        return str(tmp_path / "never-read.json")
+
+    downloader.dataset_file_download = wait_forever
+    monkeypatch.setitem(sys.modules, "modelscope", modelscope)
+    monkeypatch.setitem(sys.modules, "modelscope.hub", hub)
+    monkeypatch.setitem(sys.modules, "modelscope.hub.file_download", downloader)
+    feed = studio().default_reader()
+    assert "超时" in feed["_error"]
+
+
+def test_requirements_and_cache_schema_validation():
+    studio_module = studio()
+    requirements = (ROOT / "web_studio" / "requirements.txt").read_text(encoding="utf-8")
+    assert "gradio" not in requirements.lower()
+    assert "modelscope" in requirements.lower()
+    assert "fastapi" in requirements.lower()
+    assert "uvicorn" in requirements.lower()
+    try:
+        studio_module.FeedCache(reader=lambda: {"schema_version": 2}).get()
+    except ValueError as error:
+        assert "schema_version" in str(error)
+    else:
+        raise AssertionError("FeedCache 必须拒绝不匹配的 schema_version")
+
+
+def test_frontend_escapes_api_values_and_exposes_requested_fields():
+    html = (ROOT / "web_studio" / "index.html").read_text(encoding="utf-8")
+    for field in ("daily_status", "early_score", "live_score", "outcome", "server_now_bjt"):
+        assert field in html
+    assert "detailsMarkup" not in html and "核价参考" not in html and "盘口来源" not in html
+    assert "function escapeHtml" in html
+    assert "fonts.googleapis.com" not in html
+    assert json.loads((ROOT / "web_studio" / "example_feed.json").read_text(encoding="utf-8"))["schema_version"] == 1
+
+
+def test_frontend_has_five_column_results_and_mobile_cards():
+    html = (ROOT / "web_studio" / "index.html").read_text(encoding="utf-8")
+    for heading in ("比赛", "模型方向", "模型评分", "状态", "赛果"):
+        assert f"<th>{heading}</th>" in html
+    assert "水 ${fmtNum" not in html
+    assert "[hidden]{display:none!important}" in html
+    for phrase in ("命中", "走水", "未中", "待出赛果"):
+        assert phrase in html
+    assert 'grid-template-areas:"time status" "teams actual" "market outcome" "drawer drawer"' in html
+    assert ".mobile-recommend" in html and ".mobile-model" in html
+    outcomes = {pick["outcome"] for pick in json.loads((ROOT / "web_studio" / "example_feed.json").read_text(encoding="utf-8"))["picks"]}
+    assert {"win", "push", "loss"} <= outcomes
+
+
+def test_frontend_uses_plain_statuses_and_separates_cancelled_picks():
+    html = (ROOT / "web_studio" / "index.html").read_text(encoding="utf-8")
+    for phrase in ("双轮确认", "临场新晋", "早盘初筛", "赛前15分确认", "已复核", "仅初筛", "仅临场", "已撤回"):
+        assert phrase in html
+    for old_label in ("维持确认", "变线确认", "临场新增", "信号撤回", "反向撤回", "状态 / 力度", "1u 标准", "0.5u 轻仓"):
+        assert old_label not in html
+    assert "cancelledRowMarkup" in html and "directionMarkup(p)" in html
+    assert 'class="cancelled-card"' in html and 'data-action="cancelled"' in html
+    assert "state.showCancelled" in html
+    assert "cancelledResultMarkup" in html
+    assert 'background:#e0e7ff;color:#3730a3' in html
+    assert 'background:#e0f2fe;color:#0369a1' in html
+    assert 'background:#f1f5f9;color:#475569' in html
+    assert '.delta.flat{background:#f1f5f9;color:#64748b}' in html
+    assert all(f".result-{kind}" in html for kind in ("win", "push", "loss", "neutral"))
+    assert 'const map={win:"win",half_win:"win",push:"push",half_loss:"loss",loss:"loss"}' in html
+    assert 'white-space:nowrap' in html and '特殊赛况待结' in html and '特殊赛况' in html
+    assert 'const isHcap=["主","客"].includes(String(p.side||""))||/让/.test(String(p.market||""))||p.early_line<0||line<0' in html
+    assert 'if(isHcap&&p.early_line*line<0)tag="反让"' in html
+    assert 'Number((Math.abs(line)-Math.abs(p.early_line)).toFixed(2))' in html
+    assert 'Number((line-p.early_line).toFixed(2))' in html
+
+
+def test_frontend_has_status_board_guides_footer_and_complete_example_feed():
+    html = (ROOT / "web_studio" / "index.html").read_text(encoding="utf-8")
+    for phrase in (
+        'class="site-footer"', "本站仅作赛事数据统计，不构成任何决策建议",
+        "主任 2串1", "任9 · 任14", "全维足球", "历史回顾",
+        "早盘稳选", "临场多维", "五大联赛方向模型",
+        "<b>现役模型</b><code>jc_big5_lin_avg_06_12_20 / Rule-B",
+        "<b>现役模型</b><code>zc_leadgen_5feat_temp_v1 / Top50%",
+        "<b>早盘模型</b><code>ww_win_dd_v2_ens_l2_120",
+        "<b>临场模型</b><code>big5.v33_clean-v3.3.0 / route_b_layered",
+    ):
+        assert phrase in html
+    feed = json.loads((ROOT / "web_studio" / "example_feed.json").read_text(encoding="utf-8"))
+    assert html.count(">19:00 定</i>") == 2
+    assert "公众号</span>" in html and "<small>" not in html.split('class="social-pills"')[1].split("</div>")[0]
+    assert "最稳" not in html and "搏冷" not in html and "核心主票" not in html
+    statuses = {pick["track_status"] for pick in feed["picks"]}
+    assert {"confirmed", "line_shifted", "added", "early_only", "attenuated", "cancelled", "reversed"} <= statuses
+    assert all("early_score" in pick and "live_score" in pick for pick in feed["picks"])
+    assert all("early_at_bjt" in day and "live_at_bjt" in day for day in feed["daily_status"].values())
+    outcomes = {pick["outcome"] for pick in feed["picks"]}
+    assert {"win", "push", "loss"} <= outcomes
+    assert 'id="topNextRefresh">19:00 早场 · 赛前 15min 临场' in html
+    assert "红色命中" not in html and "深灰未中" not in html and "走水" in html
+    import re
+    html_no_b64 = re.sub(r'data:image/[^"]+', "", html)
+    sensitive = ("推荐", "推单", "不推", "轻仓", "1u", "0.5u", "仓位")
+    assert not [word for word in sensitive if word in html_no_b64], "前端仍包含脱敏禁用词"
+    assert "[0,1,2].map(offset=>" in html and "[0,1,2,3].map" not in html
+    assert "dayLabel(" not in html
+    assert "formatActualText" in html and "⚽" in html and "🚩" in html and "🟨" in html
+    assert "if(state.feed?.server_now_bjt||state.serverNow)return serverDay" in html
+    settled = [pick for pick in feed["picks"] if pick.get("outcome")]
+    assert all(pick.get("actual_text") and ":" in pick["actual_text"] and any(e in pick["actual_text"] for e in ("⚽", "🚩", "🟨")) for pick in settled)
+    shifted = next(pick for pick in feed["picks"] if pick["track_status"] == "line_shifted")
+    assert shifted["early_line"] == -1.0 and shifted["live_line"] == -0.5
+    assert shifted["line_delta"] == 0.5 and shifted["side"] == "客"
+    assert not [word for word in sensitive if any(word in pick.get("track_reason", "") for pick in feed["picks"])]
+
+
+def test_frontend_script_executes_render_without_runtime_errors():
+    import re
+    import shutil
+    import subprocess
+
+    node = shutil.which("node")
+    assert node is not None, "离线验收需要 node 执行前端脚本运行时检查"
+    html = (ROOT / "web_studio" / "index.html").read_text(encoding="utf-8")
+    match = re.search(r"<script>([\s\S]*?)</script>", html)
+    assert match is not None
+    feed_path = (ROOT / "web_studio" / "example_feed.json").as_posix()
+    harness = f"""
+const fs = require("fs");
+const vm = require("vm");
+const elems = new Map();
+const makeEl = (id) => ({{
+  id, textContent: "", innerHTML: "", className: "", hidden: false, value: "",
+  style: {{}}, dataset: {{}}, attributes: {{}},
+  classList: {{ toggle() {{}}, add() {{}}, remove() {{}} }},
+  setAttribute(k, v) {{ this.attributes[k] = v; }},
+  addEventListener() {{}},
+  closest() {{ return null; }},
+  querySelectorAll() {{ return []; }},
+}});
+const ids = [
+  "dates", "dimensions", "statusSelect", "fbPulsePill", "cancelledCard",
+  "mainSection", "winddInline", "parlayBody", "parlayDates", "lotteryBody",
+  "recapBody", "recapSeries", "recapRange", "updated", "topNextRefresh",
+  "logout", "warnBar", "guide", "guideToggle", "refresh", "loginShade",
+  "loginForm", "password", "loginError", "mobileNav", "followShade",
+];
+for (const id of ids) elems.set(id, makeEl(id));
+const doc = {{
+  body: makeEl("body"),
+  documentElement: {{ scrollHeight: 1200 }},
+  getElementById(id) {{ if (!elems.has(id)) elems.set(id, makeEl(id)); return elems.get(id); }},
+  querySelector(sel) {{ return makeEl(sel); }},
+  querySelectorAll() {{ return []; }},
+  addEventListener() {{}},
+}};
+const sandbox = {{
+  document: doc,
+  window: {{ location: {{ hash: "" }}, innerHeight: 800, scrollY: 0, addEventListener() {{}} }},
+  localStorage: {{ getItem(k) {{ return this[k]||null; }}, setItem(k,v) {{ this[k]=v; }} }},
+  fetch: async () => ({{ ok: true, status: 200, json: async () => ({{}}) }}),
+  setInterval() {{ return 0; }}, clearInterval() {{}}, setTimeout() {{ return 0; }},
+  Intl, Date, Math, Number, String, Array, Object, Boolean, JSON, Map, Set, RegExp, console,
+}};
+sandbox.window.self = sandbox.window;
+sandbox.window.top = sandbox.window;
+sandbox.globalThis = sandbox;
+const code = {json.dumps(match.group(1))} + "\\nthis.__test = {{ state, render, resultPill }};";
+const script = new vm.Script(code);
+const ctx = vm.createContext(sandbox);
+script.runInContext(ctx);
+const sample = JSON.parse(fs.readFileSync({json.dumps(feed_path)}, "utf8"));
+ctx.__test.state.feed = sample;
+ctx.__test.state.selectedDate = sample.current_sales_date;
+ctx.__test.render();
+const memberFeed = {{
+  schema_version: 1,
+  current_sales_date: "2026-12-11",
+  server_now_bjt: "2026-12-11T21:36:00+08:00",
+  warning: "远程读取超时，当前展示最近缓存",
+  slot: "live",
+  next_refresh: {{ label: "下波临场复核 03:15" }},
+  daily_status: {{
+    "2026-12-11": {{ early_state: "done_picks", early_pick_count: 2, live_review_state: "in_progress" }},
+  }},
+  picks: [
+    {{ pick_id: "e1", section: "big5", sales_date: "2026-12-11", slot: "early", track_status: "early_only", signal_track: "main", league: "英超", matchup: "A vs B", kickoff_bjt: "2026-12-11T22:00:00+08:00", market: "全场进球", market_dim: "goal", side: "大", line: 2.5, early_score: 1.9, board_score: null, is_vip: false }},
+    {{ pick_id: "l1", section: "big5", sales_date: "2026-12-11", slot: "live", track_status: "confirmed", signal_track: "main", league: "西甲", matchup: "C vs D", kickoff_bjt: "2026-12-11T21:00:00+08:00", market: "全场罚牌", market_dim: "card", side: "小", line: 4.5, early_score: 1.85, live_score: 1.95, board_score: 95.0, is_vip: true }},
+  ],
+  ww_win_dd: {{ by_date: {{ "2026-12-11": {{ scanned: 4, picks: [] }} }} }},
+  addons_recap: {{
+    football_settled: [
+      {{ pick_id: "h1", sales_date: "2026-10-01", outcome: "win" }},
+      {{ pick_id: "h2", sales_date: "2026-12-05", outcome: "win" }},
+      {{ pick_id: "h3", sales_date: "2026-12-06", outcome: "half_win" }},
+    ],
+    zc_lottery: {{ settled: 2, rj9_settled: 2, sfc14_settled: 1, rj9_hit_issues: 1, sfc14_any_issues: 0, rj9_payout_yuan: 500, sfc14_payout_yuan: 0 }},
+  }},
+  zc_lottery: {{
+    issues: [
+      {{ draw_num: "26181", status: "recommended", rj9: {{ picks: [] }}, sfc14: null, settlement: {{ all_finished: true, rj9_payout_yuan: 500, sfc_payout_yuan: null }} }},
+      {{ draw_num: "26180", status: "recommended", rj9: {{ picks: [] }}, sfc14: {{ picks: [] }}, settlement: {{ all_finished: true, rj9_payout_yuan: 0, sfc_payout_yuan: 0 }} }},
+    ],
+  }},
+}};
+ctx.__test.state.feed = memberFeed;
+ctx.__test.state.selectedDate = "2026-12-11";
+ctx.__test.render();
+if (!elems.get("warnBar").textContent.includes("最近缓存")) throw new Error("warnBar ignored warning");
+const mainHtml = elems.get("mainSection").innerHTML;
+if (!mainHtml.includes("★ 重点")) throw new Error("missing star focus badge");
+if (!elems.get("recommendCount").textContent.includes("已复核 1 / 共 2 场")) throw new Error("missing reviewed progress count: " + elems.get("recommendCount").textContent);
+if (mainHtml.includes("0.0%") || mainHtml.includes("—%")) throw new Error("broken p_unb placeholder");
+
+// 1) 历史回顾 -> 临场多维（近 30 日）：应显示 赢全+1 / 赢半+0.5、宽幅 640、延平至 12-11 且仅 2 个更新日圆点（12-11 无点）
+ctx.__test.state.recapSeries = "football";
+ctx.__test.state.recapRange = "30";
+ctx.__test.render();
+const recap30 = elems.get("recapBody").innerHTML;
+if (!recap30.includes("赢全+1 / 赢半+0.5")) throw new Error("missing 赢全+1 / 赢半+0.5");
+if (!recap30.includes('viewBox="0 0 640 188"')) throw new Error("chart not widened to 640");
+if (!recap30.includes("12-11")) throw new Error("chart did not extend to today 12-11");
+const circleCount30 = (recap30.match(/<circle /g) || []).length;
+if (circleCount30 !== 2) throw new Error("expected 2 circles (update days only), got " + circleCount30);
+if (recap30.includes("3 场")) throw new Error("30d range should exclude 10-01 record");
+
+// 2) 历史回顾 -> 亚盘精研（累计 all）：应包含 10-01 记录（共 3 场）
+ctx.__test.state.recapRange = "all";
+ctx.__test.render();
+const recapAll = elems.get("recapBody").innerHTML;
+if (!recapAll.includes("3 <small")) throw new Error("all range should include full history (3 matches)");
+
+// 3) 历史回顾 -> 早盘稳选：应使用 cols-3 避免 4 格留白
+ctx.__test.state.recapSeries = "windd";
+ctx.__test.render();
+if (!elems.get("recapBody").innerHTML.includes("kpi-metrics cols-3")) throw new Error("windd recap missing cols-3");
+
+// 4) 历史回顾 -> 任9 · 任14：独立分母且 sfc14=null 应显示轮空
+ctx.__test.state.recapSeries = "lottery";
+ctx.__test.render();
+const recapZc = elems.get("recapBody").innerHTML;
+if (!recapZc.includes("2 期") || !recapZc.includes("1 期")) throw new Error("lottery recap did not separate rj9/sfc14 denominators");
+if (!recapZc.includes("轮空")) throw new Error("sfc14=null should render as 轮空");
+const issue={{draw_num:"26182",status:"skipped_chaotic",matches:[{{match_num:1,result:"1",full_score:"2:2"}},{{match_num:2,result:"*"}}],
+  ref_selections:[["3"],["1"]],settlement:{{all_finished:true,prize_tier_label:"未中奖"}}}};
+memberFeed.zc_lottery={{issues:[issue],next_preview:{{draw_num:"26183",eta_bjt:"2026-12-12T19:05+08:00"}}}};
+ctx.__test.render();
+const lottery=elems.get("lotteryBody").innerHTML;
+if(lottery.includes("1 平局")||lottery.includes("红色命中")||!lottery.includes('aria-label="未中平">平</span>')||!lottery.includes('zc-box sel-miss">胜</span>')||!lottery.includes('zc-box ">负</span>')||!lottery.includes("官方全对")||lottery.includes("× 1")||lottery.includes("未中奖")||!lottery.includes("result result-loss"))throw new Error("轮空赛果异常");
+if(elems.get("mSubLottery").textContent!=="19:05 定")throw new Error("定稿时间不准确");
+if(!lottery.includes("已确认 1 场 · 命中 0 场"))throw new Error("官方全对混入参考命中");
+for(const [kind,tone] of Object.entries({{won:"win",half_win:"win",void:"push",push:"push",lost:"loss",half_loss:"loss",neutral:"neutral"}})){{
+  if(!ctx.__test.resultPill(kind,"0").includes('result-'+tone+'"')||!ctx.__test.resultPill(kind,"0").includes(">0</span>"))throw new Error("结果样式不一致");
+}}
+delete issue.ref_selections;
+issue.matches[0].probs=[0.9,0.05,0.05];
+ctx.__test.render();
+if(!elems.get("lotteryBody").innerHTML.includes("本期无整套方案")||elems.get("lotteryBody").innerHTML.includes("zc-grid-table"))throw new Error("轮空无参考时不应渲染参考表");
+issue.status="recommended";
+issue.sfc14={{selections:[["1"],["3"]]}};
+issue.settlement={{all_finished:true,official:false,sfc_first_hits:1}};
+ctx.__test.render();
+if(!elems.get("lotteryBody").innerHTML.includes("预计命中")||!elems.get("recapBody").innerHTML.includes("待开奖"))throw new Error("提前结算");
+issue.settlement.official=true;
+ctx.__test.render();
+if(!elems.get("recapBody").innerHTML.includes("待公布奖金"))throw new Error("奖金待定被当作未中");
+// 同一批比赛方向变化也应上报，时间戳和预告变化不单独提醒。
+const visit=tab=>{{ctx.__test.state.activeTab=tab;ctx.__test.render()}};
+visit("football");visit("lottery");visit("recap");visit("parlay");
+memberFeed.picks[0].side="小";
+memberFeed.picks[1].outcome="win";
+memberFeed.zc_lottery.next_preview.draw_num="26184";
+ctx.__test.render();
+if(elems.get("badgeFootball").textContent!=="1"||elems.get("mBadgeRecap").textContent!=="1"||!elems.get("badgeLottery").hidden)throw new Error("未读变更计数错误");
+visit("football");visit("recap");visit("parlay");
+memberFeed.updated_at_bjt="2026-12-11T21:37:00+08:00";
+ctx.__test.render();
+if(!elems.get("mBadgeFootball").hidden||!elems.get("badgeRecap").hidden)throw new Error("已读后重复提醒");
+issue.sfc14.p_pred=0.0682;
+issue.rj9={{selected_indices:[0],p_pred:0.4268,slips:[{{selections:[["3"]],p_pred:0.1682,bets:1,stake_yuan:2}},{{selections:[["1"]],bets:1,stake_yuan:2}}]}};
+ctx.__test.state.zcMode="rj9";
+ctx.__test.render();
+if(elems.get("mBadgeLottery").textContent!=="1")throw new Error("同一期多票应只提醒一次");
+visit("lottery");
+const tickets=elems.get("lotteryBody").innerHTML;
+if(!tickets.includes("：胜")||!tickets.includes("42.68%")||!tickets.includes("16.82%")||!tickets.includes("¥4")||tickets.includes("注")||!tickets.includes("zc-segment miss")||!tickets.includes("复制整套")||!tickets.includes("zc-diff"))throw new Error("整套信息不完整");
+ctx.__test.state.zcSlipIdx=1;
+ctx.__test.render();
+if(!elems.get("lotteryBody").innerHTML.includes("zc-segment hit")||!elems.get("lotteryBody").innerHTML.includes("任9 第2票")||!elems.get("badgeLottery").hidden)throw new Error("切票异常");
+ctx.__test.state.zcMode="sfc14";
+ctx.__test.render();
+if(!elems.get("lotteryBody").innerHTML.includes("6.82%")||elems.get("lotteryBody").innerHTML.includes("42.68%"))throw new Error("玩法概率混用");
+if(!elems.get("lotteryBody").innerHTML.includes("zc-segment special"))throw new Error("官方全对格异常");
+issue.settlement={{all_finished:false,settled_matches:2}};
+issue.matches[0].result="0";
+ctx.__test.render();
+if(!elems.get("lotteryBody").innerHTML.includes('aria-label="未中负">负</span>')||!elems.get("lotteryBody").innerHTML.includes("仍可中二等奖"))throw new Error("单错奖级异常");
+issue.matches[1].result="1";
+ctx.__test.render();
+if(!elems.get("lotteryBody").innerHTML.includes("已无获奖机会"))throw new Error("双错奖级异常");
+delete issue.sfc14.p_pred;
+ctx.__test.render();
+if(elems.get("lotteryBody").innerHTML.includes("模型估计"))throw new Error("缺少概率时不得补值");
+
+"""
+    proc = subprocess.run([node, "-"], input=harness, capture_output=True, text=True, encoding="utf-8", check=False)
+    assert proc.returncode == 0, f"前端 JS 运行检查失败：{proc.stderr}\n{proc.stdout}"
+
+
+def test_preview_is_separate_from_live():
+    client = TestClient(studio().create_preview())
+    assert "/api/replay" in client.get("/replay").text
+    assert TestClient(studio().create_app()).get("/api/replay").status_code == 404
+    assert "/api/demo" in client.get("/demo").text
+    assert "/api/demo" not in client.get("/board").text
+    assert "模拟数据" in client.get("/api/demo").json()["warning"]
+    assert TestClient(studio().create_app()).get("/api/demo").status_code == 404

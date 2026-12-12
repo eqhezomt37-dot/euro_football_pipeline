@@ -1,0 +1,4 @@
+﻿pool,execution,min_hk,score_gate,bets,unbeaten_pct,win_dec_pct,dev_pos_seasons_unit,dev_pos_seasons_pnl,unit_sum,unit_max_dd,pnl_sum,roi_pct,pnl_max_dd
+all_20,shift_min_hk,0.76,1.8,1200,64.0,61.15,3,3,235.0,8.5,116.36,9.7,15.4
+real_10,shift_min_hk,0.76,1.8,704,63.64,60.43,3,3,133.5,8.0,62.45,8.87,8.78
+real_9,shift_min_hk,0.76,1.8,702,63.96,60.71,3,3,136.5,8.0,65.56,9.34,8.78

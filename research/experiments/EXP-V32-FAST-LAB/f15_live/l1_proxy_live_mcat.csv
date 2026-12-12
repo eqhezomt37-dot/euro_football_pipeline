@@ -1,0 +1,16 @@
+﻿experiment,mcat,bets,pnl,roi_pct
+B0,goal,103,-10.34,-10.04
+B0,corner,330,17.47,5.29
+B0,card,444,31.09,7.0
+F15_role,goal,135,-8.94,-6.62
+F15_role,corner,306,20.59,6.73
+F15_role,card,439,38.11,8.68
+F14_core,goal,98,-8.56,-8.74
+F14_core,corner,311,14.22,4.57
+F14_core,card,478,56.22,11.76
+F09_F14core,goal,104,-5.66,-5.44
+F09_F14core,corner,327,-3.79,-1.16
+F09_F14core,card,536,51.97,9.7
+F09_F14core_F15,goal,128,-11.87,-9.27
+F09_F14core_F15,corner,328,20.46,6.24
+F09_F14core_F15,card,482,35.55,7.38

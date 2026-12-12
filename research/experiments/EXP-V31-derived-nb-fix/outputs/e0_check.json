@@ -1,0 +1,21 @@
+{
+  "line": 0.0,
+  "eff_line": 0.0,
+  "hk_odds": 0.0,
+  "unit": 1.5,
+  "mkt_water_skew": 0.0,
+  "water_edge_eff": 4.999999999988347e-05,
+  "ev11_rate_edge": 0.0,
+  "ev11_r5_edge": 0.0,
+  "sos_edge_all": 0.0,
+  "margin_mean": 1.0,
+  "margin_sharpe": 2.0,
+  "margin_r3": 1.0,
+  "tgt_margin_mean": 1.0,
+  "tgt_margin_sharpe": 2.0,
+  "line_adv": 0.0,
+  "tgt_unit_mean": 0.21428571428571427,
+  "tgt_vs_hist_gap": 4.440892098500626e-16,
+  "is_max100": 1.0,
+  "r3_unit_min": 0.5
+}

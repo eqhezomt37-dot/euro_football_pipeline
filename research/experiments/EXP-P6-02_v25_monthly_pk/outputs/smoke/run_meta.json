@@ -1,0 +1,36 @@
+{
+  "candidates": [
+    "v25_decay10"
+  ],
+  "windows": 1,
+  "window_limit": 1,
+  "smoke": true,
+  "data_sha": "d144c02d0d69ba81dfbf5be751728d0cb9ab06a7af7b3d51b78c415c9ae8cf41",
+  "availability_buffer_min": 150,
+  "cadence": "monthly_4_rounds",
+  "tree_backend": "sklearn",
+  "budget": {
+    "resource_mode": "balanced",
+    "cpu_budget": 16,
+    "ram_budget_gb": 18.0,
+    "outer_workers": 4,
+    "inner_threads": 2
+  },
+  "baseline_dev": "D:\\euro_football_pipeline\\model\\artifacts\\runs\\clean-baseline-20261129-v24-v23\\v24_early_clean_dev_oof.parquet",
+  "baseline_ref": "D:\\euro_football_pipeline\\model\\artifacts\\runs\\clean-baseline-20261129-v24-v23\\v24_early_clean_ref2627_oof.parquet",
+  "decisions": {
+    "v25_decay10": "hold"
+  },
+  "cache_stats": {
+    "hits_l1": 0,
+    "hits_l2": 0,
+    "misses": 0,
+    "writes": 0,
+    "corrupt_fallbacks": 0,
+    "singleflight_waits": 0,
+    "write_errors": 0,
+    "miss_reasons": {},
+    "l1_entries": 0,
+    "l1_bytes": 0
+  }
+}

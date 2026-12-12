@@ -1,0 +1,4 @@
+﻿window,candidate,opening_precompute_sec,variant_elapsed_sec,peak_rss_gb,rows
+2026-27_2026-08,v30_early_base,15.9,170.3,10.1,4034
+2026-27_2026-08,v30_no_water_skew,15.9,164.1,10.1,4034
+2026-27_2026-08,v30_open_water_skew,15.9,164.9,10.14,4034

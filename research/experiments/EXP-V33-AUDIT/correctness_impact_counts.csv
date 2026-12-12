@@ -1,0 +1,8 @@
+﻿item,exposure_metric,count,notes
+P0-01_luck_overperf,prod_live V3_2_LIVE_CLEAN 全局/角球视角,active(Step2重训清理),不热改特征防旧权重错配
+P0-02_h0_f2_non_odd_zpen,live_f2 行 |score-score_raw_odd|>1e-9,70662,"by_mcat={'goal': 40202, 'corner': 30460}; VIP新增=1037, VIP撤出=516"
+P0-03_ready_at_override,"已改保守 max(ko+150m, 已有成熟列)",0,代码准入门禁已合入
+P0-04_f2_null_red_cache,fd_matches(19303行)缺红牌但有犯规黄牌,0,原库历史0行，缓存schema_ver已升v2
+P0-05_second_yellow_basis,fixture_events(26662场)无card_subtype; 完赛含红牌=4253场,4253,Step2重建C0时统一3点有效牌口径
+P1-S1_corner_routing,1.81主推被S2拦后恢复为corner_solo,26,"Dev (23/24-25/26):+23单(不败69.57%,PnL+4.80u); Ref (2026-27):+3单(不败33.33%,PnL-1.21u)"
+P2_odds_snapshots_tz_mix,odds_snapshots.collected_at非+00:00行,0,实际分布={'+00:00': 1254}，已统一UTC排序

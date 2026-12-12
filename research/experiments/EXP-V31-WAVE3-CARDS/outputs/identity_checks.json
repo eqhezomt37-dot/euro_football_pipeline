@@ -1,0 +1,8 @@
+﻿{
+  "contract_check": "passed",
+  "cash_check": "passed",
+  "increment_check": "passed",
+  "contract_errors": [],
+  "cash_errors": [],
+  "increment_errors": []
+}

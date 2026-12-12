@@ -1,0 +1,9 @@
+﻿{
+  "contract_keys_unique": true,
+  "cash_formula_max_error": 0.0,
+  "daily_delta_max_error": 1.687538997430238e-14,
+  "cash_formula_pass": true,
+  "daily_delta_pass": true,
+  "contract_keys_pass": true,
+  "all_pass": true
+}
