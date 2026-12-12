@@ -80,6 +80,7 @@
 ## .GEMINI配置
 - 注意用的中文，对于中文路径等的正确处理。
 - 做项目时，每当完成代码/配置/数据结构改动、与用户确认新口径/新决策、或产生阶段性进展，主动检查并同步受影响的项目文档（如 `README`、`docs/` 等）。
+- 本仓库未入库的本地 SQLite 主库、超大实验 CSV（>=10MB）及 `research/**/*.npz` 统一通过 `scripts/generate_data_catalog.py` 自动生成元数据视图 `docs/generated/data_catalog.md`（供 GitHub 与线上 ChatGPT 读取，勿手工编辑）；新建或修改会写入数据库或产出大 CSV/`.npz` 的数据管道与实验脚本时，在主入口末尾调用 `from scripts.generate_data_catalog import safe_update_data_catalog; safe_update_data_catalog()`（本地 `.git/hooks/pre-commit` 亦会在提交前自动增量刷新）。
 - 运行本地 Python 测试和语法检查时使用无缓存方式（如 `python -B`、`PYTHONDONTWRITEBYTECODE=1` 或 `ast.parse`），不依赖也不残留 `__pycache__`、`.pytest_cache` 等缓存目录。
 - 运行预计耗时超过 15 秒的后台命令或脚本时，强制使用无缓冲输出（如 `python -u`、`flush=True`），并在启动时及每个子步完成时实时打印 `[已完成/总数]` 进度、本步耗时与预计剩余时间，避免界面长时间显示“空日志”。
 - 禁止一轮只做一次本可并行的试探性调用，独立操作尽量同轮批量完成。
