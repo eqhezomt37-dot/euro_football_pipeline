@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""扫描本地未入库数据库、超大 CSV 与 .npz 检查点，生成 docs/generated/data_catalog.md。
+"""扫描本地未入库数据库、超大 CSV 与 .npz 检查点，生成 docs/数据表结构与样本全览.md。
 
 供 GitHub 与线上 ChatGPT 实时查看未上传大表的表结构、行数、字段分布和样例，
 内置按文件大小与修改时间的增量缓存（存于 .git/data_catalog_cache.json），
@@ -37,8 +37,7 @@ def _get_pandas():
         return None
 
 
-NOTICE = "<!-- 本文件由 `scripts/generate_data_catalog.py` 自动生成，请勿手工修改。 -->"
-DEFAULT_OUTPUT = Path("docs/generated/data_catalog.md")
+DEFAULT_OUTPUT = Path("docs/数据表结构与样本全览.md")
 CACHE_SCHEMA_VERSION = 3
 
 # 明确排除在 Git 之外的核心大文件（始终纳入扫描）
@@ -784,10 +783,16 @@ def update_data_catalog(
 
     now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     doc_lines: list[str] = [
-        NOTICE,
-        "# 本地大文件与数据库元数据视图",
+        "# 数据表结构与样本全览",
         "",
-        f"自动生成时间：`{now_str}`。业务口径与特征定义请查阅 [数据口径与运行手册](../数据口径与运行手册.md) 与 [特征字典](feature_dictionary.md)。",
+        (
+            f"本文件由 `scripts/generate_data_catalog.py` 自动生成（最近更新：`{now_str}`，请勿手工修改），"
+            "汇总本地未入库的 SQLite 数据库、大体积 CSV 与模型检查点的表结构、行数、字段分布和前 5 行样例。"
+            "数据防泄漏口径与采集命令见 [数据口径与运行手册](数据口径与运行手册.md)，"
+            "异常与例外见 [数据已知事实与例外台账](数据已知事实与例外台账.md)，"
+            "模型特征定义见 [特征中文辞典](generated/feature_dictionary.md)，"
+            "当前线上状态见 [HANDOFF.md](../HANDOFF.md)。"
+        ),
         "",
         "## 概览清单（未入库的本地大文件）",
         "",
@@ -845,7 +850,7 @@ def safe_update_data_catalog(**kwargs: Any) -> Path | None:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="生成本地大文件与数据库元数据视图 docs/generated/data_catalog.md")
+    parser = argparse.ArgumentParser(description="生成本地大文件与数据库元数据主文档 docs/数据表结构与样本全览.md")
     parser.add_argument("--repo-root", default=str(Path(__file__).resolve().parents[1]), help="仓库根目录")
     parser.add_argument("--output", default=str(DEFAULT_OUTPUT), help="输出 Markdown 相对路径")
     parser.add_argument("--min-csv-mb", type=float, default=10.0, help="自动扫描 CSV 体积阈值（MB）")
