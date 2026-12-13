@@ -322,6 +322,31 @@ def test_large_cache_rejects_wal_only_score_swap_and_same_length_payload(tmp_pat
         assert observed == [([1, 2], None)]
 
 
+def test_history_digest_ignores_only_unrelated_snapshots():
+    from model.features.match_spine import event_history_digest
+    with closing(sqlite3.connect(":memory:")) as conn:
+        conn.executescript("""
+            CREATE TABLE fixtures(fixture_id INTEGER PRIMARY KEY, home_goals INTEGER, away_goals INTEGER);
+            CREATE TABLE fixture_events(fixture_id INTEGER PRIMARY KEY, events_json TEXT, fetched_at TEXT);
+            CREATE TABLE lineup_snapshots(payload TEXT);
+            INSERT INTO fixtures VALUES(1, 2, 1);
+            INSERT INTO fixture_events VALUES(1, '[]', '2026-12-01'), (2, '[]', '2026-12-10');
+        """)
+        first = event_history_digest(conn)
+        conn.execute("INSERT INTO lineup_snapshots VALUES ('new')")
+        assert event_history_digest(conn) == first
+        # 修订早期记录，即便全表最大采集时间不变也必须失效。
+        conn.execute("UPDATE fixture_events SET fetched_at='2026-12-02' WHERE fixture_id=1")
+        revised = event_history_digest(conn)
+        assert revised != first
+        conn.execute("UPDATE fixtures SET home_goals=1, away_goals=2")
+        assert revised != event_history_digest(conn)
+        conn.execute("CREATE TABLE fixture_revisions(fixture_id INTEGER, old_kickoff TEXT)")
+        before = event_history_digest(conn)
+        conn.execute("INSERT INTO fixture_revisions VALUES(1, '2025-12-01')")
+        assert before != event_history_digest(conn)
+
+
 def test_f2_eligible_rows_slow_and_fast_cache_agree_on_null_red(tmp_path, monkeypatch):
     """红牌字段缺失但犯规黄牌齐全的历史行，F2 慢路径与冷/热缓存必须完全一致（均不视作 0 红牌）。"""
     import sqlite3
@@ -365,7 +390,16 @@ def test_f2_eligible_rows_slow_and_fast_cache_agree_on_null_red(tmp_path, monkey
     assert int(mf.eligible_fd_f2_rows(fd_df).sum()) == 6
     slow = mf.compute_micro_features(dec, fd_df, web_odds=pd.DataFrame(columns=["fixture_id", "fd_match_id"]))
     cold = mf.build_f2_features(dec, db_path=db)
+    cached = joblib.load(cache_path)["db_stat"]
+    with closing(sqlite3.connect(db)) as conn, conn:
+        conn.execute("CREATE TABLE lineup_snapshots(payload TEXT)")
+        conn.execute("INSERT INTO lineup_snapshots VALUES('new')")
     hot = mf.build_f2_features(dec, db_path=db)
+    assert joblib.load(cache_path)["db_stat"] == cached
+    with closing(sqlite3.connect(db)) as conn, conn:
+        conn.execute("UPDATE fd_matches SET hf=22 WHERE match_id=1")
+    mf.build_f2_features(dec, db_path=db)
+    assert joblib.load(cache_path)["db_stat"] != cached
     assert cache_path.is_file()
     v_slow = float(slow.loc[0, "foul_supply_demand_edge"])
     assert abs(v_slow - float(cold.loc[0, "foul_supply_demand_edge"])) < 1e-10

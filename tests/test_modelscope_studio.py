@@ -547,7 +547,8 @@ def _special_pick_feed(tmp_path, *, status="finished", now=None, settlement_unit
 
 
 @pytest.mark.parametrize(("unit", "expected_status", "expected_outcome"), [
-    (1.0, "early_only", "win"), (0.5, "early_only", "win"),
+    (1.0, "early_only", "win"), (0.5, "early_only", "half_win"),
+    (-0.5, "cancelled", "half_loss"),
     (-1.0, "cancelled", "loss"), (0.0, "cancelled", "push"),
 ])
 def test_rescheduled_settlements_keep_only_profitable_early_signal(tmp_path, unit, expected_status, expected_outcome):
@@ -839,6 +840,17 @@ def test_track_reason_omits_water_noise():
     assert publisher._track_reason("cancelled", 0.8, 0.70, 1.55, 1.52) == "早盘 1.550 → 临场 1.520 (-0.030)，未达入选门槛，暂不关注"
     assert publisher._track_reason("cancelled", 0.8, 0.70, 1.85, 1.70) == "临场水位低于门槛，暂不关注"
     assert "建议暂避" not in publisher._track_reason("cancelled", 0.8, 0.8, 1.85, 1.2)
+
+
+@pytest.mark.parametrize("line, outcome", [
+    (1.5, "loss"), (1.75, "half_loss"), (2, "push"), (2.25, "half_win"), (2.5, "win"),
+])
+def test_board_card_quarter_lines(line, outcome):
+    # 同一场主队 2 张牌，跨越相邻五档，主队小 1.75 只输半份。
+    pick = {"_market_key": "home_card_ft", "_home_team": "主队", "_away_team": "客队",
+            "side": "小", "line": line}
+    stats = {"主队黄牌": 2, "客队黄牌": 2, "主队红牌": 0, "客队红牌": 0}
+    assert _publisher()._settle_fixture_pick(pick, stats) == {"outcome": outcome, "actual_text": "🟨 2:2"}
 
 
 def test_fixture_settlement_actual_text_uses_home_away_counts():
@@ -1443,6 +1455,11 @@ def test_live_anomaly_alerts_on_missing_scores_and_predicted_lineup(monkeypatch,
     }]
     scheduler._alert_live_anomalies(day, as_of, wave_times, early_csv, fresh_scores, [])
     assert len(sent) == 1 and "降级使用预测首发" in sent[0][0] and "快照#2008" in sent[0][1]
+    assert "尚未下发" not in sent[0][1] and "抓取异常" not in sent[0][1]
+    sent.clear()
+    warning = "ESPN 意甲 9001 summary 失败(ReadTimeout) Juventus vs Udinese"
+    scheduler._alert_live_anomalies(day, as_of, wave_times, early_csv, fresh_scores, [], (warning,))
+    assert len(sent) == 1 and warning in sent[0][1] and "快照#2008" in sent[0][1]
 
 
 def test_s2_swap_excludes_same_market_reversal_and_non_official_live(tmp_path, monkeypatch):

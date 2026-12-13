@@ -568,6 +568,14 @@ tbody tr:last-child td{border-bottom:0}
 .acc-day-head small{font-size:11.5px;font-weight:600;color:#64748b}
 .acc-day-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:9px 14px;border-bottom:1px solid #f1f5f2;font-size:12.5px}
 .acc-day-row:last-child{border-bottom:0}
+.hist summary{cursor:pointer;list-style:none}
+.hist summary::-webkit-details-marker{display:none}
+.hist:not([open]) summary{border-bottom:none}
+.hist summary small span{display:inline-block;font-size:16px;margin-left:5px}
+.hist[open] summary small span{transform:rotate(180deg)}
+.hist .result{margin-left:3px;vertical-align:middle}
+.hist .acc-day-row{line-height:1.7}
+.hist .acc-day-dt{white-space:nowrap}
 .acc-day-dt{font-weight:750;color:#0f172a;font-variant-numeric:tabular-nums}
 .acc-day-stat{color:#475569;font-weight:650}
 .acc-day-rate{font-weight:850;color:#047857;font-variant-numeric:tabular-nums}
@@ -1713,7 +1721,16 @@ function buildHandsChartSvg(dayPoints,title,subtitle,isYuan=false,extendToDate=n
   }).join("");
   return `<div class="chart-card"><div class="chart-head"><span class="chart-title">${title}</span>${subtitle?`<span class="chart-sub">${escapeHtml(subtitle)}</span>`:""}</div><svg class="chart-svg" viewBox="0 0 ${W} ${H}">${grid}${areaD?`<path d="${areaD}" fill="${fillCol}"/>`:""}${pathPts.length>1?`<path d="${lineD}" fill="none" stroke="${strokeCol}" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>`:""}${dots}</svg></div>`;
 }
+// 明细和上方统计共用同一批已结算记录，按销售日倒序展示。
+function historyList(items){
+  const lines=items.sort((a,b)=>b.date.localeCompare(a.date)).map(r=>`<div class="acc-day-row"><span class="acc-day-dt">${escapeHtml(r.date.slice(5))}</span><div style="flex:1;min-width:0">${r.text}</div><b style="white-space:nowrap;color:${r.u>0?'#c93932':r.u<0?(state.recapSeries==='football'?'#374151':'#098254'):state.recapSeries==='football'?'#067452':'#64748b'}">${r.label}</b></div>`).join("");
+  return `<details class="acc-day-list hist"><summary class="acc-day-head">查看明细<small>${items.length} ${state.recapSeries==='parlay'?'组':'场'} <span>⌄</span></small></summary>${lines||'<div class="acc-day-row">本周期暂无已结算记录</div>'}</details>`;
+}
+function legLine(l){
+  return `<div style="line-height:1.8">${escapeHtml(l.home_team)} vs ${escapeHtml(l.away_team)}　<b>${escapeHtml(l.label)}</b>　${escapeHtml(l.full_score||'')}${resultPill(l.result)}</div>`;
+}
 function renderRecap(){
+  const logs=[];
   const pillsBox=document.getElementById("recapSeriesPills");
   const rangeEl=document.getElementById("recapRange");
   const box=document.getElementById("recapBody");
@@ -1743,7 +1760,7 @@ function renderRecap(){
       if(p&&p.pick_id&&p.outcome&&p.sales_date>=cutStr)mergedMap.set(p.pick_id,p);
     });
     allPicks().forEach(p=>{
-      if(p.voided!==true&&!isCancelled(p)&&p.outcome&&p.sales_date>=cutStr)mergedMap.set(p.pick_id,p);
+      if(p.voided!==true&&!isCancelled(p)&&p.track_status!=="attenuated"&&p.outcome&&p.sales_date>=cutStr)mergedMap.set(p.pick_id,p);
     });
     const settled=[...mergedMap.values()];
     const versions=new Map();
@@ -1758,6 +1775,7 @@ function renderRecap(){
       const u=outcomeUnits(p.outcome);
       if(u===null)return;
       hands+=u;
+      logs.push({date:p.sales_date,u,label:(u>0?"+":"")+u,text:`<b>${escapeHtml(p.matchup)}</b><div>${escapeHtml(p.market)} ${escapeHtml(p.side)} ${escapeHtml(p.line)}　${escapeHtml(p.actual_text)}</div>`});
       if(p.outcome==="win"||p.outcome==="half_win")win+=1;
       else if(p.outcome==="push")push+=1;
       else if(p.outcome==="loss"||p.outcome==="half_loss")loss+=1;
@@ -1766,7 +1784,7 @@ function renderRecap(){
     const total=win+push+loss;
     const dayPts=[...byDay.keys()].sort().map(dt=>({dt:dt.slice(5),fullDt:dt,delta:Math.round(byDay.get(dt)*100)/100}));
     const card=`<article class="kpi-hero-card"><div class="kpi-hero-head"><span class="kpi-hero-title">临场多维</span><span class="asian-tag">独立统计 · 不含早盘稳选</span></div><div class="kpi-metrics"><div class="kpi-metric"><span class="kpi-metric-label">累计手数</span><div class="kpi-metric-val ${hands>0?"pos":hands<0?"neg":""}">${fmtHandsHtml(hands)}</div><span class="kpi-metric-sub">赢全+1 / 赢半+0.5</span></div><div class="kpi-metric"><span class="kpi-metric-label">已结算</span><div class="kpi-metric-val">${total} <small style="font-size:11px;color:#64748b">场</small></div></div><div class="kpi-metric"><span class="kpi-metric-label">不败率</span><div class="kpi-metric-val ${total&&(win+push)/total>=0.6?"pos":""}">${fmtPct(win+push,total)}</div></div><div class="kpi-metric"><span class="kpi-metric-label">结果分布</span><div class="kpi-metric-val" style="font-size:12.5px;padding-top:3px">${kpiTrioHtml(win,push,loss)}</div></div></div>${kpiBarHtml(win,push,loss)}</article>`;
-    box.innerHTML=card+(versionText?`<div class="match-meta">统计包含 ${versionText}</div>`:"")+buildHandsChartSvg(dayPts,`手数走势 ${handIconSvg()}`,"",false,todayStr);
+    box.innerHTML=card+(versionText?`<div class="match-meta">统计包含 ${versionText}</div>`:"")+buildHandsChartSvg(dayPts,`手数走势 ${handIconSvg()}`,"",false,todayStr)+historyList(logs);
     return;
   }
 
@@ -1778,6 +1796,7 @@ function renderRecap(){
       (doc?.picks||[]).forEach(r=>{
         const u=outcomeUnits(r.result);
         if(u===null)return;
+        logs.push({date:dt,u,label:u>0?"命中":u<0?"未中":"走",text:legLine(r)});
         const cur=byDay.get(dt)||{w:0,p:0,l:0};
         if(u>0){win+=1;cur.w+=1}else if(u===0){push+=1;cur.p+=1}else{loss+=1;cur.l+=1}
         byDay.set(dt,cur);
@@ -1791,7 +1810,7 @@ function renderRecap(){
       return `<div class="acc-day-row"><span class="acc-day-dt">${escapeHtml(dt.slice(5))}</span><span class="acc-day-stat">${d.w} 中 / 共 ${t} 场</span><span class="acc-day-rate">${fmtPct(d.w,t)}</span></div>`;
     }).join("");
     const listHtml=dayRows?`<div class="acc-day-list"><div class="acc-day-head"><span>分日命中率</span><small>共 ${byDay.size} 天</small></div>${dayRows}</div>`:`<div class="empty"><span>当前周期暂无已完赛场次</span></div>`;
-    box.innerHTML=card+listHtml;
+    box.innerHTML=card+listHtml+historyList(logs);
     return;
   }
 
@@ -1805,6 +1824,7 @@ function renderRecap(){
     dates.forEach(dt=>{
       (byDate[dt]?.parlays||[]).forEach(p=>{
         if(p.result!=="won"&&p.result!=="lost")return;
+        logs.push({date:dt,u:outcomeUnits(p.result),label:p.result==="won"?"命中":"未中",text:(p.legs||[]).map(legLine).join("")});
         const m=typeof p.combined_odds==="number"&&p.combined_odds>1?p.combined_odds:2.0;
         if(p.result==="won"){
           won+=1;curStreak+=1;if(curStreak>maxStreak)maxStreak=curStreak;
@@ -1825,7 +1845,7 @@ function renderRecap(){
     const dayPts=[...byDay.keys()].sort().map(dt=>({dt:dt.slice(5),fullDt:dt,delta:Math.round(byDay.get(dt))}));
     const headTags=`<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap"><span style="font-size:11px;color:#64748b;font-weight:600">按每组 ¥1,000 算</span>${maxStreak>=2?`<span class="kpi-streak">最高连中 ${maxStreak} 组</span>`:""}</div>`;
     const card=`<article class="kpi-hero-card"><div class="kpi-hero-head"><span class="kpi-hero-title">主任 2串1</span>${headTags}</div><div class="kpi-metrics cols-3"><div class="kpi-metric"><span class="kpi-metric-label">模拟盈亏</span><div class="kpi-metric-val ${yuan>0?"gold":yuan<0?"neg":""}">${fmtYuanSigned(yuan)}</div></div><div class="kpi-metric"><span class="kpi-metric-label">命中率</span><div class="kpi-metric-val">${fmtPct(won,total)}</div><span class="kpi-metric-sub">${won} / ${total} 组</span></div><div class="kpi-metric"><span class="kpi-metric-label">平均倍数</span><div class="kpi-metric-val gold">${avgMult?`${avgMult.toFixed(2)}x`:"—"}</div>${lastWonMult?`<span class="kpi-metric-sub">最近 ${lastWonMult.toFixed(2)}x</span>`:""}</div></div>${kpiBarHtml(won,0,lost)}</article>`;
-    box.innerHTML=card+buildHandsChartSvg(dayPts,"盈亏走势","",true,todayStr);
+    box.innerHTML=card+buildHandsChartSvg(dayPts,"盈亏走势","",true,todayStr)+historyList(logs);
     return;
   }
 

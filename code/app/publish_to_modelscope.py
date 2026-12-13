@@ -30,7 +30,7 @@ from app.feed_state import (
     summarize_wave_progress,
 )
 from core.common import load_env_vars, normalize_fixture_id, open_readonly_db
-from core.settlement import id_filter_clauses as _id_filter_clauses, load_finished_fixtures, settle_fixture_pick as _settle_fixture_pick
+from core.settlement import BOARD_OUTCOMES, id_filter_clauses as _id_filter_clauses, load_finished_fixtures, settle_fixture_pick as _settle_fixture_pick
 
 
 PICKS_DIR = ROOT / "output" / "每日推荐"
@@ -322,7 +322,7 @@ def _load_settlements(picks_dir: Path, start_day: date, end_day: date) -> dict:
         decision_id = settled.get("decision_id")
         decision = decisions.get(decision_id)
         unit = number(settled.get("unit"))
-        if decision is None or decision_id in voided_ids or unit is None:
+        if decision is None or decision_id in voided_ids or unit not in BOARD_OUTCOMES:
             continue
         run_date = str(decision.get("run_date") or "")
         match_id = str(decision.get("match_id") or settled.get("match_id") or "").strip()
@@ -345,7 +345,7 @@ def _load_settlements(picks_dir: Path, start_day: date, end_day: date) -> dict:
         actual_text = (f"⚽ {home:g}:{away:g}" if is_goal and home is not None and away is not None else
                        f"实出 {actual_value:g}" if actual_value is not None else
                        f"⚽ {home:g}:{away:g}" if home is not None and away is not None else None)
-        item = {"outcome": "win" if unit > 0 else "push" if unit == 0 else "loss",
+        item = {"outcome": BOARD_OUTCOMES[unit],
                 "actual_text": actual_text}
         if match_id:
             result[(run_date, match_id, market_key or market, side, line)] = item
@@ -1270,7 +1270,7 @@ def _load_football_history(
     history_days: int = 365,
 ) -> list[dict]:
     """聚合近期及累计（最多 365 日）亚盘精研已完赛有效单（脱敏极简字段，供历史回顾走势与统计使用）。"""
-    valid_outcomes = {"win", "half_win", "push", "half_loss", "loss"}
+    valid_outcomes = BOARD_OUTCOMES.values()
     excluded_statuses = {"cancelled", "reversed", "attenuated"}
     by_id: dict[str, dict] = {}
 
@@ -1286,8 +1286,10 @@ def _load_football_history(
             pid = str(p.get("pick_id") or "")
             sdt = str(p.get("sales_date") or "")
             if pid and sdt:
+                # 只下发历史列表展示所需的公开字段，不携带内部评分和原始模型输入。
                 by_id[pid] = {"pick_id": pid, "sales_date": sdt, "outcome": outcome,
-                              "model_version": p.get("model_version")}
+                              **{key: p.get(key) for key in (
+                                  "model_version", "matchup", "market", "side", "line", "actual_text")}}
 
     _ingest(current_picks)
     cutoff_start = day - timedelta(days=history_days - 1)

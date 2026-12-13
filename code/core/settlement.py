@@ -9,6 +9,8 @@ from core.common import normalize_fixture_id
 LABELS = {1: '全赢', 0.5: '半赢', 0: '走盘', -0.5: '半输', -1: '全输'}
 # 实盘结算与模型标签共用五档及其对侧结果，赔率和仓位在各调用处处理。
 SCORE_UNIT = {label: float(unit) for unit, label in LABELS.items()}
+# 看板台账和赛果直算共用五档，不能仅按正负号归类，否则半份会被计成整份。
+BOARD_OUTCOMES = {1: 'win', 0.5: 'half_win', 0: 'push', -0.5: 'half_loss', -1: 'loss'}
 REV_OUTCOME = {label: LABELS[-unit] for unit, label in LABELS.items()}
 
 def d(value):
@@ -570,7 +572,7 @@ def settle_contract_unit(
 
 
 def settle_fixture_pick(pick: Mapping, fixture: Mapping) -> dict | None:
-    """按看板选单合同结算原始三档结果与实出文案，缺少统计时保持未结算。"""
+    """按看板选单合同结算五档结果与实出文案，缺少统计时保持未结算。"""
     key = str(pick.get('_market_key') or '').casefold()
     mcat = 'corner' if 'corner' in key else 'card' if 'card' in key else 'goal'
     is_half = key.endswith(('_half', '_h1')) or '_h1_' in key
@@ -599,4 +601,4 @@ def settle_fixture_pick(pick: Mapping, fixture: Mapping) -> dict | None:
         actual_text = f'{prefix} {home_val:g}:{away_val:g}'
     else:
         actual_text = f'⚽ {home_score:g}:{away_score:g}' if home_score is not None and away_score is not None else None
-    return {'outcome': 'win' if unit > 0 else 'push' if unit == 0 else 'loss', 'actual_text': actual_text}
+    return {'outcome': BOARD_OUTCOMES[unit], 'actual_text': actual_text}

@@ -8,7 +8,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from model.features.match_spine import db_file_stat as _db_file_stat, open_readonly_db
+from model.features.match_spine import history_digest, open_readonly_db
 from model.pipelines.paths import DATASETS_DIR, PROJECT_ROOT
 from core.common import normalize_fixture_id
 from core.team_lookup import translate_name
@@ -553,8 +553,7 @@ def build_f2_features(decisions: pd.DataFrame, db_path: Path = DB_PATH) -> pd.Da
         raise ValueError("决策时点缺失或无效")
     min_dec_ns = int(dec_times.astype("int64").min()) if len(dec_times) else 0
     db_file = Path(db_path)
-    db_stat = _db_file_stat(db_file)
-    is_large_db = (db_stat[0][1] or 0) >= 1024 * 1024
+    is_large_db = db_file.stat().st_size >= 1024 * 1024
     target_fids = sorted({_norm_match_id(v) for v in decisions["match_id"].tolist() if _norm_match_id(v)})
 
     with open_readonly_db(db_file) as conn:
@@ -574,6 +573,8 @@ def build_f2_features(decisions: pd.DataFrame, db_path: Path = DB_PATH) -> pd.Da
         # 线上未开赛小批次（无 web_odds_5d 映射且决策时点晚于全部完赛 FD）：优先秒命只读累计态缓存。
         if is_large_db and len(decisions) <= 200 and odds.empty:
             import joblib
+            # 目标场映射已实时点查，累计态仅依赖下方慢路径读取的 FD 列。
+            db_stat = history_digest(conn, "fd_matches", _F2_COLS)
             if _F2_STATE_CACHE.is_file():
                 try:
                     cached = joblib.load(_F2_STATE_CACHE)

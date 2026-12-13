@@ -36,7 +36,7 @@ from core.common import BIG5_LEAGUES, FIVEDOLLAR_LEAGUES, normalize_season, open
 from core.team_lookup import load_display_names, loose_key, name_key, resolve_team, translate_name
 from model.features.context_align import align_tm_espn_players
 from model.features.history_buffer import compute_ready_at
-from model.features.match_spine import db_file_stat as _db_file_stat
+from model.features.match_spine import event_history_digest
 from model.features.v2_loaders import _load_espn_lineups, _select_tm_market_value
 
 # 统一候选行连接主键，避免在线推理链路耦合任何离线研究脚本。
@@ -373,8 +373,7 @@ def build_s_tier_features(
 
     # 1. 只读拉取主库所需的全部历史完赛场次、事件流、多庄开盘与阵容映射
     db_file = Path(db_path)
-    db_stat = _db_file_stat(db_file)
-    is_large_db = (db_stat[0][1] or 0) >= 1024 * 1024
+    is_large_db = db_file.stat().st_size >= 1024 * 1024
     can_use_edge_cache = (
         _use_edge_cache
         and event_edge_only
@@ -403,6 +402,9 @@ def build_s_tier_features(
         target_leagues_key = tuple(sorted(target_league_ids))
 
         # 线上临场小批次：优先尝试只读复用当日已构建的 F09 球队三态与 F14 月度攻防参数（毫秒级返回）。
+        # 历史输入发生变化时重新构建，实时盘口及首发仍在每波独立读取。
+        if can_use_edge_cache:
+            db_stat = event_history_digest(conn)
         if can_use_edge_cache and _EVENT_EDGE_CACHE_PATH.is_file():
             import joblib
             try:

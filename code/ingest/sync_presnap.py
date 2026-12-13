@@ -422,7 +422,21 @@ def _fetch_espn_lineups_data():
     deadline = now + timedelta(hours=2)
     # ESPN scoreboard 的 dates 只传单日，跨 UTC 零点才请求第二天。
     dates = tuple(dict.fromkeys(day.strftime('%Y%m%d') for day in (now, deadline)))
-    getter = lambda url, **kw: thread_session_get(url, requests_mod=requests, **kw)
+    def getter(url, *, params, start=None):
+        # 仅重试瞬时网络故障和 5xx。缩短补抓超时，避免单场拖住整波临场。
+        for attempt in range(3):
+            try:
+                resp = thread_session_get(url, requests_mod=requests, params=params,
+                                          timeout=(5, 12) if not attempt else (3, 5))
+                resp.raise_for_status()
+                return resp
+            except (requests.Timeout, requests.ConnectionError, requests.HTTPError) as exc:
+                if isinstance(exc, requests.HTTPError) and (
+                    exc.response is None or not 500 <= exc.response.status_code < 600
+                ):
+                    raise
+                if attempt == 2 or (start and datetime.now(timezone.utc) >= start):
+                    raise
 
     def failure_reason(exc):
         if isinstance(exc, requests.HTTPError) and exc.response is not None:
@@ -434,8 +448,7 @@ def _fetch_espn_lineups_data():
         jobs, errors = [], []
         for day in dates:
             try:
-                resp = getter(f'{ESPN_BASE}{slug}/scoreboard', params={'dates': day}, timeout=(5, 12))
-                resp.raise_for_status()
+                resp = getter(f'{ESPN_BASE}{slug}/scoreboard', params={'dates': day})
                 events = resp.json().get('events') or []
             except Exception as exc:
                 errors.append(f'ESPN {league} scoreboard {day} 失败({failure_reason(exc)})')
@@ -468,8 +481,9 @@ def _fetch_espn_lineups_data():
     def fetch_summary(job):
         league, slug, event_id, start, home_team, away_team = job
         try:
-            resp = getter(f'{ESPN_BASE}{slug}/summary', params={'event': event_id}, timeout=(5, 12))
-            resp.raise_for_status()
+            if datetime.now(timezone.utc) >= start:
+                return None, None
+            resp = getter(f'{ESPN_BASE}{slug}/summary', params={'event': event_id}, start=start)
             captured = datetime.now(timezone.utc)
             if captured >= start:
                 return None, None
@@ -481,7 +495,8 @@ def _fetch_espn_lineups_data():
                 captured.isoformat(), json.dumps(payload, ensure_ascii=False),
             ), None
         except Exception as exc:
-            return None, f'ESPN {league} {event_id} summary 失败({failure_reason(exc)})'
+            teams = f"{home_team['name']} vs {away_team['name']}"
+            return None, f'ESPN {league} {event_id} summary 失败({failure_reason(exc)}) {teams}'
 
     if summary_jobs:
         with ThreadPoolExecutor(max_workers=5) as pool:
@@ -520,6 +535,9 @@ def main():
     print(f'保存赛前阵容快照 PitchAPI {len(lineup_rows)} 份、ESPN 官方首发 {len(espn_rows)} 份。', flush=True)
     for warn in espn_warnings:
         print('ESPN 首发告警（不影响主流程）', warn)
+    # 临场父进程提供本波独立临时路径，避免前一波的异常混入邮件。
+    if len(_sys.argv) == 3 and _sys.argv[1] == '--espn-status':
+        _Path(_sys.argv[2]).write_text(json.dumps({'warnings': espn_warnings}, ensure_ascii=False), encoding='utf-8')
     failures = odds_failures + [failure for failure in lineup_failures if not failure.startswith('WARNING:')]
     for warning in (failure for failure in lineup_failures if failure.startswith('WARNING:')):
         print('PitchAPI 阵容告警（已由 ESPN 官方首发覆盖）', warning.removeprefix('WARNING: '))

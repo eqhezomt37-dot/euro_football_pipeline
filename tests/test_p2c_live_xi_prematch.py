@@ -159,6 +159,9 @@ def test_espn_confirmed_lineup_beats_pitchapi_predicted_and_official(prematch_db
     ("2025-08-02T23:20:00+00:00", ["20250802", "20250803"], None),
     ("2025-08-02T23:20:00+00:00", ["20250802", "20250803"], "20250802"),
     ("2025-08-02T23:20:00+00:00", ["20250802", "20250803"], "9001"),
+    ("2025-08-03T00:00:00+00:00", ["20250803"], "recover"),
+    ("2025-08-03T00:00:00+00:00", ["20250803"], "kickoff"),
+    ("2025-08-03T00:00:00+00:00", ["20250803"], "400"),
 ])
 def test_espn_single_day_fetch_to_live_reader(monkeypatch, tmp_path, espn_summary, now_text, dates, failed_endpoint):
     now = datetime.fromisoformat(now_text)
@@ -176,11 +179,20 @@ def test_espn_single_day_fetch_to_live_reader(monkeypatch, tmp_path, espn_summar
             return now.astimezone(tz)
 
     def get(url, *, params, **kwargs):
+        nonlocal now
         key = params.get("dates") or params["event"]
         requests_made.append(key)
+        if key == "9001" and failed_endpoint in ("recover", "kickoff"):
+            if requests_made.count(key) == 1:
+                raise requests.ReadTimeout()
+            if failed_endpoint == "kickoff":
+                # 首次超时后补抓成功，但响应抵达时已开球，严禁入库。
+                now = datetime.fromisoformat(kickoff.replace("Z", "+00:00"))
         response = requests.Response()
         response.url = url
         response.status_code = 503 if key == failed_endpoint else 200
+        if key == "9001" and failed_endpoint == "400":
+            response.status_code = 400
         data = {"events": [event, dict(event, id="late", date="2025-08-03T04:00Z")]} if "dates" in params else espn_summary
         response._content = json.dumps(data).encode()
         return response
@@ -189,8 +201,20 @@ def test_espn_single_day_fetch_to_live_reader(monkeypatch, tmp_path, espn_summar
     monkeypatch.setattr(sync_mod, "ESPN_LEAGUES", {LEAGUE: "eng.1"})
     monkeypatch.setattr(sync_mod, "thread_session_get", get)
     rows, warnings = sync_mod._fetch_espn_lineups_data()
-    assert requests_made == [*dates, "9001"]
-    if failed_endpoint:
+    expected = [*dates, "9001"]
+    if failed_endpoint in expected:
+        index = expected.index(failed_endpoint)
+        expected[index:index] = [failed_endpoint] * 2
+    elif failed_endpoint in ("recover", "kickoff"):
+        expected.append("9001")
+    assert requests_made == expected
+    if failed_endpoint == "400":
+        assert not rows and len(warnings) == 1 and "HTTP 400" in warnings[0]
+        return
+    if failed_endpoint == "kickoff":
+        assert not rows and not warnings
+        return
+    if failed_endpoint in expected:
         assert len(warnings) == 1 and failed_endpoint in warnings[0] and "HTTP 503" in warnings[0]
     else:
         assert not warnings

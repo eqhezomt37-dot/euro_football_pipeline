@@ -113,6 +113,7 @@ def _alert_live_anomalies(
     early_snapshot: Path,
     fresh_scores: list[dict],
     fresh_picks: list[dict],
+    espn_warnings: tuple[str, ...] = (),
 ) -> None:
     """宁可多报不漏报：临场到期场次无打分或降级用预测首发时，主动发邮件告警。"""
     score_ids = {str(row.get("match_id") or "").strip() for row in fresh_scores if row.get("match_id")}
@@ -163,13 +164,16 @@ def _alert_live_anomalies(
     if degraded:
         body = (
             f"销售日 {target_day} 在 {as_of.strftime('%Y-%m-%d %H:%M:%S')} 临场刷新触发预测首发降级"
-            f"（数据源尚未下发官方确认首发，10 维首发特征可能与实际首发存在偏差）：\n"
+            f"（未取得可用的双方确认首发，10 维首发特征可能与实际首发存在偏差）：\n"
             + "\n".join(degraded)
         )
+        # 赛程接口失败可能影响多场，按本波列出，避免把其他比赛的故障归给降级场次。
+        if espn_warnings:
+            body += "\n本波 ESPN 抓取异常（按联赛、对阵核对）：\n" + "\n".join(espn_warnings)
         send_alert_email(f"[足球临场提醒] {target_day} {len(degraded)} 场临场降级使用预测首发", body)
 
 
-def _collect_presnap(target_day: date, slot: str) -> None:
+def _collect_presnap(target_day: date, slot: str, espn_status: Path | None = None) -> None:
     """同一销售日 18:55 同批任务只抓一次，临场和其他传足档位独立采集。"""
     start = datetime.now(BJT)
     anchor = datetime.combine(target_day, time(18, 55), BJT)
@@ -190,7 +194,10 @@ def _collect_presnap(target_day: date, slot: str) -> None:
         if not (shared and presnap_done):
             # 赛前公共采集只能在 18:55–19:00 内完成，避免采到晚盘阵容或水位。
             timeout = max(1, min(150, int((deadline - datetime.now(BJT)).total_seconds()))) if shared else (150 if slot == "zc" else 900)
-            run_command([sys.executable, "-B", "code/ingest/sync_presnap.py"], timeout=timeout)
+            command = [sys.executable, "-B", "code/ingest/sync_presnap.py"]
+            if espn_status is not None:
+                command.extend(["--espn-status", str(espn_status)])
+            run_command(command, timeout=timeout)
     except subprocess.SubprocessError:
         if slot != "zc":
             raise
@@ -370,7 +377,8 @@ def run_refresh(slot: str, target_day: date, *, draw_num: str | None = None) -> 
             if late_recovery and frozen_at is None:
                 raise RuntimeError("19:00 后没有合规的早盘冻结输入，禁止采集或补算")
             if not late_recovery:
-                _collect_presnap(target_day, slot)
+                espn_status = Path(folder) / "espn_status.json" if slot == "live" else None
+                _collect_presnap(target_day, slot, espn_status)
                 frozen_at = _frozen_presnap_time(target_day) if early else None
             if early and frozen_at is None:
                 raise RuntimeError("早盘赛前采集未生成有效冻结批次")
@@ -455,6 +463,7 @@ def run_refresh(slot: str, target_day: date, *, draw_num: str | None = None) -> 
             if slot == "live":
                 _alert_live_anomalies(
                     target_day, as_of, wave_times, SNAPSHOTS / f"early_{target_day}.csv", fresh_scores, fresh,
+                    tuple(state_read(espn_status).get("warnings", ())),
                 )
             tables = PICKS_DIR / "v2_tables"
             for name in ("v2_decisions.csv", "v2_settlements.csv"):

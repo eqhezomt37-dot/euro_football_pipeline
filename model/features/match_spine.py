@@ -16,6 +16,7 @@ _CODE_DIR = str(_ROOT / "code")
 if _CODE_DIR not in _sys.path:
     _sys.path.insert(0, _CODE_DIR)
 
+import hashlib
 import json
 import re
 import sqlite3
@@ -32,18 +33,27 @@ from core.team_lookup import display_team, load_display_names, loose_key, transl
 LEAGUE_BY_ID: dict[int, str] = {v: k for k, v in FIVEDOLLAR_LEAGUES.items()}
 
 
-def db_file_stat(db_path: Path) -> tuple:
-    """采集 SQLite 主库及 WAL/SHM 文件大小与 mtime，供只读累计态缓存校验复用。"""
-    resolved = db_path.resolve()
-    parts = []
-    for suffix in ("", "-wal", "-shm"):
-        p = Path(f"{resolved}{suffix}")
-        try:
-            st = p.stat()
-            parts.append((suffix, st.st_size, st.st_mtime_ns))
-        except OSError:
-            parts.append((suffix, None, None))
-    return tuple(parts)
+def history_digest(conn, table: str, columns: list[str]) -> bytes:
+    """只校验累计态实际使用的历史列，赛前快照写入不影响历史指纹。"""
+    digest = hashlib.sha256()
+    # 固定行顺序，逐行保留主键、空值和数值类型，避免总和相同的修订漏检。
+    order = "fetched_at, rowid" if "fetched_at" in columns else "rowid"
+    for row in conn.execute(f"SELECT {','.join(columns)} FROM {table} ORDER BY {order}"):
+        digest.update(repr(tuple(row)).encode("utf-8"))
+    return digest.digest()
+
+
+def event_history_digest(conn) -> tuple:
+    """事件 JSON 正常修订会更新 fetched_at，按场校验，避免扫描整列大文本。"""
+    fields = [row[1] for row in conn.execute("PRAGMA table_info(fixtures)")
+              if row[1] not in ("raw_json", "fetched_at")]
+    events = {row[1] for row in conn.execute("PRAGMA table_info(fixture_events)")}
+    event_col = "fetched_at" if "fetched_at" in events else "events_json"
+    revisions = None
+    if conn.execute("PRAGMA table_info(fixture_revisions)").fetchone():
+        revisions = history_digest(conn, "fixture_revisions", ["fixture_id", "old_kickoff"])
+    return (history_digest(conn, "fixtures", fields),
+            history_digest(conn, "fixture_events", ["fixture_id", event_col]), revisions)
 
 
 def _parse_date(ts_str: str | None) -> date | None:
