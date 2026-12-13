@@ -1763,12 +1763,6 @@ function renderRecap(){
       if(p.voided!==true&&!isCancelled(p)&&p.track_status!=="attenuated"&&p.outcome&&p.sales_date>=cutStr)mergedMap.set(p.pick_id,p);
     });
     const settled=[...mergedMap.values()];
-    const versions=new Map();
-    settled.forEach(p=>{
-      const v=p.model_version||"版本未知";
-      versions.set(v,(versions.get(v)||0)+1);
-    });
-    const versionText=[...versions].map(([v,n])=>`${escapeHtml(v)} ${n} 场`).join(" · ");
     let win=0,push=0,loss=0,hands=0;
     const byDay=new Map();
     settled.forEach(p=>{
@@ -1784,7 +1778,7 @@ function renderRecap(){
     const total=win+push+loss;
     const dayPts=[...byDay.keys()].sort().map(dt=>({dt:dt.slice(5),fullDt:dt,delta:Math.round(byDay.get(dt)*100)/100}));
     const card=`<article class="kpi-hero-card"><div class="kpi-hero-head"><span class="kpi-hero-title">临场多维</span><span class="asian-tag">独立统计 · 不含早盘稳选</span></div><div class="kpi-metrics"><div class="kpi-metric"><span class="kpi-metric-label">累计手数</span><div class="kpi-metric-val ${hands>0?"pos":hands<0?"neg":""}">${fmtHandsHtml(hands)}</div><span class="kpi-metric-sub">赢全+1 / 赢半+0.5</span></div><div class="kpi-metric"><span class="kpi-metric-label">已结算</span><div class="kpi-metric-val">${total} <small style="font-size:11px;color:#64748b">场</small></div></div><div class="kpi-metric"><span class="kpi-metric-label">不败率</span><div class="kpi-metric-val ${total&&(win+push)/total>=0.6?"pos":""}">${fmtPct(win+push,total)}</div></div><div class="kpi-metric"><span class="kpi-metric-label">结果分布</span><div class="kpi-metric-val" style="font-size:12.5px;padding-top:3px">${kpiTrioHtml(win,push,loss)}</div></div></div>${kpiBarHtml(win,push,loss)}</article>`;
-    box.innerHTML=card+(versionText?`<div class="match-meta">统计包含 ${versionText}</div>`:"")+buildHandsChartSvg(dayPts,`手数走势 ${handIconSvg()}`,"",false,todayStr)+historyList(logs);
+    box.innerHTML=card+buildHandsChartSvg(dayPts,`手数走势 ${handIconSvg()}`,"",false,todayStr)+historyList(logs);
     return;
   }
 
