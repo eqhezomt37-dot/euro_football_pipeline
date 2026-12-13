@@ -7,9 +7,10 @@ import hashlib
 import math
 import os
 import pickle
+import warnings
 from collections import defaultdict, deque
 from contextlib import closing
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from decimal import Decimal
 from pathlib import Path
 from typing import Any, Mapping
@@ -402,6 +403,15 @@ def _load_tm_absences(cur, feature_version: str, as_of_utc: datetime | None) -> 
                     if rows:
                         snapshot_date = str(candidate_date)[:10]
                         break
+            # 快照过期只提示运维；不改变已有的快照选取、历史回退或返回值口径。
+            if snapshot_date:
+                snapshot_age_days = (cutoff.date() - date.fromisoformat(snapshot_date)).days
+                if snapshot_age_days > 7:
+                    warnings.warn(
+                        f"Transfermarkt 伤停快照已过期 {snapshot_age_days} 天（快照日期 {snapshot_date}）",
+                        RuntimeWarning,
+                        stacklevel=2,
+                    )
             if rows:
                 # 同日不同球队可以分时抓取；按球员与伤停类型保留截止时点前最新记录。
                 selected: dict[str, list[tuple[str, str, str]]] = defaultdict(list)
@@ -908,6 +918,62 @@ def _load_checkpoint(path: Path | str) -> dict[str, Any]:
     return load_checkpoint_dict(path)
 
 
+def _load_fifa_windows(
+    target_teams: set[str], target_cn_names: set[str], csv_path: Path | str = FIFA_CSV,
+) -> dict[tuple[str, str], list[dict[str, Any]]]:
+    """按中文队名与规范化赛季加载目标球队 FIFA 窗口，保持与训练端的键一致。"""
+    fifa_by_team_ssn: dict[tuple[str, str], list[dict[str, Any]]] = defaultdict(list)
+    path = Path(csv_path)
+    if not path.is_file():
+        return fifa_by_team_ssn
+    with path.open(encoding="utf-8-sig", newline="") as f:
+        for row in csv.DictReader(f):
+            end_dt = _parse_iso_dt(row.get("窗口结束日期"))
+            team_raw = str(row.get("球队") or "").strip()
+            if end_dt is None or not team_raw:
+                continue
+            team_lk = loose_key(team_raw)
+            translated_team = str(translate_name(team_raw) or team_raw).strip()
+            # 纯中文名的 loose_key 会变成空串；空键不能当成匹配项。
+            is_target = (
+                team_raw in target_cn_names
+                or translated_team in target_cn_names
+                or bool(team_lk and team_lk in target_teams)
+            )
+            if not is_target:
+                continue
+            # 训练底表以标准中文队名建键；兼容可翻译的英文输入时也归一到同一中文键。
+            team_key = team_raw if team_raw in target_cn_names else translated_team
+            fifa_by_team_ssn[(team_key, normalize_season(row.get("赛季")))].append({
+                "end_dt": end_dt,
+                "callups": _sf(row.get("FIFA窗口征召人数")) or 0.0,
+                "starters": _sf(row.get("FIFA窗口主力出场人数")) or 0.0,
+                "longhaul": _sf(row.get("FIFA窗口跨洲出场人数")) or 0.0,
+                "mins": _sf(row.get("FIFA窗口国脚累计分钟")) or 0.0,
+            })
+    return fifa_by_team_ssn
+
+
+def _fifa_window_features(
+    fifa_by_team_ssn: Mapping[tuple[str, str], list[dict[str, Any]]],
+    team_name: str,
+    season: str,
+    kickoff_dt: datetime,
+) -> tuple[float, float, float, float]:
+    """返回国际比赛日结束后 14 天内的 FIFA 负荷四维特征。"""
+    for window in fifa_by_team_ssn.get((team_name, season), ()):
+        end_dt = window["end_dt"]
+        if end_dt.tzinfo is None and kickoff_dt.tzinfo:
+            end_dt = end_dt.replace(tzinfo=kickoff_dt.tzinfo)
+        days_since = (kickoff_dt - end_dt).total_seconds() / 86400.0
+        if 0.5 <= days_since <= 14.0:
+            return (
+                window["callups"], window["starters"], window["longhaul"],
+                window["mins"] / 1000.0,
+            )
+    return (0.0, 0.0, 0.0, 0.0)
+
+
 def build_v2_prematch_rows(
     matches: list[dict[str, Any]],
     *,
@@ -1115,20 +1181,7 @@ def build_v2_prematch_rows(
         if r.espn_athlete_id and r.tm_player_id
     } if not links_df.empty else {}
 
-    fifa_by_team_ssn: dict[tuple[str, str], list[dict]] = defaultdict(list)
-    if FIFA_CSV.is_file():
-        with open(FIFA_CSV, encoding="utf-8-sig") as f:
-            for r in csv.DictReader(f):
-                end_d = _parse_iso_dt(r.get("窗口结束日期"))
-                if end_d is None or loose_key(str(r.get("球队") or "")) not in target_teams:
-                    continue
-                fifa_by_team_ssn[(str(r.get("球队") or "").strip(), normalize_season(r.get("赛季")))].append({
-                    "end_dt": end_d,
-                    "callups": _sf(r.get("FIFA窗口征召人数")) or 0.0,
-                    "starters": _sf(r.get("FIFA窗口主力出场人数")) or 0.0,
-                    "longhaul": _sf(r.get("FIFA窗口跨洲出场人数")) or 0.0,
-                    "mins": _sf(r.get("FIFA窗口国脚累计分钟")) or 0.0,
-                })
+    fifa_by_team_ssn = _load_fifa_windows(target_teams, target_cn_names)
 
     tm_val_by_player: dict[str, list[tuple[str, float]]] = defaultdict(list)
     for (pid, year), value in tm_val_season_map.items():
@@ -1300,12 +1353,7 @@ def build_v2_prematch_rows(
             sched_f[side] = compute_schedule_load(
                 sched_list, sched_dates, k_dt, decision_cutoff - pd.Timedelta(minutes=150)
             )
-            for fw in fifa_by_team_ssn.get((tname, ssn), ()):
-                end_dt = fw["end_dt"].replace(tzinfo=k_dt.tzinfo) if (fw["end_dt"].tzinfo is None and k_dt.tzinfo) else fw["end_dt"]
-                days_since = (k_dt - end_dt).total_seconds() / 86400.0
-                if 0.5 <= days_since <= 14.0:
-                    fifa_f[side] = (fw["callups"], fw["starters"], fw["longhaul"], fw["mins"] / 1000.0)
-                    break
+            fifa_f[side] = _fifa_window_features(fifa_by_team_ssn, tname, ssn, k_dt)
 
         # 1x2 隐含概率与跨市场等效线
         cl_1x2 = (odds_json.get("1x2") or {}).get("closing") or (odds_json.get("1x2") or {}).get("opening") or {}

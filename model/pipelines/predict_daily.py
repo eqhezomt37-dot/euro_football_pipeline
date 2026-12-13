@@ -1194,6 +1194,33 @@ def _filter_early_kickoff_window(
     return kept, skipped
 
 
+def _fill_scores_quote_origin(scores_export: pd.DataFrame, scored: pd.DataFrame) -> pd.DataFrame:
+    """补齐全量打分 CSV 的报价来源，沿用展示端格式与发布端识别词。"""
+    if "quote_origin" not in scores_export:
+        return scores_export
+    quote_origin = scores_export["quote_origin"].astype("string")
+    missing = quote_origin.isna() | quote_origin.str.strip().eq("")
+    if not missing.any():
+        return scores_export
+
+    # 仅遍历缺失行的字典记录，避免 iterrows；price_origin 是真实/推算盘的权威分类。
+    scores_export["quote_origin"] = scores_export["quote_origin"].astype("object")
+    rows = scored.loc[missing].to_dict(orient="records")
+    origins = []
+    for row in rows:
+        price_origin = str(row.get("price_origin") or "").strip()
+        if price_origin == "model_derived":
+            row["is_star"] = True
+        elif price_origin == "observed":
+            row["is_star"] = False
+            row["pool_tag"] = None
+            # 清除仅用于推算盘展示的星号标记，避免覆盖 observed 的真实报价来源。
+            row["market"] = str(row.get("market") or "").removesuffix("*")
+        origins.append(format_quote_origin(row))
+    scores_export.loc[missing, "quote_origin"] = origins
+    return scores_export
+
+
 def run_daily_v2(
     target_day: date,
     *,
@@ -1553,6 +1580,7 @@ def run_daily_v2(
     fallback_odds = scored["hk"] if "hk" in scored else pd.Series("", index=scored.index)
     scores_export["line"] = current_line.replace("", pd.NA).fillna(fallback_line)
     scores_export["hk_odds"] = current_odds.replace("", pd.NA).fillna(fallback_odds)
+    _fill_scores_quote_origin(scores_export, scored)
     scores_export = scores_export.fillna("")
     scores_export.to_csv(scores_csv, index=False, encoding="utf-8-sig")
     if not no_report:

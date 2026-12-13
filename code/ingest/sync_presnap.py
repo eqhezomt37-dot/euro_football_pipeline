@@ -236,9 +236,43 @@ def _write_odds_data(conn, upcoming_rows, snapshot_rows, ok_leagues=None, multi_
                 (source,league,season,fixture_id,kickoff_utc,home_team,away_team,collected_at,bookmaker,odds_json)
                 VALUES (?,?,?,?,?,?,?,?,?,?)''', snapshot_rows)
         if multi_rows:
+            # 重试报文可能只带最新 closing；写入前保留已存市场中首次出现的 opening。
+            multi_fixture_ids = sorted({row[0] for row in multi_rows})
+            existing_rows = conn.execute(
+                'SELECT fixture_id, bookmaker, odds_json FROM fixture_odds_multi WHERE fixture_id IN ('
+                + ','.join('?' for _ in multi_fixture_ids) + ')',
+                multi_fixture_ids,
+            ).fetchall()
+            existing_odds = {}
+            for fixture_id, bookmaker, odds_json in existing_rows:
+                try:
+                    existing_odds[(fixture_id, bookmaker)] = json.loads(odds_json)
+                except (TypeError, ValueError):
+                    continue
+            merged_rows = []
+            for fixture_id, bookmaker, bookmaker_name, odds_json, fetched_at in multi_rows:
+                new_odds = json.loads(odds_json)
+                old_odds = existing_odds.get((fixture_id, bookmaker), {})
+                if isinstance(old_odds, dict) and isinstance(new_odds, dict):
+                    for market, old_quote in old_odds.items():
+                        new_quote = new_odds.get(market)
+                        if (isinstance(old_quote, dict) and isinstance(old_quote.get('opening'), dict)
+                                and (not isinstance(new_quote, dict) or not isinstance(new_quote.get('opening'), dict))):
+                            new_quote = dict(new_quote) if isinstance(new_quote, dict) else {}
+                            new_quote['opening'] = old_quote['opening']
+                            new_odds[market] = new_quote
+                merged_rows.append((
+                    fixture_id, bookmaker, bookmaker_name,
+                    json.dumps(new_odds, ensure_ascii=False), fetched_at,
+                ))
             conn.executemany(
-                'INSERT OR REPLACE INTO fixture_odds_multi VALUES (?,?,?,?,?)',
-                multi_rows,
+                '''INSERT INTO fixture_odds_multi VALUES (?,?,?,?,?)
+                   ON CONFLICT(fixture_id, bookmaker) DO UPDATE SET
+                       bookmaker_name=COALESCE(NULLIF(excluded.bookmaker_name, ''), fixture_odds_multi.bookmaker_name),
+                       odds_json=excluded.odds_json,
+                       fetched_at=CASE WHEN fixture_odds_multi.fetched_at < excluded.fetched_at
+                                       THEN fixture_odds_multi.fetched_at ELSE excluded.fetched_at END''',
+                merged_rows,
             )
 
 

@@ -132,6 +132,17 @@ def _titan_hk_to_decimal(value: float | None) -> float | None:
     return 1.0 + value if value is not None and value > 0.0 else value
 
 
+def _titan_corner_values(open_values: tuple, close_values: tuple, early_track: bool) -> tuple:
+    """早盘只取 Titan 开盘值；临盘沿用收盘值，开盘缺失时不借用终盘。"""
+    return open_values if early_track else close_values
+
+
+def _is_early_titan_track(out_path: Path) -> bool:
+    """仅通过明确的早盘数据集路径标识识别早盘构建，不从决策时间推断轨道。"""
+    path_key = out_path.stem.lower()
+    return "early" in path_key or "cutoff_1900" in path_key
+
+
 def _bayes_h1_ratio(sum_h1: float, sum_ft: float, prior_ratio: float = 0.45,
                     prior_n: float = 8.0) -> float:
     """由严格赛前累计的半场/全场总数平滑出队级比例。"""
@@ -257,6 +268,7 @@ def build_big5_v2_dataset(
         )
         out_path = dataset_path(filename)
     out_path = Path(out_path)
+    early_titan_track = _is_early_titan_track(out_path)
     if not ckpt_only and feature_version == "v3" and out_path.resolve() == OUT_PARQUET.resolve():
         raise ValueError("V3 输出不能覆盖现役 V2 底表")
     t0 = time.monotonic()
@@ -432,17 +444,28 @@ def build_big5_v2_dataset(
         # 3. titan_corner_odds（补齐 corner_asian：球探网符号相反需取负号，且水位为港水需 +1.0 转欧赔）
         titan_map: dict[int, tuple] = {}
         titan_quote_rows: dict[int, list[tuple[str, float, float, float]]] = defaultdict(list)
+        titan_columns = {row[1] for row in cur.execute("PRAGMA table_info(titan_corner_odds)")}
+        open_cols = tuple(
+            name if name in titan_columns else "NULL"
+            for name in ("corner_ah_open_line", "corner_ah_open_h", "corner_ah_open_a")
+        )
+        close_cols = ("corner_ah_close_line", "corner_ah_close_h", "corner_ah_close_a")
+        selected_cols = open_cols if early_titan_track else close_cols
+        line_col = selected_cols[0]
         for ids in _id_batches(fids):
             marks = ",".join("?" for _ in ids)
-            for fd_id, bookmaker, ca_line, ca_h, ca_a in cur.execute(
-                f"SELECT fivedollar_id, bookmaker, corner_ah_close_line, corner_ah_close_h, corner_ah_close_a "
+            for fd_id, bookmaker, open_line, open_h, open_a, close_line, close_h, close_a in cur.execute(
+                f"SELECT fivedollar_id, bookmaker, {', '.join(open_cols)}, {', '.join(close_cols)} "
                 f"FROM titan_corner_odds WHERE fivedollar_id IN ({marks}) AND fivedollar_id IS NOT NULL "
-                "AND fivedollar_id != '' AND corner_ah_close_line IS NOT NULL "
+                f"AND fivedollar_id != '' AND {line_col} IS NOT NULL "
                 "AND (bookmaker LIKE '36%' OR bookmaker LIKE 'Crow%') "
                 "ORDER BY CASE WHEN bookmaker LIKE '36%' THEN 0 ELSE 1 END", ids
             ):
                 try:
                     fi = int(fd_id)
+                    ca_line, ca_h, ca_a = _titan_corner_values(
+                        (open_line, open_h, open_a), (close_line, close_h, close_a), early_titan_track,
+                    )
                     ln_5d = -float(ca_line)
                     oh_f = _sf(ca_h)
                     oa_f = _sf(ca_a)

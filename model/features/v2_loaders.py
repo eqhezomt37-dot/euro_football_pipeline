@@ -448,7 +448,17 @@ def _match_signatures(cur, spine: pd.DataFrame) -> dict[int, str]:
             selected = ", ".join(("fixture_id", *signature_cols))
             for row in cur.execute(f"SELECT {selected} FROM lineup_snapshots WHERE fixture_id IN ({marks})", ids):
                 sources[int(row[0])]["lineup_snapshots"].append(tuple(row[1:]))
-    add_by_id("SELECT fivedollar_id, bookmaker, corner_ah_close_line, corner_ah_close_h, corner_ah_close_a FROM titan_corner_odds WHERE fivedollar_id IN ({})", fids, "titan")
+    titan_cols = _existing_table_columns(cur, "titan_corner_odds")
+    if titan_cols and "fivedollar_id" in titan_cols:
+        # 开盘与收盘列都纳入输入签名，改动任一时点的 Titan 报价都会使缓存失效。
+        titan_signature_cols = [
+            name for name in (
+                "bookmaker", "corner_ah_open_line", "corner_ah_open_h", "corner_ah_open_a",
+                "corner_ah_close_line", "corner_ah_close_h", "corner_ah_close_a",
+            ) if name in titan_cols
+        ]
+        selected = ", ".join(("fivedollar_id", *titan_signature_cols))
+        add_by_id(f"SELECT {selected} FROM titan_corner_odds WHERE fivedollar_id IN ({{}})", fids, "titan")
 
     context_to_fids: dict[str, list[int]] = defaultdict(list)
     raw_match_to_fids: dict[str, list[int]] = defaultdict(list)

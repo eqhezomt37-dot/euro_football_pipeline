@@ -361,6 +361,37 @@ def build_prior_v2(
     return prior7, lh_mkt, la_mkt
 
 
+def _build_bundle_prior(
+    b36_odds: np.ndarray,
+    pin_odds: np.ndarray,
+    crn_odds: np.ndarray,
+    ah_line: np.ndarray,
+    ah_h_dec: np.ndarray,
+    ah_a_dec: np.ndarray,
+    gl_line: np.ndarray,
+    gl_o_dec: np.ndarray,
+    gl_u_dec: np.ndarray,
+    jc_bundle: dict,
+    ww_bundle: dict,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """按冻结包声明的训练口径构建先验，未声明多庄时强制使用 Bet365 单庄。"""
+    use_multi_1x2 = bool(
+        jc_bundle.get("prior_uses_multi_1x2") and ww_bundle.get("prior_uses_multi_1x2")
+    )
+    if use_multi_1x2:
+        prior_pin, prior_crn = pin_odds, crn_odds
+    else:
+        # 现役冻结包训练底表的 Pinnacle/Crown 19:00 赔率覆盖为零，训练先验实际仅用 Bet365。
+        # 只有两套模型包都明确声明已用多庄赔率训练（补齐历史并重训后）才开放线上多庄先验。
+        # 原始 pin_odds/crn_odds 由调用方保留，供审计留痕；这里只隔离先验输入。
+        prior_pin = np.full_like(b36_odds, np.nan, dtype=float)
+        prior_crn = np.full_like(b36_odds, np.nan, dtype=float)
+    return build_prior_v2(
+        b36_odds, prior_pin, prior_crn, ah_line, ah_h_dec, ah_a_dec,
+        gl_line, gl_o_dec, gl_u_dec,
+    )
+
+
 # ==============================================================================
 # 2. 轻量模型拟合与推理（结构化线性 / 树残差 / 传足温度校准）
 # ==============================================================================
@@ -1235,6 +1266,10 @@ def train_all_addon_bundles(
     b36 = df_tr[["b365_1900_h", "b365_1900_d", "b365_1900_a"]].to_numpy(dtype=float)
     pin = df_tr[["pin_1900_h", "pin_1900_d", "pin_1900_a"]].to_numpy(dtype=float)
     crn = df_tr[["crn_1900_h", "crn_1900_d", "crn_1900_a"]].to_numpy(dtype=float)
+    multi_1x2_coverage = (
+        np.isfinite(devig_1x2_power(pin)).all(axis=1)
+        | np.isfinite(devig_1x2_power(crn)).all(axis=1)
+    )
     ah_line = df_tr["line"].to_numpy(dtype=float)
     ah_h_dec = df_tr["hk_odds"].to_numpy(dtype=float) + 1.0
     ah_a_dec = df_tr["opp_hk_odds"].to_numpy(dtype=float) + 1.0
@@ -1244,6 +1279,8 @@ def train_all_addon_bundles(
 
     prior7, _, _ = build_prior_v2(b36, pin, crn, ah_line, ah_h_dec, ah_a_dec, gl_line, gl_o_dec, gl_u_dec)
     valid = np.isfinite(prior7).all(axis=1)
+    # 仅当进入实际训练样本的先验确实用到有效 Pinnacle/Crown 赔率时，冻结包才声明多庄口径。
+    prior_uses_multi_1x2 = bool(multi_1x2_coverage[valid].any())
     df_tr = df_tr.loc[valid].reset_index(drop=True)
     logp_tr = np.log(np.clip(prior7[valid], 1e-12, 1.0))
     y_tr = df_tr["label7"].to_numpy(dtype=int)
@@ -1267,6 +1304,7 @@ def train_all_addon_bundles(
             "model_name": "jc_big5_lin_avg_06_12_20",
             "trained_at_utc": now_iso,
             "train_matches": int(len(df_tr)),
+            "prior_uses_multi_1x2": prior_uses_multi_1x2,
             "max_kickoff_utc": str(df_tr["kickoff_utc"].max()),
             "feature_cols": list(ww_cols),
             "med": med,
@@ -1304,6 +1342,7 @@ def train_all_addon_bundles(
             "model_name": "ww_win_dd_v2_ens_l2_120",
             "trained_at_utc": now_iso,
             "train_matches": int(len(df_tr)),
+            "prior_uses_multi_1x2": prior_uses_multi_1x2,
             "max_kickoff_utc": str(df_tr["kickoff_utc"].max()),
             "feature_cols": list(ww_cols),
             "med": med,
@@ -2010,7 +2049,10 @@ def _predict_big5_probs_for_day(
     gl_o_dec = pd.to_numeric(ah.get("gl_hk_odds"), errors="coerce").to_numpy(dtype=float) + 1.0
     gl_u_dec = pd.to_numeric(ah.get("gl_opp_hk_odds"), errors="coerce").to_numpy(dtype=float) + 1.0
 
-    prior7, lh_mkt, la_mkt = build_prior_v2(b36_arr, pin_arr, crn_arr, ah_line, ah_h_dec, ah_a_dec, gl_line, gl_o_dec, gl_u_dec)
+    prior7, lh_mkt, la_mkt = _build_bundle_prior(
+        b36_arr, pin_arr, crn_arr, ah_line, ah_h_dec, ah_a_dec,
+        gl_line, gl_o_dec, gl_u_dec, jc_bundle, ww_bundle,
+    )
     valid_mask = np.isfinite(prior7).all(axis=1) & np.isfinite(b36_arr).all(axis=1)
     # CatBoost 的 baseline 不接受 NaN，缺盘场次在模型调用前剔除。
     if valid_mask.any() and not valid_mask.all():

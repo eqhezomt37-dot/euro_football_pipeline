@@ -871,6 +871,7 @@ PITCH-t_0EMLtg,5Dollar,3330370276,Brest,已关联比赛
 PITCH-t_0EMLtg,5Dollar,3330370276,布雷斯特,API 同一球队 ID
 PITCH-t_0EMLtg,ESPN,6997,,已关联比赛
 PITCH-t_0EMLtg,PitchAPI,t_0EMLtg,Brest,已关联比赛
+PITCH-t_0EMLtg,Transfermarkt,3911,Stade Brestois 29,主帅俱乐部名称核验
 PITCH-t_0EMLtg,人工确认,,Brest,用户同意采用常见译名
 PITCH-t_0EMLtg,人工确认,,布雷斯特,用户同意采用常见译名
 PITCH-t_0Ep5Xd,ESPN,622,Ferencvaros,来源球队 ID
@@ -1570,6 +1571,7 @@ PITCH-t_1p1AQf,5Dollar,3742904027,Strasbourg,已关联比赛
 PITCH-t_1p1AQf,5Dollar,3742904027,斯特拉斯堡,API 同一球队 ID
 PITCH-t_1p1AQf,ESPN,180,,已关联比赛
 PITCH-t_1p1AQf,PitchAPI,t_1p1AQf,Strasbourg,已关联比赛
+PITCH-t_1p1AQf,Transfermarkt,667,RC Strasbourg Alsace,主帅俱乐部名称核验
 PITCH-t_1p1AQf,人工确认,,Strasbourg,用户同意采用常见译名
 PITCH-t_1p1AQf,人工确认,,斯特拉斯堡,用户同意采用常见译名
 PITCH-t_1pKstK,ESPN,9812,Girona,来源球队 ID
@@ -2235,6 +2237,7 @@ PITCH-t_3WlXqr,5Dollar,2420253385,西班牙人,API 同一球队 ID
 PITCH-t_3WlXqr,ESPN,88,,已关联比赛
 PITCH-t_3WlXqr,ESPN,88,Espanyol,来源球队 ID
 PITCH-t_3WlXqr,PitchAPI,t_3WlXqr,Espanyol,已关联比赛
+PITCH-t_3WlXqr,Transfermarkt,714,RCD Espanyol Barcelona,主帅俱乐部名称核验
 PITCH-t_3WlXqr,人工确认,,Espanyol,用户同意采用常见译名
 PITCH-t_3WlXqr,人工确认,,西班牙人,用户同意采用常见译名
 PITCH-t_3WlXqr,项目原有,,Espanol,西甲原有名称映射
