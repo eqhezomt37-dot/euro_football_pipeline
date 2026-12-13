@@ -247,7 +247,8 @@ tbody tr:last-child td{border-bottom:0}
 .zc-grid-table tr:focus{outline:2px solid #087350;outline-offset:-2px}
 .zc-stat{display:grid;grid-template-columns:40px auto 1fr;align-items:center;gap:6px;font-size:12px;font-weight:400;padding-top:4px}
 .zc-stat b{font-size:13px;font-weight:600;color:#233a34}
-.zc-stat strong{text-align:right;font-weight:600;color:#364254}
+.zc-stat strong{display:inline-flex;align-items:center;justify-content:flex-end;gap:6px;flex-wrap:wrap;text-align:right;font-weight:600;color:#364254}
+.zc-official-prize{font-size:11.5px;font-weight:600;color:#64748b;white-space:nowrap}
 .zc-stat strong.alive{color:#047857}
 .zc-hero-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .zc-hero-status{display:inline-flex;align-items:center;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:800}
@@ -354,7 +355,11 @@ tbody tr:last-child td{border-bottom:0}
 .zc-log-table tr:last-child td{border-bottom:0}
 .zc-log-hit{display:inline-flex;align-items:center;gap:3px;color:#e58e00;font-weight:800}
 .zc-log-hit i{font-style:normal;color:#f59e0b}
-.zc-log-miss{color:#94a3b8;font-weight:650}
+.zc-log-miss{display:inline-flex;align-items:center;gap:6px;color:#64748b;font-weight:650;font-variant-numeric:tabular-nums;white-space:nowrap}
+.zc-hit-cnt{display:inline-grid;grid-template-columns:2ch auto 2ch;align-items:baseline;font-size:12.5px;color:#64748b;font-variant-numeric:tabular-nums}
+.zc-hit-cnt b{color:#c72533;font-weight:800;text-align:right}
+.zc-hit-cnt i{font-style:normal;color:#94a3b8;padding:0 1px}
+.zc-hit-cnt em{font-style:normal;text-align:left}
 .zc-log-skip{display:inline-flex;align-items:center;padding:2px 9px;border-radius:999px;background:#f1f5f9;color:#64748b;font-size:11px;font-weight:700}
 .zc-log-live{display:inline-flex;align-items:center;padding:2px 8px;border-radius:999px;background:#ecfdf5;color:#047857;font-size:11px;font-weight:750}
 /* 弹窗 */
@@ -574,7 +579,20 @@ tbody tr:last-child td{border-bottom:0}
 .hist summary small span{display:inline-block;font-size:16px;margin-left:5px}
 .hist[open] summary small span{transform:rotate(180deg)}
 .hist .result{margin-left:3px;vertical-align:middle}
-.hist .acc-day-row{line-height:1.7}
+.hist .acc-day-row{line-height:1.5;align-items:center}
+.hist-legs{display:flex;flex-direction:column;gap:6px}
+.hist-leg{display:flex;align-items:center;justify-content:space-between;gap:8px;line-height:1.4}
+.hist-leg-main{min-width:0;display:flex;align-items:baseline;flex-wrap:wrap;gap:2px 7px;color:#0f172a}
+.hist-leg-teams{font-weight:600}
+.hist-leg-pick{font-weight:750;color:#0a3d2c;white-space:nowrap}
+.hist-leg-right{display:inline-flex;align-items:center;gap:6px;flex:none;white-space:nowrap}
+.hist-leg-score{font-weight:700;color:#334155;font-variant-numeric:tabular-nums}
+.hist-leg .result{min-width:24px;height:21px;font-size:12px}
+.hist-leg .result svg{width:13px;height:13px}
+.hist-outcome{flex:none;min-width:34px;text-align:right;font-size:12.5px;font-weight:800;white-space:nowrap}
+.hist-outcome.win{color:#c72533}
+.hist-outcome.loss{color:#364254}
+.hist-outcome.push{color:#067452}
 .hist .acc-day-dt{white-space:nowrap}
 .acc-day-dt{font-weight:750;color:#0f172a;font-variant-numeric:tabular-nums}
 .acc-day-stat{color:#475569;font-weight:650}
@@ -1431,6 +1449,45 @@ function zcTone(opts,result){
   if(!["3","1","0"].includes(code))return "pending";
   return opts.map(String).includes(code)?"hit":"miss";
 }
+function fmtZcPrize(v){
+  if(v==null||!Number.isFinite(Number(v)))return "";
+  const n=Number(v);
+  if(n<=0)return "";
+  if(n>=10000){
+    const w=n/10000;
+    return `¥${w>=100?Math.round(w):Number(w.toFixed(1))}万`;
+  }
+  return `¥${Math.round(n).toLocaleString()}`;
+}
+function zcHitStats(issue){
+  const st=issue?.settlement||{};
+  const games=issue?.matches||[];
+  let rj9Best=st.rj9_max_hits!=null?Number(st.rj9_max_hits):null;
+  let rj9Total=issue?.rj9?.selected_indices?.length||9;
+  if(rj9Best==null&&games.length&&issue?.rj9?.slips?.length&&issue?.rj9?.selected_indices?.length){
+    const idx=issue.rj9.selected_indices;
+    rj9Total=idx.length;
+    rj9Best=Math.max(...issue.rj9.slips.map(s=>idx.reduce((c,mIdx,n)=>{
+      const t=zcTone(s.selections?.[n],games[mIdx]?.result);
+      return c+(t==="hit"||t==="special"?1:0);
+    },0)));
+  }
+  let sfcHits=st.sfc14_match_hits!=null?Number(st.sfc14_match_hits):null;
+  let sfcTotal=issue?.sfc14?.selections?.length||14;
+  if(sfcHits==null&&games.length&&issue?.sfc14?.selections?.length){
+    const sels=issue.sfc14.selections;
+    sfcTotal=sels.length;
+    sfcHits=sels.reduce((c,opts,i)=>{
+      const t=zcTone(opts,games[i]?.result);
+      return c+(t==="hit"||t==="special"?1:0);
+    },0);
+  }
+  return {rj9Best,rj9Total,sfcHits,sfcTotal};
+}
+function zcMissHtml(best,total,label){
+  if(best==null||!total)return resultPill("loss");
+  return `<span class="zc-log-miss" title="${escapeHtml(label)}"><span class="zc-hit-cnt"><b>${best}</b><i>/</i><em>${total}</em></span>${resultPill("loss")}</span>`;
+}
 function renderLottery(){
   const zc=state.feed?.zc_lottery||{};
   const banner=document.getElementById("zcBanner");
@@ -1470,20 +1527,28 @@ function renderLottery(){
   const alive=chances.filter(Boolean).length;
   const sels=cur.sfc14?.selections;
   const first=Number(st.sfc_first_hits||0),second=Number(st.sfc_second_hits||0);
-  const prize=(hits,pay)=>st.official===false?(hits?"预计命中":"待开奖"):
-    hits?`${resultPill("win")} ${pay==null?"奖金待公布":"¥"+Number(pay).toLocaleString()}`:resultPill("loss");
+  const hitStats=zcHitStats(cur);
+  const r9Off=st.official===false?"":fmtZcPrize(st.rj9_prize_yuan);
+  const sfc1Off=st.official===false?"":fmtZcPrize(st.sfc_first_prize_yuan);
+  const sfc2Off=st.official===false?"":fmtZcPrize(st.sfc_second_prize_yuan);
+  const r9OffTag=r9Off?`<span class="zc-official-prize">当期 ${r9Off}</span>`:"";
+  const sfcOffParts=[sfc1Off?`一等 ${sfc1Off}`:"",sfc2Off?`二等 ${sfc2Off}`:""].filter(Boolean);
+  const sfcOffTag=sfcOffParts.length?`<span class="zc-official-prize">${sfcOffParts.join(" · ")}</span>`:"";
+  const prize=(hits,pay,missBest,missTotal,missLabel,offTag)=>st.official===false?(hits?"预计命中":"待开奖"):
+    hits?`${pay==null?"奖金待公布":"¥"+Number(pay).toLocaleString()} ${resultPill("win")}`:`${offTag||""}${zcMissHtml(missBest,missTotal,missLabel)}`;
+
   // 旧轮空期没有分玩法原因时，仅保留顶部的轮空状态。
   if(skip||!cur.rj9){
     if(!skip||cur.rj9_reason)stat("任9","",reason("rj9"));
   }
-  else if(st.all_finished)stat("任9","",prize(Number(st.rj9_hits||0),st.rj9_payout_yuan));
+  else if(st.all_finished)stat("任9","",prize(Number(st.rj9_hits||0),st.rj9_payout_yuan,hitStats.rj9Best,hitStats.rj9Total,`最高命中 ${hitStats.rj9Best}/${hitStats.rj9Total} 场`,r9OffTag));
   else stat("任9",`共 ${slips.length} 票`,done?(alive?`${alive} 票仍有机会`:"已无获奖机会"):zcPhase(cur),alive>0&&done>0);
   if(skip||!cur.sfc14){
     if(!skip||cur.sfc14_reason)stat("任14","",reason("sfc14"));
   }
   else if(st.all_finished){
     const tier=[first?"一等奖":"",second?"二等奖":""].filter(Boolean).join("、");
-    stat("任14",tier&&st.official===false?"预计"+tier:tier,prize(first+second,st.sfc_payout_yuan));
+    stat("任14",tier&&st.official===false?"预计"+tier:tier,prize(first+second,st.sfc_payout_yuan,hitStats.sfcHits,hitStats.sfcTotal,`命中 ${hitStats.sfcHits}/${hitStats.sfcTotal} 场`,sfcOffTag));
   }else if(sels){
     // 复式票只在实际结果未被任一选项覆盖时算错一场，官方结果优先。
     const tones=games.map((m,i)=>zcTone(sels[i],m.result));
@@ -1723,11 +1788,11 @@ function buildHandsChartSvg(dayPoints,title,subtitle,isYuan=false,extendToDate=n
 }
 // 明细和上方统计共用同一批已结算记录，按销售日倒序展示。
 function historyList(items){
-  const lines=items.sort((a,b)=>b.date.localeCompare(a.date)).map(r=>`<div class="acc-day-row"><span class="acc-day-dt">${escapeHtml(r.date.slice(5))}</span><div style="flex:1;min-width:0">${r.text}</div><b style="white-space:nowrap;color:${r.u>0?'#c93932':r.u<0?(state.recapSeries==='football'?'#374151':'#098254'):state.recapSeries==='football'?'#067452':'#64748b'}">${r.label}</b></div>`).join("");
+  const lines=items.sort((a,b)=>b.date.localeCompare(a.date)).map(r=>{const tone=r.u>0?"win":r.u<0?"loss":"push";return `<div class="acc-day-row"><span class="acc-day-dt">${escapeHtml(r.date.slice(5))}</span><div class="hist-legs" style="flex:1;min-width:0">${r.text}</div><b class="hist-outcome ${tone}">${r.label}</b></div>`;}).join("");
   return `<details class="acc-day-list hist"><summary class="acc-day-head">查看明细<small>${items.length} ${state.recapSeries==='parlay'?'组':'场'} <span>⌄</span></small></summary>${lines||'<div class="acc-day-row">本周期暂无已结算记录</div>'}</details>`;
 }
 function legLine(l){
-  return `<div style="line-height:1.8">${escapeHtml(l.home_team)} vs ${escapeHtml(l.away_team)}　<b>${escapeHtml(l.label)}</b>　${escapeHtml(l.full_score||'')}${resultPill(l.result)}</div>`;
+  return `<div class="hist-leg"><div class="hist-leg-main"><span class="hist-leg-teams">${escapeHtml(l.home_team)} vs ${escapeHtml(l.away_team)}</span><span class="hist-leg-pick">${escapeHtml(l.label)}</span></div><div class="hist-leg-right">${l.full_score?`<span class="hist-leg-score">${escapeHtml(l.full_score)}</span>`:""}${resultPill(l.result)}</div></div>`;
 }
 function renderRecap(){
   const logs=[];
@@ -1877,14 +1942,15 @@ function renderRecap(){
     const st=x.settlement;
     const r9On=isR9On(x);
     const r14On=isR14On(x);
-    const cellHtml=(active,payout,hit)=>{
+    const hs=zcHitStats(x);
+    const cellHtml=(active,payout,hit,missBest,missTotal,missLabel)=>{
       if(!active)return '<span class="zc-log-skip">轮空</span>';
       if(!st?.all_finished||st.official===false)return `<span class="zc-log-live">${zcPhase(x)}</span>`;
       if(hit&&payout==null)return '<span class="zc-log-live">已中 · 待公布奖金</span>';
       const v=Number(payout||0);
-      return v>0?`<span class="zc-log-hit">${resultPill("win")} ¥${v.toLocaleString()}</span>`:resultPill("loss");
+      return v>0?`<span class="zc-log-hit">¥${v.toLocaleString()} ${resultPill("win")}</span>`:zcMissHtml(missBest,missTotal,missLabel);
     };
-    return `<tr><td><b>${escapeHtml(x.draw_num)}期</b></td><td>${cellHtml(r9On,st?.rj9_payout_yuan,st?.rj9_hits)}</td><td>${cellHtml(r14On,st?.sfc_payout_yuan,st?.sfc_first_hits||st?.sfc_second_hits)}</td></tr>`;
+    return `<tr><td><b>${escapeHtml(x.draw_num)}期</b></td><td>${cellHtml(r9On,st?.rj9_payout_yuan,st?.rj9_hits,hs.rj9Best,hs.rj9Total,`最高命中 ${hs.rj9Best}/${hs.rj9Total} 场`)}</td><td>${cellHtml(r14On,st?.sfc_payout_yuan,st?.sfc_first_hits||st?.sfc_second_hits,hs.sfcHits,hs.sfcTotal,`命中 ${hs.sfcHits}/${hs.sfcTotal} 场`)}</td></tr>`;
   }).join("");
   const logsHtml=allIssues.length?`<div class="zc-log-card"><div class="zc-log-head"><span>全部期次开奖</span><small>共 ${allIssues.length} 期（含轮空）</small></div><table class="zc-log-table"><colgroup><col style="width:28%"><col style="width:36%"><col style="width:36%"></colgroup><thead><tr><th>期次</th><th>任9</th><th>任14</th></tr></thead><tbody>${logRows}</tbody></table></div>`:"";
   box.innerHTML=`<div class="zc-recap-grid">${zcCard("任9",rj9IssuedCount,rj9Hits,rj9LastPrize,rj9Payout)}${zcCard("任14",sfc14IssuedCount,sfcHits,sfcLastPrize,sfcPayout)}</div>${logsHtml}`;

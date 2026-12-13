@@ -451,6 +451,28 @@ if(!elems.get("lotteryBody").innerHTML.includes("已无获奖机会"))throw new 
 delete issue.sfc14.p_pred;
 ctx.__test.render();
 if(elems.get("lotteryBody").innerHTML.includes("模型估计"))throw new Error("缺少概率时不得补值");
+// 5) 已开奖未命中：任9 / 任14 行右侧应展示当期官方奖金额度 + 命中场数（如 8/9、11/14），全部期次表亦展示命中场数
+const settledMiss={{
+  draw_num:"26183",status:"recommended",
+  matches:Array.from({{length:14}},(_,i)=>({{match_num:i+1,result:i===0||i===10||i===11?"0":"3"}})),
+  rj9:{{selected_indices:[0,1,2,3,4,5,6,7,8],slips:[{{selections:Array.from({{length:9}},()=>["3"]),bets:1,stake_yuan:2}}]}},
+  sfc14:{{selections:Array.from({{length:14}},()=>["3"])}},
+  settlement:{{all_finished:true,official:true,rj9_hits:0,rj9_payout_yuan:0,rj9_prize_yuan:1852,sfc_first_hits:0,sfc_second_hits:0,sfc_payout_yuan:0,sfc_first_prize_yuan:1280000,sfc_second_prize_yuan:18400}},
+}};
+memberFeed.zc_lottery={{issues:[settledMiss]}};
+ctx.__test.state.selectedZcDraw="26183";
+ctx.__test.state.recapSeries="lottery";
+ctx.__test.render();
+const lotMissHtml=elems.get("lotteryBody").innerHTML;
+const recapMissHtml=elems.get("recapBody").innerHTML;
+if(!lotMissHtml.includes("当期 ¥1,852")||!lotMissHtml.includes("<b>8</b><i>/</i><em>9</em>"))throw new Error("任9未命中缺少当期奖金或命中场数: "+lotMissHtml);
+if(!lotMissHtml.includes("一等 ¥128万")||!lotMissHtml.includes("二等 ¥1.8万")||!lotMissHtml.includes("<b>11</b><i>/</i><em>14</em>"))throw new Error("任14未命中缺少官方奖金或命中场数: "+lotMissHtml);
+if(!recapMissHtml.includes("<b>8</b><i>/</i><em>9</em>")||!recapMissHtml.includes("<b>11</b><i>/</i><em>14</em>"))throw new Error("全部期次开奖表缺少命中场数: "+recapMissHtml);
+memberFeed.jc_parlay={{by_date:{{"2026-12-12":{{parlays:[{{result:"lost",combined_odds:2.4,legs:[{{home_team:"卡利亚里",away_team:"威尼斯",label:"让负(-1)",full_score:"0:0",result:"won"}},{{home_team:"伊普斯维奇",away_team:"纽卡斯尔联",label:"让胜(+1)",full_score:"0:3",result:"lost"}}]}}]}}}}}};
+ctx.__test.state.recapSeries="parlay";
+ctx.__test.render();
+const parlayRecapHtml=elems.get("recapBody").innerHTML;
+if(!parlayRecapHtml.includes('hist-outcome loss">未中</b>')||parlayRecapHtml.includes("#098254"))throw new Error("2串1未中配色未统一为黑色: "+parlayRecapHtml);
 
 """
     proc = subprocess.run([node, "-"], input=harness, capture_output=True, text=True, encoding="utf-8", check=False)

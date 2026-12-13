@@ -1363,6 +1363,30 @@ def _load_addons_feed(snapshots: Path, day: date, lottery_db: Path | None = None
     for p in sorted(snapshots.glob("zc_issue_*.json"), reverse=True):
         try:
             issue = json.loads(p.read_text(encoding="utf-8"))
+            st = issue.get("settlement")
+            if isinstance(st, dict) and st.get("all_finished"):
+                games = issue.get("matches") or []
+                if len(games) == 14:
+                    res14 = [str(m.get("result") or "") for m in games]
+                    if st.get("rj9_max_hits") is None and isinstance(issue.get("rj9"), dict) and issue["rj9"].get("slips"):
+                        sel_idx = issue["rj9"].get("selected_indices") or []
+                        st["rj9_max_hits"] = max(
+                            sum(
+                                1
+                                for pos, opts in enumerate(sl.get("selections") or [])
+                                if pos < len(sel_idx) and sel_idx[pos] < 14
+                                and (res14[sel_idx[pos]] == "*" or res14[sel_idx[pos]] in [str(o) for o in opts])
+                            )
+                            for sl in issue["rj9"]["slips"]
+                        )
+                    if st.get("sfc14_match_hits") is None and isinstance(issue.get("sfc14"), dict) and issue["sfc14"].get("selections"):
+                        sels = issue["sfc14"]["selections"]
+                        if len(sels) == 14:
+                            st["sfc14_match_hits"] = sum(
+                                1
+                                for i in range(14)
+                                if res14[i] == "*" or res14[i] in [str(o) for o in sels[i]]
+                            )
             if len(zc_issues) >= 3:
                 for key in ("matches", "ref_selections", "rj9", "sfc14"):
                     issue.pop(key, None)
@@ -1388,6 +1412,37 @@ def _load_addons_feed(snapshots: Path, day: date, lottery_db: Path | None = None
                     "WHERE sale_end_time >= ? ORDER BY sale_end_time ASC",
                     (now_str,),
                 ).fetchall()
+                need_prize = [
+                    str(x.get("draw_num") or "")
+                    for x in zc_issues
+                    if isinstance(x.get("settlement"), dict)
+                    and x["settlement"].get("all_finished")
+                    and x["settlement"].get("official") is not False
+                    and (
+                        x["settlement"].get("rj9_prize_yuan") is None
+                        or x["settlement"].get("sfc_first_prize_yuan") is None
+                    )
+                ]
+                if need_prize:
+                    ph = ",".join("?" for _ in need_prize)
+                    prize_map = {
+                        str(r[0]): (r[1], r[2], r[3])
+                        for r in conn.execute(
+                            f"SELECT draw_num, sfc_first_amount, sfc_second_amount, rj9_amount "
+                            f"FROM zc_issues WHERE draw_num IN ({ph})",
+                            tuple(need_prize),
+                        ).fetchall()
+                    }
+                    for x in zc_issues:
+                        dn_k = str(x.get("draw_num") or "")
+                        if dn_k in prize_map and isinstance(x.get("settlement"), dict):
+                            f_a, s_a, r9_a = prize_map[dn_k]
+                            if x["settlement"].get("sfc_first_prize_yuan") is None and f_a is not None:
+                                x["settlement"]["sfc_first_prize_yuan"] = round(float(f_a), 2)
+                            if x["settlement"].get("sfc_second_prize_yuan") is None and s_a is not None:
+                                x["settlement"]["sfc_second_prize_yuan"] = round(float(s_a), 2)
+                            if x["settlement"].get("rj9_prize_yuan") is None and r9_a is not None:
+                                x["settlement"]["rj9_prize_yuan"] = round(float(r9_a), 2)
             finally:
                 conn.close()
             row = next((r for r in rows if str(r[0]) not in issued_draws), None)

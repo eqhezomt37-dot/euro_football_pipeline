@@ -280,7 +280,16 @@ def create_preview(reader=None) -> FastAPI:
                               "issues": [dict(draw_num="示例", status="recommended", matches=matches,
             rj9=dict(selected_indices=list(range(9)), slips=slips, p_pred=0.4268),
             sfc14=dict(selections=[["3","1"]]*11+[["0"]]*3,bets=2048,stake_yuan=4096,p_pred=0.0682),
-            settlement=dict(settled_matches=8,all_finished=False))]}
+            settlement=dict(settled_matches=8,all_finished=False)),
+            dict(draw_num="示例已开奖", status="recommended",
+                 matches=[dict(match_num=i+1, match_name="英超", home_team=f"主队 {i+1}", away_team=f"客队 {i+1}",
+                               result=("0" if i in (0, 10, 11) else "3"), full_score=("0:1" if i in (0, 10, 11) else "2:1")) for i in range(14)],
+                 rj9=dict(selected_indices=list(range(9)), slips=slips, p_pred=0.4268),
+                 sfc14=dict(selections=[["3", "1"]] * 11 + [["3"]] * 3, bets=2048, stake_yuan=4096, p_pred=0.0682),
+                 settlement=dict(settled_matches=14, all_finished=True, official=True,
+                                 rj9_hits=0, rj9_max_hits=8, rj9_payout_yuan=0, rj9_prize_yuan=1852,
+                                 sfc_first_hits=0, sfc_second_hits=0, sfc14_match_hits=11, sfc_payout_yuan=0,
+                                 sfc_first_prize_yuan=1280000, sfc_second_prize_yuan=18400))]}
         return feed
 
     return preview
