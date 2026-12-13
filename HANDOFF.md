@@ -3,7 +3,10 @@
 本交接手册沉淀跨窗口即时接手所需的现役生产锚点、最新未收口改动与研究结论、线上红线、已淘汰黑名单与下一阶段执行路线，不重复展开装机细节或历史实验过程。云端部署与排障命令见 [线上运维与排障手册](docs/线上运维与排障手册.md)，多生态路线与结论定级见 [研究发现与模型全景](docs/研究发现与模型全景.md)，数据运行与评估规范见 [数据口径与运行手册](docs/数据口径与运行手册.md) 与 [模型评估与实验规范](docs/模型评估与实验规范.md)。
 
 - 交接日期：2026-12-13（北京时间）
-- **五大联赛 V3.4 四阶段及 E2 合约基率四臂实验均已完成离线复核，生产维持 V3.3 C1。** [E2 合约基率与高分加权报告](research/experiments/EXP-V34-E2-CONTRACT/report.md)确认 `D_组合` 仅改善普通场四分线全池 Brier（`-0.001654`），但在固定 905 笔原单上反弱于现役 `A`（`+0.002978`，误删 7 红 0 黑），正式否决替换概率头；`6 族分歧门控`（E3 主方向）亦已于 12-06 在 `EXP-V33-STRATEGY-LAB` 测过 13 档无增益。传足已于 `7025626` 修复任 9 浮点平局并补齐严格因果 OOF 门槛，[统一 OOF 预算复核](research/experiments/EXP-ZC-V33/outputs/budget_unified_oof/report.md)确认任 9 `1,296 元`（`57.14% / 56.45%`，连黑 `6→5`）与任 14 `6,144 元`（`40.00% / 40.59%`，零失去、连黑 `9→6`）为唯一有效扩容候选，`1,536 / 5,184` 明确淘汰。
+- **2026-12-13 最新收口（传足 `1,296 / 6,144` 上线 ECS、早盘锁定 `0.76`、逐单账本补齐、E1 与 V4.0 牌数实验完工）**：
+  - **生产与线上**：传足已于 2026-12-13 升级至 **`1,296 元 / 最多 4 票`（任 9）+ `6,144 元 / 1 票`（任 14）**，重建 `zc_leadgen_base.joblib`（严格因果 OOF 门槛 **`39.290% / 5.548%`**，SHA-256 `be253aa6...`）并完成深圳 ECS 6 文件同步验收（历史 `26182 / 26183` 零变动，下期生效）；魔搭看板 `bc8a03b` 已推线上（红/黑/绿语义色、2 串 1 明细对齐、传足命中场数与官方奖金展示）；五大早盘水位拍板**维持 `0.76`**（正式放弃 `0.72`）。
+  - **证据与研究**：竞彩 / `ww` 历史逐单底稿已归档至 [对账报告](research/experiments/EXP-JC-V33-BIG5/outputs/ledgers/report.md)（`ww` 258 单 100% 对齐历史，竞彩 91 vs 97 注差 6 注与 50 场缺价归因清晰）；五大 [E1 牌盘优势归因](research/experiments/EXP-V34-E1-CARD-ATTRIB/report.md) 证实 `26/27` 市场盲买小牌顺风已反转为 `-5.02%`（英西 `-11.56%`），但纯足球基本面与现役 `V3.3 C1` 仍盈利；[V4.0 牌数共同计数分布 MVP](research/experiments/EXP-V40-CARD-COUNT/report.md) 否决用 GLM EV 替换 `V3.3 C1`，将严格因果联赛对数漂移状态 `delta_log_mkt`（叠加 `C1` 同量 Dev `+81.18u → +89.06u`、`26/27 +12.45u → +13.29u`）与 `A8 近 30 场` 同列前向影子观察候选，生产主轨维持 `V3.3 C1`。
+- **五大联赛 V3.4 四阶段及 E2 合约基率四臂实验均已完成离线复核，生产维持 V3.3 C1。** [E2 合约基率与高分加权报告](research/experiments/EXP-V34-E2-CONTRACT/report.md)确认 `D_组合` 仅改善普通场四分线全池 Brier（`-0.001654`），但在固定 905 笔原单上反弱于现役 `A`（`+0.002978`，误删 7 红 0 黑），正式否决替换概率头；`6 族分歧门控`（E3 主方向）亦已于 12-06 在 `EXP-V33-STRATEGY-LAB` 测过 13 档无增益。传足已于 `7025626` 修复任 9 浮点平局并补齐严格因果 OOF 门槛，[统一 OOF 预算复核](research/experiments/EXP-ZC-V33/outputs/budget_unified_oof/report.md)确认任 9 `1,296 元` 与任 14 `6,144 元` 为唯一有效扩容组合（现已上线 ECS），`1,536 / 5,184` 明确淘汰。
 - **五大联赛 V3.4 第四阶段备注**：[高分单二次判断与集中度](research/experiments/EXP-V34-DRIFT/second_pass.md)未通过跨季验证。去掉 2026-10-24，A8 在开放季的模拟盈利差从 +1.206u 变成 −1.794u。[四阶段总结](docs/研究发现与模型全景.md#五大联赛盘口偏移与动态校准)仅保留 A8 近 30 场作观察，尚未启动线上影子运行。下一步冻结规则，前向记录删掉的红、黑、走和大亏日。
 - **接手先看第 3 节和[未来方向](docs/研究发现与模型全景.md#未来方向与验收顺序)**。已认可候选方向，目标版本未指定，生产参数未改。评估先看同批机会的红黑走和覆盖，再看连黑、连亏日与回撤，最后看收益和 ROI。
 - 球队简称修正只影响配对，不需要重训。规范球队键会改变历史分组。V3.3 C1 早盘主包不使用这三项事件特征，临场主包使用 F09/F14，竞彩和胜/双平的 59 列中包含 `state_adj_event_edge`。切换前需隔离刷新受影响的历史特征与逐月预测，再核验临场、H0+F2 及两个扩展包。直接跑月训可能复用旧输入。
@@ -16,7 +19,7 @@
 
 ## 1. 全局状态一眼定锚
 
-- **生产后端已部署，扩展包与 V3.3 主轨分开管理。** 竞彩、ww 各用 7,673 场样本重训；传足用 8,843 场校准，任 9 多票门槛 35.905%，任 14 门槛 4.111%。ECS `active.json` 只更新 addons 清单，早盘与临场主轨指针不变。
+- **生产后端已部署，扩展包与 V3.3 主轨分开管理。** 竞彩、ww 各用 7,673 场样本重训；传足用 8,843 场校准，已于 2026-12-13 升级为 `1,296 / 6,144` 元预算与严格因果 OOF 门槛（任 9 `39.290%`、任 14 `5.548%`，SHA-256 `be253aa6...`）并同步上线 ECS。ECS `active.json` 仅更新 `addons.zc_leadgen`，早盘与临场主轨及 `jc_big5_2x1` / `ww_win_dd` 指针不变。
 - **历史特征问题已定位并修复。** 上游重写了 14 场西甲球队 ID，其中一场开球时间也变化。`data/reference/v33_event_history.json` 冻结训练时的历史分组；成熟门禁采用修订前后较晚时点，事件缓存按映射指纹失效重建，主库原始记录未改。首尾 10 场三项事件特征与实验底表最大误差归零。
 
 - **现役生产配置（精确指针与参数以 [active.json](model/registry/deployments/active.json) 与 [current_deployment.md](docs/generated/current_deployment.md) 为准）**：
@@ -156,7 +159,7 @@
   - 传足与 18:55 早盘共用本批赛前采集，临场独立采集。过定稿时点后拒绝晚到报价。扩展运行失败写入状态并触发现有告警，发布端排除失败/计算中日期，避免显示为正常空单。
   - 每次定稿的私有输入、报价、特征、概率、推荐和模型指纹存入 `output/studio_feed/snapshots/audit/`，不随公开 feed 发布。
   - 模型包训练量：JC `7,673` 场、ww `7,673` 场、传足 `8,843` 场。同步前先用独立候选目录验包和复算，ECS `active.json` 中登记 SHA-256。后续复核发现，JC/ww 缓存最新开球时间为 `2026-12-03`；截至 `12-12`，主库另有 48 场已完赛且已成熟比赛未进入这次训练。尚未逐场确认它们是否都具备实验要求的 19:00 报价等训练条件。虽然已给月训增加刷新选项，但本次训练没有使用它，新包仍沿用截至 `12-03` 的缓存。
-  - **传足模型与实验口径待对齐**：现役包 `zc_leadgen_base.joblib` 仍沿用旧版全量 8,843 场样本内校准门槛（`35.905% / 4.111%`），不能声称已通过严格前向验证；生产训练函数 `model/pipelines/predict_addons.py` 已于 2026-12-13 改为按赛季严格因果滚动 OOF 口径（新门槛 `36.100% / 4.228%`）并固化任 9/任 14 求解器确定性，待下次常规月训窗口重建生产包后正式生效。
+  - **传足模型与实验口径已对齐上线（2026-12-13）**：`predict_addons.py` 已固化任 9 / 任 14 求解器确定性并按赛季严格因果 OOF 估算门槛，且已于 2026-12-13 按新预算 `1,296 / 6,144` 重建 `zc_leadgen_base.joblib`（新门槛 `39.290% / 5.548%`）并同步上线 ECS，历史已推 `26182 / 26183` 不回写。
   - 同一冻结输入线上、本地逐项复算一致：昨日 4 场和今日 15 场早盘；昨日传足 13 场有效比赛。ECS 预热后今日 15 场推理约 `8.6` 秒，峰值内存约 `528 MB`。完整冷启动曾用约 `252` 秒，接手时继续观察每日预热和缓存失效后的耗时。
   - 回滚文件位于 `/opt/parity-20261212-1302/previous.tar.gz`；历史映射补丁前的事件特征代码在同目录 `before-event.tar.gz`；新增文件列在 `new-files.json`。上述 2026-12-12 生产改动已随后续提交入库（含 `4504cc7` / `5feaadf` / `fb8be57`）。私有快照复算命令为 python -B -u scripts/audit_production_parity.py --packages model/artifacts/addons output/studio_feed/snapshots/audit/early_日期.json。
   - 接手后先检查 `2026-12-12 18:55` 早盘日志、audit 快照、扩展状态和实际定稿，再用同一快照复算并跟进首次结算。传足后续按每期截售时间 `T-3h` 定稿、提前 `5` 分钟启动。
@@ -193,11 +196,13 @@
 
 ## 3. 下一步行动路线（按优先级执行）
 
-### 2026-12-12 确认的优先顺序（目标版本未指定）
+### 2026-12-13 最新优先级与待办（目标版本未指定）
 
-1. 先复现任 9 同一概率换数值类型后有 5 期中奖结果变化的问题，统一训练和推理的组票计算，再验任 9 从 1,024 元调至 1,296 元、任 14 从 4,096 元调至 6,144 元。分别重算选期门槛，核验固定期次与重新选期两套账。
-2. 五大 V3.3 C1 试验早盘 0.72、临场维持 0.76。当前共用 `min_hk`，不可全局下调。保留 VIP 1.5u，核对升级、降级及 ww 胜单去重变化。
-3. 补竞彩 19:00 逐注复算、VIP 与普通单分账前向验证。球队键方案 B 通过特征一致性验收后再评估针对性重训。后续研究角球和进球，降低牌盘集中度。
+1. ~~传足任 9 浮点平局根治、严格 OOF 统一预算复核与 `1,296 / 6,144` 上线 ECS~~（已于 2026-12-13 全部完成，下期生效）。
+2. ~~五大早盘 `0.72` vs `0.76` 水位评估与路线 B 重放~~（已于 2026-12-13 拍板维持早临统一 `0.76`，放弃 `0.72`）。
+3. ~~竞彩 `Rule B` 与外盘 `ww` 改良 2 历史逐单底稿补齐对账~~（已于 2026-12-13 归档至 `research/experiments/EXP-JC-V33-BIG5/outputs/ledgers/`）。
+4. ~~五大 E1 牌盘优势拆解与 V4.0 牌数共同计数分布 MVP~~（已于 2026-12-13 完工，保留 `V3.3 C1`，沉淀联赛动态漂移状态 `delta_log_mkt` 为轻量影子候选）。
+5. **待办**：① 视用户确认决定是否在每日快照中挂载只写日志、不改出单的 `delta_log_mkt` 与 `A8-30` 轻量影子观察字段；② 下轮隔离刷新方案 B 特征底表并统一核验/重训临场主包、`H0+F2`、竞彩与 `ww`（同步更新 `big5_v32_s_tier_live_cols.parquet` 基线）；③ 后续专项研究角球与进球，降低牌盘集中度；④ 5Dollar Ultra 到期 `2026-12-27` 降级预备按用户要求暂缓。
 
 以下阶段 0–2 保留原阶段记录与运维时间表。策略取舍及待验证项以本节和[研究全景](docs/研究发现与模型全景.md#未来方向与验收顺序)为准。
 
@@ -281,4 +286,4 @@ python -B code/app/sync_docs.py --check; python -B -m pytest -p no:cacheprovider
 - 里程碑、版本原则与多生态研究全景：[docs/研究发现与模型全景.md](docs/研究发现与模型全景.md)
 - 模型评估规范与 14 列模板：[docs/模型评估与实验规范.md](docs/模型评估与实验规范.md)
 - 数据口径与例外台账：[docs/数据口径与运行手册.md](docs/数据口径与运行手册.md)、[docs/数据已知事实与例外台账.md](docs/数据已知事实与例外台账.md)
-- 最新核心报告：[V33_C1_strategy_plugin_matrix.md](research/experiments/EXP-V33-C0-C1/V33_C1_strategy_plugin_matrix.md)、[C1_early_d991_36w_2seed_validation.md](research/experiments/EXP-V33-C0-C1/C1_early_d991_36w_2seed_validation.md)、[M2_6leagues_20markets_V33_C1_report.md](research/experiments/EXP-V33-M2-FULL20/M2_6leagues_20markets_V33_C1_report.md)、[M2_clean_pool_V33_C1_report.md](research/experiments/EXP-V33-M2-CLEAN/M2_clean_pool_V33_C1_report.md)、[JC_V33_big5_report.md](research/experiments/EXP-JC-V33-BIG5/JC_V33_big5_report.md)、[JC_V33_m1_m2_strategy_and_data_report.md](research/experiments/EXP-JC-V33-BIG5/JC_V33_m1_m2_strategy_and_data_report.md)、[JC_V33_m2_fullfeat_report.md](research/experiments/EXP-JC-V33-BIG5/JC_V33_m2_fullfeat_report.md)、[ZC_V33_rj9_report.md](research/experiments/EXP-ZC-V33/ZC_V33_rj9_report.md)、[JC_V33_ttg_sota_report.md](research/experiments/EXP-JC-V33-TTG/JC_V33_ttg_sota_report.md)
+- 最新核心报告：[V33_C1_strategy_plugin_matrix.md](research/experiments/EXP-V33-C0-C1/V33_C1_strategy_plugin_matrix.md)、[C1_early_d991_36w_2seed_validation.md](research/experiments/EXP-V33-C0-C1/C1_early_d991_36w_2seed_validation.md)、[EXP-V34-E1-CARD-ATTRIB](research/experiments/EXP-V34-E1-CARD-ATTRIB/report.md)、[EXP-V40-CARD-COUNT](research/experiments/EXP-V40-CARD-COUNT/report.md)、[JC/ww 逐单对账](research/experiments/EXP-JC-V33-BIG5/outputs/ledgers/report.md)、[传足统一 OOF 预算复核](research/experiments/EXP-ZC-V33/outputs/budget_unified_oof/report.md)、[JC_V33_big5_report.md](research/experiments/EXP-JC-V33-BIG5/JC_V33_big5_report.md)、[JC_V33_m1_m2_strategy_and_data_report.md](research/experiments/EXP-JC-V33-BIG5/JC_V33_m1_m2_strategy_and_data_report.md)、[JC_V33_m2_fullfeat_report.md](research/experiments/EXP-JC-V33-BIG5/JC_V33_m2_fullfeat_report.md)、[ZC_V33_rj9_report.md](research/experiments/EXP-ZC-V33/ZC_V33_rj9_report.md)、[JC_V33_ttg_sota_report.md](research/experiments/EXP-JC-V33-TTG/JC_V33_ttg_sota_report.md)
