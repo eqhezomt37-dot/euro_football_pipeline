@@ -594,6 +594,8 @@ tbody tr:last-child td{border-bottom:0}
 .hist-outcome.loss{color:#364254}
 .hist-outcome.push{color:#067452}
 .hist .acc-day-dt{white-space:nowrap}
+.hist-more-btn{display:block;width:100%;padding:11px 14px;border:0;border-top:1px dashed #dce6e1;background:#f8fbf9;color:#0f5132;font:inherit;font-size:12.5px;font-weight:750;cursor:pointer;text-align:center}
+.hist-more-btn:hover{background:#eef6f1}
 .acc-day-dt{font-weight:750;color:#0f172a;font-variant-numeric:tabular-nums}
 .acc-day-stat{color:#475569;font-weight:650}
 .acc-day-rate{font-weight:850;color:#047857;font-variant-numeric:tabular-nums}
@@ -876,7 +878,7 @@ body{background:#f3f5f5;color:#162821;font-variant-numeric:tabular-nums}
 "use strict";
 const OWNER_AVATAR_URI="data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAYEBAUEBAYFBQUGBgYHCQ4JCQgICRINDQoOFRIWFhUSFBQXGiEcFxgfGRQUHScdHyIjJSUlFhwpLCgkKyEkJST/2wBDAQYGBgkICREJCREkGBQYJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCT/wAARCACAAIADASIAAhEBAxEB/8QAHAAAAgMBAQEBAAAAAAAAAAAABQYDBAcBAggA/8QAQRAAAgECBAMGAggDBwMFAAAAAQIDBBEABRIhBjFBEyJRYXGRFIEHIzJSobHB0TNC8BUWJGJyguElQ7I0VHOSov/EABoBAQEBAQEBAQAAAAAAAAAAAAQDBQIGAAH/xAAtEQACAgEEAAQEBgMAAAAAAAABAgADEQQSITETIkFRBSNxoTJhgZGx0eHw8f/aAAwDAQACEQMRAD8A+f8AKkDRW8Dg9S097bYWqaSSH+G5W/hghDX1a8p3GJETE1FLMSQY8ZDk1HmmYU1HXRh6eV7MpYqDsbXIINr25HDzJ9HNNlmSrW0mpYOyaWErUCVHA3I3AYdepxk2TZ/W0GY0lUaiVlhmSRlFtwGBI9r43Sj4mo+JMmSlps3p5KWLtUj7elEcsZZSNjtuL+B54NaWX6QZoC1MtpH5fWZVn1L2eYKbAAxj9ceqHLqiqt2FNNN/8cZb8hhzzbLEyuoWNIxLKigfETKrufTmF9B74pdtUTG0s8rjwLkj2x+hsic6fKoFbsSlT8N5mbXoZV/12X8yMPn0eO/DUtS9bTsBLp0lJYyeRB/m2O+2FqCEX+yPbBOCEctvTEH5i19xGHjiY8SfC/BQOeyJ1F5I7kaQB/NudsKv93cxAuKGZh/kAb8r4LRwDwGJBTgcgPbECIhT7xbny+Wn/jQSxf60K/ni5wzRiTOoTb7Ku34Y0LhbIqfNIJDU529C19McfPV5m5tbyxDS5EDnEtIwjjqI3aL4mnARvM+BHqPniVp2jJlLKTZUQvrxDFB9HuVZ7lUZzCCSoWcXZDIVTY3ttY9PHGY8WLLQZvXUtDLJBTQymOKNTsijawvjVK7jjLuBuH6Ncynqp2X6n6iIFnaxvzsBy8cfOWf8UZjmOZVlUlTMkc8zyKht3VLEgfIY5oBY55k7dOp09aacgH1x9OZzM63MAT/i5vfCfn1dWmMB6qU98EXPUb4uVWZVr31VDn2wGrZJZ/4jlrcr40K0weZbTV2J+JoMiGLUVvEYlpZoTs1PAjdHC3A9VO3zGL0dXLGdJWMEdBGv7YaTJsTIIRyxoX0ePqo6qO/2ZFb3H/GIMpn4KzOgp6bNqNqauChHqadDHqa/Pu909Oa459HbGOrzCnY7qo9wxGIWHIMyfinm0zcdY/mPWbLeZwwuDv6YGrTgsLEYMZstyzAbdT4YhyGCOfMk7WxijvI48QOnvbE05E405yojRwjwPHWKtXmTERn7MCmzN5seg8ufpjSaKkocnWI0tHRxo57IowCi9iQ17E36H1GE7KM6FK7KYw8btr7hsyk89jsRtfnf1w45PVw1JaqEiyK10jAH2VB3uDyYkbjpYDpjrqb2lrGOO4Sgo6LPWkWqpKN44tiqqG1kjnewNhy26g+GFzib6N4o4mqsm1Aru1MzXv8A6SevkcMzVsdNPDUBgAD2TKAbup5AAcyCLgeZxN/aTVVRCrRCGEvtrN3dgCQLDYcr7npyxw20jmMasEYYczHIRJTtsxUqb7DcH9MFspkMlUovfU12J5scW+PKCOgzxpI7LHUr2oHg17N+O/zxTyEhqlbcgcZWoAwYZAVO0+kTvpjm00uWQ/ekkf2AH64yKo3xpv00T/8AUsuhv9mBn92/4xVypPo8ynhyGTMaaqzHP56XWUdWaGGRlJTa4Wwup31YVSdqAwPw9cUL/vrMoqNO4JHvgdOt723w31GZTgWHZLbaywoB+C4oS1MTxs9bSUsyHYARhJGPky2sB4m/phIf8pqKMRVhjuAcXoxqiB6pt8sSwZYzc3C4IQZM4N9exFuWFsYIsJSQ6Bqvy3GGng2Ts+LK6McpFkI9w364EHIZSLa/wwXymilyzOY8wKtJeEAoNrkoAd/libcgwWtAsodB2RNdpMgzHiDLK05bSPUyRhSQpAPoLnc+WFbKaqWnqZrJdghDo1wefLy3wRyviCfKZKeqjqpqXtNLFUu2va9rAYs/2HNWVkuY6maaoZpGAA3LEk/ngtbgcQwoWlAcnJ7nqLMU0q8bPZhezdMH+GOJkQTIJFkKSsdIbobG/nuThPn4crxfXGXVSbo0ihVub/Zv+eOTZbmVMka9i8Wo9yQHZR13U7XG3nfyxUuDH0WMmDNGrOLYhW0aNKkZLl9JfwRgOfm2Cg4gPYltVig7RT5ruPyt88ZVRZdmNQZlSF5nTvSNudS9CSedht5WwbyPLapzpRxGrkDQkws5uNtN7e2A6h8cibOnuLggjuGuO84kramjkdVUdkxVBzUFuR8eXP12xa4NQS5fPOeYcAYs1nCD1jCWZJHcKFsp+z5Ymgozw/lskYie3flOrYtYchgNtny8HuCtU2W/L95jP0yzl+JhGP8AtUiD5m5/XC3maAV0yA/w9Mf/ANVC/ph54q4ffiXPvju9EJTGhRu9a1hzwJq+Dp5qqebtT9ZIz8vEk4Yl6BQMzvR6Z1rVSPSJMkJkk03HmfAdTihWjtGuBZR3VXwAw9VHCMscbfWEs+32eQ64CVnDEsZI17emKpep9Y00tHL6N+OouFmWlfKaaenbZ9UYLPfmSSMScX0nD1Xn8lXlcD08NQiytDAVCROb3AFtr2vYbb4zmHiWewSGhluDzC/rbDBks9XWgvUU7QDbdmvf5YYyNvzniZ72K1IQrz7w3TZLQygm9SANySy2A9sWZMiYwCqp0cUcd0aaS1lI3sbeuwxA9XHCUiaVIY7ajqIubdbdT4DAjN+LqmSmnoUklFICGigvcBiLaj59TiZLekOtKNjd1GPKc2poFBLpKscWubVeyLtubb3uQAB1OLSfSNTQT2SllSAHZAw1fNh+Q98Z3kk8qyS0siuYaqPs5GFgRuGDAnbYre3XcYlqMprF1yq8UsKmxlibUPmBcj0Ix3sUcGBspLNn0mi1PG2W5gAYYkhmtYktYSet9z7nBXKKvJ66NfiHImYXYPMQCfHYf15Yx6JUU/xZJPJEt+JP6YYskzUUnZIKWYKj6mKuPreWz7C426Eczg9yYXyxGnQ7sMePpNOqWoaSVBl7sZxZg0UpAQ38W2/H3xdoHigm7eSopWkJuWIvbxsBbf2wsU+dU9bE8Zpp4w4UDvBgluoBOxPU35dMEKf4fa1Qy/6o/wBicZzZx5hNNeDhTxHGHiUQy7O0ydEAO/8AuPI+W+IM+ziOak+JMiJG8ZEQ8d9/9w6j5jbAuDLZm7Nw8SqzAK0hKfOzWJHpfAriyWX4Jaanglenpgw16bl2JuW25X2t5AYht3HaYhAEG4CWcsRK2qR0PbIp1toFgABc+m+DLZDQvGHRp2U8t19uXPGc8M8TT5Y6pGQsyvp7wuGXwONHoK2KuqIGpJYxBOfrIncao/EW5kjoRzB9cfWIUOGjNOyMCRB8uR0EsnZ6ai9r7uo/TA+fhTL6htKx1RJHSRP2xLxhJnGTVTgZWKikOyTRqxYHre3I4p5bntVm0gSSgqYXAHfYEhreZHPHBVhyIytkY4mLZXV1FQ17RrEDYuV5+Q8ThqppYoYBU1Pci/kQc5D5eXnhYyR4qnXUyj/BU/d0jbtW6IPLxxLmmci/b1B1M20ca7XA6DwA8cbGqvYv4NI5mLpdIjL4+oOFEtZxmUtWjdikcYDXsDYA+JJ5nAJJJnkDISp02YmxLHr8vDEJqpaxgZG7o+yi7Kvy/XBCki1EAbefhhGm0/gr5jkwWv1wuO2sYUdS3luWZjmMrGngqKtgAGCRlxbwI5YKxUTZfOBPS1FHOPukobeh/fDrwZx7ScNrBFAgSFDZ0W1325n/ADA7/hh04hz7I+O8llppUh+JWNpKebbXG4Fxv4G1iPPFLXCjJnNWhNqblPPtM4ravKJYVFLBPNLqHeq0Ru71udyT6Wx2jWnLKDltPuQNgw/I4FQSgAWPPouw9+ZwWoIaiYpJHTsyah3tO3PxO2DEBRyf3h1csePtDZMFJVzRRZdAFjkZRcM2wJHU4LZZnEcMv18JWO1gKYBGB9RYn3wFrYqiOuqpWpzoEznUFuB3jzI5Ykp6gNYFreTbr+4wSwA9RlbkGF6qopJJ2khinYG1u2e5/c++IJ66qmjSnQI4DXjRYwSD5degxBe9wAQw5r+2PVFxZBw9KWMatI+xa2+nwHriVVRdtoiQ3PMA1mQT0dUJ6ykqadJCSGMZTvfeFxYn88X8v+PylBNI1PPE4AYfaSTruOYNrctxg1B9LFLJGKHMVFVTt3NLqXDJ4HzHK/zwvV9SMurqhaCVjBrIXULh05gMDz2OD/EdOX8mZraNhpvPjKngzSckz6mzegKF27SMWdJGuwHTfqPPn44VeJs0zPJKkCQRPA5PZS6DY+R32bC9QZwY5xVUZ7GeLvNHe4A8R4r4jp+OGPMM2oqvLozWIGy2tPZMGP8A6eX7t+g6q3TlyxmVWur+Fd36TS8JAvi08qftMEkmjy6ggpifqqePW9v5mP6k/ngA1VJVztNKe83QclHQDyxY4hnKgDo7i/yX/nAuKcL0GPZ6OkBfEPZnkdfaWIqHSw7R1HZG+iNri3fXVbBQVIZUGmNNQuQi6R5YWFrgg/lx6kznTpIP8oHthRTMyzWTGp5rOG0XRh3ypFwfTrg3llVBTRO3bzKzJpJRQbX2OxIxmf8AeRxIAblT0GL/APeWSN7AoV5bHmMQesscGPrNqVHZ3NRyaTKWzGmWpnm7EuAwkjATy1ENcLe1/K+CUVTpqGjzPRHmImWxqULRhPBALgb8jYi1rWxk9PxEzEbnDJlHFtWrQQLUsYg6gRvZ1G45BgbfLEnpbduEKBhdpmgVFWDW1KUrLJmBqW7E0cZVlGo31GwDdOnqbYsVtRQLWuFlcMAvaCFFMYfSNWk6htqv+mFOs4hqpauqi+JYRtM4KIAgI1HnpAv88foaoixY6F8+fyGDPWScmUSwDgRzWroxFG/bVIZSQD2a9LEfzeeB2ejLJI5Szz3A1L9WotcXt9rlvgMlbLUMRAgZYlLFS1rKOdzhb4h4sJqJ1NO1MrksEYk6R4AnniArO7juPqY8HEPUmWUszdsHY7FgCLXAxfml1X3whZZxjKjWZRpAIH9fPB2mz4VAH2fbHFtL5yYttQ7+VuhCEsjwSrNC2mRDcH+umGHLCmbZZX5cNoqynMsanfRIp5fI/hbCo9YHH8ntg/wXPrmc7Wic8v8AMm//AIjGV8QT5W/1XmavwtvOaj00xPMnNblKTg3eFgXt4Wtf8sBe2sOeL+S1ojBjksUtpYHe64izLLFoPr0DzUzm6FTsvkxx7OshDsP6TzTIW837yoJXkbQgZmPQY8yFI9p5Rf7kZDN8zyGI3lkkUpsifcQWHz8fniNYsWJnKgCeviJDdYl7FT93dj6t+2JIUYG9zc8773x2KPTta4xdiiU2sQPI44M6e30nYAdtiMHKESQzUxLW16WG53Gq36YHwwkW7pwbZVWfLl5fUw3+bE/rjkiEd4V+KcVM2qUj6xuV/vHFla5EF92PmbDAaplCVc6jkJXH/wCjjz2rkbA2xFkkR3CNVmsmoMrlSvLSbW9LYoVWbyV5VMwjarAGlXvaRQPPkR6++K7sD9px6Lvjisp2AsOvicSNY7jqbCvU5/Zss4aSgjknhQ95lQ6l8NQ/a4xbodaAb4ly+qnoplmpJpYZRyaJiD+GCgrkqF/6hTtIf/cINMo9Tyb/AHb+eIWNjiLQh57gzCaKMKslgOQsMHafM2ybhWqr5ZAJ6olYidtgNIP/AJH5YDUOTrWzB0qkaiU3kltoZf8AKVPI+YJHnhW+kHioV8goqQ6adF7ONRyCePzt7DGeaF1NoqXrtv6/X+Jq1O2mr8Vuzwv9/p/MTaeQxOrr05+YwUhzJqBhdRNSS80PIHrbAaOQbb4uwMk0bU7/AGW3Hlj0ViBhgzLGVO4Qi+SU+YKZsrmUHmYHNreh6f1vgZLSzUcuieJ4nHRha/p44rQ1ctFOULFXQ8wbYYKTiYyR9lVxx1MZ5hxvg2+2rgjI+8sdNXYMqcGCVxcgpamRQ8dNO6nkVjJB/DBIU+QVouplo2Pge7+owH4iZqSj7OCpkdIpQA6sV1DfwOLVahbDgcGEs0Tr31CMdHWjlSVQ9Im/bFykhrxUQ3pau2tf+23iPLCgJWIJ7eoHgO2b98RSzzKe7U1HoZ2/fFc5hvAB9Y+VUVeaqcimq7dq/KNvvHyxCaeuPOjqj6xN+2EY1dQFB+IqSN+Uzfvji18oGrt6hrMNjM+498fbJ+jTD3ju8dTEpeSmnRRzZoyAPcY8LP54GcMO9ZRpDPVOiyysC7sWCj5nDCY+H6DeSomrGHRTYfh++CX3LWdp5MTToXf8PUjpp5nlC04kaQ8hHe/4YOLAaWDt86rnjh59j2hJbyPsOWAFTxl8PGYcup4qRPEAE/174DJVTZrUNNUSu6L9pmPPywJktvOMbR95p1VU6cbnO4/b/MZs74yL0DR08fw1EBpRBs0nl5A4z+ad55GlkN3c3OJMyzD42fun6pNkH64pl8aem0yULtQQd19l777P+D2n/9k=";
 const SEEN_KEY="zz_seen_tabs_v2:"+(window.location.pathname||"/").split("/").filter(x=>["demo","replay"].includes(x)).join("");
-const state={activeTab:"parlay",selectedDate:null,selectedZcDraw:null,zcMode:"rj9",zcSlipIdx:0,recapSeries:"parlay",recapRange:"30",statusFilter:"全部",dimFilter:"全部维度",showCancelled:false,guides:{parlay:false,lottery:false,football:false,recap:false},feed:null,serverNow:null,authRequired:false};
+const state={activeTab:"parlay",selectedDate:null,selectedZcDraw:null,zcMode:"rj9",zcSlipIdx:0,recapSeries:"parlay",recapRange:"30",recapDetailDays:30,recapDetailOpen:false,statusFilter:"全部",dimFilter:"全部维度",showCancelled:false,guides:{parlay:false,lottery:false,football:false,recap:false},feed:null,serverNow:null,authRequired:false};
 const statuses=["全部","已复核","仅初筛","仅临场","已撤回"];
 const dimensions=[
   {id:"全部维度",label:"全部"},
@@ -1786,10 +1788,76 @@ function buildHandsChartSvg(dayPoints,title,subtitle,isYuan=false,extendToDate=n
   }).join("");
   return `<div class="chart-card"><div class="chart-head"><span class="chart-title">${title}</span>${subtitle?`<span class="chart-sub">${escapeHtml(subtitle)}</span>`:""}</div><svg class="chart-svg" viewBox="0 0 ${W} ${H}">${grid}${areaD?`<path d="${areaD}" fill="${fillCol}"/>`:""}${pathPts.length>1?`<path d="${lineD}" fill="none" stroke="${strokeCol}" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>`:""}${dots}</svg></div>`;
 }
+function shiftDateStr(isoDate,deltaDays){
+  const base=new Date(`${isoDate}T00:00:00Z`);
+  base.setUTCDate(base.getUTCDate()+deltaDays);
+  return base.toISOString().slice(0,10);
+}
+let recapMoreObserver=null;
+let recapLastLogs=[];
+let recapLastToday="";
+function selectRecapDetailItems(sorted,todayStr){
+  // 累计模式下明细默认仅先渲染近 30 天，往下拉或点击再按 30 天续载；其余周期全量渲染。
+  if(state.recapRange!=="all"||!sorted.length)return{shown:sorted,nextCut:null};
+  const days=Math.max(30,Number(state.recapDetailDays)||30);
+  const detailCut=shiftDateStr(todayStr,-(days-1));
+  let shown=sorted.filter(r=>r.date>=detailCut);
+  if(!shown.length){
+    // 若最近窗口恰好无赛程，保底先展示最新 30 条避免展开为空白。
+    shown=sorted.slice(0,30);
+  }
+  const nextHidden=sorted[shown.length];
+  return{shown,nextCut:nextHidden?nextHidden.date:null};
+}
+function loadMoreRecapDetail(){
+  if(state.recapRange!=="all"||!recapLastLogs.length)return;
+  const todayStr=recapLastToday||currentSaleDate();
+  const{shown,nextCut}=selectRecapDetailItems(recapLastLogs,todayStr);
+  if(!nextCut||shown.length>=recapLastLogs.length)return;
+  const curDays=Math.max(30,Number(state.recapDetailDays)||30);
+  // 若下一批 30 天正好落在休赛空窗，则直接跨到下一条真实记录日期并再多展 30 天，保证每次下拉必定刷出新明细。
+  const todayMs=Date.parse(`${todayStr}T00:00:00Z`);
+  const nextMs=Date.parse(`${nextCut}T00:00:00Z`);
+  const spanDays=Number.isFinite(todayMs)&&Number.isFinite(nextMs)?Math.max(1,Math.floor((todayMs-nextMs)/86400000)+1):curDays;
+  state.recapDetailDays=Math.max(curDays+30,spanDays+29);
+  state.recapDetailOpen=true;
+  renderRecap();
+}
+function bindRecapMoreObserver(){
+  if(recapMoreObserver){try{recapMoreObserver.disconnect()}catch(_){}recapMoreObserver=null}
+  const box=document.getElementById("recapBody");
+  if(!box||typeof box.querySelector!=="function")return;
+  const det=box.querySelector("details.hist");
+  const btn=box.querySelector('[data-action="recap-more"]');
+  if(det&&typeof det.addEventListener==="function"){
+    det.addEventListener("toggle",()=>{
+      state.recapDetailOpen=Boolean(det.open);
+      if(det.open)bindRecapMoreObserver();
+    });
+  }
+  if(btn&&det?.open&&typeof IntersectionObserver==="function"){
+    recapMoreObserver=new IntersectionObserver(entries=>{
+      if(entries.some(e=>e.isIntersecting)){
+        if(recapMoreObserver){recapMoreObserver.disconnect();recapMoreObserver=null}
+        loadMoreRecapDetail();
+      }
+    },{rootMargin:"120px"});
+    recapMoreObserver.observe(btn);
+  }
+}
 // 明细和上方统计共用同一批已结算记录，按销售日倒序展示。
-function historyList(items){
-  const lines=items.sort((a,b)=>b.date.localeCompare(a.date)).map(r=>{const tone=r.u>0?"win":r.u<0?"loss":"push";return `<div class="acc-day-row"><span class="acc-day-dt">${escapeHtml(r.date.slice(5))}</span><div class="hist-legs" style="flex:1;min-width:0">${r.text}</div><b class="hist-outcome ${tone}">${r.label}</b></div>`;}).join("");
-  return `<details class="acc-day-list hist"><summary class="acc-day-head">查看明细<small>${items.length} ${state.recapSeries==='parlay'?'组':'场'} <span>⌄</span></small></summary>${lines||'<div class="acc-day-row">本周期暂无已结算记录</div>'}</details>`;
+function historyList(items,todayStr){
+  const sorted=[...items].sort((a,b)=>b.date.localeCompare(a.date));
+  recapLastLogs=sorted;
+  recapLastToday=todayStr||currentSaleDate();
+  const unitWord=state.recapSeries==="parlay"?"组":"场";
+  const{shown}=selectRecapDetailItems(sorted,recapLastToday);
+  const remain=sorted.length-shown.length;
+  const lines=shown.map(r=>{const tone=r.u>0?"win":r.u<0?"loss":"push";return `<div class="acc-day-row"><span class="acc-day-dt">${escapeHtml(r.date.slice(5))}</span><div class="hist-legs" style="flex:1;min-width:0">${r.text}</div><b class="hist-outcome ${tone}">${r.label}</b></div>`;}).join("");
+  const moreBtn=remain>0?`<button type="button" class="hist-more-btn" data-action="recap-more">下拉或点击加载更早 30 天（还剩 ${remain} ${unitWord}）</button>`:"";
+  const openAttr=state.recapDetailOpen?" open":"";
+  const headSub=remain>0?`近 ${state.recapDetailDays} 天 · 共 ${sorted.length} ${unitWord}`:`${sorted.length} ${unitWord}`;
+  return `<details class="acc-day-list hist"${openAttr}><summary class="acc-day-head">查看明细<small>${headSub} <span>⌄</span></small></summary>${lines||'<div class="acc-day-row">本周期暂无已结算记录</div>'}${moreBtn}</details>`;
 }
 function legLine(l){
   return `<div class="hist-leg"><div class="hist-leg-main"><span class="hist-leg-teams">${escapeHtml(l.home_team)} vs ${escapeHtml(l.away_team)}</span><span class="hist-leg-pick">${escapeHtml(l.label)}</span></div><div class="hist-leg-right">${l.full_score?`<span class="hist-leg-score">${escapeHtml(l.full_score)}</span>`:""}${resultPill(l.result)}</div></div>`;
@@ -1843,7 +1911,8 @@ function renderRecap(){
     const total=win+push+loss;
     const dayPts=[...byDay.keys()].sort().map(dt=>({dt:dt.slice(5),fullDt:dt,delta:Math.round(byDay.get(dt)*100)/100}));
     const card=`<article class="kpi-hero-card"><div class="kpi-hero-head"><span class="kpi-hero-title">临场多维</span><span class="asian-tag">独立统计 · 不含早盘稳选</span></div><div class="kpi-metrics"><div class="kpi-metric"><span class="kpi-metric-label">累计手数</span><div class="kpi-metric-val ${hands>0?"pos":hands<0?"neg":""}">${fmtHandsHtml(hands)}</div><span class="kpi-metric-sub">赢全+1 / 赢半+0.5</span></div><div class="kpi-metric"><span class="kpi-metric-label">已结算</span><div class="kpi-metric-val">${total} <small style="font-size:11px;color:#64748b">场</small></div></div><div class="kpi-metric"><span class="kpi-metric-label">不败率</span><div class="kpi-metric-val ${total&&(win+push)/total>=0.6?"pos":""}">${fmtPct(win+push,total)}</div></div><div class="kpi-metric"><span class="kpi-metric-label">结果分布</span><div class="kpi-metric-val" style="font-size:12.5px;padding-top:3px">${kpiTrioHtml(win,push,loss)}</div></div></div>${kpiBarHtml(win,push,loss)}</article>`;
-    box.innerHTML=card+buildHandsChartSvg(dayPts,`手数走势 ${handIconSvg()}`,"",false,todayStr)+historyList(logs);
+    box.innerHTML=card+buildHandsChartSvg(dayPts,`手数走势 ${handIconSvg()}`,"",false,todayStr)+historyList(logs,todayStr);
+    bindRecapMoreObserver();
     return;
   }
 
@@ -1869,7 +1938,8 @@ function renderRecap(){
       return `<div class="acc-day-row"><span class="acc-day-dt">${escapeHtml(dt.slice(5))}</span><span class="acc-day-stat">${d.w} 中 / 共 ${t} 场</span><span class="acc-day-rate">${fmtPct(d.w,t)}</span></div>`;
     }).join("");
     const listHtml=dayRows?`<div class="acc-day-list"><div class="acc-day-head"><span>分日命中率</span><small>共 ${byDay.size} 天</small></div>${dayRows}</div>`:`<div class="empty"><span>当前周期暂无已完赛场次</span></div>`;
-    box.innerHTML=card+listHtml+historyList(logs);
+    box.innerHTML=card+listHtml+historyList(logs,todayStr);
+    bindRecapMoreObserver();
     return;
   }
 
@@ -1904,7 +1974,8 @@ function renderRecap(){
     const dayPts=[...byDay.keys()].sort().map(dt=>({dt:dt.slice(5),fullDt:dt,delta:Math.round(byDay.get(dt))}));
     const headTags=`<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap"><span style="font-size:11px;color:#64748b;font-weight:600">按每组 ¥1,000 算</span>${maxStreak>=2?`<span class="kpi-streak">最高连中 ${maxStreak} 组</span>`:""}</div>`;
     const card=`<article class="kpi-hero-card"><div class="kpi-hero-head"><span class="kpi-hero-title">主任 2串1</span>${headTags}</div><div class="kpi-metrics cols-3"><div class="kpi-metric"><span class="kpi-metric-label">模拟盈亏</span><div class="kpi-metric-val ${yuan>0?"gold":yuan<0?"neg":""}">${fmtYuanSigned(yuan)}</div></div><div class="kpi-metric"><span class="kpi-metric-label">命中率</span><div class="kpi-metric-val">${fmtPct(won,total)}</div><span class="kpi-metric-sub">${won} / ${total} 组</span></div><div class="kpi-metric"><span class="kpi-metric-label">平均倍数</span><div class="kpi-metric-val gold">${avgMult?`${avgMult.toFixed(2)}x`:"—"}</div>${lastWonMult?`<span class="kpi-metric-sub">最近 ${lastWonMult.toFixed(2)}x</span>`:""}</div></div>${kpiBarHtml(won,0,lost)}</article>`;
-    box.innerHTML=card+buildHandsChartSvg(dayPts,"盈亏走势","",true,todayStr)+historyList(logs);
+    box.innerHTML=card+buildHandsChartSvg(dayPts,"盈亏走势","",true,todayStr)+historyList(logs,todayStr);
+    bindRecapMoreObserver();
     return;
   }
 
@@ -2052,9 +2123,10 @@ document.addEventListener("click",event=>{
   const zcSlip=event.target.closest("[data-zcslip]");
   if(zcSlip){state.zcSlipIdx=Number(zcSlip.dataset.zcslip)||0;render();return}
   const recapSeries=event.target.closest("[data-recap-series]");
-  if(recapSeries){state.recapTouched=true;state.recapSeries=recapSeries.dataset.recapSeries;renderRecap();return}
+  if(recapSeries){state.recapTouched=true;state.recapSeries=recapSeries.dataset.recapSeries;state.recapDetailDays=30;state.recapDetailOpen=false;renderRecap();return}
   const recapRange=event.target.closest("[data-recap-range]");
-  if(recapRange){state.recapRange=recapRange.dataset.recapRange;renderRecap();return}
+  if(recapRange){state.recapRange=recapRange.dataset.recapRange;state.recapDetailDays=30;state.recapDetailOpen=false;renderRecap();return}
+  if(event.target.closest('[data-action="recap-more"]')){loadMoreRecapDetail();return}
   const dim=event.target.closest("[data-dim]");
   if(dim){state.dimFilter=dim.dataset.dim;render();return}
   const all=event.target.closest('[data-action="all"]');

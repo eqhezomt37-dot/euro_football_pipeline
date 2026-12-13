@@ -315,7 +315,7 @@ const sandbox = {{
 sandbox.window.self = sandbox.window;
 sandbox.window.top = sandbox.window;
 sandbox.globalThis = sandbox;
-const code = {json.dumps(match.group(1))} + "\\nthis.__test = {{ state, render, resultPill }};";
+const code = {json.dumps(match.group(1))} + "\\nthis.__test = {{ state, render, resultPill, loadMoreRecapDetail }};";
 const script = new vm.Script(code);
 const ctx = vm.createContext(sandbox);
 script.runInContext(ctx);
@@ -374,11 +374,19 @@ const circleCount30 = (recap30.match(/<circle /g) || []).length;
 if (circleCount30 !== 2) throw new Error("expected 2 circles (update days only), got " + circleCount30);
 if (recap30.includes("3 场")) throw new Error("30d range should exclude 10-01 record");
 
-// 2) 历史回顾 -> 亚盘精研（累计 all）：应包含 10-01 记录（共 3 场）
+// 2) 历史回顾 -> 临场多维（累计 all）：顶部 KPI 统计全量 3 场，但明细默认仅渲染近 30 天（2 场），加载更多后补齐 10-01
 ctx.__test.state.recapRange = "all";
+ctx.__test.state.recapDetailDays = 30;
+ctx.__test.state.recapDetailOpen = false;
 ctx.__test.render();
 const recapAll = elems.get("recapBody").innerHTML;
 if (!recapAll.includes("3 <small")) throw new Error("all range should include full history (3 matches)");
+if (!recapAll.includes('data-action="recap-more"') || !recapAll.includes("还剩 1 场")) throw new Error("all range detail should paginate older records beyond 30d: " + recapAll);
+if (recapAll.includes('acc-day-dt">10-01</span>')) throw new Error("older 10-01 detail should stay collapsed before loading more");
+ctx.__test.loadMoreRecapDetail();
+const recapAllExpanded = elems.get("recapBody").innerHTML;
+if (!recapAllExpanded.includes('acc-day-dt">10-01</span>') || recapAllExpanded.includes('data-action="recap-more"')) throw new Error("loadMoreRecapDetail should reveal 10-01 and clear button: " + recapAllExpanded);
+if (!recapAllExpanded.includes('<details class="acc-day-list hist" open>')) throw new Error("loadMoreRecapDetail should keep details open");
 
 // 3) 历史回顾 -> 早盘稳选：应使用 cols-3 避免 4 格留白
 ctx.__test.state.recapSeries = "windd";
@@ -487,3 +495,56 @@ def test_preview_is_separate_from_live():
     assert "/api/demo" not in client.get("/board").text
     assert "模拟数据" in client.get("/api/demo").json()["warning"]
     assert TestClient(studio().create_app()).get("/api/demo").status_code == 404
+
+
+def test_full_cumulative_history_exceeds_365_days(tmp_path):
+    """后端历史累计不再截断 365 天，430 天前的全维、早盘稳选与主任 2 串 1 均完整下发。"""
+    import sqlite3
+    from datetime import date, datetime
+    from app import publish_to_modelscope as pub
+
+    picks_dir = tmp_path / "picks"
+    snaps = tmp_path / "snapshots"
+    picks_dir.mkdir()
+    snaps.mkdir()
+    old_day = "2025-10-01"  # 距 2026-12-13 超过 430 天
+    today = date(2026, 12, 13)
+    now = datetime(2026, 12, 13, 20, 0, tzinfo=pub.BJT)
+
+    # 写 1 场 430+ 天前的已结算临场主线记录（带主库比分）
+    db = tmp_path / "hist.sqlite3"
+    with sqlite3.connect(db) as conn:
+        conn.execute(
+            "CREATE TABLE fixtures (fixture_id INTEGER PRIMARY KEY, kickoff_utc TEXT, fetched_at TEXT, "
+            "status TEXT, home_goals INTEGER, away_goals INTEGER, home_corners INTEGER, away_corners INTEGER, "
+            "home_yellows INTEGER, away_yellows INTEGER, home_reds INTEGER, away_reds INTEGER, raw_json TEXT)"
+        )
+        conn.execute(
+            "INSERT INTO fixtures VALUES (90001,'2025-10-01T18:00:00Z','2025-10-01T21:00:00Z','finished',3,1,5,4,2,2,0,0,'{}')"
+        )
+    (snaps / f"live_{old_day}.csv").write_text(
+        "match_id,fixture_id,kickoff_utc,league,matchup,market,market_key,side_tag,line,hk_odds,score,decision_type,stake_units\n"
+        "90001,90001,2025-10-01T18:00:00Z,英超,A vs B,全场大小球,goal_line,over,2.5,0.90,1.90,official_pick,1.0\n",
+        encoding="utf-8-sig",
+    )
+    (snaps / f"ww_win_dd_{old_day}.json").write_text(
+        json.dumps({"picks": [{"home_team": "A", "away_team": "B", "label": "主胜", "result": "won", "pnl_u": 0.6}]}),
+        encoding="utf-8",
+    )
+    (snaps / f"jc_parlay_{old_day}.json").write_text(
+        json.dumps({"parlays": [{"result": "won", "combined_odds": 2.4, "legs": []}]}),
+        encoding="utf-8",
+    )
+
+    feed = pub.build_feed(
+        "live",
+        now=now,
+        picks_dir=picks_dir,
+        snapshots=snaps,
+        target_day=today,
+        db_path=db,
+    )
+    fb_dates = {p["sales_date"] for p in feed["addons_recap"]["football_settled"]}
+    assert old_day in fb_dates
+    assert old_day in feed["ww_win_dd"]["by_date"]
+    assert old_day in feed["jc_parlay"]["by_date"]

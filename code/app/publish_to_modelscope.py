@@ -1267,9 +1267,9 @@ def _load_football_history(
     now: datetime,
     current_picks: list[dict],
     days_window: int = 3,
-    history_days: int = 365,
+    history_days: int | None = None,
 ) -> list[dict]:
-    """聚合近期及累计（最多 365 日）亚盘精研已完赛有效单（脱敏极简字段，供历史回顾走势与统计使用）。"""
+    """聚合全量累计（默认不限天数；可选 history_days 截断）已完赛有效单，供历史回顾走势与统计使用。"""
     valid_outcomes = BOARD_OUTCOMES.values()
     excluded_statuses = {"cancelled", "reversed", "attenuated"}
     by_id: dict[str, dict] = {}
@@ -1292,7 +1292,7 @@ def _load_football_history(
                                   "model_version", "matchup", "market", "side", "line", "actual_text")}}
 
     _ingest(current_picks)
-    cutoff_start = day - timedelta(days=history_days - 1)
+    cutoff_start = (day - timedelta(days=history_days - 1)) if history_days is not None else None
     cutoff_end = day - timedelta(days=days_window)
     older_days: set[date] = set()
     if snapshots.is_dir():
@@ -1305,7 +1305,7 @@ def _load_football_history(
                     d = date.fromisoformat(stem.removeprefix(prefix))
                 except ValueError:
                     continue
-                if cutoff_start <= d <= cutoff_end:
+                if d <= cutoff_end and (cutoff_start is None or d >= cutoff_start):
                     older_days.add(d)
     for older_day in sorted(older_days):
         try:
@@ -1326,15 +1326,14 @@ def _load_football_history(
 
 
 def _load_addons_feed(snapshots: Path, day: date, lottery_db: Path | None = None) -> dict:
-    """只读聚合累计（最多 365 天）胜负/双平、竞彩 2 串 1、传统足彩（含下期倒计时预告与开奖奖金）与近 30 天复盘汇总。"""
-    cutoff_all = (day - timedelta(days=365)).isoformat()
+    """只读聚合全量累计（不限 365 天）胜负/双平、竞彩 2 串 1、传统足彩（含下期倒计时预告与开奖奖金）与近 30 天复盘汇总。"""
     today_iso = day.isoformat()
     ww_by_date: dict[str, dict] = {}
     jc_by_date: dict[str, dict] = {}
     if snapshots.is_dir():
         for ww_path in sorted(snapshots.glob("ww_win_dd_*.json"), reverse=True):
             dk = ww_path.stem.removeprefix("ww_win_dd_")
-            if dk < cutoff_all or dk > today_iso:
+            if dk > today_iso:
                 continue
             try:
                 ww_by_date[dk] = json.loads(ww_path.read_text(encoding="utf-8"))
@@ -1342,7 +1341,7 @@ def _load_addons_feed(snapshots: Path, day: date, lottery_db: Path | None = None
                 pass
         for jc_path in sorted(snapshots.glob("jc_parlay_*.json"), reverse=True):
             dk = jc_path.stem.removeprefix("jc_parlay_")
-            if dk < cutoff_all or dk > today_iso:
+            if dk > today_iso:
                 continue
             try:
                 jc_by_date[dk] = json.loads(jc_path.read_text(encoding="utf-8"))
@@ -1352,7 +1351,7 @@ def _load_addons_feed(snapshots: Path, day: date, lottery_db: Path | None = None
         # 异常状态优先于可能只写了一半的结果，不能把任务失败记作正常轮空。
         for path in snapshots.glob("addons_status_*.json"):
             dk = path.stem.removeprefix("addons_status_")
-            if cutoff_all <= dk <= today_iso:
+            if dk <= today_iso:
                 status = json.loads(path.read_text(encoding="utf-8")).get("status")
                 if status in ("failed", "running"):
                     ww_by_date[dk] = {"status": status, "picks": []}

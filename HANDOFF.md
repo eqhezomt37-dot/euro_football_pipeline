@@ -181,7 +181,7 @@
     5. **ECS `.env` 损坏换行修复**：查出 ECS `/opt/euro_football_pipeline/.env` 末尾被拼成 `nCLOUD_SYNC_SPORTTERY_ONSALE=1nnCLOUD_RUN_ADDONS=1n`，已拆分为独立两行并重置 `football:football` 属主；
     6. **ECS `venv` 补装 `catboost-1.2.10`**：查出 `18:57` 早盘 `predict_addons --early-date` 因缺 `catboost` 无法加载 `ww_win_dd_ens.joblib` 而跳过产出，已在 ECS `venv` 安装 `catboost-1.2.10` 并补跑今日早盘 addons（`0.7s` 产出 `ww 0 单 / jc 0 注`）重发魔搭验绿。
   - **上线口径澄清与运维备忘**：
-    - **历史回顾冷启动与窗口口径**：新上线 3 个附加系列（`主任 2串1`、`任9 · 任14`、`早盘稳选`）历史回顾从 2026-12-11 起随 ECS 实跑自动累计，不会回填离线回测；后端 `publish_to_modelscope.py` 对全维足球、`ww_win_dd`、`jc_parlay` 最多下发近 `365` 天明细（传统足彩全量不限天数，仅裁剪 3 期外明细），前端 `web_studio/index.html` 默认展示近 `30` 日并支持切换 `累计 / 30日 / 7日 / 3日`；
+    - **历史回顾冷启动与窗口口径**：新上线 3 个附加系列（`主任 2串1`、`任9 · 任14`、`早盘稳选`）历史回顾从 2026-12-11 起随 ECS 实跑自动累计，不会回填离线回测；后端 `publish_to_modelscope.py` 对全维足球、`ww_win_dd`、`jc_parlay` 与传统足彩均全量累计下发（不限 365 天；传足仅裁剪 3 期外明细），前端 `web_studio/index.html` 默认展示近 `30` 日，切到 `累计` 时顶部统计与走势用全量、下方明细默认先渲染近 `30` 天并支持下拉触底或点击按 30 天续载；
     - **传足 `任14` 完备性门槛与 `荷乙` 备忘**：`solve_sfc14_rect1` 要求 14 场赔率全非空（缺任意 1 场返回 `None`），`solve_rj9_multi_rects` 仅需 `>= 9` 场；周五小期（如 `26182`）含荷乙暂未入 `ZC_LEAGUE_ALIAS_TO_5D`（可后续按需补充荷乙 5Dollar 联赛 ID），周六 `26183` / 周日 `26184` 已验 14/14 全覆盖；
     - **ECS 同步说明**：本机 `D:\euro_football_pipeline` 为本地独立 Git 仓（无远端 remote），同步 ECS 统一按 [线上运维与排障手册](docs/线上运维与排障手册.md) §3.2 用 `scp` + `chown football:football`；今晚所有改动均已同步 ECS 并完成 12-11 首轮实跑验绿；
   - **传足爆冷预警历史实证（只读审计 `zc.parquet` `3,850` 场 `p_fav >= 55%` 热门场）**：热门未胜（爆冷）中稳定约 **`61%–63%` 为平局、`37%–39%` 为爆冷输球**（全热门基线爆冷 `31.4%` = 平 `19.3%` + 负 `12.1%`；`低大小球闷战 <=2.25` 爆冷 **`43.8%`** = 平 `27.7%` + 负 `16.1%`；`热门退热` **`36.9%`**；`平赔压低` **`35.6%`**；`欧亚倒挂` `28.0%`）；
@@ -249,7 +249,7 @@
   2. 历史 4 季临盘回测使用 ESPN 赛后归档首发作为近似（线上实时仍只读 `lineup_snapshots`）；
   3. 单队派生盘水位按无参数双泊松公式推算。
 - **防误改与已评估保留清单（2026-12-13 第一性原理深审后用户拍板，后续勿重复提删或误改）**：
-  1. [publish_to_modelscope.py](code/app/publish_to_modelscope.py) 后端故意为全维足球、`ww`、`jc` 下发最多 `365` 个销售日（传足全量不限天数，仅裁剪 3 期外明细），以支撑魔搭看板「历史回顾」的 `累计` 视图；前端 [web_studio/index.html](web_studio/index.html) 只是默认选中 `30日` 展示，**严禁误判为 Bug 而把后端改回 `30` 天**；
+  1. [publish_to_modelscope.py](code/app/publish_to_modelscope.py) 后端对四板块均采用**真全量累计下发**（不再截断 365 天，传足仅裁剪 3 期外明细）以支撑魔搭看板「历史回顾」的 `累计` 视图；前端 [web_studio/index.html](web_studio/index.html) 默认选中 `30日`，且在 `累计` 模式下明细默认仅先渲染近 `30` 天、展开后下拉触底或点击再按 30 天渐进加载，**严禁误判为 Bug 而把后端改回 `30` 天**；
   2. [sync_titan_corner.py](code/ingest/sync_titan_corner.py)（1,345 行，球探网独立角球历史补录脚本）保留不删；
   3. [walkforward_icir.py](model/core/walkforward_icir.py)、[explainability.py](model/core/explainability.py)（独立研究诊断工具）及 `2C2G` ECS 单机按次短进程调度（不做常驻内存守护进程）均已评估保留，后续不再反复建议删除或重构。
 - **执行、赔率底线与展示**：
