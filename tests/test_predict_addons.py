@@ -325,3 +325,103 @@ def test_early_onsale_batch_reads_sales_day_db_not_late_latest(tmp_path):
         conn.execute("INSERT INTO jc_onsale_snapshots VALUES ('2026-12-12 18:56:01',3,'1','英超','2026-12-12','新','批次')")
     repeated = mod._load_onsale_batch(date(2026, 12, 12), mod.datetime(2026, 12, 12, 23, tzinfo=mod.BJT), db, latest)
     assert len(repeated) == 1 and repeated[0]["match_id"] == 1
+
+
+def test_zc_solvers_invariant_across_float_and_numpy_scalars():
+    """跨 Python float / np.float64 / np.float32(转float64) 数值类型，任 9 与任 14 组票结果必须完全一致。"""
+    import numpy as np
+
+    # 刻意包含多组概率和在浮点下偏离 1.0 ±1e-16 且存在多场 k=3 平局的 14 场概率。
+    raw = [
+        (0.4123456789012345, 0.3123456789012345, 0.2753086421975310),
+        (0.5234567890123456, 0.2634567890123456, 0.2130864219753088),
+        (0.3511111111111111, 0.3322222222222222, 0.3166666666666667),
+        (0.3511111111111111, 0.3322222222222222, 0.3166666666666667),
+        (0.6180339887498949, 0.2180339887498949, 0.1639320225002102),
+        (0.4876543210987654, 0.2876543210987654, 0.2246913578024692),
+        (0.3400000000000000, 0.3300000000000000, 0.3300000000000000),
+        (0.3400000000000000, 0.3300000000000000, 0.3300000000000000),
+        (0.5555555555555556, 0.2555555555555556, 0.1888888888888888),
+        (0.4444444444444444, 0.3000000000000000, 0.2555555555555556),
+        (0.3712345678901234, 0.3212345678901234, 0.3075308642197532),
+        (0.3612345678901234, 0.3212345678901234, 0.3175308642197532),
+        (0.5900000000000001, 0.2300000000000000, 0.1799999999999999),
+        (0.4700000000000001, 0.2900000000000000, 0.2399999999999999),
+    ]
+    probs_py = [tuple(float(v) for v in row) for row in raw]
+    probs_np64 = [tuple(np.float64(v) for v in row) for row in raw]
+
+    assert mod.solve_rj9_rect1(probs_py, 1024) == mod.solve_rj9_rect1(probs_np64, 1024)
+    assert mod.solve_rj9_multi_rects(probs_py, 1024) == mod.solve_rj9_multi_rects(probs_np64, 1024)
+    assert mod.solve_sfc14_rect1(probs_py, 4096) == mod.solve_sfc14_rect1(probs_np64, 4096)
+
+    # 同值 float32 提升至 float64 与 Python float 对比也应完全一致。
+    raw32 = [tuple(np.float32(v) for v in row) for row in raw]
+    probs_32_py = [tuple(float(v) for v in row) for row in raw32]
+    probs_32_np64 = [tuple(np.float64(v) for v in row) for row in raw32]
+    assert mod.solve_rj9_multi_rects(probs_32_py, 1024) == mod.solve_rj9_multi_rects(probs_32_np64, 1024)
+    assert mod.solve_sfc14_rect1(probs_32_py, 4096) == mod.solve_sfc14_rect1(probs_32_np64, 4096)
+
+
+def test_zc_oof_thresholds_no_in_sample_or_future_leakage():
+    """传足黄金季门槛估算必须严格按赛季因果滚动，不发生样本内校准或未来期次泄漏。"""
+    import numpy as np
+    import pandas as pd
+
+    rng = np.random.default_rng(2026)
+    rows = []
+    p_base_list = []
+    x_list = []
+    y_list = []
+    known_list = []
+
+    # 构造 3 个赛季（2022/23 首季训练、2023/24 与 2024/25 滚动 OOF），每季 3 期（每期 14 场）。
+    specs = [
+        ("22101", "2022-10-10 22:00:00", "2022-10-12 10:00:00"),
+        ("22102", "2022-11-10 22:00:00", "2022-11-12 10:00:00"),
+        ("22103", "2023-03-10 22:00:00", "2023-03-12 10:00:00"),
+        # 该期虽然截售在 2022/23 季，但开奖晚于 2023-07-01，不得进入 2023/24 训练集。
+        ("22104", "2023-05-05 22:00:00", "2023-07-05 10:00:00"),
+        ("23101", "2023-10-10 22:00:00", "2023-10-12 10:00:00"),
+        ("23102", "2023-11-10 22:00:00", "2023-11-12 10:00:00"),
+        ("23103", "2024-03-10 22:00:00", "2024-03-12 10:00:00"),
+        ("24101", "2024-10-10 22:00:00", "2024-10-12 10:00:00"),
+        ("24102", "2024-11-10 22:00:00", "2024-11-12 10:00:00"),
+        ("24103", "2025-03-10 22:00:00", "2025-03-12 10:00:00"),
+    ]
+    for dn, sale_t, known_t in specs:
+        for mn in range(1, 15):
+            rows.append({"draw_num": dn, "match_num": mn, "sale_end_time": sale_t})
+            known_list.append(known_t)
+            raw_p = rng.uniform(0.15, 0.75, size=3)
+            raw_p = raw_p / raw_p.sum()
+            p_base_list.append(raw_p)
+            x_list.append(rng.normal(0.0, 1.0, size=5))
+            y_list.append(int(rng.integers(0, 3)))
+
+    df = pd.DataFrame(rows)
+    p_base = np.asarray(p_base_list, dtype=np.float64)
+    X = np.asarray(x_list, dtype=np.float64)
+    ok = np.ones(len(df), dtype=bool)
+    y = np.asarray(y_list, dtype=int)
+    known = pd.Series(known_list)
+
+    rj9_base, sfc14_base = mod.compute_zc_oof_thresholds(df, p_base, X, ok, y, draw_known_dt=known)
+    # 2023/24 (3 期) + 2024/25 (3 期) 共 6 期 OOF；2022/23 首季无历史训练集不计入 OOF。
+    assert len(rj9_base) == 6 and len(sfc14_base) == 6
+
+    # 1. 翻转 2024/25（未来季）与 2023/24（当季）全部标签，2023/24 的前 3 期 OOF 必须逐位不变。
+    y_mut = y.copy()
+    mask_23_24 = df["draw_num"].str.startswith(("23", "24")).to_numpy()
+    y_mut[mask_23_24] = (y_mut[mask_23_24] + 1) % 3
+    rj9_mut, sfc14_mut = mod.compute_zc_oof_thresholds(df, p_base, X, ok, y_mut, draw_known_dt=known)
+    assert rj9_mut[:3] == rj9_base[:3]
+    assert sfc14_mut[:3] == sfc14_base[:3]
+
+    # 2. 翻转延迟开奖期 22104（known_dt 晚于 2023-07-01）的标签，2023/24 的前 3 期 OOF 仍须逐位不变。
+    y_delay = y.copy()
+    mask_22104 = (df["draw_num"] == "22104").to_numpy()
+    y_delay[mask_22104] = (y_delay[mask_22104] + 2) % 3
+    rj9_delay, sfc14_delay = mod.compute_zc_oof_thresholds(df, p_base, X, ok, y_delay, draw_known_dt=known)
+    assert rj9_delay[:3] == rj9_base[:3]
+    assert sfc14_delay[:3] == sfc14_base[:3]

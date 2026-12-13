@@ -9,7 +9,7 @@
 - 2026-12-12 复查（本地未部署）：云端日报隔离、冻结批次重试、体彩双向匹配和扩展独立恢复已修改。调度与看板 107 项测试通过，包括跨定稿线恢复及发布重试。临时库还原训练身份后，原分组三项特征误差均为 0，单独切换规范球队键可复现 F14 差异 0.004876。24 条历史临场展示记录最大评分变化 0.00240，无记录跨 1.80。旧离线基线一致性测试仍未通过，勿直接整包上线。
 - 2026-12-12 研究复核：[五大水位扫描](research/experiments/EXP-V33-WATER-GATE/water_gate_scan_v33.md)为 1u 独立选单，另已按 36 个月重放 VIP 分层。下文传足旧命中率不能作为生产预期，以[截售前 185 分钟审计](research/experiments/EXP-ZC-V33/ZC_production_audit.md)为准。
 - 项目目录：`D:\euro_football_pipeline`（独立 Git 仓库；已完成研发收口与首波 4 大产品系列全链路时间表拍板，正式推进生产化接入与魔搭四板块上线）
-- 当前阶段：**四大产品线后端在 ECS 运行，2026-12-12 晚间已修复 ECS 权限并完成当日 4 板块补跑上线，魔搭看板为 `Running`，调度器 `active`。体彩简称与历史 `team_id` 方案 B 仍在本地验证，暂未推 ECS、未 Git 提交。**
+- 当前阶段：**四大产品线后端在 ECS 运行，2026-12-12 晚间已修复 ECS 权限并完成当日 4 板块补跑上线，魔搭看板为 `Running`，调度器 `active`。体彩简称与历史 `team_id` 方案 B 已纳入 Git（含 `4504cc7`），暂未推 ECS。**
 
 ---
 
@@ -38,7 +38,7 @@
 
 ## 2. 2026-12-08 至 2026-12-09 完整进展与关键结论
 
-### 2.1 生产链路与运维已完成项（已同步 ECS，尚未 Git 提交）
+### 2.1 生产链路与运维已完成项（已同步 ECS 并已提交 Git）
 
 - **ECS 每日报错大清扫与策略插件化**：
   - [sync_presnap.py](code/ingest/sync_presnap.py)：修复 ESPN `scoreboard` 跨 UTC 日期 `HTTP 400`；为 `/fixtures/{id}/odds` 补齐 `bookmakers='bet365,crown,pinnacle'` 解决 ECS 多庄表 `crown/pinnacle` 归零问题。
@@ -128,7 +128,7 @@
 
 ### 2.6 工作区状态与禁提项
 
-- **2026-12-12 晚间线上早盘抢修与本地根治方案 B 收口（线上 4 板块已全部恢复；方案 B 仅改本地、暂未推 ECS、未 Git 提交）**：
+- **2026-12-12 晚间线上早盘抢修与本地根治方案 B 收口（线上 4 板块已全部恢复；方案 B 已纳入 Git，暂未推 ECS）**：
   - **12-12 线上早盘抢修与 4 个踩坑沉淀**（排障标准处置已落入 [线上运维与排障手册](docs/线上运维与排障手册.md) §4）：
     1. **属主污染导致 19:00 断单**：前期 `root` 模拟残留 `root:root` 的 `output/每日推荐/v2_picks_2026-12-12.html`，致 `18:57` `football` 定时任务报 `PermissionError` 并耗尽 3 次重试（`early:2026-12-12: exhausted`）；已全目录 `chown -R football:football` 根除。
     2. **过 `19:00` 自动调度器晚盘拦截**：重置 `cloud_scheduler_state.json` 后走自动调度器因内置 `CLOUD_MANAGES_FAILURE_ALERT=1` 触发“已过早盘定稿时间，禁止使用晚盘补算”；改用 `football` 直跑 `local_auto_refresh.py --once --slot early --date 2026-12-12` 成功补出全维早盘并回写 `success`。
@@ -139,7 +139,7 @@
     - 核心改动：① `sync_sporttery_onsale.py` 解析并入库 `home_team_all` / `away_team_all`（含 SQLite 自动迁列），`球队别名.csv` 安全回填 125 条无冲突体彩简称，`predict_addons.py` 将 `CN_NAME_PATCH` 收缩至 6 条次级兜底，匹配改为「全称 → 简称 → 同联赛同日唯一前缀兜底」并输出 `[addons-early][WARN]` 与 `unmatched_big5_onsale`；② `v32_new_features.py` 移除 `v33_event_history.json` 静态补丁，改用 `_canonical_team_key` 按规范 `球队ID` 统一归并历史漂移 `team_id`，事件缓存升至 `schema_ver=2` 并绑定 `球队对照.csv + 球队别名.csv` 哈希自动失效；`audit_data.py` 新增 `fixtures-multi-team-id` 巡检。
     - 影响与验收：近 80 场五大（320 行）仅 3 场西甲 F09 有合理合并修正（英/德/意/法 0 差异）；6 组相关单测 **33 passed, 1 failed**（唯一失败为 `tests/test_v32_online_parity.py::test_s_tier_event_features_match_saved_offline_cols`，`state_adj_event_edge`/`state_adj_corner_shift` 误差 `< 1e-6`，`ad_event_edge` 对比旧合并前离线 parquet 差 `0.004876`，推 ECS 前需确认是否同步更新该离线基线）。
 
-- **2026-12-12 傍晚收口（轮空参考关闭、全量 21 场模拟与体彩简称急救补丁，已同步 ECS 与魔搭，本地待 Git 提交）**：
+- **2026-12-12 傍晚收口（轮空参考关闭、全量 21 场模拟与体彩简称急救补丁，已同步 ECS 与魔搭并已提交 Git）**：
   - **关闭传足轮空单场参考并清旧**：`predict_addons.py` 整期轮空不再输出 `2x3` 单场参考（`ref_selections=None`、`reference_strategy=None`），`web_studio/index.html` 无参考时直接展示简洁轮空提示卡片；已备份并清空 ECS 上第 `26182` 期旧参考并手动重发魔搭生效。
   - **全量 21 场 `18:55` 隔离模拟验通**：在 ECS 跑完 `sync_presnap.py`（53 场赔率、96 份阵容，覆齐今日 21 场五大）+ 体彩在售 41 场 + V3.3 早盘（1 正式 + 3 稳健）+ `ww`（3 单）+ 传足 `26183`（实时补抓达 14/14，任 9 `35.46%` 差 `-0.445%` 轮空，任 14 `4.442%` 过线出票 3,888 元）+ 看板 Feed 组装。
   - **抓出并急救修复线上体彩简称漏匹配**：发现体彩在售接口返回简称导致今日 2 场（`周六010` `伊普斯`、`周六011` `布伦特`）及明日 2 场（`周日009` `诺丁汉`、`周日012` `拉科`）未匹配，其中 `周六010` 正是今日唯一过线 2 串 1 的一条腿；已紧急将 4 条简称补入 `predict_addons.py` `CN_NAME_PATCH`（`13 passed`）并同步 ECS（今日五大匹配 `9/11 → 11/11`）。已核实历史训练走主库英文队名/ID、历史回测走离线 `lottery_fixture_bridge`（4 队历史已桥接），均不受该缩写影响。
@@ -155,13 +155,13 @@
   - 传足与 18:55 早盘共用本批赛前采集，临场独立采集。过定稿时点后拒绝晚到报价。扩展运行失败写入状态并触发现有告警，发布端排除失败/计算中日期，避免显示为正常空单。
   - 每次定稿的私有输入、报价、特征、概率、推荐和模型指纹存入 `output/studio_feed/snapshots/audit/`，不随公开 feed 发布。
   - 模型包训练量：JC `7,673` 场、ww `7,673` 场、传足 `8,843` 场。同步前先用独立候选目录验包和复算，ECS `active.json` 中登记 SHA-256。后续复核发现，JC/ww 缓存最新开球时间为 `2026-12-03`；截至 `12-12`，主库另有 48 场已完赛且已成熟比赛未进入这次训练。尚未逐场确认它们是否都具备实验要求的 19:00 报价等训练条件。虽然已给月训增加刷新选项，但本次训练没有使用它，新包仍沿用截至 `12-03` 的缓存。
-  - **传足模型与实验口径待对齐**：生产训练函数在全部 8,843 场标签上拟合温度校准，再用相同比赛计算任 9/任 14 门槛；这与 `ZC_production_audit.md` 的逐季冻结、跨季验证口径不同。当前 `35.905% / 4.111%` 门槛来自样本内分布，不能声称已通过严格前向验证。下一次替换前应先做逐季/滚动样本外校准和门槛冻结，并比较真实时点回放。
+  - **传足模型与实验口径待对齐**：现役包 `zc_leadgen_base.joblib` 仍沿用旧版全量 8,843 场样本内校准门槛（`35.905% / 4.111%`），不能声称已通过严格前向验证；生产训练函数 `model/pipelines/predict_addons.py` 已于 2026-12-13 改为按赛季严格因果滚动 OOF 口径（新门槛 `36.100% / 4.228%`）并固化任 9/任 14 求解器确定性，待下次常规月训窗口重建生产包后正式生效。
   - 同一冻结输入线上、本地逐项复算一致：昨日 4 场和今日 15 场早盘；昨日传足 13 场有效比赛。ECS 预热后今日 15 场推理约 `8.6` 秒，峰值内存约 `528 MB`。完整冷启动曾用约 `252` 秒，接手时继续观察每日预热和缓存失效后的耗时。
-  - 回滚文件位于 `/opt/parity-20261212-1302/previous.tar.gz`；历史映射补丁前的事件特征代码在同目录 `before-event.tar.gz`；新增文件列在 `new-files.json`。生产改动未 Git 提交。私有快照复算命令为 python -B -u scripts/audit_production_parity.py --packages model/artifacts/addons output/studio_feed/snapshots/audit/early_日期.json。
+  - 回滚文件位于 `/opt/parity-20261212-1302/previous.tar.gz`；历史映射补丁前的事件特征代码在同目录 `before-event.tar.gz`；新增文件列在 `new-files.json`。上述 2026-12-12 生产改动已随后续提交入库（含 `4504cc7` / `5feaadf` / `fb8be57`）。私有快照复算命令为 python -B -u scripts/audit_production_parity.py --packages model/artifacts/addons output/studio_feed/snapshots/audit/early_日期.json。
   - 接手后先检查 `2026-12-12 18:55` 早盘日志、audit 快照、扩展状态和实际定稿，再用同一快照复算并跟进首次结算。传足后续按每期截售时间 `T-3h` 定稿、提前 `5` 分钟启动。
 **2026-12-12 传足定稿与赛果**：对外按截售前 3 小时定稿，后台提前 5 分钟启动，取消 18:50 固定错峰。传足从单场开球后 110 分钟起独立补查至 4 小时，体彩结果覆盖预估；轮空不显示整票输赢，单场选号、赛果和复制按主队视角展示胜、平、负，底层仍用 3 / 1 / 0。详见[线上运维与排障手册](docs/线上运维与排障手册.md)。
 
-- **魔搭看板 2026-12-12 视觉与交互精修收口（`88 passed`，已推魔搭 `kenny12334/data_board` `Running` 并同步深圳 ECS，本机 Git 待提交）**：
+- **魔搭看板 2026-12-12 视觉与交互精修收口（`88 passed`，已推魔搭 `kenny12334/data_board` `Running`、同步深圳 ECS 并已提交 Git）**：
   - 涉及文件：`web_studio/index.html`、`web_studio/app.py`、`web_studio/README.md`、`tests/test_web_studio_v2.py`、`HANDOFF.md`（本机另有未追踪预览样例 `output/studio_feed/_local_preview_feed.json`，已 gitignore 勿提交）。
   - 核心改动：四栏统一冰川天青 `现役模型` 铭牌（Microsoft YaHei 800 加粗，桌面 `12px` / 手机 `11px`）；`早盘稳选` 升级为暖橘玻璃 + 双道不等宽柔白光 `5.6s` 匀速扫光；全站主绿由深墨绿提亮为球场翡翠松绿（`#093c2b → #0d4f38 → #116045`），`综合 2.48x` 换亮琥珀金徽章，`战绩` 副标改正红，全站暖金提亮；`？说明` 按钮与展开说明卡统一浅天青渐变；`任9 · 任14` 期数条与 `全维足球` 日期条抽出为独立吸顶条与 `主任 2串1` 对齐；`待赛前15分确认` 精简为 `赛前15分确认` 并在手机端落至 `早盘初筛` 与开赛倒计时中间；修复轮空期含下期预告（如 `26183`）时 `tabSignature("lottery")` 为空导致红点点击不消的 Bug。
 - **魔搭前端 4 栏初版上线、30 天全维历史聚合与 ECS 首轮实跑排雷（2026-12-11 历史记录；轮空规则已于 12-12 更新）**：
@@ -184,7 +184,7 @@
   - 已清理 `data/runtime/` 下全部临时演示/统计脚本（`demo_full_feed.json`、`_quick_audit.py`、`_redflag_stats.py` 等）。
 - **重训时点实证（2026-12-11，详见 [研究发现与模型全景](docs/研究发现与模型全景.md) 第 4 节）**：4 系列对比「每月 1 号 vs 每月第一个周一」及频率 / 锚定日扫描（周、双周、月 1/8/15/22 号、双月、季），LL / Spearman / 任 9 命中均无可检出差别，ROI 差异属小样本噪声；选中单平均预测概率稳定于 `65.8%~66.2%`，换重训日**无需重调阈值**。结论：维持「每月第一个周一」本机重训，阈值不动；仅在换模型结构 / 加特征 / 概率尺度明显漂移时重核（重训后对比选中单预测概率与近期实际命中率，漂移 > 约 3 个点再调）。验证脚本为一次性临时脚本，未入库。
 
-- **首波 4 系列历史提交与同步记录（`eb0b0ab` → `2bac663` → `ad5b257` → `116b9c1`；本地仓库无远端 remote）**：这些提交包含最初的生产链路、4 栏看板和文档。2026-12-12 后续修复与 UI 更新已部署 ECS 和魔搭，但当前工作区生产代码、模型包、文档及测试仍有未提交改动；提交前先审阅 `git status --short`，勿将 `raw_oof/`、`checkpoint/`、大型 `.parquet` 等研究缓存加入版本库。
+- **首波 4 系列历史提交与同步记录（`eb0b0ab` → `2bac663` → `ad5b257` → `116b9c1`；本地仓库无远端 remote）**：这些提交包含最初的生产链路、4 栏看板和文档。2026-12-12 至 12-13 后续修复、独立审查归档与 UI 更新已随 `4504cc7` / `5feaadf` / `fb8be57` 提交；后续提交前仍须先审阅 `git status --short`，勿将 `raw_oof/`、`checkpoint/`、大型 `.parquet` 等研究缓存加入版本库。
 - **更早已提交收口（`8bcedc8`）**：上述已同步 ECS 且验绿的生产代码/配置、单测、文档、轻量实验脚本/报告与 `scripts/sync_coaches_local_to_ecs.ps1` 均已纳入 `8bcedc8` 提交；`tools/gemini_antigravity_ext/`（含本机扩展内联审批、思考区合并单行与进度展开记忆）及 `D:\mcp-hand\client\daemon.mjs`（`ws_grep` 异步防卡死修复）属本机辅助工具，已在 `.gitignore` 忽略。
 - **严禁 `git add` 的大产物**：`research/experiments/EXP-V33-C0-C1/raw_oof/`、`research/experiments/EXP-V33-M2-CLEAN/windows_*/`、`research/experiments/EXP-V33-M2-FULL20/checkpoint/` 以及实验目录下所有大 `.parquet` 缓存（如 `full20_dataset.parquet`、`clean4_oof_2seed.parquet`、`jc_v33_big5_oof.parquet` 等）。
 
@@ -238,6 +238,10 @@
 
 - **不可破坏资产**：严禁删改 `prod-v30-early-20261202` 回滚包；研究/推理代码严禁写本地主库 `data/europe_football.sqlite3`（一律 `open_readonly_db` / `?mode=ro`）；严禁绕过任何网站 CAPTCHA / AWS WAF。
 - **底层口径**：全系统比分只认 **90 分钟常规时间**；Windows 下 `match_id` 必显式 `np.int64`；运行 Python/pytest 一律加 `-B` / `-p no:cacheprovider`，不残留 `__pycache__` / `.pytest_cache`；本地 CSV/JSON 写 `utf-8-sig`；缺失真盘/前置盘零容忍门禁。
+- **已接受的客观数据前提（2026-12-13 用户拍板，非隐患/非问题，后续审查与排障勿重复上报或回溯审计）**：
+  1. 历史角球/罚牌 `T-20` 逐笔 tick 极少更新；
+  2. 历史 4 季临盘回测使用 ESPN 赛后归档首发作为近似（线上实时仍只读 `lineup_snapshots`）；
+  3. 单队派生盘水位按无参数双泊松公式推算。
 - **执行、赔率底线与展示**：
   - `ww` 亚盘/角球/罚牌主线：原盘直打，港水 `≥ 0.76`（「退水」= 安全退 `0.25` 档换低水）；`v2_settlements.real_pnl_u` 恒存每 `1u` 基准实水盈亏；魔搭前端严禁出现 `VIP` / `主推` / `1.5u` / `赔率` / `竞彩` / `出单` 等敏感词。
   - `ww` 胜平负 / 胜负双平辅助池：必须带基本面、绝不买单平；纯胜平负单池下限沿用一球盘外盘中位数 `1.55`，高胜率 **胜负双平池（改良 2，`p胜 >= 0.66`）** 专属下限锁定 `O胜 >= 1.40`（`p>=0.66` 下 `O>=1.45` 倒亏、`O>=1.55` 几乎无单），线上 `XX 双平` 预计赔率统一按 **Bet365 单庄真实水位** 展示（无实盘欧让报价时按实测校准档 `R_eh_b365 = clip(R_1x2 - 4.5%, 89%, 92.5%)` 推算），双平选单信号保持 `EV_est >= 0.00`、严禁改用真欧让降门槛重选。

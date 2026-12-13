@@ -826,21 +826,36 @@ def compute_zc_red_flags(
     return flags
 
 
+def _to_float_probs14(
+    probs14: list[tuple[float, float, float] | None],
+) -> list[tuple[float, float, float] | None]:
+    """统一将 14 场概率转为纯 Python float 元组，消除 NumPy 标量与 Python float 求和差异。"""
+    return [None if p is None else (float(p[0]), float(p[1]), float(p[2])) for p in probs14]
+
+
 def _ranked_opts(probs: tuple[float, float, float]) -> list[tuple[int, float]]:
-    return sorted([(0, probs[0]), (1, probs[1]), (2, probs[2])], key=lambda x: (-x[1], x[0]))
+    return sorted([(0, float(probs[0])), (1, float(probs[1])), (2, float(probs[2]))], key=lambda x: (-x[1], x[0]))
 
 
 def solve_rj9_rect1(probs14: list[tuple[float, float, float] | None], budget_yuan: int = 1024) -> dict | None:
     """精确 DP 选出 9 场最优单票矩形（预算单位人民币元，2 元/注）。"""
+    # 入口统一转纯 Python float，避免 Python 3.12+ sum() 对 float 启用 Neumaier 补偿求和而对 np.float64 走普通加法。
+    norm_probs = _to_float_probs14(probs14)
     max_bets = budget_yuan // 2
-    avail = [(i, p) for i, p in enumerate(probs14) if p is not None]
+    avail = [(i, p) for i, p in enumerate(norm_probs) if p is not None]
     if len(avail) < 9 or max_bets < 1:
         return None
+    tie_tol = 1e-12
     states: dict[tuple[int, int], tuple[float, list[tuple[int, int]]]] = {(0, 1): (0.0, [])}
     for orig_i, p in avail:
         nxt = dict(states)
         ranked = _ranked_opts(p)
-        logs = [math.log(max(sum(x[1] for x in ranked[:k]), 1e-300)) for k in (1, 2, 3)]
+        # k=3 全包三项概率和数学上恒为 1.0，对数固定按 0.0 处理，杜绝 ±1e-16 舍入差打破平局选场顺序。
+        logs = [
+            math.log(max(ranked[0][1], 1e-300)),
+            math.log(max(ranked[0][1] + ranked[1][1], 1e-300)),
+            0.0,
+        ]
         for (cnt, cost), (sc, picks) in states.items():
             if cnt >= 9:
                 continue
@@ -850,16 +865,25 @@ def solve_rj9_rect1(probs14: list[tuple[float, float, float] | None], budget_yua
                     continue
                 key = (cnt + 1, nc)
                 val = sc + logs[k - 1]
-                if key not in nxt or val > nxt[key][0]:
-                    nxt[key] = (val, picks + [(orig_i, k)])
+                cand_picks = picks + [(orig_i, k)]
+                if key not in nxt:
+                    nxt[key] = (val, cand_picks)
+                else:
+                    prev_val, prev_picks = nxt[key]
+                    # 固化平局破冰顺序：分值差超出容差取高者，并列时取场次索引与选数序列字典序更小者。
+                    if val > prev_val + tie_tol or (abs(val - prev_val) <= tie_tol and cand_picks < prev_picks):
+                        nxt[key] = (val, cand_picks)
         states = nxt
     feas = [(k, v) for k, v in states.items() if k[0] == 9]
     if not feas:
         return None
-    (_, cost), (sc, picks) = max(feas, key=lambda x: x[1][0])
+    # 跨注数并列时优先低注数，再按场次序列字典序稳定破冰。
+    best_sc = max(v[0] for _, v in feas)
+    near_best = [(k, v) for k, v in feas if best_sc - v[0] <= tie_tol]
+    (_, cost), (sc, picks) = min(near_best, key=lambda x: (x[0][1], x[1][1]))
     picks.sort(key=lambda x: x[0])
     sel_idx = [i for i, _ in picks]
-    sels = [tuple(o for o, _ in _ranked_opts(probs14[i])[:k]) for i, k in picks]
+    sels = [tuple(o for o, _ in _ranked_opts(norm_probs[i])[:k]) for i, k in picks]  # type: ignore[arg-type]
     return {"selected_indices": sel_idx, "masks": sels, "bets": int(cost), "stake_yuan": int(cost) * 2, "h0": float(math.exp(sc))}
 
 
@@ -869,11 +893,12 @@ def solve_rj9_multi_rects(
     max_slips: int = 4,
 ) -> dict | None:
     """任 9 最多 4 票标准复式贪心高密度拼图（整套去重、总注数 <= budget_yuan//2，保证不低于单票 Rect9）。"""
-    r1 = solve_rj9_rect1(probs14, budget_yuan)
+    norm_probs = _to_float_probs14(probs14)
+    r1 = solve_rj9_rect1(norm_probs, budget_yuan)
     if r1 is None:
         return None
     sel_idx = r1["selected_indices"]
-    sub_p = [probs14[i] for i in sel_idx]
+    sub_p = [norm_probs[i] for i in sel_idx]
     p_arr = np.asarray(sub_p, dtype=np.float64)
     combo_p = np.ones(19683, dtype=np.float64)
     for j in range(9):
@@ -971,12 +996,19 @@ def solve_sfc14_rect1(probs14: list[tuple[float, float, float] | None], budget_y
     """任 14（胜负彩）单票标准复式精确 DP（预算 4,096 元 = 2,048 注）。"""
     if len(probs14) != 14 or any(p is None for p in probs14):
         return None
+    norm_probs = _to_float_probs14(probs14)
     max_bets = budget_yuan // 2
+    tie_tol = 1e-12
     states: dict[int, tuple[float, list[int]]] = {1: (0.0, [])}
-    for p in probs14:
+    for p in norm_probs:
         assert p is not None
         ranked = _ranked_opts(p)
-        logs = [math.log(max(sum(x[1] for x in ranked[:k]), 1e-300)) for k in (1, 2, 3)]
+        # k=3 全包三项概率和数学上恒为 1.0，对数固定为 0.0。
+        logs = [
+            math.log(max(ranked[0][1], 1e-300)),
+            math.log(max(ranked[0][1] + ranked[1][1], 1e-300)),
+            0.0,
+        ]
         nxt: dict[int, tuple[float, list[int]]] = {}
         for cost, (sc, ks) in states.items():
             for k in (1, 2, 3):
@@ -984,12 +1016,19 @@ def solve_sfc14_rect1(probs14: list[tuple[float, float, float] | None], budget_y
                 if nc > max_bets:
                     continue
                 val = sc + logs[k - 1]
-                if nc not in nxt or val > nxt[nc][0]:
-                    nxt[nc] = (val, ks + [k])
+                cand_ks = ks + [k]
+                if nc not in nxt:
+                    nxt[nc] = (val, cand_ks)
+                else:
+                    prev_val, prev_ks = nxt[nc]
+                    if val > prev_val + tie_tol or (abs(val - prev_val) <= tie_tol and cand_ks < prev_ks):
+                        nxt[nc] = (val, cand_ks)
         states = nxt
-    best_bets, (best_sc, best_ks) = max(states.items(), key=lambda x: x[1][0])
+    best_sc = max(v[0] for v in states.values())
+    near_best = [(cost, v) for cost, v in states.items() if best_sc - v[0] <= tie_tol]
+    best_bets, (best_sc, best_ks) = min(near_best, key=lambda x: (x[0], x[1][1]))
     selections = [
-        [ZC_OPTS[o] for o in sorted(x[0] for x in _ranked_opts(probs14[i])[:k])]  # type: ignore[arg-type]
+        [ZC_OPTS[o] for o in sorted(x[0] for x in _ranked_opts(norm_probs[i])[:k])]  # type: ignore[arg-type]
         for i, k in enumerate(best_ks)
     ]
     return {
@@ -1274,6 +1313,10 @@ def train_all_addon_bundles(
             (str(r[0]), int(r[1])): str(r[2] or "")
             for r in lconn.execute("SELECT draw_num, match_num, result FROM zc_issue_matches").fetchall()
         }
+        draw_times = {
+            str(r[0]): str(r[1] or "")
+            for r in lconn.execute("SELECT draw_num, draw_time FROM zc_issues").fetchall()
+        }
     res_map = {"3": 0, "1": 1, "0": 2}
     y_zc = np.array([res_map.get(m_res.get((str(d), int(mn)), ""), -1) for d, mn in zip(zc_df["draw_num"], zc_df["match_num"])], dtype=int)
     p_base_z, X_z, ok_z, *_ = zc_features(zc_df)
@@ -1282,34 +1325,15 @@ def train_all_addon_bundles(
     X_z_std = np.clip((np.where(np.isfinite(X_z[fit_m]), X_z[fit_m], z_med) - z_mu) / z_sd, -3.5, 3.5)
     z_theta = fit_temp_cal_1x2_theta(np.log(np.clip(p_base_z[fit_m], 1e-6, 1.0)), y_zc[fit_m], X_z_std, l2=400.0)
 
-    # 计算黄金季历史理论命中率分布，作为在线因果 Top 50% 稳期门禁锚点
-    p_cal_all = np.full_like(p_base_z, np.nan)
-    p_cal_all[ok_z] = zc_calibrate(p_base_z[ok_z], X_z[ok_z], dict(med=z_med, mu=z_mu, sd=z_sd, theta=z_theta))
-    zc_df = zc_df.assign(
-        cal_p3=p_cal_all[:, 0], cal_p1=p_cal_all[:, 1], cal_p0=p_cal_all[:, 2],
-        sale_dt=pd.to_datetime(zc_df["sale_end_time"], errors="coerce"),
+    # 按赛季严格因果滚动估算黄金季 OOF 票面概率分布，作为在线 Top 50% 稳期门禁锚点（避免样本内校准泄漏）。
+    zc_df = zc_df.assign(sale_dt=pd.to_datetime(zc_df["sale_end_time"], errors="coerce"))
+    draw_known_dt = pd.to_datetime(
+        zc_df["draw_num"].astype(str).map(draw_times), errors="coerce"
+    ) + pd.Timedelta(days=1)
+    progress(4, "传足校准完成，按因果样本外口径计算多票门槛")
+    hist_rj9_multi, hist_sfc14_h0 = compute_zc_oof_thresholds(
+        zc_df, p_base_z, X_z, ok_z, y_zc, draw_known_dt=draw_known_dt
     )
-    hist_rj9_multi: list[float] = []
-    hist_sfc14_h0: list[float] = []
-    progress(4, "传足校准完成，计算多票门槛")
-    for dn, grp in zc_df.groupby("draw_num", sort=True):
-        dt_v = grp["sale_dt"].iloc[0]
-        if pd.isna(dt_v) or not in_zc_golden_window(dt_v.to_pydatetime()):
-            continue
-        grp = grp.sort_values("match_num")
-        probs14 = [
-            (float(r.cal_p3), float(r.cal_p1), float(r.cal_p0))
-            if (math.isfinite(r.cal_p3) and math.isfinite(r.cal_p1) and math.isfinite(r.cal_p0))
-            else None
-            for r in grp.itertuples(index=False)
-        ]
-        if len(probs14) == 14:
-            r9 = solve_rj9_multi_rects(probs14, 1024)
-            if r9 is not None:
-                hist_rj9_multi.append(r9["p_pred"])
-            r14 = solve_sfc14_rect1(probs14, 4096)
-            if r14 is not None:
-                hist_sfc14_h0.append(round(r14["p_pred"], 6))
 
     if not hist_rj9_multi or not hist_sfc14_h0:
         raise ValueError("传足历史有效门槛样本为空")
@@ -1370,6 +1394,90 @@ def train_all_addon_bundles(
         active_json.write_text(json.dumps(active, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     progress(5, "冻结包与清单已生成")
     return summary
+
+
+def compute_zc_oof_thresholds(
+    zc_df: pd.DataFrame,
+    p_base_z: np.ndarray,
+    X_z: np.ndarray,
+    ok_z: np.ndarray,
+    y_zc: np.ndarray,
+    *,
+    draw_known_dt: pd.Series | None = None,
+    rj9_budget: int = 1024,
+    sfc14_budget: int = 4096,
+    l2: float = 400.0,
+    min_train: int = 30,
+) -> tuple[list[float], list[float]]:
+    """按赛季严格因果滚动估算黄金季 OOF 票面概率分布，杜绝样本内校准与未来期次泄漏。
+
+    对每个赛季 year，仅使用 season_year < year 且开奖已知时点早于该季 7 月 1 日的样本
+    拟合标准化器与温度校准参数，再生成当季样本外校准概率并汇总黄金季有效期的票面概率。
+    """
+    sale_dt = pd.to_datetime(zc_df["sale_end_time"], errors="coerce")
+    if getattr(sale_dt.dt, "tz", None) is not None:
+        sale_dt = sale_dt.dt.tz_localize(None)
+    if draw_known_dt is not None:
+        known_dt = pd.to_datetime(draw_known_dt, errors="coerce")
+    elif "known_dt" in zc_df.columns:
+        known_dt = pd.to_datetime(zc_df["known_dt"], errors="coerce")
+    else:
+        # 兜底仅用于无 draw_time 的合成输入：假设开奖在截售后 1 天已知。
+        known_dt = sale_dt + pd.Timedelta(days=1)
+    if getattr(known_dt.dt, "tz", None) is not None:
+        known_dt = known_dt.dt.tz_localize(None)
+
+    season_year = (sale_dt.dt.year - (sale_dt.dt.month < 7).astype(int)).to_numpy(dtype=np.float64)
+    valid_years = sorted({int(v) for v in season_year if np.isfinite(v)})
+    fit_base = ok_z & (y_zc >= 0)
+
+    hist_rj9_multi: list[float] = []
+    hist_sfc14_h0: list[float] = []
+    work_df = zc_df.loc[:, ["draw_num", "match_num"]].copy()
+    work_df["sale_dt"] = sale_dt.to_numpy()
+    work_df["season_year"] = season_year
+
+    for year in valid_years:
+        split = pd.Timestamp(year=year, month=7, day=1)
+        # 严格因果训练窗：仅允许更早赛季且已在当季 7 月 1 日前开奖的样本参与校准拟合。
+        train_m = (season_year < year) & (known_dt < split).to_numpy() & fit_base
+        if int(train_m.sum()) < min_train or len(np.unique(y_zc[train_m])) < 3:
+            continue
+        med, mu, sd = fit_standardizer(X_z[train_m])
+        X_tr_std = np.clip((np.where(np.isfinite(X_z[train_m]), X_z[train_m], med) - mu) / sd, -3.5, 3.5)
+        theta = fit_temp_cal_1x2_theta(np.log(np.clip(p_base_z[train_m], 1e-6, 1.0)), y_zc[train_m], X_tr_std, l2=l2)
+        bundle = {"med": med, "mu": mu, "sd": sd, "theta": theta}
+
+        val_season_m = season_year == year
+        val_ok_m = val_season_m & ok_z
+        if not np.any(val_ok_m):
+            continue
+        p_oof = np.full((len(zc_df), 3), np.nan, dtype=np.float64)
+        p_oof[val_ok_m] = zc_calibrate(p_base_z[val_ok_m], X_z[val_ok_m], bundle)
+
+        sub = work_df.loc[val_season_m].copy()
+        sub["cal_p3"] = p_oof[val_season_m, 0]
+        sub["cal_p1"] = p_oof[val_season_m, 1]
+        sub["cal_p0"] = p_oof[val_season_m, 2]
+        for _, grp in sub.groupby("draw_num", sort=True):
+            dt_v = grp["sale_dt"].iloc[0]
+            if pd.isna(dt_v) or not in_zc_golden_window(pd.Timestamp(dt_v).to_pydatetime()):
+                continue
+            grp = grp.sort_values("match_num")
+            probs14 = [
+                (float(r.cal_p3), float(r.cal_p1), float(r.cal_p0))
+                if (math.isfinite(r.cal_p3) and math.isfinite(r.cal_p1) and math.isfinite(r.cal_p0))
+                else None
+                for r in grp.itertuples(index=False)
+            ]
+            if len(probs14) == 14:
+                r9 = solve_rj9_multi_rects(probs14, rj9_budget)
+                if r9 is not None:
+                    hist_rj9_multi.append(r9["p_pred"])
+                r14 = solve_sfc14_rect1(probs14, sfc14_budget)
+                if r14 is not None:
+                    hist_sfc14_h0.append(round(r14["p_pred"], 6))
+    return hist_rj9_multi, hist_sfc14_h0
 
 
 # ==============================================================================

@@ -51,6 +51,8 @@
 | `EXP-JC-V33-M2-FULLFEAT` | 2026-12-10 | `verified_clean` | `rejected` | 1592 | 17.6 | -0.5755 | [摘要](../../research/experiments/EXP-JC-V33-BIG5/JC_V33_m2_fullfeat_report.md) |
 | `EXP-ZC-V33-RJ9` | 2026-12-10 | `verified_clean` | `rejected` | 668 | 28.89 | -0.3397 | [摘要](../../research/experiments/EXP-ZC-V33/ZC_V33_rj9_report.md) |
 | `EXP-JC-V33-TTG` | 2026-12-10 | `verified_clean` | `rejected` | 3710 | 15.1 | -0.2671 | [摘要](../../research/experiments/EXP-JC-V33-TTG/JC_V33_ttg_sota_report.md) |
+| `EXP-V33-WATER-GATE` | 2026-12-12 | `legacy_unbound` | `descriptive_only` | 4629 |  |  | [摘要](../../research/experiments/EXP-V33-WATER-GATE/water_gate_scan_v33.md) |
+| `EXP-ZC-V33-SFC14-BUDGET` | 2026-12-12 | `legacy_unbound` | `descriptive_only` | 125 |  |  | [摘要](../../research/experiments/EXP-ZC-V33/outputs/budget_sfc14/sfc14_budget_report.md) |
 
 ## 发现索引
 
