@@ -75,12 +75,18 @@
     "zc_leadgen": {
       "model_name": "zc_leadgen_5feat_temp_v1",
       "package_path": "model/artifacts/addons/zc_leadgen_base.joblib",
-      "package_sha256": "87311ea7ec985a2fe710bedc0a92e55bf2e9ad9cac223b7011b8fb602c0984d3",
-      "trained_at_utc": "2026-12-12T04:59:25+00:00",
+      "package_sha256": "be253aa67f5db4761d6efd0dbb82387fdbad4cfadf57e3d1984cc48226b4d261",
+      "trained_at_utc": "2026-12-13T06:06:40+00:00",
       "train_matches": 8843,
       "max_sale_end": "2026-11-30 22:00:00",
-      "rj9_top50_threshold": 0.35905,
-      "sfc14_top50_threshold": 0.04111
+      "rj9_top50_threshold": 0.3929,
+      "sfc14_top50_threshold": 0.05548,
+      "rule": {
+        "rj9_budget": 1296,
+        "rj9_max_slips": 4,
+        "sfc14_budget": 6144,
+        "top_frac": 0.5
+      }
     }
   }
 }

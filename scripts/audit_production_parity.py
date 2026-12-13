@@ -47,8 +47,13 @@ def verify(path, packages):
     expected = np.array([row if row is not None else [np.nan]*3 for row in doc["probs"]], float)
     np.testing.assert_allclose(p, expected, atol=1e-10, rtol=0, equal_nan=True)
     probs = [tuple(row) if np.isfinite(row).all() else None for row in p]
-    r9 = z.solve_rj9_multi_rects(probs)
-    r14 = z.solve_sfc14_rect1(probs)
+    # 兼容旧 1024/4096 冻结包与新 1296/6144 冻结包，严格按包内 rule 复算。
+    zc_rule = pack.get("rule") or {}
+    rj9_budget = int(zc_rule.get("rj9_budget", 1024))
+    rj9_max_slips = int(zc_rule.get("rj9_max_slips", 4))
+    sfc14_budget = int(zc_rule.get("sfc14_budget", 4096))
+    r9 = z.solve_rj9_multi_rects(probs, budget_yuan=rj9_budget, max_slips=rj9_max_slips)
+    r14 = z.solve_sfc14_rect1(probs, budget_yuan=sfc14_budget)
     decision = doc["decision"]
     for plan, key, threshold in ((r9, "rj9", "rj9_top50_threshold"), (r14, "sfc14", "sfc14_top50_threshold")):
         issued = bool(plan and plan["p_pred"] >= pack[threshold])

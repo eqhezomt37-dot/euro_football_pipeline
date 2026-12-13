@@ -361,6 +361,12 @@ def test_zc_solvers_invariant_across_float_and_numpy_scalars():
     probs_32_np64 = [tuple(np.float64(v) for v in row) for row in raw32]
     assert mod.solve_rj9_multi_rects(probs_32_py, 1024) == mod.solve_rj9_multi_rects(probs_32_np64, 1024)
     assert mod.solve_sfc14_rect1(probs_32_py, 4096) == mod.solve_sfc14_rect1(probs_32_np64, 4096)
+    # 新默认预算 1296 / 6144 下跨数值类型同样必须完全一致。
+    assert mod.solve_rj9_rect1(probs_py) == mod.solve_rj9_rect1(probs_np64)
+    assert mod.solve_rj9_multi_rects(probs_py) == mod.solve_rj9_multi_rects(probs_np64)
+    assert mod.solve_sfc14_rect1(probs_py) == mod.solve_sfc14_rect1(probs_np64)
+    assert mod.solve_rj9_multi_rects(probs_32_py) == mod.solve_rj9_multi_rects(probs_32_np64)
+    assert mod.solve_sfc14_rect1(probs_32_py) == mod.solve_sfc14_rect1(probs_32_np64)
 
 
 def test_zc_oof_thresholds_no_in_sample_or_future_leakage():
@@ -425,3 +431,90 @@ def test_zc_oof_thresholds_no_in_sample_or_future_leakage():
     rj9_delay, sfc14_delay = mod.compute_zc_oof_thresholds(df, p_base, X, ok, y_delay, draw_known_dt=known)
     assert rj9_delay[:3] == rj9_base[:3]
     assert sfc14_delay[:3] == sfc14_base[:3]
+
+
+def test_zc_default_budgets_are_1296_and_6144():
+    """验证传足默认预算已统一升级为任 9 1296 元（最多 4 票）与任 14 6144 元（1 票）。"""
+    import inspect
+
+    assert inspect.signature(mod.solve_rj9_rect1).parameters["budget_yuan"].default == 1296
+    assert inspect.signature(mod.solve_rj9_multi_rects).parameters["budget_yuan"].default == 1296
+    assert inspect.signature(mod.solve_rj9_multi_rects).parameters["max_slips"].default == 4
+    assert inspect.signature(mod.solve_sfc14_rect1).parameters["budget_yuan"].default == 6144
+    sig_oof = inspect.signature(mod.compute_zc_oof_thresholds).parameters
+    assert sig_oof["rj9_budget"].default == 1296
+    assert sig_oof["rj9_max_slips"].default == 4
+    assert sig_oof["sfc14_budget"].default == 6144
+    sig_train = inspect.signature(mod.train_zc_addon_bundle).parameters
+    assert sig_train["rj9_budget"].default == 1296
+    assert sig_train["rj9_max_slips"].default == 4
+    assert sig_train["sfc14_budget"].default == 6144
+
+    # 均衡 14 场下，新默认预算可充分利用超过旧 1024/4096 的空间且不超新上限。
+    probs14 = [(0.42, 0.31, 0.27)] * 14
+    r9 = mod.solve_rj9_multi_rects(probs14)
+    r14 = mod.solve_sfc14_rect1(probs14)
+    assert r9 is not None and 1024 < r9["stake_yuan"] <= 1296 and 1 <= r9["slip_count"] <= 4
+    assert r14 is not None and 4096 < r14["stake_yuan"] <= 6144 and len(r14["selections"]) == 14
+
+
+def test_zc_issue_and_audit_parity_respect_bundle_rule(tmp_path, monkeypatch):
+    """run_zc_issue 与 audit_production_parity.py 对旧 1024/4096 包与新 1296/6144 包均按包内 rule 精确复算。"""
+    import sqlite3
+    import numpy as np
+    from ingest.sync_sporttery_zc import init_zc_tables
+    from scripts import audit_production_parity as audit_mod
+
+    lot = tmp_path / "lot.db"
+    with sqlite3.connect(lot) as c:
+        init_zc_tables(c)
+        c.execute(
+            "INSERT INTO zc_onsale_issues(draw_num,sale_begin_time,sale_end_time,estimate_draw_time,fetched_at) "
+            "VALUES ('26185','2026-12-10 20:00:00','2026-12-13 22:00:00','2026-12-14 10:00:00','2026-12-13 18:50:00')"
+        )
+        c.executemany(
+            "INSERT INTO zc_onsale_matches(draw_num,match_num,match_name,start_time,home_team,away_team,ref_h,ref_d,ref_a) "
+            "VALUES ('26185',?,'英超','2026-12-13',?,?,2.20,3.30,3.20)",
+            [(i, f"主队{i}", f"客队{i}") for i in range(1, 15)],
+        )
+
+    monkeypatch.setattr(mod, "fetch_zc_extra_odds", lambda *a, **kw: {})
+    as_of = mod.datetime(2026, 12, 13, 18, 55, tzinfo=mod.BJT)
+
+    cases = [
+        ("old_1024_4096", {"rj9_budget": 1024, "rj9_max_slips": 4, "sfc14_budget": 4096, "top_frac": 0.50}, 1024, 4096),
+        ("new_1296_6144", {"rj9_budget": 1296, "rj9_max_slips": 4, "sfc14_budget": 6144, "top_frac": 0.50}, 1296, 6144),
+    ]
+    for tag, rule, exp_r9, exp_r14 in cases:
+        pkg_dir = tmp_path / f"pkg_{tag}"
+        snap_dir = tmp_path / f"snap_{tag}"
+        pkg_dir.mkdir(parents=True, exist_ok=True)
+        bundle = {
+            "med": np.zeros(5),
+            "mu": np.zeros(5),
+            "sd": np.ones(5),
+            "theta": np.concatenate(([1.0], np.zeros(18))),
+            "rj9_top50_threshold": 0.01,
+            "sfc14_top50_threshold": 0.0001,
+            "rule": rule,
+        }
+        mod.joblib.dump(bundle, pkg_dir / "zc_leadgen_base.joblib")
+
+        doc = mod.run_zc_issue(
+            "26185",
+            main_db=tmp_path / "missing_main.db",
+            lottery_db=lot,
+            addons_dir=pkg_dir,
+            snapshots_dir=snap_dir,
+            jc_onsale_json=tmp_path / "missing_jc.json",
+            as_of=as_of,
+        )
+        assert doc["rj9_recommended"] is True and doc["sfc14_recommended"] is True
+        assert doc["rj9"]["stake_yuan"] <= exp_r9
+        assert doc["sfc14"]["stake_yuan"] <= exp_r14
+        if exp_r9 == 1296:
+            assert doc["rj9"]["stake_yuan"] > 1024
+            assert doc["sfc14"]["stake_yuan"] > 4096
+        # 审计复算脚本必须按包内 rule 100% 复算通过
+        audit_path = snap_dir / "audit" / "zc_26185.json"
+        assert audit_mod.verify(audit_path, pkg_dir) == 14

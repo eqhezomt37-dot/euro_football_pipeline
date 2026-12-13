@@ -3,7 +3,7 @@
 覆盖 3 条独立业务线（严格只读主库 data/europe_football.sqlite3，体彩隔离于 data/jingcai_lottery.sqlite3）：
 1. 竞彩 JC-V3.3 纯五大 2 串 1（lin_avg_06_12_20，规则 B：R5+、cap=1、腿>=1.25、总赔[2.00,2.70]、无单平）
 2. 外盘 ww 胜平负 / 双平稳胆池（V2_ens_l2_120 改良 2，纯 Bet365、胜单去重 V3.3 早盘、双平按 365 实盘/校准展示与折价护栏）
-3. 传统足彩 任 9 / 任 14 高命中引流基线（9/15~5/10 黄金季、全生态 5 特征温度底座、任 9 1024/最多 4 票、任 14 4096/1 票、因果 Top50%、热门场 5 类展示红灯、官方开奖奖金自动核算）
+3. 传统足彩 任 9 / 任 14 高命中引流基线（9/15~5/10 黄金季、全生态 5 特征温度底座、任 9 1296/最多 4 票、任 14 6144/1 票、因果 Top50%、热门场 5 类展示红灯、官方开奖奖金自动核算）
 """
 from __future__ import annotations
 
@@ -837,7 +837,7 @@ def _ranked_opts(probs: tuple[float, float, float]) -> list[tuple[int, float]]:
     return sorted([(0, float(probs[0])), (1, float(probs[1])), (2, float(probs[2]))], key=lambda x: (-x[1], x[0]))
 
 
-def solve_rj9_rect1(probs14: list[tuple[float, float, float] | None], budget_yuan: int = 1024) -> dict | None:
+def solve_rj9_rect1(probs14: list[tuple[float, float, float] | None], budget_yuan: int = 1296) -> dict | None:
     """精确 DP 选出 9 场最优单票矩形（预算单位人民币元，2 元/注）。"""
     # 入口统一转纯 Python float，避免 Python 3.12+ sum() 对 float 启用 Neumaier 补偿求和而对 np.float64 走普通加法。
     norm_probs = _to_float_probs14(probs14)
@@ -889,7 +889,7 @@ def solve_rj9_rect1(probs14: list[tuple[float, float, float] | None], budget_yua
 
 def solve_rj9_multi_rects(
     probs14: list[tuple[float, float, float] | None],
-    budget_yuan: int = 1024,
+    budget_yuan: int = 1296,
     max_slips: int = 4,
 ) -> dict | None:
     """任 9 最多 4 票标准复式贪心高密度拼图（整套去重、总注数 <= budget_yuan//2，保证不低于单票 Rect9）。"""
@@ -992,8 +992,8 @@ def solve_rj9_multi_rects(
     }
 
 
-def solve_sfc14_rect1(probs14: list[tuple[float, float, float] | None], budget_yuan: int = 4096) -> dict | None:
-    """任 14（胜负彩）单票标准复式精确 DP（预算 4,096 元 = 2,048 注）。"""
+def solve_sfc14_rect1(probs14: list[tuple[float, float, float] | None], budget_yuan: int = 6144) -> dict | None:
+    """任 14（胜负彩）单票标准复式精确 DP（预算 6,144 元 = 3,072 注）。"""
     if len(probs14) != 14 or any(p is None for p in probs14):
         return None
     norm_probs = _to_float_probs14(probs14)
@@ -1085,6 +1085,11 @@ def evaluate_zc_hits(
         "settled_matches": sum(1 for r in res14 if r in ("3", "1", "0", "*")),
         "all_finished": len(res14) == 14 and all(r in ("3", "1", "0", "*") for r in res14),
         "rj9_hits": 0,
+        "rj9_max_hits": None,
+        "rj9_prize_yuan": None,
+        "sfc14_match_hits": None,
+        "sfc_first_prize_yuan": None,
+        "sfc_second_prize_yuan": None,
         "rj9_payout_yuan": None,
         "sfc_first_hits": 0,
         "sfc_second_hits": 0,
@@ -1096,27 +1101,44 @@ def evaluate_zc_hits(
             out["prize_tier_label"] = f"进行中 ({out['settled_matches']}/14)"
         return out
 
+    if rj9_amount is not None:
+        out["rj9_prize_yuan"] = round(float(rj9_amount), 2)
+    if sfc_first_amount is not None:
+        out["sfc_first_prize_yuan"] = round(float(sfc_first_amount), 2)
+    if sfc_second_amount is not None:
+        out["sfc_second_prize_yuan"] = round(float(sfc_second_amount), 2)
+
     if rj9_plan and rj9_plan.get("slips"):
         sel_idx = rj9_plan["selected_indices"]
         sub_res = [res14[i] for i in sel_idx]
         total_r9_hits = 0
+        best_r9_matches = 0
         for slip in rj9_plan["slips"]:
+            slip_matches = 0
             hit_mult = 1
             for pos, opts in enumerate(slip["selections"]):
                 r = sub_res[pos]
                 if r == "*":
                     hit_mult *= len(opts)
-                elif r not in opts:
+                    slip_matches += 1
+                elif r in opts:
+                    slip_matches += 1
+                else:
                     hit_mult = 0
+                    continue
                     break
+            if slip_matches > best_r9_matches:
+                best_r9_matches = slip_matches
             total_r9_hits += hit_mult
         out["rj9_hits"] = int(total_r9_hits)
+        out["rj9_max_hits"] = int(best_r9_matches)
         if rj9_amount is not None:
             out["rj9_payout_yuan"] = round(total_r9_hits * float(rj9_amount), 2)
 
     if sfc14_plan and sfc14_plan.get("selections"):
         sels = sfc14_plan["selections"]
         miss_indices = [i for i in range(14) if res14[i] != "*" and res14[i] not in sels[i]]
+        out["sfc14_match_hits"] = int(14 - len(miss_indices))
         # 取消场按全算中（乘该场复式选项数）
         star_mult = 1
         for i in range(14):
@@ -1302,12 +1324,86 @@ def train_all_addon_bundles(
     )
 
     progress(2, "五大冻结完成")
-    # --- B. 训练传统足彩非五大 5 特征温度底座 + 黄金季因果 Top50% 阈值基准 ---
-    zc_df = pd.read_parquet(zc_parquet, columns=["draw_num", "match_num", "main_fixture_id", "sale_end_time",
-        "kickoff_utc", "main_home", "main_away", "domain"])
+    # --- B. 复用独立传足训练入口，仅在此统一写回 active.json ---
+    zc_summary = train_zc_addon_bundle(
+        addons_dir=addons_dir,
+        active_json=active_json,
+        refresh_inputs=False,
+        now_iso=now_iso,
+        update_active=False,
+    )
+    progress(4, "传足冻结包已生成")
+
+    # 登记到 active.json 的独立 addons 节点（绝不改动 prod / prod_live / rollback_target）
+    summary = {
+        "jc_big5_2x1": {
+            "model_name": "jc_big5_lin_avg_06_12_20",
+            "package_path": str(jc_path.relative_to(ROOT).as_posix()),
+            "package_sha256": sha256_file(jc_path),
+            "trained_at_utc": now_iso,
+            "train_matches": int(len(df_tr)),
+        },
+        "ww_win_dd": {
+            "model_name": "ww_win_dd_v2_ens_l2_120",
+            "package_path": str(ww_path.relative_to(ROOT).as_posix()),
+            "package_sha256": sha256_file(ww_path),
+            "trained_at_utc": now_iso,
+            "train_matches": int(len(df_tr)),
+        },
+        "zc_leadgen": zc_summary,
+    }
+    if active_json.is_file():
+        active = json.loads(active_json.read_text(encoding="utf-8"))
+        active["addons"] = summary
+        active_json.write_text(json.dumps(active, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    progress(5, "冻结包与清单已生成")
+    return summary
+
+
+def train_zc_addon_bundle(
+    *,
+    addons_dir: Path = DEFAULT_ADDONS_DIR,
+    active_json: Path = DEFAULT_ACTIVE_JSON,
+    refresh_inputs: bool = False,
+    rj9_budget: int = 1296,
+    rj9_max_slips: int = 4,
+    sfc14_budget: int = 6144,
+    now_iso: str | None = None,
+    update_active: bool = True,
+) -> dict[str, Any]:
+    """仅重训传足冻结包 zc_leadgen_base.joblib，并只刷新 active.json 的 addons.zc_leadgen 节点。"""
+    from time import monotonic
+    started = monotonic()
+
+    def progress(step: int, label: str) -> None:
+        elapsed = monotonic() - started
+        print(f"[{step}/4] {label}，耗时 {elapsed:.1f}s", flush=True)
+
+    addons_dir.mkdir(parents=True, exist_ok=True)
+    now_iso = now_iso or datetime.now(timezone.utc).isoformat(timespec="seconds")
+    zc_parquet = ROOT / "research" / "experiments" / "EXP-JC-v32-FULL-ECO" / "input" / "zc.parquet"
+    zc_path = addons_dir / "zc_leadgen_base.joblib"
+    if refresh_inputs:
+        zc_dates = pd.read_parquet(zc_parquet, columns=["sale_end_time"])
+        latest = pd.to_datetime(zc_dates.sale_end_time).max()
+        if zc_path.is_file():
+            previous = joblib.load(zc_path).get("max_sale_end")
+            if not previous and active_json.is_file():
+                manifest = json.loads(active_json.read_text(encoding="utf-8"))
+                previous = (manifest.get("addons") or {}).get("zc_leadgen", {}).get("max_sale_end")
+            if previous and latest <= pd.Timestamp(previous):
+                raise ValueError(f"zc_leadgen_base.joblib 训练底表未更新，最新时间 {latest}")
+
+    progress(0, "加载传足训练底表 zc.parquet")
+    zc_df = pd.read_parquet(
+        zc_parquet,
+        columns=["draw_num", "match_num", "main_fixture_id", "sale_end_time",
+                 "kickoff_utc", "main_home", "main_away", "domain"],
+    )
     with open_readonly_db(DEFAULT_MAIN_DB) as main:
         zc_df = zc_history(main, zc_df)
-    progress(3, "传足历史报价按定稿窗口重取完成")
+    progress(1, f"传足历史报价按定稿窗口重取完成（{len(zc_df)} 场）")
+
     with open_readonly_db(DEFAULT_LOTTERY_DB) as lconn:
         m_res = {
             (str(r[0]), int(r[1])): str(r[2] or "")
@@ -1330,14 +1426,29 @@ def train_all_addon_bundles(
     draw_known_dt = pd.to_datetime(
         zc_df["draw_num"].astype(str).map(draw_times), errors="coerce"
     ) + pd.Timedelta(days=1)
-    progress(4, "传足校准完成，按因果样本外口径计算多票门槛")
+    progress(2, f"传足校准完成，按因果 OOF 口径计算多票门槛（任9={rj9_budget}/{rj9_max_slips}票，任14={sfc14_budget}）")
     hist_rj9_multi, hist_sfc14_h0 = compute_zc_oof_thresholds(
-        zc_df, p_base_z, X_z, ok_z, y_zc, draw_known_dt=draw_known_dt
+        zc_df,
+        p_base_z,
+        X_z,
+        ok_z,
+        y_zc,
+        draw_known_dt=draw_known_dt,
+        rj9_budget=rj9_budget,
+        rj9_max_slips=rj9_max_slips,
+        sfc14_budget=sfc14_budget,
     )
 
     if not hist_rj9_multi or not hist_sfc14_h0:
         raise ValueError("传足历史有效门槛样本为空")
-    zc_path = addons_dir / "zc_leadgen_base.joblib"
+    rule = {
+        "rj9_budget": int(rj9_budget),
+        "rj9_max_slips": int(rj9_max_slips),
+        "sfc14_budget": int(sfc14_budget),
+        "top_frac": 0.50,
+    }
+    r9_thr = float(np.median(hist_rj9_multi))
+    r14_thr = float(np.median(hist_sfc14_h0))
     joblib.dump(
         {
             "schema_version": "1.0",
@@ -1350,50 +1461,36 @@ def train_all_addon_bundles(
             "med": z_med,
             "mu": z_mu,
             "sd": z_sd,
-            "rj9_top50_threshold": float(np.median(hist_rj9_multi)) if hist_rj9_multi else 0.34,
-            "sfc14_top50_threshold": float(np.median(hist_sfc14_h0)) if hist_sfc14_h0 else 0.035,
+            "rj9_top50_threshold": r9_thr,
+            "sfc14_top50_threshold": r14_thr,
             "hist_rj9_multi": hist_rj9_multi[-200:],
             "hist_sfc14_h0": hist_sfc14_h0[-200:],
             "window": {"start_md": [9, 15], "end_md": [5, 10]},
-            "rule": {"rj9_budget": 1024, "rj9_max_slips": 4, "sfc14_budget": 4096, "top_frac": 0.50},
+            "rule": rule,
         },
         zc_path,
         compress=3,
     )
+    progress(3, f"传足冻结包已写入（任9门槛={r9_thr:.5f}，任14门槛={r14_thr:.5f}）")
 
-    # 登记到 active.json 的独立 addons 节点（绝不改动 prod / prod_live / rollback_target）
-    summary = {
-        "jc_big5_2x1": {
-            "model_name": "jc_big5_lin_avg_06_12_20",
-            "package_path": str(jc_path.relative_to(ROOT).as_posix()),
-            "package_sha256": sha256_file(jc_path),
-            "trained_at_utc": now_iso,
-            "train_matches": int(len(df_tr)),
-        },
-        "ww_win_dd": {
-            "model_name": "ww_win_dd_v2_ens_l2_120",
-            "package_path": str(ww_path.relative_to(ROOT).as_posix()),
-            "package_sha256": sha256_file(ww_path),
-            "trained_at_utc": now_iso,
-            "train_matches": int(len(df_tr)),
-        },
-        "zc_leadgen": {
-            "model_name": "zc_leadgen_5feat_temp_v1",
-            "package_path": str(zc_path.relative_to(ROOT).as_posix()),
-            "package_sha256": sha256_file(zc_path),
-            "trained_at_utc": now_iso,
-            "train_matches": int(fit_m.sum()),
-            "max_sale_end": str(zc_df.sale_dt.max()),
-            "rj9_top50_threshold": float(np.median(hist_rj9_multi)) if hist_rj9_multi else 0.34,
-            "sfc14_top50_threshold": float(np.median(hist_sfc14_h0)) if hist_sfc14_h0 else 0.035,
-        },
+    zc_summary = {
+        "model_name": "zc_leadgen_5feat_temp_v1",
+        "package_path": str(zc_path.relative_to(ROOT).as_posix()),
+        "package_sha256": sha256_file(zc_path),
+        "trained_at_utc": now_iso,
+        "train_matches": int(fit_m.sum()),
+        "max_sale_end": str(zc_df.sale_dt.max()),
+        "rj9_top50_threshold": r9_thr,
+        "sfc14_top50_threshold": r14_thr,
+        "rule": rule,
     }
-    if active_json.is_file():
+    if update_active and active_json.is_file():
         active = json.loads(active_json.read_text(encoding="utf-8"))
-        active["addons"] = summary
+        # 仅刷新 addons.zc_leadgen，严禁改动 prod / prod_live / rollback_target / jc_big5_2x1 / ww_win_dd。
+        active.setdefault("addons", {})["zc_leadgen"] = zc_summary
         active_json.write_text(json.dumps(active, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    progress(5, "冻结包与清单已生成")
-    return summary
+    progress(4, "传足冻结包与清单更新完成")
+    return zc_summary
 
 
 def compute_zc_oof_thresholds(
@@ -1404,8 +1501,9 @@ def compute_zc_oof_thresholds(
     y_zc: np.ndarray,
     *,
     draw_known_dt: pd.Series | None = None,
-    rj9_budget: int = 1024,
-    sfc14_budget: int = 4096,
+    rj9_budget: int = 1296,
+    rj9_max_slips: int = 4,
+    sfc14_budget: int = 6144,
     l2: float = 400.0,
     min_train: int = 30,
 ) -> tuple[list[float], list[float]]:
@@ -1471,7 +1569,7 @@ def compute_zc_oof_thresholds(
                 for r in grp.itertuples(index=False)
             ]
             if len(probs14) == 14:
-                r9 = solve_rj9_multi_rects(probs14, rj9_budget)
+                r9 = solve_rj9_multi_rects(probs14, rj9_budget, max_slips=rj9_max_slips)
                 if r9 is not None:
                     hist_rj9_multi.append(r9["p_pred"])
                 r14 = solve_sfc14_rect1(probs14, sfc14_budget)
@@ -2348,14 +2446,19 @@ def run_zc_issue(
         match_views.append({**m, "probs": [round(x, 4) for x in prob] if prob else None,
                             "red_flags": flags, "result": "", "full_score": ""})
 
-    rj9 = solve_rj9_multi_rects(probs14, budget_yuan=1024, max_slips=4)
-    sfc14 = solve_sfc14_rect1(probs14, budget_yuan=4096)
+    # 优先读取冻结包内 rule，使推理预算与训练 OOF 门槛成对绑定（缺失时默认 1296 / 4 / 6144）。
+    zc_rule = zc_bundle.get("rule") or {}
+    rj9_budget = int(zc_rule.get("rj9_budget", 1296))
+    rj9_max_slips = int(zc_rule.get("rj9_max_slips", 4))
+    sfc14_budget = int(zc_rule.get("sfc14_budget", 6144))
+    rj9 = solve_rj9_multi_rects(probs14, budget_yuan=rj9_budget, max_slips=rj9_max_slips)
+    sfc14 = solve_sfc14_rect1(probs14, budget_yuan=sfc14_budget)
     r9_thr = float(zc_bundle.get("rj9_top50_threshold", 0.34))
     r14_thr = float(zc_bundle.get("sfc14_top50_threshold", 0.035))
     # 门槛与训练时的组票算法成对使用，冻结单票包只按单票打分，实际组票预算不变。
     gate9 = rj9["p_pred"] if rj9 else None
     if rj9 and "hist_rj9_h0" in zc_bundle:
-        gate9 = solve_rj9_rect1(probs14, 1024)["h0"]
+        gate9 = solve_rj9_rect1(probs14, rj9_budget)["h0"]
     r9_pass = gate9 is not None and gate9 >= r9_thr
     r14_pass = bool(sfc14 and sfc14["p_pred"] >= r14_thr)
 
@@ -2577,7 +2680,7 @@ def settle_zc(lottery_db: Path, snapshots_dir: Path, *, check_zc: bool = False) 
                 st = doc["settlement"]
                 st["official"] = official
                 if not official and st["all_finished"] and doc.get("status") == "recommended":
-                    st.update(prize_tier_label="待官方开奖", rj9_payout_yuan=None, sfc_payout_yuan=None)
+                    st.update(prize_tier_label="待官方开奖", rj9_payout_yuan=None, sfc_payout_yuan=None, rj9_prize_yuan=None, sfc_first_prize_yuan=None, sfc_second_prize_yuan=None)
                 if previous != json.dumps([matches, st], sort_keys=True):
                     doc["score_updated_at_bjt"] = now.isoformat(timespec="seconds")
                     _atomic_write_json(path, doc)
@@ -2590,6 +2693,7 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="首波三模块生产训练、推理与结算入口")
     ap.add_argument("--refresh-inputs", action="store_true", help="月训重建五大缓存并检查源表水位")
     ap.add_argument("--train-all", action="store_true", help="在本机全量重训 3 套新增冻结模型包并写入 active.json")
+    ap.add_argument("--train-zc-only", action="store_true", help="仅在本机重训传足冻结包并刷新 active.json 的 addons.zc_leadgen 节点")
     ap.add_argument("--early-date", type=date.fromisoformat, help="为指定销售日执行 19:00 早盘竞彩 2 串 1 与 ww 胜/双平推理")
     ap.add_argument("--zc-issue", type=str, nargs="?", const="AUTO", help="为指定或最新在售传足期次执行任 9 / 任 14 计算")
     ap.add_argument("--no-extra-fetch", action="store_true", help="传足推理时不外网补抓非五大 5Dollar 赔率")
@@ -2599,6 +2703,9 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.train_all:
         res = train_all_addon_bundles(refresh_inputs=args.refresh_inputs)
+        print(json.dumps(res, ensure_ascii=False, indent=2), flush=True)
+    elif args.train_zc_only:
+        res = train_zc_addon_bundle(refresh_inputs=args.refresh_inputs)
         print(json.dumps(res, ensure_ascii=False, indent=2), flush=True)
     if args.early_date:
         run_early_addons(args.early_date)
