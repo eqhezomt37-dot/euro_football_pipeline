@@ -787,3 +787,82 @@ def test_unified_parse_utc_timezone_and_boundary_invariants(raw, expected_utc):
     assert shared_parse_utc("not-a-timestamp") is None
     with pytest.raises(ValueError):
         shared_parse_utc("not-a-timestamp", strict=True)
+
+
+def test_stale_export_never_overrides_db_revised_scores_property(tmp_path):
+    """随机多组比分冲突（含 0:0 假值边界、缺失比分、整数/文本与 5Dollar- 前缀 ID）下，主库有效修订永远优先于陈旧导出。"""
+    import random
+
+    rng = random.Random(20261213)
+    # 故意覆盖 0:0、0:2、3:0、None(主库缺比分) 与多组随机修订比分
+    cases = [
+        ("INTEGER", 42, "42", (0, 0), (3, 1)),
+        ("INTEGER", 42, "5Dollar-42", (0, 2), (2, 2)),
+        ("TEXT", "42", "5Dollar-42", (3, 0), (0, 0)),
+        ("TEXT", "42", "42", (None, None), (2, 1)),
+    ]
+    for _ in range(12):
+        kt = rng.choice(["INTEGER", "TEXT"])
+        mid_num = rng.randint(100, 9999)
+        db_key = mid_num if kt == "INTEGER" else str(mid_num)
+        exp_mid = f"5Dollar-{mid_num}" if rng.random() < 0.5 else str(mid_num)
+        db_score = (rng.randint(0, 4), rng.randint(0, 4))
+        stale_score = (rng.randint(0, 4), rng.randint(0, 4))
+        if stale_score == db_score:
+            stale_score = ((db_score[0] + 1) % 5, db_score[1])
+        cases.append((kt, db_key, exp_mid, db_score, stale_score))
+
+    for idx, (key_type, db_key, exp_mid, (db_h, db_a), (st_h, st_a)) in enumerate(cases):
+        db = tmp_path / f"rev_{idx}.sqlite3"
+        with closing(sqlite3.connect(db)) as conn, conn:
+            conn.executescript(f"""
+                CREATE TABLE fixtures (fixture_id {key_type} PRIMARY KEY, kickoff_utc TEXT, fetched_at TEXT,
+                    status TEXT, home_goals INTEGER, away_goals INTEGER, home_corners INTEGER, away_corners INTEGER,
+                    home_yellows INTEGER, away_yellows INTEGER, home_reds INTEGER, away_reds INTEGER, raw_json TEXT);
+                CREATE TABLE fixture_events (fixture_id {key_type} PRIMARY KEY, events_json TEXT);
+            """)
+            conn.execute(
+                "INSERT INTO fixtures VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                (db_key, "2026-12-06T14:00:00Z", "2026-12-06T18:00:00Z", "finished",
+                 db_h, db_a, 4, 3, 1, 1, 0, 0, json.dumps({})),
+            )
+            conn.execute("INSERT INTO fixture_events VALUES (?,?)", (db_key, "[]"))
+
+        forecasts, quotes, decisions = _bundle(0.90)
+        mid_str = str(db_key)
+        for row in forecasts:
+            row["match_id"] = mid_str
+            row["line"] = 2.5
+            row["side_tag"] = "over"
+        for row in quotes:
+            row["match_id"] = mid_str
+            row["line"] = 2.5
+            row["side_tag"] = "over"
+        for row in decisions:
+            row["match_id"] = mid_str
+            row["exec_line"] = 2.5
+        predictions.record_v2_daily_bundle(db, forecasts, quotes, decisions)
+
+        stale_export = pd.DataFrame([{
+            "match_id": exp_mid,
+            "decision_id": decisions[0]["decision_id"],
+            "unit": 1.0 if (st_h + st_a) > 2.5 else -1.0,
+            "主队进球": st_h,
+            "客队进球": st_a,
+        }])
+        result = predictions.settle_v2_decisions(db, stale_export)
+        with closing(sqlite3.connect(db.resolve().as_uri() + "?mode=ro", uri=True)) as conn:
+            settled = conn.execute(
+                "SELECT unit, actual_metric_value, actual_home_score, actual_away_score FROM v2_settlements"
+            ).fetchall()
+        if db_h is None or db_a is None:
+            # 主库缺失比分时，陈旧导出即使带分也绝不能越权结算。
+            assert result == {"v2_settlements": 0} and settled == []
+        else:
+            expected_tot = float(db_h + db_a)
+            expected_unit = 1.0 if expected_tot > 2.5 else -1.0
+            assert result == {"v2_settlements": 1} and len(settled) == 1
+            assert float(settled[0][0]) == expected_unit
+            assert float(settled[0][1]) == expected_tot
+            assert float(settled[0][2]) == float(db_h)
+            assert float(settled[0][3]) == float(db_a)

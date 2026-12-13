@@ -462,3 +462,62 @@ def test_deployment_module_is_single_source_of_truth(tmp_path):
     assert track_name == "live" and shadow_id is None
     assert selected["prod"] == "prod-live"
     assert selected["packages"]["prod"]["canonical_id"] == "prod-live"
+
+
+def test_locked_package_corruption_never_mutates_active_pointer_property(tmp_path):
+    """随机缺失、字节篡改或哈希错位下，锁包校验与回滚均须拒绝执行，且 active.json 字节内容零改动。"""
+    import hashlib
+    import random
+
+    from model.registry import STANDARD_MODEL_IDS
+    from model.registry.deployment import resolve_deployed_package, rollback_deployment
+
+    rng = random.Random(20261213)
+    target_id, prod_id = sorted(STANDARD_MODEL_IDS)[:2]
+    orig_bytes = b"locked-model-package-binary-payload-v33" * 8
+    orig_sha = hashlib.sha256(orig_bytes).hexdigest()
+
+    for case_idx in range(12):
+        case_dir = tmp_path / f"lock_case_{case_idx}"
+        case_dir.mkdir(parents=True, exist_ok=True)
+        rb_pkg = case_dir / "rollback.joblib"
+        prod_pkg = case_dir / "prod.joblib"
+        prod_pkg.write_bytes(orig_bytes)
+
+        mode = ("missing", "empty", "flip_byte", "bad_sha")[case_idx % 4]
+        expected_sha = orig_sha
+        if mode == "missing":
+            pass
+        elif mode == "empty":
+            rb_pkg.write_bytes(b"")
+        elif mode == "flip_byte":
+            mutated = bytearray(orig_bytes)
+            pos = rng.randrange(len(mutated))
+            mutated[pos] ^= 0xFF
+            rb_pkg.write_bytes(bytes(mutated))
+        else:
+            rb_pkg.write_bytes(orig_bytes)
+            pos = rng.randrange(len(orig_sha))
+            alt = "0" if orig_sha[pos] != "0" else "1"
+            expected_sha = orig_sha[:pos] + alt + orig_sha[pos + 1:]
+
+        payload = {
+            "prod": prod_id,
+            "rollback_target": target_id,
+            "packages": {
+                "prod": {"canonical_id": prod_id, "package_path": str(prod_pkg), "package_sha256": orig_sha},
+                "rollback_target": {"canonical_id": target_id, "package_path": str(rb_pkg), "package_sha256": expected_sha},
+            },
+        }
+        active_file = case_dir / "active.json"
+        raw_before = json.dumps(payload, ensure_ascii=False, indent=2)
+        active_file.write_text(raw_before, encoding="utf-8")
+
+        # 1) 回滚遇到损坏/缺失锁包必须抛错，且 active.json 原样不动
+        with pytest.raises((FileNotFoundError, ValueError)):
+            rollback_deployment(active_file, reason=f"test_{mode}")
+        assert active_file.read_text(encoding="utf-8") == raw_before
+
+        # 2) 直接解析损坏锁包同样必须报错拦截，严禁加载坏包
+        with pytest.raises((FileNotFoundError, ValueError)):
+            resolve_deployed_package("rollback_target", active=payload)

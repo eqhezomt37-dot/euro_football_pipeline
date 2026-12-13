@@ -377,3 +377,82 @@ def test_predicted_live_xi_is_consumed_by_feature_builder_and_espn_trusts_raw_id
     match, = discover_sales_day_matches(date(2025, 8, 2), empty_state, db_path=prematch_db, as_of_utc=AS_OF)
     assert match["lineup_status"] == "confirmed"
     assert len(match["home_xi"]) == 11 and match["home_gk"] == "espn_h0"
+
+
+def test_espn_random_retry_schedule_enforces_kickoff_cutoff_property(monkeypatch, espn_summary):
+    """随机超时、5xx 重试顺序与响应时间漂移下，只要最终抵达时间 >= 开球时刻，绝不能作为赛前阵容入库。"""
+    from datetime import timedelta
+    import random
+
+    rng = random.Random(20261213)
+    kickoff_dt = datetime(2025, 8, 3, 0, 10, 0, tzinfo=timezone.utc)
+    kickoff_str = "2025-08-03T00:10Z"
+    competitors = [
+        {"homeAway": "home", "team": {"id": "1", "displayName": "Everton"}},
+        {"homeAway": "away", "team": {"id": "2", "displayName": "Fulham"}},
+    ]
+    event = {"id": "9001", "date": kickoff_str, "competitions": [{"competitors": competitors}]}
+
+    # 覆盖边界与随机故障序列：(失败前缀列表, 最终成功相对开球秒数[负数=开球前, >=0=已开球])
+    trials = [
+        (["timeout"], -1),
+        (["timeout"], 0),
+        (["503"], 0),
+        (["503", "timeout"], 1),
+        (["timeout", "503"], -5),
+        (["503", "503", "503"], -30),  # 超过重试上限
+    ]
+    for _ in range(8):
+        n_fail = rng.randint(0, 2)
+        fails = [rng.choice(["timeout", "503", "502"]) for _ in range(n_fail)]
+        offset_sec = rng.choice([-120, -10, -1, 0, 1, 45, 300])
+        trials.append((fails, offset_sec))
+
+    for fails, offset_sec in trials:
+        cur_now = kickoff_dt - timedelta(minutes=10)
+        attempts = {"9001": 0}
+
+        class FrozenDateTime(datetime):
+            @classmethod
+            def now(cls, tz):
+                return cur_now.astimezone(tz)
+
+        def fake_get(url, *, params, **kwargs):
+            nonlocal cur_now
+            if "dates" in params:
+                resp = requests.Response()
+                resp.url = url
+                resp.status_code = 200
+                resp._content = json.dumps({"events": [event]}).encode()
+                return resp
+            idx = attempts["9001"]
+            attempts["9001"] += 1
+            if idx < len(fails):
+                kind = fails[idx]
+                if kind == "timeout":
+                    raise requests.ReadTimeout()
+                resp = requests.Response()
+                resp.url = url
+                resp.status_code = int(kind)
+                resp._content = b"{}"
+                return resp
+            # 模拟重试耗时后在目标时刻拿到 200 响应
+            cur_now = kickoff_dt + timedelta(seconds=offset_sec)
+            resp = requests.Response()
+            resp.url = url
+            resp.status_code = 200
+            resp._content = json.dumps(espn_summary).encode()
+            return resp
+
+        monkeypatch.setattr(sync_mod, "datetime", FrozenDateTime)
+        monkeypatch.setattr(sync_mod, "ESPN_LEAGUES", {LEAGUE: "eng.1"})
+        monkeypatch.setattr(sync_mod, "thread_session_get", fake_get)
+        rows, _warnings = sync_mod._fetch_espn_lineups_data()
+
+        if len(fails) >= 3:
+            assert rows == []
+        elif offset_sec >= 0:
+            # 无论之前是否超时/5xx，一旦响应抵达时间 >= 开球时刻，绝对拦截
+            assert rows == []
+        else:
+            assert len(rows) == 1

@@ -518,3 +518,71 @@ def test_zc_issue_and_audit_parity_respect_bundle_rule(tmp_path, monkeypatch):
         # 审计复算脚本必须按包内 rule 100% 复算通过
         audit_path = snap_dir / "audit" / "zc_26185.json"
         assert audit_mod.verify(audit_path, pkg_dir) == 14
+
+
+def test_jc_onsale_matching_and_batch_permutation_invariants_property(tmp_path):
+    """随机打乱输入顺序、夹带空白与注入重复/未来批次时，竞彩队名匹配与早盘冻结批次必须完全不变。"""
+    import json
+    import random
+    import sqlite3
+
+    rng = random.Random(20261213)
+    sale_day = date(2026, 12, 12)
+    as_of = mod.datetime(2026, 12, 12, 18, 57, tzinfo=mod.BJT)
+    stamp = "2026-12-12 18:56:00"
+
+    base_models = [
+        dict(uid="m1", league="英超", kickoff_bjt="2026-12-12T20:00:00+08:00", home_team="伊普斯维奇", away_team="布伦特福德"),
+        dict(uid="m2", league="意甲", kickoff_bjt="2026-12-12T22:00:00+08:00", home_team="佛罗伦萨", away_team="博洛尼亚"),
+        dict(uid="m3", league="德甲", kickoff_bjt="2026-12-13T01:30:00+08:00", home_team="勒沃库森", away_team="多特蒙德"),
+        dict(uid="m_dup1", league="西甲", kickoff_bjt="2026-12-12T23:00:00+08:00", home_team="塞维利亚", away_team="巴列卡诺"),
+        dict(uid="m_dup2", league="西甲", kickoff_bjt="2026-12-12T23:00:00+08:00", home_team="塞维利亚", away_team="巴列卡诺"),
+    ]
+    base_onsale = [
+        dict(oid="o1", snapshot_time_bjt=stamp, sell_status="1", match_date="2026-12-12",
+             home_team="伊普斯", home_team_all="伊普斯维奇", away_team="布伦特", away_team_all="布伦特福德", league_abbr="英超"),
+        dict(oid="o2", snapshot_time_bjt=stamp, sell_status="1", match_date="2026-12-12",
+             home_team="佛罗伦", home_team_all="佛罗伦萨", away_team="博洛尼亚", away_team_all="博洛尼亚", league_abbr="意甲"),
+        dict(oid="o3", snapshot_time_bjt=stamp, sell_status="1", match_date="2026-12-13",
+             home_team="勒  沃", home_team_all="勒沃库森", away_team="多特蒙德", away_team_all="多特蒙德", league_abbr="德甲"),
+        dict(oid="o_dup", snapshot_time_bjt=stamp, sell_status="1", match_date="2026-12-12",
+             home_team="塞维利亚", home_team_all="塞维利亚", away_team="巴列卡诺", away_team_all="巴列卡诺", league_abbr="西甲"),
+        dict(oid="o_other_lg", snapshot_time_bjt=stamp, sell_status="1", match_date="2026-12-12",
+             home_team="伊普斯", home_team_all="伊普斯维奇", away_team="布伦特", away_team_all="布伦特福德", league_abbr="法甲"),
+    ]
+    expected_map = {"m1": "o1", "m2": "o2", "m3": "o3"}
+    expected_unmatched = {"o_dup", "o_other_lg"}
+
+    # 1) 20 次随机打乱模型列表与在售列表顺序，匹配语义映射与未匹配集合恒等不变
+    for _ in range(20):
+        m_perm = [dict(r) for r in base_models]
+        o_perm = [dict(r) for r in base_onsale]
+        rng.shuffle(m_perm)
+        rng.shuffle(o_perm)
+        resolved, unmatched = mod._match_onsale_rows(m_perm, o_perm, sale_day, as_of)
+        got_map = {m_perm[idx]["uid"]: row["oid"] for idx, row in resolved.items()}
+        got_unmatched = {row["oid"] for row in unmatched}
+        assert got_map == expected_map
+        assert got_unmatched == expected_unmatched
+
+    # 2) 随机打乱数据库写入顺序并持续注入未来批次，冻结早盘批次 ID 集合恒等不变
+    latest = tmp_path / "sporttery_onsale_latest.json"
+    latest.write_text(json.dumps({"snapshot_time_bjt": "2026-12-12 20:10:00", "matches": []}), encoding="utf-8")
+    snapshot_rows = [
+        ("2026-12-12 18:55:00", 101, "1", "英超", "2026-12-12", "阿森纳", "切尔西"),
+        ("2026-12-12 18:55:00", 102, "1", "德甲", "2026-12-12", "拜仁", "多特"),
+        ("2026-12-12 18:56:15", 201, "1", "英超", "2026-12-12", "后补A", "后补B"),
+        ("2026-12-12 19:05:00", 301, "1", "西甲", "2026-12-12", "未来A", "未来B"),
+    ]
+    for trial in range(10):
+        db = tmp_path / f"lot_perm_{trial}.db"
+        rows_perm = list(snapshot_rows)
+        rng.shuffle(rows_perm)
+        with sqlite3.connect(db) as conn:
+            conn.execute(
+                "CREATE TABLE jc_onsale_snapshots (snapshot_time_bjt TEXT, match_id INTEGER, "
+                "sell_status TEXT, league_abbr TEXT, match_date TEXT, home_team TEXT, away_team TEXT)"
+            )
+            conn.executemany("INSERT INTO jc_onsale_snapshots VALUES (?,?,?,?,?,?,?)", rows_perm)
+        batch = mod._load_onsale_batch(sale_day, mod.datetime(2026, 12, 12, 22, tzinfo=mod.BJT), db, latest)
+        assert {int(item["match_id"]) for item in batch} == {101, 102}

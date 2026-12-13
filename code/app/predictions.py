@@ -335,9 +335,13 @@ def settle_v2_decisions(db_path: Path, results_df: pd.DataFrame | None = None, *
                 match_id = normalize_fixture_id(result.get('match_id') or result.get('5Dollar比赛ID'))
                 if match_id in fixture_results:
                     fixture_result = fixture_results[match_id]
-                    result = {**fixture_result, **result}
+                    # 主库 fixtures 权威字段（含 0:0 修订与缺失 None）永远优先于陈旧导出 CSV；
+                    # 同步剥离旧导出里的统计别名与预计算 unit，强制按主库最新比分重算。
+                    result = {**result, **fixture_result}
+                    for stale_key in ('主队进球', '客队进球', 'unit', 'actual_metric_value'):
+                        result.pop(stale_key, None)
                     result['status'] = fixture_result['status']
-                    # CSV 可能携带旧统计或预计算 unit，保留主库已知的半场异常证据。
+                    # 保留主库已知的半场异常证据，防止陈旧导出半场统计越权结算。
                     dirty_fields = fixture_result.get('_dirty_half_fields') or ()
                     if dirty_fields:
                         result['_dirty_half_fields'] = dirty_fields
