@@ -977,6 +977,31 @@ def predict_v2_bundle(
     )
 
 
+def apply_antisym_skew_jitter(
+    df: pd.DataFrame, *, sigma: float, seed: int,
+) -> pd.DataFrame:
+    """对训练集 mkt_water_skew 按 pair_id 成对施加严格反对称正态抖动，模拟 T-20 至终盘小幅水位漂移。"""
+    if sigma <= 0.0 or "mkt_water_skew" not in df.columns or "pair_id" not in df.columns:
+        return df
+    out = df.copy()
+    skew = pd.to_numeric(out["mkt_water_skew"], errors="coerce").to_numpy(dtype=np.float64, copy=True)
+    finite = np.isfinite(skew)
+    if not finite.any():
+        return out
+    pair_ids = out["pair_id"].to_numpy()
+    _, inv = np.unique(pair_ids, return_inverse=True)
+    order = np.argsort(inv, kind="mergesort")
+    sorted_inv = inv[order]
+    is_second = np.zeros(len(out), dtype=bool)
+    is_second[order[1:]] = sorted_inv[1:] == sorted_inv[:-1]
+    rng = np.random.default_rng(int(seed) * 1_000_003 + 20261214)
+    pair_eps = rng.normal(0.0, float(sigma), size=int(inv.max()) + 1)
+    signed_eps = np.where(is_second, -pair_eps[inv], pair_eps[inv])
+    skew[finite] = np.clip(skew[finite] + signed_eps[finite], -0.49, 0.49)
+    out["mkt_water_skew"] = skew
+    return out
+
+
 def fit_v2_spec_bundle(
     tr_df: pd.DataFrame, spec: Any, fit_ref_scales: bool = True, *, ctx_cache=None, disk_cache=None,
     budget: GlobalResourceBudget | None = None, tree_backend: str = "sklearn", matrix_cache: bool = True,
@@ -1014,18 +1039,29 @@ def fit_v2_spec_bundle(
         cal_head, _, _, _ = _ref_scale_split(tr_df)
         cal_state = _ctx_state(kwargs["cal_ctx_cache"], cal_head, main_cols, {"cal_head"})
         cal_state["fit_cache"] = main_state["fit_cache"]
+    skew_sigma = float(getattr(spec, "skew_jitter_sigma", 0.0) or 0.0)
     bundles = []
     all_stats = {"nodes_total": 0, "nodes_unique": 0, "nodes_fitted": 0, "cache_hits": 0, "tree_backend": tree_backend}
     all_family_timings: dict[str, float] = {}
     cal_artifacts = []
     for name, weight, seed, family_weights, decay in component_defs:
+        # 启用训练期反对称水位抖动时，每个 seed 使用独立抖动副本并禁用跨 seed 矩阵复用，避免特征串用。
+        if skew_sigma > 0.0:
+            comp_df = apply_antisym_skew_jitter(tr_df, sigma=skew_sigma, seed=seed)
+            comp_kwargs = dict(kwargs)
+            comp_kwargs["cal_ctx_cache"] = None
+            comp_ctx = None
+        else:
+            comp_df = tr_df
+            comp_kwargs = kwargs
+            comp_ctx = ctx_cache
         bundle = fit_v2_bundle(
-            tr_df, feature_cols, dom_dict=dom_dict, views=spec.views,
+            comp_df, feature_cols, dom_dict=dom_dict, views=spec.views,
             family_weights=family_weights, decay=decay, si_pow=spec.si_pow,
             use_tanh=spec.use_tanh, zpen_gamma=spec.zpen_gamma, seed=seed,
-            fit_ref_scales=fit_ref_scales, ctx_cache=ctx_cache, disk_cache=disk_cache, budget=budget,
+            fit_ref_scales=fit_ref_scales, ctx_cache=comp_ctx, disk_cache=disk_cache, budget=budget,
             tree_backend=tree_backend, matrix_cache=matrix_cache, native_bin_cache=native_bin_cache,
-            return_cal_artifacts=return_cal_artifacts, **kwargs,
+            return_cal_artifacts=return_cal_artifacts, **comp_kwargs,
         )
         bundles.append({"name": name, "weight": float(weight), "bundle": bundle})
         stats = bundle.get("_exec_stats", {})

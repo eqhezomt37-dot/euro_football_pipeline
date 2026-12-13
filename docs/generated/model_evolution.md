@@ -18,4 +18,4 @@
 | `big5.closing_proxy_live.multi.v30_clean-v3.0.0` | `v30_live_clean` | `trainable` | `V3_0_LIVE_CLEAN` | `L6d, L6c, L3c, L7d, Lfh, L1c` | 1 | — | `658875cd430242eae6ac50ed3bdb90655a1daa1347add81e52f5ab8cadda85cd` |
 | `big5.closing_proxy_live.multi.v31_clean-v3.1.0` | `v31_live_clean` | `trainable` | `V3_1_LIVE_CLEAN` | `L6d, L6c, L3c, L7d, Lfh, L1c` | 1 | — | `14b09e3f87f96179bab5bf9e4ab2fab75cbc8ce6af4bf504271344d0a00f4d05` |
 | `big5.closing_proxy_live.multi.v32_clean-v3.2.0` | `v32_live_clean` | `trainable` | `V3_2_LIVE_CLEAN` | `L6d, L6c, L3c, L7d, Lfh, L1c` | 0.991 | — | `012fdb8ec8533913e932166af036569145f8b2e1c80e0328c4385af390d6c00b` |
-| `big5.closing_proxy_live.multi.v33_clean-v3.3.0` | `v33_live_clean` | `trainable` | `V3_3_LIVE_CLEAN` | `L6d, L6c, L3c, L7d, Lfh, L1c` | 0.991 | — | `a88b4dab5a8f69aff9fedde9512c3a61ed7f2db6863a023646427aff57f86804` |
+| `big5.closing_proxy_live.multi.v33_clean-v3.3.0` | `v33_live_clean` | `trainable` | `V3_3_LIVE_CLEAN` | `L6d, L6c, L3c, L7d, Lfh, L1c` | 0.991 | — | `2be1f7394fe75e13d0dc9c1595f4e59522fbc790731744def915909fd82ce2c4` |

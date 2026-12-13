@@ -849,12 +849,19 @@ def refresh_context_state_cache(
     return cache_path
 
 
-def _load_schedule_window(cur, target_teams: set[str], min_ko_dt, max_ko_dt):
+def _load_schedule_window(
+    cur,
+    target_teams: set[str],
+    min_ko_dt,
+    max_ko_dt,
+    target_cn_names: set[str] | None = None,
+):
     schedule: dict[str, list[tuple[datetime, str]]] = defaultdict(list)
     start = (min_ko_dt - pd.Timedelta(days=25)).isoformat()
     end = (max_ko_dt + pd.Timedelta(days=10)).isoformat()
     seen_events: set[tuple[str, datetime]] = set()
     league_ids = set(FIVEDOLLAR_LEAGUES.values())
+    cn_targets = target_cn_names or set()
 
     def _collect(rows, is_league_fn) -> None:
         for lg_val, kutc, hname, aname in rows:
@@ -863,8 +870,11 @@ def _load_schedule_window(cur, target_teams: set[str], min_ko_dt, max_ko_dt):
                 continue
             tag = "league" if is_league_fn(lg_val) else "cup"
             for name in (hname, aname):
-                if name and (loose_key(name) in target_teams or loose_key(translate_name(name)) in target_teams):
-                    canonical = translate_name(name) or name
+                if not name:
+                    continue
+                canonical = translate_name(name) or name
+                name_lk = loose_key(name)
+                if (name_lk and name_lk in target_teams) or (canonical in cn_targets) or (name in cn_targets):
                     if (canonical, dt_obj) in seen_events:
                         continue
                     seen_events.add((canonical, dt_obj))
@@ -1016,29 +1026,43 @@ def build_v2_prematch_rows(
                     except (TypeError, ValueError):
                         pass
 
-        # 只为本批参赛队建立俱乐部与教练映射。
+        # 只为本批参赛队建立俱乐部与教练映射（按规范中文队名与英文 loose_key 双口径对齐，与离线 build_big5_v2 同源）。
         target_teams = set()
+        target_cn_teams = set()
         for match in matches:
             league = str(match["league"])
             for raw_team in (str(match["home"]), str(match["away"])):
-                target_teams.add(loose_key(raw_team))
-                target_teams.add(loose_key(translate_name(raw_team, league=league) or raw_team))
+                cn_team = translate_name(raw_team, league=league) or raw_team
+                target_cn_teams.add((league, cn_team))
+                raw_lk = loose_key(raw_team)
+                if raw_lk:
+                    target_teams.add(raw_lk)
+                cn_lk = loose_key(cn_team)
+                if cn_lk:
+                    target_teams.add(cn_lk)
         tm_club_by_lg_team: dict[tuple[str, str], str] = {}
         tm_club_by_loose: dict[str, str] = {}
         for cid, cname, lgs_str in cur.execute("SELECT tm_club_id, club_name, leagues FROM tm_clubs").fetchall():
             cid_s = str(cid)
-            lk = loose_key(cname or "")
-            if not lk or lk not in target_teams:
+            raw_cname = str(cname or "")
+            lk = loose_key(raw_cname)
+            matched = bool(lk and lk in target_teams)
+            translated_pairs: list[tuple[str, str]] = []
+            for lg_c in BIG5_LEAGUES:
+                if not lgs_str or lg_c in str(lgs_str):
+                    cn = translate_name(raw_cname, league=lg_c)
+                    if cn and (lg_c, cn) in target_cn_teams:
+                        matched = True
+                    translated_pairs.append((lg_c, cn or ""))
+            if not matched:
                 continue
             if lk:
                 tm_club_by_loose.setdefault(lk, cid_s)
-            for lg_c in BIG5_LEAGUES:
-                if not lgs_str or lg_c in str(lgs_str):
-                    cn = translate_name(cname or "", league=lg_c)
-                    if cn:
-                        tm_club_by_lg_team[(lg_c, cn)] = cid_s
-                    if lk:
-                        tm_club_by_lg_team.setdefault((lg_c, lk), cid_s)
+            for lg_c, cn in translated_pairs:
+                if cn:
+                    tm_club_by_lg_team[(lg_c, cn)] = cid_s
+                if lk:
+                    tm_club_by_lg_team.setdefault((lg_c, lk), cid_s)
 
         coach_tenures: dict[str, list[tuple[str, str, str, str]]] = defaultdict(list)
         target_clubs = sorted(set(tm_club_by_loose.values()) | set(tm_club_by_lg_team.values()))
@@ -1053,7 +1077,8 @@ def build_v2_prematch_rows(
 
         # 只读取本批比赛前 25 天到后 10 天的赛程，覆盖体能与欧战夹赛窗口。
         max_ko_dt = max((_utc(m.get("kickoff_utc")) for m in matches if _utc(m.get("kickoff_utc"))), default=min_ko_dt)
-        all_schedule = _load_schedule_window(cur, target_teams, min_ko_dt, max_ko_dt)
+        target_cn_names = {cn for _, cn in target_cn_teams}
+        all_schedule = _load_schedule_window(cur, target_teams, min_ko_dt, max_ko_dt, target_cn_names=target_cn_names)
         all_schedule_dates = {nm: [d for d, _ in rows] for nm, rows in all_schedule.items()}
 
         # TM 身价与伤停

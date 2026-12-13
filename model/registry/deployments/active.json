@@ -1,6 +1,6 @@
 {
   "schema_version": "1.0",
-  "updated_at_utc": "2026-12-08T07:00:00+00:00",
+  "updated_at_utc": "2026-12-13T16:50:00+00:00",
   "default_track": "early",
   "feature_version": "v3",
   "kappa_profile": "poisson",
@@ -25,8 +25,8 @@
   "rollback_target": "big5.closing_proxy_early.multi.v30_clean-v3.0.0",
   "min_season_round": 5,
   "live_confirm_policy": "route_b_layered",
-  "prob_head_path": "model/artifacts/prob_heads/h0_f2_live_v33.joblib",
-  "baseline_run_id": "EXP-V33-C0-C1",
+  "prob_head_path": "model/artifacts/prob_heads/h0_f2_live_v33_closing_j1.joblib",
+  "baseline_run_id": "EXP-V33-ODDS-SHIFT",
   "thresholds": {
     "reference": 1.6,
     "regular": 1.8,
@@ -46,10 +46,10 @@
     },
     "prod_live": {
       "canonical_id": "big5.closing_proxy_live.multi.v33_clean-v3.3.0",
-      "run_id": "prod-v33-live-20261207-c1",
+      "run_id": "prod-v33-live-20261214-c1-j1",
       "kappa_profile": "poisson",
-      "package_path": "model/artifacts/runs/prod-v33-live-20261207-c1/model_package.joblib",
-      "package_sha256": "ba821edf736f9f4c55e9799774eb572a6264f1cf312f48654d17cc8d50c860e2"
+      "package_path": "model/artifacts/runs/prod-v33-live-20261214-c1-j1/model_package.joblib",
+      "package_sha256": "3db4b9b76c7e5401c2e14c075eb4b3ecbc79cfd8b82e0c5fa2a01d2c0dc8d1f7"
     },
     "rollback_target": {
       "canonical_id": "big5.closing_proxy_early.multi.v30_clean-v3.0.0",

@@ -153,6 +153,16 @@ def _snapshot_priority(snapshot: dict) -> tuple[int, int, float]:
     return (both_confirmed, source_rank, ts)
 
 
+def _extract_referee_name(payload: dict | None) -> str:
+    """兼容字符串与字典格式，从阵容快照 payload 提取主裁判名。"""
+    if not isinstance(payload, dict):
+        return ""
+    raw_ref = payload.get("referee")
+    if isinstance(raw_ref, dict):
+        return str(raw_ref.get("name") or raw_ref.get("fullName") or raw_ref.get("full_name") or "").strip()
+    return str(raw_ref or "").strip()
+
+
 def _match_lineup_snapshot(snapshots: list[dict], league: str, kickoff_dt: datetime,
                            home: str, away: str) -> dict | None:
     matched = [
@@ -162,7 +172,20 @@ def _match_lineup_snapshot(snapshots: list[dict], league: str, kickoff_dt: datet
     ]
     if not matched:
         return None
-    return max(matched, key=_snapshot_priority)
+    best = max(matched, key=_snapshot_priority)
+    # 跨源兜底：当高优先级快照（如 ESPN 确认首发）缺少赛前主裁时，合并同场最新含主裁的快照（如 PitchAPI）。
+    if not _extract_referee_name(best.get("payload")):
+        ref_candidates = [
+            (snap.get("collected_at") or "", _extract_referee_name(snap.get("payload")))
+            for snap in matched
+        ]
+        ref_candidates = [(ts, ref) for ts, ref in ref_candidates if ref]
+        if ref_candidates:
+            ref_candidates.sort(key=lambda pair: pair[0], reverse=True)
+            merged_payload = dict(best.get("payload") or {})
+            merged_payload["referee"] = ref_candidates[0][1]
+            best = {**best, "payload": merged_payload}
+    return best
 
 
 def _extract_xi(side_payload: dict | None, team: str, state: dict, *,

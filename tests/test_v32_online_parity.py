@@ -5,10 +5,15 @@ import sqlite3
 
 import numpy as np
 import pandas as pd
+import pytest
 
 from model.features import v32_new_features as nf
-from model.features.v2_prematch import build_v2_prematch_rows
-from model.pipelines.predict_daily import _apply_min_season_round, _select_track_deployment
+from model.features.v2_prematch import build_v2_prematch_rows, translate_name
+from model.pipelines.predict_daily import (
+    _apply_min_season_round,
+    _format_prematch_diagnostics,
+    _select_track_deployment,
+)
 from model.pipelines.paths import DATASETS_DIR
 
 
@@ -205,3 +210,82 @@ def test_min_season_round_stops_only_the_first_four_rounds():
     eligible = _apply_min_season_round(scored, 5)
     assert eligible["match_id"].tolist() == [5]
     assert scored["match_id"].tolist() == [1, 2, 3, 4, 5]  # scores 源表仍保留全部比赛
+
+
+def test_tm_clubs_chinese_team_names_match_english_coach_features():
+    """线上传入中文队名时，tm_clubs 与教练任期特征必须与英文队名口径完全一致。"""
+    if not nf.DB_PATH.exists():
+        pytest.skip("缺少本地主库")
+    dataset = pd.read_parquet(DATASETS_DIR / "big5_v32_live_t20_dataset.parquet")
+    sample_id = 228921329  # 2026-12-03 英超真实样本
+    target = dataset.loc[dataset["match_id"].eq(sample_id)].copy()
+    assert not target.empty
+    meta = target.iloc[0]
+    uri = nf.DB_PATH.resolve().as_uri() + "?mode=ro"
+    with sqlite3.connect(uri, uri=True) as conn:
+        fixture = conn.execute(
+            "SELECT home_team, away_team FROM fixtures WHERE CAST(fixture_id AS INTEGER)=?",
+            (sample_id,),
+        ).fetchone()
+    assert fixture is not None
+    home_en, away_en = str(fixture[0]), str(fixture[1])
+    league = str(meta["league"])
+    home_cn = translate_name(home_en, league=league)
+    away_cn = translate_name(away_en, league=league)
+    assert home_cn != home_en or away_cn != away_en
+
+    odds_json = {
+        "1x2": {"closing": {"home": 2.1, "draw": 3.4, "away": 3.5}},
+        "card_line": {"closing": {"line": 4.5, "over": 1.9, "under": 1.9}},
+    }
+    base_match = {
+        "match_id": str(sample_id),
+        "fixture_id": sample_id,
+        "league": league,
+        "kickoff_utc": str(meta["kickoff_utc"]),
+        "odds_collected_at": str(meta["decision_as_of_utc"]),
+        "odds_json": odds_json,
+        "lineup_status": "confirmed",
+        "lineup_source": "PitchAPI",
+        "home_xi": [f"home-{i}" for i in range(11)],
+        "away_xi": [f"away-{i}" for i in range(11)],
+    }
+    ckpt = nf.PROJECT_ROOT / "model" / "artifacts" / "cache" / "builder_ckpt" / "big5_v32_dataset_state.joblib"
+    as_of = pd.Timestamp(meta["kickoff_utc"]).to_pydatetime()
+    df_en = build_v2_prematch_rows(
+        [{**base_match, "home": home_en, "away": away_en}],
+        db_path=nf.DB_PATH, ckpt_path=ckpt, as_of_utc=as_of,
+        track="live", feature_version="v3", use_context_cache=False, kappa_profile="poisson",
+    )
+    df_cn = build_v2_prematch_rows(
+        [{**base_match, "home": home_cn, "away": away_cn}],
+        db_path=nf.DB_PATH, ckpt_path=ckpt, as_of_utc=as_of,
+        track="live", feature_version="v3", use_context_cache=False, kappa_profile="poisson",
+    )
+    assert not df_en.empty and len(df_en) == len(df_cn)
+    for col in ("continuity_w_dir", "new_coach_w5_dir"):
+        diff = np.max(np.abs(df_en[col].to_numpy(float) - df_cn[col].to_numpy(float)))
+        assert diff < 1e-9, f"{col} 中文队名与英文队名不一致: max_diff={diff}"
+    # 校验与离线训练集中的连续性特征一致，防止双双回退到 0.35 缺省值。
+    offline_row = target.loc[target["market_key"].eq("card_line") & target["side_tag"].eq("over")].iloc[0]
+    online_row = df_cn.loc[df_cn["market_key"].eq("card_line") & df_cn["side_tag"].eq("over")].iloc[0]
+    assert abs(float(online_row["continuity_w_dir"]) - float(offline_row["continuity_w_dir"])) < 1e-6
+
+
+def test_prematch_diagnostics_reports_referee_and_water_skew():
+    """赛前诊断日志应正确汇总主裁判命中率与牌盘水位偏斜分布，并兼容空字段。"""
+    playable = [
+        {"match_id": "1", "referee": "Michael Oliver"},
+        {"match_id": "2", "ref_name": "Anthony Taylor"},
+        {"match_id": "3", "referee": ""},
+    ]
+    scored = pd.DataFrame({
+        "mcat": ["card", "card", "corner"],
+        "mkt_water_skew": [0.02, -0.06, 0.50],
+    })
+    line = _format_prematch_diagnostics(playable, scored, "live")
+    assert "裁判命中=2/3(66.7%)" in line
+    assert "n=2" in line
+    assert "|abs|p95=" in line
+    empty_line = _format_prematch_diagnostics([], pd.DataFrame(), "early")
+    assert "裁判命中=0/0(0.0%)" in empty_line and "无数据" in empty_line

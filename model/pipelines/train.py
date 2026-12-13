@@ -39,6 +39,9 @@ def _training_rows(df: pd.DataFrame, default_pool: str) -> pd.DataFrame:
 
 _F2_SIDECAR_KEY = ("match_id", "market_key", "side_tag", "line")
 _DEFAULT_LIVE_F2_SIDECAR = PROJECT_ROOT / "research/experiments/EXP-V33-FAST-LAB/v33_micro_sidecar_live.parquet"
+_DEFAULT_CLOSING_F2_SIDECAR = PROJECT_ROOT / "research/experiments/EXP-V33-ODDS-SHIFT/v33_micro_sidecar_closing.parquet"
+_J1_CLOSING_RAW_OOF = PROJECT_ROOT / "research/experiments/EXP-V33-ODDS-SHIFT/raw_oof_j1"
+_PURE_CLOSING_RAW_OOF = PROJECT_ROOT / "research/experiments/EXP-V33-ODDS-SHIFT/raw_oof"
 
 
 def _attach_live_f2(frame: pd.DataFrame, sidecar: Path) -> pd.DataFrame:
@@ -62,14 +65,20 @@ def _save_live_h0_f2(
     cutoff_utc: str | None = None,
     base_canonical_id: str = "big5.closing_proxy_live.multi.v32_clean-v3.2.0",
 ) -> Path:
-    """基于 clean live 36 窗 OOF 与同合同 F2 sidecar 更新独立轻量头（兼容 V3.2 与 V3.3 C1 双 seed）。"""
+    """基于 36 窗 OOF 与同合同 F2 sidecar 更新独立轻量头（V3.3 优先使用终盘 36 窗双 seed OOF）。"""
     from model.core.settlement_probability_head import SettlementProbabilityHead
     from model.pipelines.paths import DATASETS_DIR, PROJECT_ROOT
 
-    dataset = DATASETS_DIR / "big5_v32_live_t20_train_clean.parquet"
-    sidecar = _DEFAULT_LIVE_F2_SIDECAR
+    is_v33 = "v33_clean" in str(base_canonical_id)
+    use_j1_oof = is_v33 and (_J1_CLOSING_RAW_OOF / "J1_CLOSING_on_CLOSING").is_dir()
+    use_pure_closing_oof = is_v33 and (not use_j1_oof) and (_PURE_CLOSING_RAW_OOF / "CLOSING_on_CLOSING").is_dir()
+    use_closing_base = use_j1_oof or use_pure_closing_oof
+
+    dataset = DATASETS_DIR / ("big5_v32_dataset.parquet" if use_closing_base else "big5_v32_live_t20_train_clean.parquet")
+    sidecar = _DEFAULT_CLOSING_F2_SIDECAR if use_closing_base else _DEFAULT_LIVE_F2_SIDECAR
     if not sidecar.is_file():
         from model.features.v33_micro_features import build_track_sidecar
+        sidecar.parent.mkdir(parents=True, exist_ok=True)
         build_track_sidecar("live", dataset_path=dataset, out_path=sidecar)
 
     import importlib.util
@@ -80,8 +89,42 @@ def _save_live_h0_f2(
     probability_lab = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(probability_lab)
 
-    is_v33 = "v33_clean" in str(base_canonical_id)
-    if is_v33:
+    if use_closing_base:
+        import numpy as np
+        from model.core.raw_oof_store import RawOOFStore
+        shift_path = PROJECT_ROOT / "research/experiments/EXP-V33-ODDS-SHIFT/run_odds_shift_36w.py"
+        shift_spec = importlib.util.spec_from_file_location("odds_shift_36w_for_training", shift_path)
+        if shift_spec is None or shift_spec.loader is None:
+            raise ImportError(f"无法加载终盘 36 窗 OOF 重放模块：{shift_path}")
+        shift_mod = importlib.util.module_from_spec(shift_spec)
+        shift_spec.loader.exec_module(shift_mod)
+        oof_dir = _J1_CLOSING_RAW_OOF if use_j1_oof else _PURE_CLOSING_RAW_OOF
+        arm_name = "J1_CLOSING_on_CLOSING" if use_j1_oof else "CLOSING_on_CLOSING"
+        oof_store = RawOOFStore(oof_dir)
+        wids = sorted(oof_store.list_windows(arm_name))
+        ds_meta = pd.read_parquet(
+            dataset, columns=["match_id", "team_played_min", "league", "is_half", "label_available_at"],
+            use_threads=False,
+        )
+        ds_meta["match_id"] = pd.to_numeric(ds_meta["match_id"], errors="raise").astype(np.int64)
+        ds_meta = ds_meta.drop_duplicates("match_id")
+        frame = shift_mod._replay_arm(oof_store, arm_name, wids, ds_meta)
+        # 补齐概率头严格因果拟合所需的 decision_as_of_utc（T-20）与 ready_at 字段（开球 + 150 分钟与 label_available_at 取晚）。
+        ko_utc = pd.to_datetime(frame["kickoff_utc"], format="mixed", utc=True)
+        frame["decision_as_of_utc"] = ko_utc - pd.Timedelta(minutes=20)
+        ready = ko_utc + pd.Timedelta(minutes=150)
+        extra_meta = [c for c in ("league", "is_half", "label_available_at") if c in ds_meta.columns and c not in frame.columns]
+        if extra_meta:
+            frame = frame.merge(ds_meta[["match_id", *extra_meta]], on="match_id", how="left", validate="many_to_one")
+        elif "label_available_at" in ds_meta.columns:
+            frame = frame.merge(ds_meta[["match_id", "label_available_at"]], on="match_id", how="left", suffixes=("", "_ds"))
+        la_col = "label_available_at_ds" if "label_available_at_ds" in frame.columns else ("label_available_at" if "label_available_at" in frame.columns else None)
+        if la_col:
+            la = pd.to_datetime(frame[la_col], format="mixed", utc=True, errors="coerce")
+            ready = pd.to_datetime(np.where(la.notna() & (la > ready), la, ready), utc=True)
+        frame["ready_at"] = ready
+        source_label = f"{arm_name} 36-window RawOOFStore (42+2024)"
+    elif is_v33:
         import numpy as np
         from model.core.raw_oof_store import RawOOFStore
         exp_path = PROJECT_ROOT / "research/experiments/EXP-V33-C0-C1/run_c0_c1_experiment.py"
@@ -231,6 +274,7 @@ def run_train(
         "training_pool": training_pool,
         "zero_nongoal_luck": bool(getattr(spec, "zero_nongoal_luck", False)),
         "use_canonical_centerer": bool(getattr(spec, "use_canonical_centerer", False)),
+        "skew_jitter_sigma": float(getattr(spec, "skew_jitter_sigma", 0.0) or 0.0),
         "train_max_kickoff_utc": str(df["kickoff_utc"].max()) if "kickoff_utc" in df and len(df) else None,
         "train_max_rel_round": float(df["rel_round"].max()) if len(df) else None,
         "ref_scales": bundle.get("ref_scales") or [c["bundle"].get("ref_scales") for c in bundle.get("components", [])],

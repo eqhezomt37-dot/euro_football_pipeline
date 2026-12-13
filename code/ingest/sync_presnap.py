@@ -250,13 +250,52 @@ def _call_fetch_odds(multi_out):
         return _fetch_odds_data()
 
 
-def _fetch_lineups_data(espn_rows=None):
+def _extract_pitch_referee(node):
+    """兼容字符串与字典格式提取 PitchAPI 裁判名。"""
+    if isinstance(node, dict):
+        return str(node.get('name') or node.get('full_name') or node.get('fullName') or '').strip()
+    return str(node or '').strip()
+
+
+def _load_known_pitch_referees(db_path=None):
+    """只读读取近 7 天已入库的 PitchAPI 主裁，避免同场比赛反复请求 /matches/{id}。"""
+    try:
+        from core.common import DB_PATH, open_readonly_db
+        target = db_path or DB_PATH
+        if not target or not _Path(target).is_file():
+            return {}
+        since = (datetime.now(timezone.utc) - timedelta(days=7)).isoformat()
+        with open_readonly_db(target) as conn:
+            rows = conn.execute(
+                """SELECT fixture_id, payload FROM lineup_snapshots
+                   WHERE source='PitchAPI' AND collected_at >= ?
+                   ORDER BY collected_at DESC""",
+                (since,),
+            ).fetchall()
+    except Exception:
+        return {}
+    known = {}
+    for fid, raw in rows:
+        key = str(fid or '').strip()
+        if not key or key in known or not raw:
+            continue
+        try:
+            ref = _extract_pitch_referee(json.loads(raw).get('referee'))
+        except Exception:
+            ref = ''
+        if ref:
+            known[key] = ref
+    return known
+
+
+def _fetch_lineups_data(espn_rows=None, known_refs=None):
     """并发抓取 14 项赛事未来 48 小时的预计或已确认阵容（纯网络请求，主线程统一写库）。"""
     key = os.getenv('PITCHAPI_KEY')
     if not key:
         raise SystemExit('缺少 PITCHAPI_KEY。')
     failures, lineup_rows = [], []
     espn_rows = espn_rows or []
+    known_ref_map = dict(known_refs) if known_refs is not None else _load_known_pitch_referees()
     getter = lambda url, **kw: thread_session_get(url, requests_mod=requests, **kw)
     targets = list({**PITCH_LEAGUES, **SECONDARY}.items())
 
@@ -316,13 +355,23 @@ def _fetch_lineups_data(espn_rows=None):
 
     def fetch_lineup(job):
         league, fixture, start = job
-        lineup_payload, err = pitch_get(f"/matches/{fixture['id']}/lineups", key,
+        fid = str(fixture['id'])
+        lineup_payload, err = pitch_get(f"/matches/{fid}/lineups", key,
                                         timeout=(5, 15), getter=getter)
-        return league, fixture, start, lineup_payload, err, datetime.now(timezone.utc)
+        ref_name = _extract_pitch_referee(fixture.get('referee')) or known_ref_map.get(fid, '')
+        if not err and lineup_payload:
+            data = lineup_payload.get('data') or {}
+            ref_name = _extract_pitch_referee(data.get('referee')) or ref_name
+            # 列表与阵容接口均不含主裁时，仅对尚未缓存主裁的比赛补查一次单场接口 /matches/{id}。
+            if not ref_name:
+                match_payload, _ = pitch_get(f"/matches/{fid}", key, timeout=(5, 15), getter=getter)
+                if isinstance(match_payload, dict):
+                    ref_name = _extract_pitch_referee((match_payload.get('data') or {}).get('referee'))
+        return league, fixture, start, lineup_payload, err, datetime.now(timezone.utc), ref_name
 
     if lineup_jobs:
         with ThreadPoolExecutor(max_workers=6) as pool:
-            for league, fixture, start, lineup_payload, err, captured in pool.map(fetch_lineup, lineup_jobs):
+            for league, fixture, start, lineup_payload, err, captured, ref_name in pool.map(fetch_lineup, lineup_jobs):
                 try:
                     if err or not lineup_payload:
                         record_lineup_failure(f"{league} {fixture.get('id')} 阵容获取失败", league, start, fixture)
@@ -336,12 +385,9 @@ def _fetch_lineups_data(espn_rows=None):
                            for side in ('home', 'away')):
                         record_lineup_failure(f"{league} {fixture['id']} 球队 ID 不符", league, start, fixture)
                         continue
-                    # 顺带保留 PitchAPI 赛程里已公布的赛前主裁，供线上裁判特征使用。
-                    if not data.get('referee') and fixture.get('referee'):
-                        ref_raw = fixture.get('referee')
-                        ref_val = (ref_raw.get('name') or ref_raw.get('full_name') or '') if isinstance(ref_raw, dict) else str(ref_raw)
-                        if str(ref_val).strip():
-                            data['referee'] = str(ref_val).strip()
+                    # 统一回填赛前主裁（优先阵容自有 -> 赛程 -> 缓存 -> /matches/{id} 单场接口）。
+                    if not _extract_pitch_referee(data.get('referee')) and ref_name:
+                        data['referee'] = ref_name
                     lineup_rows.append((
                         'PitchAPI', league, SEASON_LABEL, fixture['id'], start.isoformat(),
                         captured.isoformat(), json.dumps(data, ensure_ascii=False),

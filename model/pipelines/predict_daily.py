@@ -1055,6 +1055,125 @@ def _parse_kickoff_bjt(match: Mapping[str, Any]) -> datetime | None:
     return None
 
 
+def _format_prematch_diagnostics(
+    playable: list[dict],
+    scored: pd.DataFrame,
+    track_name: str,
+) -> str:
+    """汇总本批赛前推理的主裁判命中率与盘口水位偏斜分布，便于核对早/临场数据质量。"""
+    n_matches = len(playable)
+    ref_hits = sum(1 for m in playable if str(m.get("referee") or m.get("ref_name") or "").strip())
+    ref_pct = (100.0 * ref_hits / n_matches) if n_matches > 0 else 0.0
+    skew_summary = "无数据"
+    if not scored.empty and "mkt_water_skew" in scored.columns:
+        card_df = scored.loc[scored["mcat"].astype(str).eq("card")] if "mcat" in scored.columns else scored
+        vals = pd.to_numeric(card_df["mkt_water_skew"], errors="coerce").dropna().to_numpy(dtype=float)
+        if vals.size > 0:
+            p50 = float(np.median(vals))
+            p90 = float(np.quantile(vals, 0.90))
+            abs_p95 = float(np.quantile(np.abs(vals), 0.95))
+            skew_summary = f"n={vals.size} p50={p50:+.4f} p90={p90:+.4f} |abs|p95={abs_p95:.4f}"
+    return f"[v2_daily] 赛前诊断({track_name}): 裁判命中={ref_hits}/{n_matches}({ref_pct:.1f}%) | 牌盘水位偏斜({skew_summary})"
+
+
+def _evaluate_prematch_health(
+    playable: list[dict[str, Any]],
+    scored: pd.DataFrame,
+    track_name: str,
+) -> list[str]:
+    """检测线上赛前关键特征退化（裁判掉零、临场首发缺失、牌盘水位异常），返回红灯原因列表。"""
+    alerts: list[str] = []
+    n_matches = len(playable)
+    if n_matches == 0:
+        return alerts
+    ref_hits = sum(1 for m in playable if str(m.get("referee") or m.get("ref_name") or "").strip())
+    ref_rate = ref_hits / n_matches
+    if (track_name == "live" and n_matches >= 1 and ref_hits == 0) or (n_matches >= 3 and ref_hits == 0):
+        alerts.append(f"赛前主裁命中为 0% ({ref_hits}/{n_matches})")
+    elif n_matches >= 4 and ref_rate < 0.50:
+        alerts.append(f"赛前主裁命中率过低 ({ref_hits}/{n_matches}, {ref_rate * 100:.1f}%)")
+
+    if track_name == "live" and n_matches >= 2:
+        conf_hits = sum(1 for m in playable if str(m.get("lineup_status") or "") == "confirmed")
+        if conf_hits / n_matches < 0.50:
+            alerts.append(f"临场官方确认首发覆盖不足 ({conf_hits}/{n_matches}, {conf_hits / n_matches * 100:.1f}%)")
+
+    if not scored.empty and "mkt_water_skew" in scored.columns:
+        card_df = scored.loc[scored["mcat"].astype(str).eq("card")] if "mcat" in scored.columns else scored
+        if "price_origin" in card_df.columns:
+            obs = card_df.loc[card_df["price_origin"].astype(str).eq("observed")]
+            if not obs.empty:
+                card_df = obs
+        vals = pd.to_numeric(card_df["mkt_water_skew"], errors="coerce").dropna().to_numpy(dtype=float)
+        if vals.size >= 10:
+            zero_rate = float(np.mean(np.abs(vals) < 1e-9))
+            abs_p95 = float(np.quantile(np.abs(vals), 0.95))
+            if zero_rate >= 0.60 or abs_p95 < 0.005:
+                alerts.append(f"牌盘水位偏斜疑似僵死 (n={vals.size}, 零值率={zero_rate * 100:.1f}%, |abs|p95={abs_p95:.4f})")
+            elif abs_p95 > 0.12:
+                alerts.append(f"牌盘水位偏斜异常偏大 (n={vals.size}, |abs|p95={abs_p95:.4f})")
+    return alerts
+
+
+def _notify_prematch_health_alerts(
+    playable: list[dict[str, Any]],
+    scored: pd.DataFrame,
+    track_name: str,
+    target_day: date,
+    *,
+    record: bool = False,
+    state_path: Path | None = None,
+) -> list[str]:
+    """打印健康红灯告警；正式落库运行且未在当日重复发送时，通过云端 SMTP 链路发邮件告警。"""
+    alerts = _evaluate_prematch_health(playable, scored, track_name)
+    if not alerts:
+        return []
+    diag_line = _format_prematch_diagnostics(playable, scored, track_name)
+    print(f"[v2_daily][健康红灯]({track_name}) {'；'.join(alerts)}", flush=True)
+    if not record:
+        return alerts
+    dedup_file = state_path or (PROJECT_ROOT / "data" / "runtime" / "prematch_health_alerts.json")
+    dedup_key = f"{target_day.isoformat()}:{track_name}:{'|'.join(sorted(alerts))}"
+    sent_keys: dict[str, str] = {}
+    try:
+        if dedup_file.is_file():
+            sent_keys = json.loads(dedup_file.read_text(encoding="utf-8"))
+    except Exception:
+        sent_keys = {}
+    if dedup_key in sent_keys:
+        return alerts
+    try:
+        from app.cloud_scheduler import load_env, send_alert_email
+        load_env()
+        match_preview = "、".join(
+            f"{m.get('league', '')} {m.get('home', '')} vs {m.get('away', '')}"
+            for m in playable[:6]
+        )
+        body = "\n".join([
+            f"销售日：{target_day.isoformat()}（轨道：{track_name}）",
+            f"触发红灯（共 {len(alerts)} 项）：",
+            *[f"- {item}" for item in alerts],
+            "",
+            f"批次诊断：{diag_line}",
+            f"涉及场次（前 6 场）：{match_preview or '无'}",
+            "",
+            "建议动作：立即检查 ECS 赛前采集日志（sync_presnap / PitchAPI / ESPN / 5Dollar）及特征分布体检脚本。",
+        ])
+        ok = send_alert_email(
+            subject=f"[足球看板特征红灯] {target_day.isoformat()} {track_name} ({len(alerts)}项异常)",
+            body=body,
+        )
+        if ok:
+            # 仅保留近 30 条去重记录，防止状态文件无限增长。
+            sent_keys[dedup_key] = datetime.now(BEIJING).isoformat(timespec="seconds")
+            trimmed = dict(list(sent_keys.items())[-30:])
+            dedup_file.parent.mkdir(parents=True, exist_ok=True)
+            dedup_file.write_text(json.dumps(trimmed, ensure_ascii=False, indent=2), encoding="utf-8")
+    except Exception as exc:
+        print(f"[v2_daily][健康告警邮件跳过] {type(exc).__name__}: {exc}", file=sys.stderr, flush=True)
+    return alerts
+
+
 def _filter_early_kickoff_window(
     matches: list[dict[str, Any]],
     target_day: date,
@@ -1181,6 +1300,8 @@ def run_daily_v2(
         scored[col] = scored["match_id"].map(lambda mid: meta_by_mid[mid].get(col, ""))
     # 对侧水位必须在未去重的双边盘口上先按 pair_id 计算。
     scored = add_opposite_water(scored)
+    print(_format_prematch_diagnostics(playable, scored, track_name), flush=True)
+    _notify_prematch_health_alerts(playable, scored, track_name, target_day, record=record)
     # 2026-12-13 方案 C：早盘/临场统一现算严格因果联赛发牌漂移 delta_log_mkt，并挂载私有自解释留档列。
     card_drift_thr_raw = active.get("card_drift_breaker_threshold")
     card_drift_thr = float(card_drift_thr_raw) if card_drift_thr_raw is not None else None

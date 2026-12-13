@@ -35,6 +35,8 @@ class ModelSpec:
     # V3.3 C1 去偏开关：默认 False，保证 V3.2 及更早历史配方 recipe_hash 逐位不变。
     zero_nongoal_luck: bool = False
     use_canonical_centerer: bool = False
+    # 临盘训练期反对称水位偏斜抖动（>0 时仅在训练阶段对 mkt_water_skew 成对注噪，不改推理口径）。
+    skew_jitter_sigma: float = 0.0
 
     def expanded_components(self) -> list[dict[str, object]]:
         """返回与 seed 对齐的完整训练子配方。"""
@@ -61,6 +63,8 @@ class ModelSpec:
             recipe["zero_nongoal_luck"] = True
         if self.use_canonical_centerer:
             recipe["use_canonical_centerer"] = True
+        if self.skew_jitter_sigma > 0.0:
+            recipe["skew_jitter_sigma"] = float(self.skew_jitter_sigma)
         payload = json.dumps(recipe, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
         return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
@@ -242,14 +246,15 @@ V33_EARLY_CLEAN = ModelSpec(
     zero_nongoal_luck=True, use_canonical_centerer=True,
 )
 V33_LIVE_CLEAN = ModelSpec(
-    name="v33_live_clean", version="v3.3.0", description="V3.3 C1 去偏临场正式配方（非进球luck置零+前缀去偏中心化）",
-    dataset_filename="big5_v32_live_t20_train_clean.parquet", weight_filename="v33_live_clean.pkl",
+    name="v33_live_clean", version="v3.3.0", description="V3.3 C1 去偏临场正式配方（终盘基座+反对称水位抖动0.008）",
+    dataset_filename="big5_v32_dataset.parquet", weight_filename="v33_live_clean.pkl",
     feature_set="V3_3_LIVE_CLEAN", views=V30_LIVE_CLEAN.views,
     family_weights=dict(_V32_FAMILIES), decay=0.991, seeds=(42, 2024),
     si_pow=0.50, use_tanh=True, zpen_gamma=0.30, default_pool="all_20",
     engine="v2", track="live",
     canonical_id="big5.closing_proxy_live.multi.v33_clean-v3.3.0",
     zero_nongoal_luck=True, use_canonical_centerer=True,
+    skew_jitter_sigma=0.008,
 )
 V24_LIVE_CLEAN = ModelSpec(
     name="v24_live_clean", version="v2.4_clean", description="V2.4 融合升级临场干净配方",
