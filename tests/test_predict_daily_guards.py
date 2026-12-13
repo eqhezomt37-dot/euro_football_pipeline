@@ -476,3 +476,76 @@ def test_v33_c1_serving_applies_zero_nongoal_luck_and_canonical_centerer_without
     # 3. 冻结前缀中心化后正反双边严格反对称（和为 0）
     assert abs(float(got.loc[0, "ref_cards_bayes"]) - 5.5) > 1e-6
     assert abs(float(got.loc[0, "ref_cards_bayes"]) + float(got.loc[1, "ref_cards_bayes"])) < 1e-12
+
+
+def test_early_kickoff_window_enforces_1900_to_next_1200_boundary_matrix(tmp_path, monkeypatch):
+    """五大早盘必须守住 [19:00, 次日 12:00) 赛程边界，杜绝 18:55 冻结后 18:56 开球场次越界；临场轨不受此限。"""
+    from datetime import date
+    from types import SimpleNamespace
+
+    target = date(2026, 12, 13)
+    # 覆盖完整边界矩阵（含 UTC Z / +00:00 / kickoff_bj 多种时间格式）
+    cases = [
+        ("m_185459", "2026-12-13T10:54:59Z", None, False),
+        ("m_185531", "2026-12-13T10:55:31+00:00", None, False),
+        ("m_185959", "2026-12-13T10:59:59Z", None, False),
+        ("m_190000", "2026-12-13T11:00:00Z", None, True),
+        ("m_next115959", "2026-12-14T03:59:59+00:00", None, True),
+        ("m_next120000", "2026-12-14T04:00:00Z", None, False),
+        ("m_bj_early", None, "2026-12-13 18:56", False),
+        ("m_bj_ok", None, "2026-12-13 19:00", True),
+    ]
+    raw_matches = [
+        {"match_id": mid, **({"kickoff_utc": ku} if ku else {}), **({"kickoff_bj": kb} if kb else {})}
+        for mid, ku, kb, _ in cases
+    ]
+    kept, skipped = predict_daily._filter_early_kickoff_window(raw_matches, target)
+    assert {m["match_id"] for m in kept} == {mid for mid, _, _, ok in cases if ok}
+    assert {m["match_id"] for m in skipped} == {mid for mid, _, _, ok in cases if not ok}
+    assert all("早盘窗口外" in "；".join(m["skip_reasons"]) for m in skipped)
+
+    # 端到端链路验证：18:55:30 冻结且盘口 collected == as_of 时，早盘拦截 18:56 改期场，临场保留
+    as_of = datetime(2026, 12, 13, 10, 55, 30, tzinfo=timezone.utc)  # 北京 18:55:30
+    valid_odds = {"goal_line": {"closing": {"line": 2.5, "over": 1.90, "under": 1.90}}}
+    valid_xi = {
+        "lineup_status": "confirmed",
+        "lineup_source": "lineup_snapshots",
+        "home_xi": [f"h{i}" for i in range(11)],
+        "away_xi": [f"a{i}" for i in range(11)],
+    }
+    two_matches = [
+        {
+            "match_id": "resched_1856", "kickoff_utc": "2026-12-13T10:56:00Z",
+            "kickoff_bj": "2026-12-13 18:56", "league": "英超", "matchup": "改期A vs 改期B",
+            "odds_json": valid_odds, "odds_collected_at": "2026-12-13T10:55:30Z",
+            **valid_xi,
+        },
+        {
+            "match_id": "ok_1900", "kickoff_utc": "2026-12-13T11:00:00Z",
+            "kickoff_bj": "2026-12-13 19:00", "league": "英超", "matchup": "正常A vs 正常B",
+            "odds_json": valid_odds, "odds_collected_at": "2026-12-13T10:55:30Z",
+            **valid_xi,
+        },
+    ]
+    seen_by_track: dict[str, list[str]] = {}
+    monkeypatch.setattr(predict_daily, "load_active_deployment", lambda _: {})
+    monkeypatch.setattr(predict_daily, "get_spec", lambda _: SimpleNamespace(engine="v2", feature_set="sample"))
+    monkeypatch.setattr(predict_daily, "get_feature_set", lambda _: (["x"], []))
+    monkeypatch.setattr(predict_daily, "load_v2_history_state", lambda _: {})
+    monkeypatch.setattr(predict_daily, "_discover_v2_sales_day_matches", lambda *a, **kw: two_matches)
+    monkeypatch.setattr(predict_daily, "resolve_deployed_package", lambda *a, **kw: {"meta": {}})
+    monkeypatch.setattr(predict_daily, "_resolved_predictor", lambda _: SimpleNamespace())
+    for track_name in ("early", "live"):
+        monkeypatch.setattr(predict_daily, "_select_track_deployment", lambda *_, t=track_name: ({"prod": "pkg"}, t, None))
+
+        def _capture_playable(playable, *_a, t=track_name, **_kw):
+            seen_by_track[t] = [str(m["match_id"]) for m in playable]
+            raise RuntimeError("stop_after_gate")
+
+        monkeypatch.setattr(predict_daily, "build_v2_prematch_rows", _capture_playable)
+        try:
+            predict_daily.run_daily_v2(target, db_path=tmp_path / "unused.sqlite3", as_of_utc=as_of, track=track_name)
+        except RuntimeError as exc:
+            assert "stop_after_gate" in str(exc)
+    assert seen_by_track["early"] == ["ok_1900"]
+    assert seen_by_track["live"] == ["resched_1856", "ok_1900"]

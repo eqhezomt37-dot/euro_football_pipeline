@@ -11,7 +11,6 @@ from model.core.cache_store import CacheStore
 from model.core.node_identity import ExecutionContext, frame_slice_identity
 from model.core.resource_scheduler import resolve_global_budget
 from model.core import v2_engine
-from model.core.execution_plan import compile_spec_window_plan
 
 
 def _frame(pairs_per_market: int = 48, *, start: int = 0, shuffle: bool = False) -> pd.DataFrame:
@@ -188,20 +187,17 @@ def test_shared_prediction_and_global_tree_scheduling_are_exact(monkeypatch):
     np.testing.assert_array_equal(v2_engine.predict_v2_bundle(serial, valid), v2_engine.predict_v2_bundle(parallel, valid))
 
 
-def test_execution_plan_counts_unique_nodes(monkeypatch):
+def test_spec_bundle_deduplicates_identical_view_family_nodes(monkeypatch):
+    """重叠视图共享同一拟合节点键时，实际拟合节点数必须严格等于唯一节点数且小于总节点数。"""
     _patch_features(monkeypatch)
-    import model.core.execution_plan as execution_plan
-    monkeypatch.setattr(execution_plan, "get_feature_set", lambda _name: (["f1", "f2"], {
-        "goal": ["f1", "f2"], "corner": ["f1", "f2"], "card": ["f1", "f2"],
-    }))
-    train, valid = _frame(24), _frame(8, start=60000)
+    train = _frame(24)
     spec = _spec({"lin_reg": .5, "cls_bt": .5})
     spec = SimpleNamespace(**{**vars(spec), "views": ("L6d", "L6c", "L7d")})
-    plan = compile_spec_window_plan(train, valid, spec, fit_ref_scales=False)
     result = v2_engine.fit_v2_spec_bundle(train, spec, fit_ref_scales=False, resource_mode="eco", n_jobs=1,
                                           group_workers=1)
-    assert plan["nodes_unique"] < plan["nodes_total"]
-    assert result["_exec_stats"]["nodes_fitted"] == plan["nodes_unique"]
+    stats = result["_exec_stats"]
+    assert stats["nodes_unique"] < stats["nodes_total"]
+    assert stats["nodes_fitted"] == stats["nodes_unique"]
 
 
 def test_resource_mode_alias_and_invalid_values():

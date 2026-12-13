@@ -69,7 +69,7 @@
 - **阶段进度汇报**：多步骤任务在关键节点（开跑前、拿到核心发现或切方向、改完文件）同步用 Mcp Hand 进度报备与任务清单推送简短里程碑至侧边栏卡片，不逐条命令刷流水账。
 - **计算与复用**：优先向量化与按需读列（禁用 `iterrows` 与可向量化逐行 `apply`），优先复用历史产物并支持断点续跑；所有提速须与生产口径数值等价。
 - **防线程爆炸**：多进程前强制设 `OMP_NUM_THREADS=1`、`OPENBLAS_NUM_THREADS=1`、`MKL_NUM_THREADS=1`、`NUMEXPR_NUM_THREADS=1`，Windows 进程优先级设 `BelowNormal`；用 `initializer` 按需加载数据，禁止跨进程传大表与嵌套并行。
-- **资源上限**：重型计算全局默认 6–12 进程，资源吃紧时降并发或分批，异常及时止损；本地运行与测试一律加 `-B` / `PYTHONDONTWRITEBYTECODE=1` / `-p no:cacheprovider`，不残留 `__pycache__` 或 `.pytest_cache`。
+- **资源上限**：重型计算全局默认 6–12 进程，资源吃紧时降并发或分批，异常及时止损（无缓存执行与并行检索细则见下方 `.GEMINI配置`）。
 - **Codex 子智能体模型**：Codex 执行任务时如需自行派生子智能体（sub-agent），默认统一使用 `gpt-6-luna`、推理强度 `high`，禁止派生高倍率主模型层层嵌套耗尽额度。
 
 ## 中文与编码

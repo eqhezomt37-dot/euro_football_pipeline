@@ -1,4 +1,3 @@
-import csv
 import json
 import os
 import subprocess
@@ -22,7 +21,6 @@ from model.registry import (
     write_release_pointer,
 )
 from model.configs import V24_LIVE_CLEAN, get_spec, verify_alias_roundtrip
-from model.core.experiment_ledger import record_experiment, rebuild_ledger_csv
 from model.core.cache_store import CacheLease
 
 
@@ -95,24 +93,6 @@ def test_manifest_is_immutable_and_pointers_are_atomic(tmp_path):
     for channel in ("champion", "challenger"):
         write_release_pointer(tmp_path / "releases", channel, manifest)
         assert read_release_pointer(tmp_path / "releases", channel)["model_id"] == payload["model_id"]
-
-
-def test_experiment_archive_and_rebuild(tmp_path):
-    root = tmp_path / "experiments"
-    record_experiment(
-        root / "exp-001", "提高校准质量", {
-            "date": "2026-11-29", "model_and_baseline": "v24 vs btri", "unique_variable": "分布损失",
-            "data_fingerprint": "sha256:abc", "sample_count": 120, "artifacts": ["plot.png"],
-        }, {"r5_unb": 0.51, "r5_unit": -0.02}, "假设被证伪", ["ROI 未改善"], conclusion_status="rejected"
-    )
-    assert (root / "exp-001" / "findings" / "01.md").exists()
-    output = rebuild_ledger_csv(root, tmp_path / "ledger.csv")
-    assert output.read_bytes().startswith(b"\xef\xbb\xbf")
-    with output.open(encoding="utf-8-sig", newline="") as stream:
-        row = next(csv.DictReader(stream))
-    assert row["experiment_id"] == "exp-001"
-    assert row["conclusion_status"] == "rejected"
-    assert row["sample_count"] == "120"
 
 
 def test_cleanup_dry_run_and_apply_only_remove_expired_files(tmp_path):

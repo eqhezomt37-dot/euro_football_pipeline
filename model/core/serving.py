@@ -133,16 +133,26 @@ class V2ResidentPredictor:
         self._pkg_path: Path | None = None
         self._pkg_sha256: str | None = None
         self._pkg: dict[str, Any] | None = None
+        self._last_load_ms: float = 0.0
         if pkg_path is not None:
             self.load(pkg_path)
 
     def load(self, pkg_path: Path | str) -> dict[str, Any]:
         p = Path(pkg_path)
+        t0 = time.perf_counter()
         current_sha256 = file_sha256(p)
+        t_sha = time.perf_counter()
         if self._pkg is None or self._pkg_path != p or self._pkg_sha256 != current_sha256:
             self._pkg = load_v2_model_package(p)
             self._pkg_path = p
             self._pkg_sha256 = current_sha256
+            t_done = time.perf_counter()
+            self._last_load_ms = (t_done - t0) * 1000.0
+            print(
+                f"[v2_serving] 模型包加载完成：{p.name} 总计={t_done - t0:.2f}s"
+                f"（哈希={t_sha - t0:.2f}s，校验与反序列化={t_done - t_sha:.2f}s）",
+                flush=True,
+            )
         return self._pkg["meta"]
 
     @property

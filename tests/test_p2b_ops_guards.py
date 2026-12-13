@@ -86,8 +86,9 @@ def test_backtest_fits_only_selected_training_pool(monkeypatch, tmp_path):
         backtest.run_walk_forward("fixture", split="all", input_path=tmp_path / "unused")
 
 
-def test_ref_scale_execution_plan_obeys_maturity_cut(monkeypatch):
-    from model.core import execution_plan as plan
+def test_ref_scale_split_obeys_maturity_cut():
+    """真实标尺切分必须剔除距 tail 最早开球不足 150 分钟成熟期的延迟补赛。"""
+    from model.core import v2_engine
 
     kickoffs = pd.date_range("2024-01-01", periods=30, freq="D", tz="UTC").astype(str).tolist()
     kickoffs[23] = "2024-01-25T00:00:00+00:00"  # 补赛距 tail 最早开球仅 1 小时。
@@ -95,22 +96,11 @@ def test_ref_scale_execution_plan_obeys_maturity_cut(monkeypatch):
                           "kickoff_utc": kickoffs, "decision_as_of_utc": [None] * 30,
                           "fixture_id": range(30), "kind": ["hcap"] * 30,
                           "is_star": [0] * 30, "is_half": [0] * 30})
-    spec = SimpleNamespace(name="x", components=(), seeds=(1,), family_weights={"lin_reg": 1}, decay=.9,
-                           feature_set="v2_core", views=("L6d",), use_tanh=False, si_pow=0)
-    seen = []
-    def arrays(rows, *_):
-        seen.append(rows.fixture_id.tolist())
-        n = len(rows)
-        return (None, None, None, [0] * n, [0] * n, [0] * n, [True] * n, rows.rel_round.to_numpy())
-    monkeypatch.setattr(plan, "_prepare_group_arrays", arrays)
-    monkeypatch.setattr(plan, "build_family_fit_key", lambda **kwargs: str(len(seen)))
-    monkeypatch.setattr(plan, "compute_time_weights", lambda values, **kwargs: values)
-    monkeypatch.setattr(plan, "engine_code_fingerprint", lambda: "code")
-    monkeypatch.setattr(plan, "compute_runtime_env_fingerprint", lambda: "runtime")
-    monkeypatch.setattr(plan, "get_feature_set", lambda _: (["x"], {}))
-    monkeypatch.setattr(plan, "get_component_recipe", lambda _: {"family_weights": {"lin_reg": 1}, "decay": .9})
-    plan.compile_spec_window_plan(frame, frame.iloc[0:0], spec, fit_ref_scales=True)
-    assert any(23 not in ids and 22 in ids for ids in seen[1:])
+    head, tail, _, _ = v2_engine._ref_scale_split(frame)
+    head_ids = set(head["fixture_id"].tolist())
+    assert 23 not in head_ids
+    assert 22 in head_ids
+    assert len(tail) > 0
 
 
 @pytest.mark.parametrize(("fit_scales", "bundle_has_scales", "deployable"),

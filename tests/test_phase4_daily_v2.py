@@ -679,10 +679,13 @@ def test_board_score_vip_equivalence_and_piecewise_boundaries(tmp_path):
     for p, ev, cold in [(0.66, 0.0, False), (0.70, 0.1, False), (0.73, 0.0, False),
                         (0.99, -0.01, False), (0.99, 10.0, True), (0.659999, 1.0, False)]:
         assert (compute_board_score(p, ev, cold) >= 90.0) == is_vip_signal(p, ev, cold)
-    for p in np.linspace(0.0, 1.0, 1001):
-        for ev in (-1.0, 0.0, 1.0):
-            for cold in (False, True):
-                assert (compute_board_score(p, ev, cold) >= 90.0) == is_vip_signal(p, ev, cold)
+    probs = np.linspace(0.0, 1.0, 1001)
+    for ev in (-1.0, 0.0, 1.0):
+        for cold in (False, True):
+            scores = np.array([compute_board_score(float(p), ev, cold) for p in probs], dtype=float)
+            assert np.all(np.diff(scores) >= -1e-12)
+            for p, sc in zip(probs, scores):
+                assert (sc >= 90.0) == is_vip_signal(float(p), ev, cold)
     assert compute_board_score(0.66, 0.0) == 90.0
     assert compute_board_score(0.70, 0.0) == 95.0
     assert compute_board_score(0.73, 0.0) == 99.0

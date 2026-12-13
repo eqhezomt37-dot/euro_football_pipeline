@@ -67,24 +67,24 @@ python -B code/app/run_pipeline.py            # 默认增量跑完整轮更新�
 python -B code/app/check_freshness.py         # 检查数据到没到位（加 --strict 作为出单前硬门禁）
 python -B code/app/audit_data.py              # 只读数据完整性与已知例外台账巡检
 
-# 2. 五大联赛 V3.2 双轨本地维护与早盘补跑
-python -B -m model.features.build_big5_v2
+# 2. 五大联赛 V3.3 C1 双轨本地维护与早盘补跑
+python -B -m model.features.build_big5_v2 --feature-version v3 --kappa-profile poisson
 python -B code/app/check_freshness.py --check-v2                # V2 部署指针、数据集与模型包门禁
 python -B -m model.pipelines.predict_daily --date YYYY-MM-DD --engine v2 --track early --fetch-oddspapi --record
-# ECS 每日北京时间 19:00 自动跑早盘，逐场 T-20 跑临场
-# 18 项正式池，min_hk = 0.76；正式部署视图见 docs/generated/current_deployment.md
+# ECS 每日北京时间 18:55 触发早盘（赛程窗口与对外展示锚定 19:00），逐场 T-20 跑临场
+# all_20（剔除 7 项观察玩法），min_hk = 0.76；正式部署视图见 docs/generated/current_deployment.md
 
 # 训练、单轨预测与 Walk-Forward 研究入口
-python -B -m model.pipelines.train --config v32_early_clean --track early
-python -B -m model.pipelines.train --config v32_live_clean --track live
-python -B -m model.pipelines.predict --config v32_early_clean --rel-round 4 --top-k 8
-python -B -m model.pipelines.backtest --config v32_early_clean --split holdout
+python -B -m model.pipelines.train --config v33_early_clean --track early
+python -B -m model.pipelines.train --config v33_live_clean --track live
+python -B -m model.pipelines.predict --config v33_early_clean --rel-round 4 --top-k 8
+python -B -m model.pipelines.backtest --config v33_early_clean --split holdout
 
 # 3. 回归测试
 python -B -m pytest tests -p no:cacheprovider -q
 ```
 
-现役为 V3.2 早临双轨 `-clean` 包，采用 S2 同类换盘策略 `same_category_swap`，V3.0 为冻结回滚目标。销售日为北京时间当日 `12:00`（含）到次日 `12:00`（不含），早盘从 `19:00` 开始，临场按各场 `T-20` 触发，同一开球时刻才同波。次日 `04:00` 热备后用 `--ckpt-only` 滚动现役检查点。包名和参数见[当前部署机器视图](docs/generated/current_deployment.md)。
+现役为 V3.3 C1 早临双轨包，采用 `route_b_layered` 早临分层纯主推（`all_20` 剔除 7 项观察玩法、`L5b` 合并 VIP），V3.0 为冻结回滚目标。销售日为北京时间当日 `12:00`（含）到次日 `12:00`（不含），早盘 `18:55` 触发、赛程窗口从 `19:00` 起算，临场按各场 `T-20` 触发，同一开球时刻才同波。次日 `08:00` 热备后用 `--ckpt-only` 滚动现役检查点。包名和参数见[当前部署机器视图](docs/generated/current_deployment.md)。
 
 改期或特殊赛况保留原销售日记录与早盘合同直至结算，临场暂停更新。红单照常，特殊赛况非红、终止或到期无有效赛果的单折叠撤回并从黑单统计排除。看板赛果沿用红、走、黑三档。
 

@@ -13,8 +13,9 @@ import sqlite3
 import sys
 import time as _time
 import uuid
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
+from typing import Any, Mapping
 from zoneinfo import ZoneInfo
 
 import numpy as np
@@ -848,6 +849,47 @@ def _apply_board_fields(frames: tuple[pd.DataFrame, ...], *, db_path: Path, acti
         frame["stake_units"] = np.where(frame["is_vip"], 1.5, 1.0)
 
 
+def _parse_kickoff_bjt(match: Mapping[str, Any]) -> datetime | None:
+    """解析赛程开球时刻并转为北京时间；缺失或非法返回 None 交给后续门禁处理。"""
+    raw_utc = match.get("kickoff_utc")
+    if isinstance(raw_utc, datetime):
+        dt = raw_utc if raw_utc.tzinfo is not None else raw_utc.replace(tzinfo=timezone.utc)
+        return dt.astimezone(BEIJING)
+    if isinstance(raw_utc, str) and raw_utc.strip():
+        dt = parse_utc(raw_utc.strip())
+        if dt is not None:
+            return dt.astimezone(BEIJING)
+    raw_bj = match.get("kickoff_bj")
+    if isinstance(raw_bj, str) and raw_bj.strip():
+        text = raw_bj.strip().replace("/", "-")
+        for fmt in ("%Y-%m-%d %H:%M:%S", "%Y-%m-%d %H:%M"):
+            try:
+                return datetime.strptime(text, fmt).replace(tzinfo=BEIJING)
+            except ValueError:
+                continue
+    return None
+
+
+def _filter_early_kickoff_window(
+    matches: list[dict[str, Any]],
+    target_day: date,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """五大早盘专用赛程窗口门禁：仅放行 [目标销售日 19:00, 次日 12:00) 开球的比赛。"""
+    early_start = datetime(target_day.year, target_day.month, target_day.day, 19, 0, tzinfo=BEIJING)
+    early_end = datetime(target_day.year, target_day.month, target_day.day, 12, 0, tzinfo=BEIJING) + timedelta(days=1)
+    kept: list[dict[str, Any]] = []
+    skipped: list[dict[str, Any]] = []
+    for item in matches:
+        ko_bjt = _parse_kickoff_bjt(item)
+        if ko_bjt is not None and not (early_start <= ko_bjt < early_end):
+            row = dict(item)
+            row["skip_reasons"] = list(row.get("skip_reasons") or []) + ["早盘窗口外(开球不在19:00-次日12:00)"]
+            skipped.append(row)
+        else:
+            kept.append(item)
+    return kept, skipped
+
+
 def run_daily_v2(
     target_day: date,
     *,
@@ -862,6 +904,7 @@ def run_daily_v2(
     no_report: bool = False,
 ) -> pd.DataFrame:
     """按 active.json 生产轨及可选影子轨打分并导出赛前日报。"""
+    t_run = _time.perf_counter()
     as_of = as_of_utc or datetime.now(timezone.utc)
     raw_active = load_active_deployment(PROJECT_ROOT)
     active, track_name, shadow_id = _select_track_deployment(raw_active, track)
@@ -871,6 +914,7 @@ def run_daily_v2(
     if prod_spec.engine != "v2" or (shadow_spec is not None and shadow_spec.engine != "v2"):
         raise ValueError("active.json 配置的 prod/shadow 必须指向 V2 配方")
     v2_state = load_v2_history_state(PROJECT_ROOT)
+    t_state = _time.perf_counter()
     matches = _discover_v2_sales_day_matches(
         target_day, v2_state, league=league, db_path=db_path, as_of_utc=as_of,
     )
@@ -881,9 +925,16 @@ def run_daily_v2(
             csv_out.parent.mkdir(parents=True, exist_ok=True)
             csv_out.write_text("match_id,kickoff_utc\n", encoding="utf-8-sig")
         return pd.DataFrame()
+    # 早盘 18:55 触发冻结盘口，但业务赛程窗口从 19:00 起算；仅在五大早盘轨追加下界，不影响临场或通用销售日。
+    early_window_skipped: list[dict[str, Any]] = []
+    if track_name == "early":
+        matches, early_window_skipped = _filter_early_kickoff_window(matches, target_day)
     playable, skipped_matches = evaluate_match_preflight_gate(
         matches, as_of_utc=as_of, track=track_name,
     )
+    if early_window_skipped:
+        skipped_matches = early_window_skipped + list(skipped_matches)
+    t_discover = _time.perf_counter()
     if not playable:
         detail = "；".join(
             f"{m.get('matchup', m.get('match_id', ''))}({'/'.join(m.get('skip_reasons') or [])})"
@@ -895,6 +946,7 @@ def run_daily_v2(
     shadow_package = resolve_deployed_package("shadow", active=active) if shadow_id else None
     prod_predictor = _resolved_predictor(prod_package)
     shadow_predictor = _resolved_predictor(shadow_package) if shadow_package else None
+    t_model = _time.perf_counter()
 
     feature_cols, _ = get_feature_set(prod_spec.feature_set)
     shadow_cols = get_feature_set(shadow_spec.feature_set)[0] if shadow_spec else ()
@@ -910,6 +962,7 @@ def run_daily_v2(
                        or active.get("packages", {}).get("prod", {}).get("kappa_profile")
                        or active.get("kappa_profile", "default")),
     )
+    t_feat = _time.perf_counter()
     if df_features.empty:
         raise DailyDataNotReady("V2 赛前增量特征为空，无法执行 V2 推理。")
     missing = [column for column in feature_cols if column not in df_features]
@@ -930,6 +983,7 @@ def run_daily_v2(
         scores_raw_odd = prod_out
     scores_shadow, shadow_stats = (shadow_predictor.predict_batch(score_input) if shadow_predictor
                                    else (np.full(len(score_input), np.nan), {"elapsed_ms": 0.0}))
+    t_pred = _time.perf_counter()
     meta_by_mid = {m["match_id"]: m for m in playable}
     scored = score_input.drop(columns=["decision_as_of_utc"])
     scored["score"] = scores_prod
@@ -1059,6 +1113,15 @@ def run_daily_v2(
             }
             for frame in (actionable, reference, watchlist):
                 frame["non_water_top_reasons"] = frame["pair_id"].map(support_by_pair)
+    ablation_elapsed = _time.perf_counter() - ablation_started
+    print(
+        f"[v2_daily] 阶段耗时({track_name}): 总计={_time.perf_counter() - t_run:.2f}s | "
+        f"历史态={t_state - t_run:.2f}s | 赛程门禁={t_discover - t_state:.2f}s | "
+        f"模型加载={t_model - t_discover:.2f}s | 特征构表={t_feat - t_model:.2f}s | "
+        f"主推打分={t_pred - t_feat:.2f}s | 解释消融={ablation_elapsed:.2f}s | "
+        f"场次={len(playable)} 行={len(score_input)}",
+        flush=True,
+    )
     quote_candidates = pd.concat([actionable, reference, watchlist], ignore_index=True)
     # 补齐请求匹配所需元数据，但不扩展日报和 CSV 的展示列。
     meta_by_mid = {str(match["match_id"]): match for match in playable}

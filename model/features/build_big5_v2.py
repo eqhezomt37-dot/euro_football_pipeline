@@ -363,6 +363,9 @@ def build_big5_v2_dataset(
             if plan["action"] == "rollback" and "match_id" in df_existing:
                 df_existing = df_existing.loc[df_existing["match_id"].astype("int64").isin(processed_fids)].copy()
 
+    plan_mode = plan["action"] if saved_state is not None else "full"
+    print(f"[v2_builder] 阶段耗时：检查点校验与规划 {time.monotonic() - phase_t:.1f}s；模式={plan_mode}", flush=True)
+    phase_t = time.monotonic()
     target_spine = spine[~spine["fixture_id"].isin(processed_fids)] if processed_fids else spine
     # 仅保存状态时，裁判历史统计可省略；入队所需的规范裁判名仍走原解析器。
     referee_spine = target_spine if ckpt_only else spine

@@ -1858,6 +1858,53 @@ def test_zc_preview_and_full_history(tmp_path):
     assert feed["addons_recap"]["zc_lottery"]["rj9_settled"] == 16
 
 
+def test_zc_preview_never_repeats_any_issued_draw_property(tmp_path):
+    """属性测试：对任意已出票集合 I 与在售集合 S，传足下期预告只能落入 S - I。"""
+    onsale_all = [("26190", "2099-12-10 22:00:00"), ("26191", "2099-12-12 22:00:00"), ("26192", "2099-12-14 22:00:00")]
+    issued_cases = [
+        set(),
+        {"26190"},
+        {"26190", "26191"},
+        {"26190", "26191", "26192"},
+        {"26191"},
+    ]
+    for case_idx, issued in enumerate(issued_cases):
+        case_dir = tmp_path / f"case_{case_idx}"
+        case_dir.mkdir()
+        db = case_dir / "lot.sqlite3"
+        with sqlite3.connect(db) as conn:
+            conn.execute("CREATE TABLE zc_onsale_issues (draw_num TEXT, sale_end_time TEXT)")
+            conn.executemany("INSERT INTO zc_onsale_issues VALUES (?, ?)", onsale_all)
+        for draw in issued:
+            doc = dict(draw_num=draw, status="recommended", rj9_recommended=True, matches=[], settlement=dict(all_finished=False))
+            (case_dir / f"zc_issue_{draw}.json").write_text(json.dumps(doc), encoding="utf8")
+        feed = _publisher()._load_addons_feed(case_dir, date(2026, 12, 12), db)
+        preview = feed["zc_lottery"]["next_preview"]
+        remaining = {d for d, _ in onsale_all} - issued
+        if not remaining:
+            assert preview is None
+        else:
+            assert preview is not None
+            assert preview["draw_num"] in remaining
+            assert preview["draw_num"] not in issued
+
+
+def test_quarter_line_settlement_equals_mean_of_adjacent_half_lines_property():
+    """属性测试：任意四分之一盘口盈亏单位恒等于相邻两条半注盘口盈亏单位的均值。"""
+    from core.settlement import SCORE_UNIT, settle
+
+    for base_half in (0.5, 1.0, 1.5, 2.0, 2.5, 3.0, 3.5, 4.0, 4.5):
+        for offset in (-0.25, 0.25):
+            q_line = base_half + offset
+            lo_line, hi_line = q_line - 0.25, q_line + 0.25
+            for side in ("over", "under"):
+                for actual in range(0, 9):
+                    u_q = SCORE_UNIT[settle(actual, q_line, side)]
+                    u_lo = SCORE_UNIT[settle(actual, lo_line, side)]
+                    u_hi = SCORE_UNIT[settle(actual, hi_line, side)]
+                    assert abs(u_q - 0.5 * (u_lo + u_hi)) < 1e-12
+
+
 @pytest.mark.parametrize("hour,minute,allowed", [(19, 2, True), (19, 15, False)])
 def test_early_recovery_uses_only_frozen_input_before_cutoff(tmp_path, monkeypatch, hour, minute, allowed):
     scheduler = importlib.import_module("app.local_auto_refresh")
