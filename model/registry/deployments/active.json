@@ -1,6 +1,6 @@
 {
   "schema_version": "1.0",
-  "updated_at_utc": "2026-12-13T16:50:00+00:00",
+  "updated_at_utc": "2026-12-13T18:23:00+00:00",
   "default_track": "early",
   "feature_version": "v3",
   "kappa_profile": "poisson",
@@ -15,7 +15,7 @@
     "半场大小球",
     "半场让球"
   ],
-  "live_steam_veto_threshold": -0.035,
+  "live_steam_veto_threshold": null,
   "enable_corner_solo": false,
   "corner_ext_vip_threshold": 0.02,
   "card_drift_breaker_threshold": 0.06,
