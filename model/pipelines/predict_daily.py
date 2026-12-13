@@ -27,7 +27,8 @@ if _CODE_DIR not in sys.path:
     sys.path.insert(0, _CODE_DIR)
 
 from app.cloud_scheduler import sales_date  # noqa: E402
-from core.common import BIG5_LEAGUES, DB, open_readonly_db  # noqa: E402
+from core.common import BIG5_LEAGUES, DB, FIVEDOLLAR_LEAGUES, open_readonly_db  # noqa: E402
+from core.settlement import effective_cards  # noqa: E402
 from core.picks_common import (  # noqa: E402
     _match_snapshot,
     build_match_explanation_card,
@@ -52,6 +53,8 @@ from model.core.pools import paired_hk_odds  # noqa: E402
 from model.core.strategy_plugins import (  # noqa: E402
     StrategyPlugins,
     apply_corner_ext_vip_decision,
+    compute_league_card_drift_states,
+    evaluate_card_drift_breaker,
     is_corner_ext_candidate,
 )
 from model.features.v2_prematch import build_v2_prematch_rows, evaluate_match_preflight_gate  # noqa: E402
@@ -654,6 +657,188 @@ def _apply_live_steam_veto(
     return out.loc[keep_mask].copy(), out.loc[~keep_mask].copy()
 
 
+def _load_league_card_drift(
+    db_path: Path,
+    *,
+    as_of: datetime,
+    lookback_days: int = 540,
+) -> dict[str, float]:
+    """只读查主库近 540 天五大联赛已成熟完赛，严格因果现算各联赛发牌漂移 delta_log_mkt。
+
+    2026-12-13 决策出处：EXP-V40-CARD-COUNT（方案 C：强上漂 >+0.06 硬熔断 + 私有快照自解释留档）；
+    下周复盘点：2026-12-20 前后核对私有快照字段落盘与有无误触发/漏触发。
+    严格遵守 150 分钟成熟门禁（kickoff_utc + 150min < as_of_utc），绝不读未成熟或未来场次。
+    """
+    if not db_path or not Path(db_path).is_file():
+        return {}
+    as_of_utc = as_of.astimezone(timezone.utc) if as_of.tzinfo else as_of.replace(tzinfo=timezone.utc)
+    mature_cutoff = as_of_utc - timedelta(minutes=150)
+    # 540 天窗口对应每联赛约 480 场，decay=0.96 截断误差 < 1e-9，且将 2C2G 查询压至 ~0.2s。
+    since_iso = (as_of_utc - timedelta(days=int(lookback_days))).date().isoformat()
+    upper_iso = (as_of_utc + timedelta(days=1)).date().isoformat()
+    id_to_league = {int(FIVEDOLLAR_LEAGUES[lg]): lg for lg in BIG5_LEAGUES if lg in FIVEDOLLAR_LEAGUES}
+    if not id_to_league:
+        return {}
+    league_ids = list(id_to_league.keys())
+    marks = ",".join("?" for _ in league_ids)
+    try:
+        with open_readonly_db(db_path) as conn:
+            tables = {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+            if "fixtures" not in tables:
+                return {}
+            has_multi = "fixture_odds_multi" in tables
+            has_odds = "fixture_odds" in tables
+            has_events = "fixture_events" in tables
+            card_expr_parts = []
+            joins = []
+            if has_multi:
+                joins.append("LEFT JOIN fixture_odds_multi m ON m.fixture_id = f.fixture_id AND lower(m.bookmaker) = 'bet365'")
+                card_expr_parts.append("json_extract(m.odds_json, '$.card_line')")
+            if has_odds:
+                joins.append("LEFT JOIN fixture_odds fo ON fo.fixture_id = f.fixture_id")
+                card_expr_parts.append("json_extract(fo.bet365_json, '$.card_line')")
+            if not card_expr_parts:
+                return {}
+            card_expr = f"COALESCE({', '.join(card_expr_parts)})" if len(card_expr_parts) > 1 else card_expr_parts[0]
+            if has_events:
+                joins.append("LEFT JOIN fixture_events fe ON fe.fixture_id = f.fixture_id")
+                events_expr = "CASE WHEN COALESCE(f.home_reds, 0) > 0 OR COALESCE(f.away_reds, 0) > 0 THEN fe.events_json ELSE NULL END"
+            else:
+                events_expr = "NULL"
+            sql = f"""
+                SELECT f.fixture_id, f.league_id, f.kickoff_utc,
+                       f.home_yellows, f.away_yellows, f.home_reds, f.away_reds,
+                       {card_expr} AS card_line_json,
+                       {events_expr} AS events_json
+                FROM fixtures f
+                {' '.join(joins)}
+                WHERE f.league_id IN ({marks})
+                  AND f.home_yellows IS NOT NULL AND f.away_yellows IS NOT NULL
+                  AND f.status IN ('finished', 'complete', 'completed', 'FT', '完赛')
+                  AND f.kickoff_utc >= ? AND f.kickoff_utc <= ?
+            """
+            raw_rows = conn.execute(sql, [*league_ids, since_iso, upper_iso]).fetchall()
+    except sqlite3.Error:
+        return {}
+
+    mature_items: list[tuple[datetime, int, str, float, float]] = []
+    for fid, lid, ko_raw, hy, ay, hr, ar, cl_raw, ev_raw in raw_rows:
+        if not cl_raw or not ko_raw:
+            continue
+        try:
+            ko_dt = parse_utc(ko_raw)
+        except Exception:
+            continue
+        # 严格成熟门禁：必须在决策时刻前至少 150 分钟开球，避免未完赛或跨时区字符串顺序污染。
+        if ko_dt >= mature_cutoff:
+            continue
+        try:
+            cl = json.loads(cl_raw) if isinstance(cl_raw, str) else cl_raw
+        except (TypeError, ValueError):
+            continue
+        if not isinstance(cl, dict):
+            continue
+        quote = cl.get("closing") if isinstance(cl.get("closing"), dict) else cl.get("opening")
+        if not isinstance(quote, dict):
+            continue
+        line_v = _safe_float(quote.get("line"))
+        over_v = _safe_float(quote.get("over"))
+        under_v = _safe_float(quote.get("under"))
+        if line_v is None or over_v is None or under_v is None or over_v <= 1.0 or under_v <= 1.0:
+            continue
+        eff_mu = solve_poisson_total_mean(line_v, over_v, under_v)
+        if eff_mu is None or not math.isfinite(float(eff_mu)):
+            continue
+        hr_i, ar_i = int(hr or 0), int(ar or 0)
+        if hr_i > 0 or ar_i > 0:
+            hc = effective_cards(hy, hr_i, ev_raw, "home")
+            ac = effective_cards(ay, ar_i, ev_raw, "away")
+            if hc is None or ac is None:
+                continue
+            total_cards = float(hc + ac)
+        else:
+            total_cards = float(hy) + float(ay)
+        league_name = id_to_league.get(int(lid))
+        if not league_name:
+            continue
+        try:
+            fid_int = int(fid)
+        except (TypeError, ValueError):
+            fid_int = 0
+        mature_items.append((ko_dt, fid_int, league_name, total_cards, float(eff_mu)))
+
+    if not mature_items:
+        return {}
+    mature_items.sort(key=lambda item: (item[0], item[1]))
+    history_rows = [(lg, y_tot, mu) for _, _, lg, y_tot, mu in mature_items]
+    return compute_league_card_drift_states(history_rows, leagues=BIG5_LEAGUES)
+
+
+def _annotate_card_drift_columns(
+    frame: pd.DataFrame,
+    *,
+    league_deltas: Mapping[str, float],
+    threshold: float | None,
+) -> pd.DataFrame:
+    """为全量打分与私有快照挂载自解释联赛发牌漂移字段（绝不进入魔搭公开白名单）。"""
+    out = frame.copy()
+    deltas: list[float | None] = []
+    statuses: list[str] = []
+    reasons: list[str] = []
+    for row in out.to_dict(orient="records"):
+        lg = str(row.get("league") or "").strip()
+        d_raw = league_deltas.get(lg)
+        d_val = round(float(d_raw), 4) if (d_raw is not None and math.isfinite(float(d_raw))) else None
+        _, status, reason = evaluate_card_drift_breaker(
+            mcat=str(row.get("mcat") or ""),
+            market_key=str(row.get("market_key") or ""),
+            side_tag=str(row.get("side_tag") or ""),
+            league_delta=d_raw,
+            threshold=threshold,
+        )
+        deltas.append(d_val)
+        statuses.append(status)
+        reasons.append(reason)
+    out["league_card_drift_delta"] = deltas
+    out["card_drift_breaker_status"] = statuses
+    out["card_drift_breaker_reason"] = reasons
+    return out
+
+
+def _apply_card_drift_breaker(
+    actionable: pd.DataFrame,
+    *,
+    league_deltas: Mapping[str, float],
+    active: Mapping[str, Any],
+    track_name: str,
+) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """早盘（18:55）与临场（T-20）统一生效：联赛发牌强上漂（delta > threshold）硬熔断跳过小牌。"""
+    thr_raw = active.get("card_drift_breaker_threshold")
+    if thr_raw is None or actionable.empty:
+        return actionable, actionable.iloc[0:0].copy()
+    thr = float(thr_raw)
+    keep_mask = np.ones(len(actionable), dtype=bool)
+    records = actionable.to_dict(orient="records")
+    for idx, row in enumerate(records):
+        lg = str(row.get("league") or "").strip()
+        d_raw = league_deltas.get(lg)
+        blocked, _, reason = evaluate_card_drift_breaker(
+            mcat=str(row.get("mcat") or ""),
+            market_key=str(row.get("market_key") or ""),
+            side_tag=str(row.get("side_tag") or ""),
+            league_delta=d_raw,
+            threshold=thr,
+        )
+        if blocked:
+            keep_mask[idx] = False
+            print(
+                f"[发牌熔断]({track_name}) {lg} {row.get('matchup', row.get('match_id', ''))} "
+                f"{row.get('market', '')} {row.get('side_tag', '')}：{reason}",
+                flush=True,
+            )
+    return actionable.loc[keep_mask].copy(), actionable.loc[~keep_mask].copy()
+
+
 def _lookup_corner_ext_open_edge(
     frame: pd.DataFrame, *, db_path: Path, enable_corner_solo: bool = False,
 ) -> np.ndarray:
@@ -996,6 +1181,17 @@ def run_daily_v2(
         scored[col] = scored["match_id"].map(lambda mid: meta_by_mid[mid].get(col, ""))
     # 对侧水位必须在未去重的双边盘口上先按 pair_id 计算。
     scored = add_opposite_water(scored)
+    # 2026-12-13 方案 C：早盘/临场统一现算严格因果联赛发牌漂移 delta_log_mkt，并挂载私有自解释留档列。
+    card_drift_thr_raw = active.get("card_drift_breaker_threshold")
+    card_drift_thr = float(card_drift_thr_raw) if card_drift_thr_raw is not None else None
+    league_card_deltas = _load_league_card_drift(db_path, as_of=as_of)
+    if league_card_deltas:
+        drift_summary = " / ".join(f"{lg}={val:+.4f}" for lg, val in league_card_deltas.items())
+        thr_label = f">{card_drift_thr:+.3f}" if card_drift_thr is not None else "已关闭"
+        print(f"[v2_daily] 联赛发牌漂移({track_name}, 熔断{thr_label}): {drift_summary}", flush=True)
+    scored = _annotate_card_drift_columns(
+        scored, league_deltas=league_card_deltas, threshold=card_drift_thr,
+    )
     thresholds = active["thresholds"]
     eligible = scored
     # 保留全量打分明细供 scores.csv 和早临场对照使用，只在正式推荐候选中
@@ -1048,6 +1244,18 @@ def run_daily_v2(
     )
     actionable = actionable.copy()
     actionable["signal_track"] = "main"
+    # 早盘（18:55）与临场（T-20）统一执行联赛发牌强上漂硬熔断（直接跳过小牌，不补位同场次选）。
+    actionable, card_drift_blocked = _apply_card_drift_breaker(
+        actionable, league_deltas=league_card_deltas, active=active, track_name=track_name,
+    )
+    if not card_drift_blocked.empty:
+        for row in card_drift_blocked.to_dict(orient="records"):
+            skipped_matches.append({
+                "kickoff_bj": row.get("kickoff_bj", ""),
+                "league": row.get("league", ""),
+                "matchup": row.get("matchup", str(row.get("match_id", ""))),
+                "skip_reasons": [str(row.get("card_drift_breaker_reason") or "card_drift_breaker")],
+            })
     if track_name == "live":
         # 先对主推执行 6 小时逆势避雷针，再按存活主推挑选独立角球并去重，防止 1.81 角球被避雷针误杀后丢失独立角球豁免资格。
         actionable, vetoed_main = _apply_live_steam_veto(
@@ -1215,6 +1423,7 @@ def run_daily_v2(
         "match_id", "fixture_id", "kickoff_utc", "league", "home_team", "away_team",
         "market", "market_key", "side_tag", "line", "hk_odds", "score", "quote_origin",
         "crown_quote_text", "pinnacle_quote_text", "lineup_fallback", "lineup_source",
+        "league_card_drift_delta", "card_drift_breaker_status", "card_drift_breaker_reason",
     ]
     scores_export = scored.reindex(columns=score_columns).copy()
     current_line = scored["cur_line"] if "cur_line" in scored else pd.Series(index=scored.index, dtype=object)

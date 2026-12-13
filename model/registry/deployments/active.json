@@ -18,6 +18,7 @@
   "live_steam_veto_threshold": -0.035,
   "enable_corner_solo": false,
   "corner_ext_vip_threshold": 0.02,
+  "card_drift_breaker_threshold": 0.06,
   "prod": "big5.closing_proxy_early.multi.v33_clean-v3.3.0",
   "prod_live": "big5.closing_proxy_live.multi.v33_clean-v3.3.0",
   "shadow": null,

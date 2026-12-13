@@ -250,9 +250,11 @@ def test_v33_feature_aliases_and_strategy_plugins_invariants():
 
     plugins = StrategyPlugins.from_active({
         "min_season_round": 5, "min_hk": 0.76, "live_confirm_policy": "route_b_layered",
-        "live_steam_veto_threshold": -0.035, "corner_ext_vip_threshold": None, "enable_corner_solo": False,
+        "live_steam_veto_threshold": -0.035, "corner_ext_vip_threshold": None,
+        "card_drift_breaker_threshold": 0.06, "enable_corner_solo": False,
     })
     assert plugins.min_season_round == 5 and plugins.corner_ext_vip_threshold is None
+    assert plugins.card_drift_breaker_threshold == 0.06
     assert resolve_stake_units(is_vip=True, is_s2_core=True, live_confirm_policy="route_b_layered") == 1.5
     assert resolve_stake_units(is_vip=True, is_s2_core=False, live_confirm_policy="route_b_layered") == 1.0
     assert resolve_stake_units(is_vip=True, is_s2_core=False, live_confirm_policy="route_b_layered", use_prob_head_vip=False) == 1.0
@@ -549,3 +551,215 @@ def test_early_kickoff_window_enforces_1900_to_next_1200_boundary_matrix(tmp_pat
             assert "stop_after_gate" in str(exc)
     assert seen_by_track["early"] == ["ok_1900"]
     assert seen_by_track["live"] == ["resched_1856", "ok_1900"]
+
+
+def test_card_drift_breaker_150min_maturity_and_scope_invariants(tmp_path):
+    """联赛发牌漂移必须严守 150 分钟成熟门禁，且硬熔断仅拦截强上漂联赛的牌盘小牌。"""
+    from core.common import FIVEDOLLAR_LEAGUES
+
+    db_clean = tmp_path / "drift_clean.sqlite3"
+    db_dirty = tmp_path / "drift_dirty.sqlite3"
+    as_of = datetime(2026, 12, 13, 18, 0, tzinfo=timezone.utc)
+    epl_id = int(FIVEDOLLAR_LEAGUES["英超"])
+    bun_id = int(FIVEDOLLAR_LEAGUES["德甲"])
+    card_quote = json.dumps({"card_line": {"closing": {"line": 4.0, "over": 1.90, "under": 1.90}}})
+    second_yellow_ev = json.dumps([
+        {"team": "home", "type": "yellow", "player_id": "p1", "minute": 20},
+        {"team": "home", "type": "yellow", "player_id": "p1", "minute": 60},
+        {"team": "home", "type": "red", "player_id": "p1", "minute": 60, "card_subtype": "second_yellow"},
+    ])
+
+    def _seed(db_file: Path, with_unmature: bool) -> None:
+        with sqlite3.connect(db_file) as conn:
+            conn.executescript("""
+                CREATE TABLE fixtures (
+                    fixture_id INTEGER PRIMARY KEY, league_id INTEGER, kickoff_utc TEXT,
+                    season TEXT, status TEXT, home_yellows INTEGER, away_yellows INTEGER,
+                    home_reds INTEGER, away_reds INTEGER
+                );
+                CREATE TABLE fixture_odds_multi (
+                    fixture_id INTEGER, bookmaker TEXT, odds_json TEXT
+                );
+                CREATE TABLE fixture_events (
+                    fixture_id INTEGER PRIMARY KEY, events_json TEXT
+                );
+            """)
+            fid = 1000
+            for i in range(60):
+                ko = (as_of - timedelta(days=90 - i)).isoformat()
+                # 英超持续高牌（含两黄变红：2 黄 + 1 红按 Bet365 计 3 牌，加客队 3 黄 = 6 牌 > 盘口 4.0）
+                fid += 1
+                conn.execute(
+                    "INSERT INTO fixtures VALUES (?,?,?,?,?,?,?,?,?)",
+                    (fid, epl_id, ko, "26/27", "finished", 2, 3, 1, 0),
+                )
+                conn.execute("INSERT INTO fixture_odds_multi VALUES (?,?,?)", (fid, "bet365", card_quote))
+                conn.execute("INSERT INTO fixture_events VALUES (?,?)", (fid, second_yellow_ev))
+                # 德甲平稳偏低（3 牌 <= 盘口 4.0）
+                fid += 1
+                conn.execute(
+                    "INSERT INTO fixtures VALUES (?,?,?,?,?,?,?,?,?)",
+                    (fid, bun_id, ko, "26/27", "finished", 1, 2, 0, 0),
+                )
+                conn.execute("INSERT INTO fixture_odds_multi VALUES (?,?,?)", (fid, "bet365", card_quote))
+            if with_unmature:
+                # 注入 80 场“刚开球 149 分钟（差 1 分钟未成熟）”与未来暴牌（20 张牌）德甲记录，严禁泄漏！
+                for j in range(40):
+                    for delta_min in (-149, 60):
+                        fid += 1
+                        ko = (as_of + timedelta(minutes=delta_min)).isoformat().replace("+00:00", "Z")
+                        conn.execute(
+                            "INSERT INTO fixtures VALUES (?,?,?,?,?,?,?,?,?)",
+                            (fid, bun_id, ko, "26/27", "finished", 10, 10, 0, 0),
+                        )
+                        conn.execute("INSERT INTO fixture_odds_multi VALUES (?,?,?)", (fid, "bet365", card_quote))
+
+    _seed(db_clean, with_unmature=False)
+    _seed(db_dirty, with_unmature=True)
+
+    deltas_clean = predict_daily._load_league_card_drift(db_clean, as_of=as_of)
+    deltas_dirty = predict_daily._load_league_card_drift(db_dirty, as_of=as_of)
+    # 1) 150 分钟成熟门禁与 Z/+00:00 混排零泄漏不变量
+    assert deltas_clean["英超"] > 0.06
+    assert deltas_clean["德甲"] < 0.0
+    assert abs(deltas_clean["德甲"] - deltas_dirty["德甲"]) < 1e-12
+    assert abs(deltas_clean["英超"] - deltas_dirty["英超"]) < 1e-12
+
+    # 2) 全玩法作用范围与双轨（early / live）一致不变量
+    candidates = pd.DataFrame([
+        {"match_id": 1, "league": "英超", "mcat": "card", "market_key": "card_line", "market": "全场大小牌", "side_tag": "under"},
+        {"match_id": 2, "league": "英超", "mcat": "card", "market_key": "home_card_ft", "market": "全场主队牌*", "side_tag": "under"},
+        {"match_id": 3, "league": "英超", "mcat": "card", "market_key": "away_card_ft", "market": "全场客队牌*", "side_tag": "under"},
+        {"match_id": 4, "league": "英超", "mcat": "card", "market_key": "card_line", "market": "全场大小牌", "side_tag": "over"},
+        {"match_id": 5, "league": "英超", "mcat": "card", "market_key": "card_asian", "market": "全场让牌", "side_tag": "home"},
+        {"match_id": 6, "league": "英超", "mcat": "corner", "market_key": "corner_line", "market": "全场大小角", "side_tag": "under"},
+        {"match_id": 7, "league": "英超", "mcat": "goal", "market_key": "goal_line", "market": "全场大小球", "side_tag": "under"},
+        {"match_id": 8, "league": "德甲", "mcat": "card", "market_key": "card_line", "market": "全场大小牌", "side_tag": "under"},
+    ])
+    annotated = predict_daily._annotate_card_drift_columns(
+        candidates, league_deltas=deltas_clean, threshold=0.06,
+    )
+    assert annotated.loc[0, "card_drift_breaker_status"].startswith("已熔断(delta=")
+    assert ">+0.060,跳过小牌" in annotated.loc[0, "card_drift_breaker_status"]
+    assert "强上漂硬熔断跳过小牌" in annotated.loc[0, "card_drift_breaker_reason"]
+    assert annotated.loc[3, "card_drift_breaker_status"] == "不适用(非小牌)"
+    assert annotated.loc[4, "card_drift_breaker_status"] == "不适用(非小牌)"
+    assert annotated.loc[7, "card_drift_breaker_status"].startswith("未触发(delta=")
+
+    for track_name in ("early", "live"):
+        kept, blocked = predict_daily._apply_card_drift_breaker(
+            annotated, league_deltas=deltas_clean, active={"card_drift_breaker_threshold": 0.06}, track_name=track_name,
+        )
+        assert blocked["match_id"].tolist() == [1, 2, 3]
+        assert kept["match_id"].tolist() == [4, 5, 6, 7, 8]
+
+    # 3) threshold=None 关闭时零侵入放行，私有快照仍保留 delta 与“已关闭”状态
+    off_annotated = predict_daily._annotate_card_drift_columns(
+        candidates.iloc[[0]], league_deltas=deltas_clean, threshold=None,
+    )
+    assert off_annotated.loc[0, "card_drift_breaker_status"].startswith("已关闭(delta=")
+    kept_off, blocked_off = predict_daily._apply_card_drift_breaker(
+        off_annotated, league_deltas=deltas_clean, active={"card_drift_breaker_threshold": None}, track_name="early",
+    )
+    assert len(kept_off) == 1 and blocked_off.empty
+
+
+def test_card_drift_breaker_end_to_end_private_csv_and_public_feed_isolation(tmp_path, monkeypatch):
+    """端到端核验早盘/临场双轨熔断、私有快照自解释留档及魔搭公开 JSON 零泄漏。"""
+    from datetime import date
+    from types import SimpleNamespace
+    from app import publish_to_modelscope as pub
+
+    target = date(2026, 12, 13)
+    as_of = datetime(2026, 12, 13, 10, 55, tzinfo=timezone.utc)
+    valid_odds = {"card_line": {"closing": {"line": 4.5, "over": 1.90, "under": 1.90}}}
+    valid_xi = {
+        "lineup_status": "confirmed", "lineup_source": "lineup_snapshots",
+        "home_xi": [f"h{i}" for i in range(11)], "away_xi": [f"a{i}" for i in range(11)],
+    }
+    matches = [
+        {
+            "match_id": "m_epl", "fixture_id": "m_epl", "kickoff_utc": "2026-12-13T15:00:00Z",
+            "kickoff_bj": "2026-12-13 23:00", "league": "英超", "home": "阿森纳", "away": "切尔西",
+            "matchup": "阿森纳 vs 切尔西", "odds_json": valid_odds,
+            "odds_collected_at": "2026-12-13T10:50:00Z", "odds_source": "bet365",
+            "snapshot_id": "snap1", **valid_xi,
+        },
+        {
+            "match_id": "m_bun", "fixture_id": "m_bun", "kickoff_utc": "2026-12-13T16:30:00Z",
+            "kickoff_bj": "2026-12-14 00:30", "league": "德甲", "home": "拜仁", "away": "多特",
+            "matchup": "拜仁 vs 多特", "odds_json": valid_odds,
+            "odds_collected_at": "2026-12-13T10:50:00Z", "odds_source": "bet365",
+            "snapshot_id": "snap2", **valid_xi,
+        },
+    ]
+
+    def _fake_rows(*_a, **_kw):
+        rows = []
+        for mid, lg, h, a in (("m_epl", "英超", "阿森纳", "切尔西"), ("m_bun", "德甲", "拜仁", "多特")):
+            for side, opt, sc in (("under", "小", 1.95), ("over", "大", 0.20)):
+                rows.append({
+                    "match_id": mid, "fixture_id": mid, "pair_id": f"{mid}_card_line",
+                    "league": lg, "home_team": h, "away_team": a, "matchup": f"{h} vs {a}",
+                    "kickoff_utc": "2026-12-13T15:00:00+00:00" if mid == "m_epl" else "2026-12-13T16:30:00+00:00",
+                    "mcat": "card", "kind": "total", "is_half": 0, "is_star": 0,
+                    "pool_tag": "Real_Asian", "market_key": "card_line", "market": "全场大小牌",
+                    "side_tag": side, "option": opt, "line": 4.5, "cur_line": 4.5,
+                    "hk_odds": 0.90, "hk": 0.90, "team_played_min": 15, "x": sc,
+                })
+        return pd.DataFrame(rows)
+
+    class FakePredictor:
+        def predict_batch(self, frame, return_bundle=False):
+            arr = frame["x"].to_numpy(dtype=float)
+            if return_bundle:
+                return {"score_policy": arr, "score_raw_odd": arr}, {"elapsed_ms": 1.0}
+            return arr, {"elapsed_ms": 1.0}
+
+    monkeypatch.setattr(predict_daily, "load_active_deployment", lambda _: {})
+    monkeypatch.setattr(predict_daily, "get_spec", lambda _: SimpleNamespace(engine="v2", feature_set="sample"))
+    monkeypatch.setattr(predict_daily, "get_feature_set", lambda _: (["x"], []))
+    monkeypatch.setattr(predict_daily, "load_v2_history_state", lambda _: {})
+    monkeypatch.setattr(predict_daily, "_discover_v2_sales_day_matches", lambda *a, **kw: matches)
+    monkeypatch.setattr(predict_daily, "resolve_deployed_package", lambda *a, **kw: {"meta": {}})
+    monkeypatch.setattr(predict_daily, "_resolved_predictor", lambda _: FakePredictor())
+    monkeypatch.setattr(predict_daily, "build_v2_prematch_rows", _fake_rows)
+    monkeypatch.setattr(predict_daily, "_load_league_card_drift", lambda *a, **kw: {"英超": 0.0812, "德甲": -0.0123})
+    monkeypatch.setattr(predict_daily, "_apply_live_steam_veto", lambda df, **kw: (df, df.iloc[0:0].copy()))
+    monkeypatch.setattr(predict_daily, "_apply_board_fields", lambda *a, **kw: None)
+    monkeypatch.setattr(predict_daily, "attach_peer_bookmaker_quotes", lambda df, *a, **kw: df.assign(
+        crown_line=None, crown_hk=None, crown_quote_text="", crown_quote_time_status="",
+        pinnacle_line=None, pinnacle_hk=None, pinnacle_quote_text="", pinnacle_quote_time_status="",
+        breakeven_hint="",
+    ))
+
+    for track_name in ("early", "live"):
+        active_cfg = {
+            "prod": "big5.closing_proxy_early.multi.v33_clean-v3.3.0",
+            "pool": "all_20", "min_hk": 0.76, "min_season_round": 5,
+            "max_picks_per_match": 1, "daily_watchlist_top_n": 0,
+            "card_drift_breaker_threshold": 0.06,
+            "thresholds": {"reference": 1.6, "regular": 1.8, "high_confidence": 2.0, "super_signal": 2.2},
+        }
+        monkeypatch.setattr(predict_daily, "_select_track_deployment", lambda *_, cfg=active_cfg, t=track_name: (cfg, t, None))
+        csv_path = tmp_path / f"{track_name}_2026-12-13.csv"
+        out = predict_daily.run_daily_v2(
+            target, db_path=tmp_path / "unused.sqlite3", as_of_utc=as_of,
+            track=track_name, no_report=True, csv_out=csv_path,
+        )
+        # 1) 英超强上漂小牌在早盘与临场均被熔断，德甲正常小牌放行
+        assert out["match_id"].tolist() == ["m_bun"]
+        assert float(out.iloc[0]["league_card_drift_delta"]) == -0.0123
+        assert "未触发(delta=-0.0123<=+0.060)" == str(out.iloc[0]["card_drift_breaker_status"])
+        # 2) 私有全量打分快照完整保留被熔断的英超小牌与自解释原因，便于 2026-12-20 复盘
+        scores_df = pd.read_csv(csv_path.with_name(f"{csv_path.stem}_scores.csv"), encoding="utf-8-sig")
+        epl_under = scores_df.loc[(scores_df["match_id"] == "m_epl") & (scores_df["side_tag"] == "under")].iloc[0]
+        assert abs(float(epl_under["league_card_drift_delta"]) - 0.0812) < 1e-6
+        assert "已熔断(delta=+0.0812>+0.060,跳过小牌)" == str(epl_under["card_drift_breaker_status"])
+        assert "强上漂硬熔断跳过小牌" in str(epl_under["card_drift_breaker_reason"])
+        # 3) 魔搭公开白名单绝不泄漏任何私有发牌漂移字段
+        picks_rows = pd.read_csv(csv_path, encoding="utf-8-sig").to_dict(orient="records")
+        public_pick, _, _ = pub.project_pick(picks_rows[0], target, track_name, "big5")
+        assert public_pick is not None
+        for private_col in ("league_card_drift_delta", "card_drift_breaker_status", "card_drift_breaker_reason"):
+            assert private_col not in public_pick
