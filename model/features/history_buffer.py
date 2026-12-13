@@ -1,17 +1,44 @@
 """历史完赛状态的统一冲刷时间边界与轻量等待队列。"""
 from __future__ import annotations
 
+import functools
+import re
+
 import pandas as pd
+
+# 仅对严格 UTC ISO 标量字符串走有界缓存快路径，其余输入原样回退 pd.to_datetime 保持语义一致。
+_UTC_ISO_RE = re.compile(r"20\d{2}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|\+00:00)")
+
+
+@functools.lru_cache(maxsize=16384)
+def _parse_utc_iso_cached(text: str) -> pd.Timestamp:
+    return pd.Timestamp(text).as_unit("ns")
+
+
+def _parse_utc_ts(value, *, errors: str = "coerce") -> pd.Timestamp:
+    """解析单个 UTC 时间戳：严格 UTC ISO 标量走有界缓存快路径，避免冷构表重复推断格式。"""
+    if value is None:
+        return pd.NaT
+    if isinstance(value, pd.Timestamp):
+        if pd.isna(value):
+            return pd.NaT
+        return value.tz_convert("UTC") if value.tzinfo is not None else value.tz_localize("UTC")
+    if isinstance(value, str) and _UTC_ISO_RE.fullmatch(value):
+        try:
+            return _parse_utc_iso_cached(value)
+        except ValueError:
+            pass
+    return pd.to_datetime(value, utc=True, errors=errors)
 
 
 def compute_ready_at(kickoff_utc, minutes: int = 150, *, available_at=None,
                      actual_end_at=None, label_available_at=None) -> pd.Timestamp:
     """统一就绪时刻：严格取 (kickoff + minutes) 与所有显式可得时间的最大值。"""
-    kickoff = pd.to_datetime(kickoff_utc, utc=True, errors="coerce")
+    kickoff = _parse_utc_ts(kickoff_utc, errors="coerce")
     floor_time = kickoff + pd.Timedelta(minutes=minutes) if pd.notna(kickoff) else pd.NaT
     candidates = [floor_time]
     for value in (available_at, actual_end_at, label_available_at):
-        ts = pd.to_datetime(value, utc=True, errors="coerce")
+        ts = _parse_utc_ts(value, errors="coerce")
         if pd.notna(ts):
             candidates.append(ts)
     valid = [ts for ts in candidates if pd.notna(ts)]
@@ -28,7 +55,7 @@ def history_is_ready(kickoff_utc, as_of_utc, minutes: int = 150, *, available_at
         actual_end_at=actual_end_at,
         label_available_at=label_available_at,
     )
-    as_of = pd.to_datetime(as_of_utc, utc=True, errors="coerce")
+    as_of = _parse_utc_ts(as_of_utc, errors="coerce")
     return bool(pd.notna(ready_at) and pd.notna(as_of) and ready_at <= as_of)
 
 
@@ -45,7 +72,7 @@ class HistoryEventBuffer:
         """加入待缓冲事件；重复 ID（包括已经应用的 ID）不会覆盖原事件。"""
         if event_id in self._applied or event_id in self._pending:
             return False
-        kickoff = pd.to_datetime(kickoff_utc, utc=True, errors="coerce")
+        kickoff = _parse_utc_ts(kickoff_utc, errors="coerce")
         if pd.isna(kickoff):
             raise ValueError(f"无效的历史事件开球时间：{kickoff_utc!r}")
         payload_dict = payload if isinstance(payload, dict) else {}
@@ -71,12 +98,12 @@ class HistoryEventBuffer:
 
     def drain_ready(self, as_of_utc, force: bool = False) -> list[dict]:
         """仅取出不晚于当前 as_of_utc 的已到期事件；水位单调记录历史最大推进点，但绝不用历史高水位提前吐出未来事件。"""
-        as_of = pd.to_datetime(as_of_utc, utc=True, errors="coerce")
+        as_of = _parse_utc_ts(as_of_utc, errors="coerce")
         if pd.notna(as_of) and (self._watermark is None or as_of > self._watermark):
             self._watermark = as_of
         ready = []
         for event_id, event in list(self._pending.items()):
-            available_at = pd.to_datetime(event["available_at"], utc=True)
+            available_at = _parse_utc_ts(event["available_at"], errors="raise")
             if force or (pd.notna(as_of) and available_at <= as_of):
                 ready.append(event)
                 self._applied.add(event_id)
@@ -102,5 +129,5 @@ class HistoryEventBuffer:
             for event in state.get("pending", ())
             if event["event_id"] not in self._applied
         }
-        watermark = pd.to_datetime(state.get("watermark"), utc=True, errors="coerce")
+        watermark = _parse_utc_ts(state.get("watermark"), errors="coerce")
         self._watermark = watermark if pd.notna(watermark) else None

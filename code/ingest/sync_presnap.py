@@ -250,16 +250,6 @@ def _call_fetch_odds(multi_out):
         return _fetch_odds_data()
 
 
-def save_odds():
-    """抓未来 24 小时的 Bet365 收盘盘口，并顺手落盘皇冠/平博，返回失败说明列表。"""
-    multi_rows = []
-    cand_count, upcoming_rows, snapshot_rows, failures, ok_leagues = _call_fetch_odds(multi_rows)
-    with connect() as conn:
-        _write_odds_data(conn, upcoming_rows, snapshot_rows, ok_leagues=ok_leagues, multi_rows=multi_rows)
-    print(f'赛前 24 小时内 {cand_count} 场，保存 {len(snapshot_rows)} 份赔率快照（多庄 {len(multi_rows)} 条）。', flush=True)
-    return failures
-
-
 def _fetch_lineups_data(espn_rows=None):
     """并发抓取 14 项赛事未来 48 小时的预计或已确认阵容（纯网络请求，主线程统一写库）。"""
     key = os.getenv('PITCHAPI_KEY')

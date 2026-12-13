@@ -389,11 +389,12 @@ def build_match_spine(
         if _table_exists(cur, "context_raw"):
             for lg, mid, kind, payload_str in cur.execute(
                 """
-                SELECT competition, match_id, kind, payload
+                SELECT competition, match_id, kind,
+                       CASE WHEN kind = 'fixture' THEN payload END
                 FROM context_raw
                 WHERE source = 'ESPN' AND kind IN ('fixture', 'summary')
                 """
-            ).fetchall():
+            ):
                 if lg not in LEAGUE_BY_ID.values():
                     continue
                 if league_filter and lg not in league_filter:
@@ -468,11 +469,12 @@ def build_match_spine(
         if _table_exists(cur, "context_raw"):
             for lg, mid, kind, payload_str in cur.execute(
                 """
-                SELECT competition, match_id, kind, payload
+                SELECT competition, match_id, kind,
+                       CASE WHEN kind = 'fixture' THEN payload END
                 FROM context_raw
                 WHERE source = 'PitchAPI'
                 """
-            ).fetchall():
+            ):
                 if lg not in LEAGUE_BY_ID.values():
                     continue
                 if league_filter and lg not in league_filter:
@@ -500,8 +502,8 @@ def build_match_spine(
 
         if _table_exists(cur, "pitch_raw"):
             for raw_mid, pid, kind, payload_str in cur.execute(
-                "SELECT match_id, pitch_id, kind, payload FROM pitch_raw"
-            ).fetchall():
+                "SELECT match_id, pitch_id, kind, CASE WHEN kind = 'fixture' THEN payload END FROM pitch_raw"
+            ):
                 fid = pitch_to_fid.get(str(pid))
                 if fid is None and str(raw_mid).startswith("ESPN-"):
                     fid = espn_to_fid.get(str(raw_mid)[5:])

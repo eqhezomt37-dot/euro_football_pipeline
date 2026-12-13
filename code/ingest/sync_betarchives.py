@@ -28,32 +28,6 @@ MARKET_FILE = Path('次级联赛') / '01_盘口.csv'   # 相对 output/
 RESULT_FILE = ROOT / 'output' / '次级联赛' / '02_比赛数据.csv'
 
 
-def ensure_tables(conn):
-    conn.executescript('''
-        CREATE TABLE IF NOT EXISTS betarchives_match (
-            match_slug TEXT PRIMARY KEY,
-            match_date TEXT NOT NULL,
-            league TEXT NOT NULL,
-            home_name TEXT,
-            away_name TEXT,
-            home_goals INTEGER,
-            away_goals INTEGER,
-            scraped_at TEXT NOT NULL
-        );
-        CREATE TABLE IF NOT EXISTS betarchives_odds (
-            match_slug TEXT NOT NULL,
-            market TEXT NOT NULL,
-            line REAL,
-            is_main INTEGER NOT NULL DEFAULT 0,
-            selection TEXT NOT NULL,
-            opening REAL,
-            closing REAL,
-            won INTEGER,
-            PRIMARY KEY (match_slug, market, line, selection)
-        );
-    ''')
-
-
 # 回填的市场 → CSV 列名
 MARKETS = {
     'corner_asian': '主让角',

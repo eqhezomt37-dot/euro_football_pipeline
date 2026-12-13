@@ -91,16 +91,6 @@ def _weighted_ridge_models(X: np.ndarray, y: np.ndarray, sw: np.ndarray, alphas:
     return models
 
 
-def resolve_n_jobs(n_jobs: int | None = None) -> int:
-    """解析树模型并发线程数：显式传参 > 环境变量 V2_N_JOBS > 默认半核（2..8）。"""
-    if n_jobs is not None and int(n_jobs) >= 1:
-        return int(n_jobs)
-    env_val = os.environ.get("V2_N_JOBS", "").strip()
-    if env_val.isdigit() and int(env_val) >= 1:
-        return int(env_val)
-    return min(8, max(2, (os.cpu_count() or 4) // 2))
-
-
 def resolve_resource_profile(
     resource_mode: str | None = None,
     n_jobs: int | None = None,

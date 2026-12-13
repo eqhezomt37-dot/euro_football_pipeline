@@ -2464,8 +2464,6 @@ def run_zc_issue(
 
     # 轮空单场参考功能暂未完善，当前关闭输出；旧期历史快照不回写。
     ref_selections = None
-    if not (r9_pass or r14_pass):
-        ref_selections = None
 
     doc = {
         "draw_num": dn,

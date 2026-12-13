@@ -30,7 +30,13 @@ from app.feed_state import (
     summarize_wave_progress,
 )
 from core.common import load_env_vars, normalize_fixture_id, open_readonly_db
-from core.settlement import BOARD_OUTCOMES, id_filter_clauses as _id_filter_clauses, load_finished_fixtures, settle_fixture_pick as _settle_fixture_pick
+from core.settlement import (
+    BOARD_OUTCOMES,
+    id_filter_clauses as _id_filter_clauses,
+    is_single_integer_pk as _is_single_integer_pk,
+    load_finished_fixtures,
+    settle_fixture_pick as _settle_fixture_pick,
+)
 
 
 PICKS_DIR = ROOT / "output" / "每日推荐"
@@ -105,12 +111,15 @@ def latest_kickoff_times(db_path: Path | None, snapshots: Path, sale_day: date,
             tables = {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
             ids = {_match_key(value) for value in (match_ids or ()) if _match_key(value)}
             if "upcoming_fixtures" in tables and (match_ids is None or ids):
-                col_types = {row[1]: row[2] for row in conn.execute("PRAGMA table_info(upcoming_fixtures)")}
+                up_info = conn.execute("PRAGMA table_info(upcoming_fixtures)").fetchall()
+                col_types = {row[1]: row[2] for row in up_info}
                 columns = set(col_types)
                 if {"fixture_id", "kickoff_utc"}.issubset(columns):
                     fetched = ", fetched_at" if "fetched_at" in columns else ""
                     clauses = [("", ())] if match_ids is None else _id_filter_clauses(
-                        "fixture_id", col_types.get("fixture_id", ""), match_ids, include_prefixed_text=True,
+                        "fixture_id", col_types.get("fixture_id", ""), match_ids,
+                        include_prefixed_text=True,
+                        integer_pk_only=_is_single_integer_pk(up_info, "fixture_id"),
                     )
                     for clause, params in clauses:
                         for row in conn.execute(f"SELECT fixture_id, kickoff_utc{fetched} FROM upcoming_fixtures{clause}", params):
@@ -119,14 +128,17 @@ def latest_kickoff_times(db_path: Path | None, snapshots: Path, sale_day: date,
                                 latest[key] = kickoff
                                 observed[key] = _kickoff_value(row[2]) if fetched else None
             if "fixtures" in tables and (match_ids is None or ids):
-                col_types = {row[1]: row[2] for row in conn.execute("PRAGMA table_info(fixtures)")}
+                fix_info = conn.execute("PRAGMA table_info(fixtures)").fetchall()
+                col_types = {row[1]: row[2] for row in fix_info}
                 columns = set(col_types)
                 id_column = "fixture_id" if "fixture_id" in columns else "match_id" if "match_id" in columns else None
                 if id_column and "kickoff_utc" in columns:
                     updated = next((name for name in ("fetched_at", "updated_at") if name in columns), None)
                     suffix = f", {updated}" if updated else ""
                     clauses = [("", ())] if match_ids is None else _id_filter_clauses(
-                        id_column, col_types.get(id_column, ""), match_ids, include_prefixed_text=True,
+                        id_column, col_types.get(id_column, ""), match_ids,
+                        include_prefixed_text=True,
+                        integer_pk_only=_is_single_integer_pk(fix_info, id_column),
                     )
                     for clause, params in clauses:
                         for row in conn.execute(f"SELECT {id_column}, kickoff_utc{suffix} FROM fixtures{clause}", params):
@@ -169,13 +181,16 @@ def latest_fixture_statuses(db_path: Path | None, match_ids: set[str] | None = N
         for table in ("fixtures", "upcoming_fixtures"):
             if table not in tables:
                 continue
-            col_types = {row[1]: row[2] for row in conn.execute(f"PRAGMA table_info({table})")}
+            tbl_info = conn.execute(f"PRAGMA table_info({table})").fetchall()
+            col_types = {row[1]: row[2] for row in tbl_info}
             columns = set(col_types)
             id_column = "fixture_id" if "fixture_id" in columns else "match_id" if "match_id" in columns else None
             if not id_column or "status" not in columns:
                 continue
             clauses = [("", ())] if match_ids is None else _id_filter_clauses(
-                id_column, col_types.get(id_column, ""), match_ids, include_prefixed_text=True,
+                id_column, col_types.get(id_column, ""), match_ids,
+                include_prefixed_text=True,
+                integer_pk_only=_is_single_integer_pk(tbl_info, id_column),
             )
             for clause, params in clauses:
                 for row in conn.execute(f"SELECT {id_column}, status FROM {table}{clause}", params):

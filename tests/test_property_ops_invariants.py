@@ -391,8 +391,8 @@ def test_publish_numeric_queries_use_integer_primary_key(tmp_path, monkeypatch, 
     fixture_queries = [sql for sql in traced if ("FROM fixtures " in sql or "FROM fixture_events " in sql)]
     assert fixture_queries and not any(" OR " in sql for sql in fixture_queries)
     fallback_queries = [sql for sql in fixture_queries if "CAST(" in sql]
-    assert bool(fallback_queries) == mixed
-    assert all("legacy-x" in sql and "'73'" not in sql for sql in fallback_queries)
+    # fixtures / fixture_events 为单列 INTEGER PRIMARY KEY，混入非整数文本 ID 也不得退化为 CAST 全表扫描。
+    assert fallback_queries == []
     numeric_queries = [sql for sql in fixture_queries if "CAST(" not in sql]
     assert len(numeric_queries) >= 4
     with closing(connect(db.resolve().as_uri() + "?mode=ro", uri=True)) as conn:
@@ -866,3 +866,83 @@ def test_stale_export_never_overrides_db_revised_scores_property(tmp_path):
             assert float(settled[0][1]) == expected_tot
             assert float(settled[0][2]) == float(db_h)
             assert float(settled[0][3]) == float(db_a)
+
+
+def test_checkpoint_pickle_and_joblib_fallback_roundtrip(tmp_path):
+    """标准 pickle 协议 5 检查点读写与旧 joblib 格式回退必须严格等价，且拒绝尾部拼接脏字节。"""
+    import joblib
+    from model.features import build_big5_v2, v2_prematch
+
+    payload = {
+        "ckpt_schema_ver": 99,
+        "numbers": [1, 2.5, -0.0],
+        "nested": {"a": (10, "x"), "arr": [3.141592653589793]},
+    }
+    p_pkl = tmp_path / "ckpt_fast.joblib"
+    build_big5_v2.save_checkpoint_dict(payload, p_pkl)
+    assert build_big5_v2.load_checkpoint_dict(p_pkl) == payload
+    assert v2_prematch._load_checkpoint(p_pkl) == payload
+
+    # 兼容旧 joblib 压缩格式回退读取。
+    p_jl = tmp_path / "ckpt_legacy.joblib"
+    joblib.dump(payload, p_jl, compress=3)
+    assert build_big5_v2.load_checkpoint_dict(p_jl) == payload
+
+    # 单对象尾部若被拼接多余字节，pickle 快路径不得吞掉而是走回退校验。
+    p_trailing = tmp_path / "ckpt_trailing.joblib"
+    p_trailing.write_bytes(p_pkl.read_bytes() + b"JUNK")
+    assert build_big5_v2.load_checkpoint_dict(p_trailing) == payload
+
+
+def test_history_buffer_fast_utc_iso_equivalence():
+    """history_buffer 的 UTC ISO 快路径在边界、非零偏移、无效文本及倒序 as_of 下与 pd.to_datetime 严格等价。"""
+    from model.features.history_buffer import HistoryEventBuffer, compute_ready_at, history_is_ready
+
+    samples = [
+        "2026-12-06T12:00:00Z",
+        "2026-12-06T12:00:00+00:00",
+        "2026-12-06T12:00:00.123456Z",
+        "2026-12-06T20:00:00+08:00",
+        "2026-12-06 12:00:00",
+        None,
+        "invalid-ts",
+    ]
+    for raw in samples:
+        got = compute_ready_at(raw, minutes=150)
+        ref_ko = pd.to_datetime(raw, utc=True, errors="coerce")
+        ref = ref_ko + pd.Timedelta(minutes=150) if pd.notna(ref_ko) else pd.NaT
+        assert (pd.isna(got) and pd.isna(ref)) or got == ref
+
+    assert history_is_ready("2026-12-06T12:00:00Z", "2026-12-06T14:30:00+00:00") is True
+    assert history_is_ready("2026-12-06T12:00:00Z", "2026-12-06T14:29:59+00:00") is False
+
+    buf = HistoryEventBuffer(minutes=150)
+    assert buf.push(1, "2026-12-06T12:00:00Z", {"v": 1}, available_at="2026-12-06T15:00:00Z") is True
+    assert buf.drain_ready("2026-12-06T14:59:59Z") == []
+    drained = buf.drain_ready("2026-12-06T15:00:00+00:00")
+    assert [item["event_id"] for item in drained] == [1]
+
+
+def test_integer_pk_skips_impossible_cast_scan_without_breaking_text_tables():
+    """单列 INTEGER PRIMARY KEY 跳过不可能命中的 CAST 文本扫描，而普通 INT / TEXT 表保留原语义。"""
+    from core.settlement import id_filter_clauses, is_single_integer_pk
+
+    int_pk_info = [(0, "fixture_id", "INTEGER", 0, None, 1), (1, "status", "TEXT", 0, None, 0)]
+    text_pk_info = [(0, "fixture_id", "TEXT", 0, None, 1), (1, "status", "TEXT", 0, None, 0)]
+    comp_pk_info = [(0, "fixture_id", "INTEGER", 0, None, 1), (1, "market", "TEXT", 0, None, 2)]
+
+    assert is_single_integer_pk(int_pk_info, "fixture_id") is True
+    assert is_single_integer_pk(text_pk_info, "fixture_id") is False
+    assert is_single_integer_pk(comp_pk_info, "fixture_id") is False
+
+    ids = ["1001", "-7", "ESPN-999", "not-a-number"]
+    clauses_pk = id_filter_clauses("fixture_id", "INTEGER", ids, integer_pk_only=True)
+    assert len(clauses_pk) == 1
+    assert "CAST(" not in clauses_pk[0][0]
+    assert clauses_pk[0][1] == (-7, 1001)
+
+    clauses_non_pk = id_filter_clauses("fixture_id", "INT", ids, integer_pk_only=False)
+    assert len(clauses_non_pk) == 2 and "CAST(" in clauses_non_pk[1][0]
+
+    clauses_text = id_filter_clauses("fixture_id", "TEXT", ["1001"], include_prefixed_text=True, integer_pk_only=False)
+    assert clauses_text[0][1] == ("1001", "5Dollar-1001")

@@ -296,12 +296,23 @@ def is_dirty_half_stat(half, full) -> bool:
     return valid_half_stat(half, None) is not None and valid_half_stat(half, full) is None
 
 
+def is_single_integer_pk(table_info_rows, id_column: str) -> bool:
+    """判定 SQLite 列是否为单列 INTEGER PRIMARY KEY（rowid 别名，不可能存非整数文本）。"""
+    rows = list(table_info_rows or ())
+    pk_rows = [row for row in rows if len(row) >= 6 and int(row[5] or 0) > 0]
+    if len(pk_rows) != 1:
+        return False
+    row = pk_rows[0]
+    return str(row[1]) == str(id_column) and str(row[2] or "").strip().upper() == "INTEGER"
+
+
 def id_filter_clauses(
     id_column: str,
     col_type: str,
     match_ids,
     *,
     include_prefixed_text: bool = False,
+    integer_pk_only: bool = False,
 ) -> list[tuple[str, tuple]]:
     """按列类型生成无 OR-CAST 退化的主键查询条件，纯数字键直走 INTEGER PRIMARY KEY。"""
     ids = {normalize_fixture_id(value) for value in (match_ids or ()) if normalize_fixture_id(value)}
@@ -309,12 +320,16 @@ def id_filter_clauses(
         return []
     if "INT" in str(col_type or "").upper():
         clauses: list[tuple[str, tuple]] = []
-        numeric = sorted({int(v) for v in ids if v.isdecimal() and str(int(v)) == v})
+        numeric = sorted({
+            int(v) for v in ids
+            if (v[1:] if v.startswith("-") else v).isdecimal() and str(int(v)) == v
+        })
         non_numeric = sorted(ids - {str(n) for n in numeric})
         if numeric:
             marks = ",".join("?" for _ in numeric)
             clauses.append((f" WHERE {id_column} IN ({marks})", tuple(numeric)))
-        if non_numeric:
+        # 单列 INTEGER PRIMARY KEY 仅存有符号整数，跳过不可能命中的 CAST 文本全表扫描。
+        if non_numeric and not integer_pk_only:
             marks = ",".join("?" for _ in non_numeric)
             clauses.append((f" WHERE CAST({id_column} AS TEXT) IN ({marks})", tuple(non_numeric)))
         return clauses
@@ -349,15 +364,29 @@ def load_finished_fixtures(conn, match_ids, *, finished_only: bool = True) -> di
         return {}
     if not conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='fixtures'").fetchone():
         return {}
-    fix_col_types = {row[1]: row[2] for row in conn.execute("PRAGMA table_info(fixtures)")}
-    filters = id_filter_clauses("fixture_id", fix_col_types.get("fixture_id", ""), ids, include_prefixed_text=False)
+    fix_info = conn.execute("PRAGMA table_info(fixtures)").fetchall()
+    fix_col_types = {row[1]: row[2] for row in fix_info}
+    filters = id_filter_clauses(
+        "fixture_id",
+        fix_col_types.get("fixture_id", ""),
+        ids,
+        include_prefixed_text=False,
+        integer_pk_only=is_single_integer_pk(fix_info, "fixture_id"),
+    )
     select = ("SELECT fixture_id,status,home_goals,away_goals,home_corners,away_corners,"
               "home_yellows,away_yellows,home_reds,away_reds,raw_json FROM fixtures")
     rows = [row for clause, params in filters for row in conn.execute(select + clause, params)]
     event_rows: dict[str, str] = {}
     if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='fixture_events'").fetchone():
-        ev_col_types = {row[1]: row[2] for row in conn.execute("PRAGMA table_info(fixture_events)")}
-        ev_filters = id_filter_clauses("fixture_id", ev_col_types.get("fixture_id", ""), ids, include_prefixed_text=False)
+        ev_info = conn.execute("PRAGMA table_info(fixture_events)").fetchall()
+        ev_col_types = {row[1]: row[2] for row in ev_info}
+        ev_filters = id_filter_clauses(
+            "fixture_id",
+            ev_col_types.get("fixture_id", ""),
+            ids,
+            include_prefixed_text=False,
+            integer_pk_only=is_single_integer_pk(ev_info, "fixture_id"),
+        )
         event_rows = {
             str(row[0]): row[1]
             for clause, params in ev_filters

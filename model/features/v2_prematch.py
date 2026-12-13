@@ -22,7 +22,8 @@ from core.common import BIG5_LEAGUES, DB, FIVEDOLLAR_LEAGUES, normalize_season
 from core.team_lookup import loose_key, translate_name
 from core.settlement import REV_OUTCOME, SCORE_UNIT
 from model.features.build_big5_v2 import (DEFAULT_CKPT_DIR, FIFA_CSV, UNB_SET, WIN_SET,
-    _bayes_h1_ratio, _ha_history, _hcap_edges, _hcap_history_views, _team_prior_values)
+    _bayes_h1_ratio, _ha_history, _hcap_edges, _hcap_history_views, _team_prior_values,
+    load_checkpoint_dict)
 from model.features.v3_common import (
     build_market_side_features,
     compute_live_xi_features,
@@ -73,11 +74,9 @@ def _v3_market_specs(odds_json: dict[str, Any], kappa_profile: Mapping[str, floa
     """按离线构表公式生成 V3 合成盘口的报价与元信息。"""
     use_poisson_kappa = kappa_profile == "poisson"
     kappa_profile = {} if use_poisson_kappa else DEFAULT_WATER_KAPPAS if kappa_profile is None else kappa_profile
-    def quote(key: str) -> tuple[float | None, float | None, float | None]:
-        return _extract_market_quote(odds_json, key)
 
     specs = []
-    quotes = {key: quote(key) for key in (
+    quotes = {key: _extract_market_quote(odds_json, key) for key in (
         "goal_line", "asian_handicap", "goal_line_half", "asian_handicap_half",
         "corner_line", "corner_asian", "corner_line_half", "card_line", "card_asian",
     )}
@@ -895,19 +894,8 @@ def _load_schedule_window(cur, target_teams: set[str], min_ko_dt, max_ko_dt):
 
 
 def _load_checkpoint(path: Path | str) -> dict[str, Any]:
-    """读取标准 pickle 检查点，并兼容 joblib 压缩格式。"""
-    path = Path(path)
-    try:
-        with path.open("rb") as checkpoint_file:
-            state = pickle.load(checkpoint_file)
-            if isinstance(state, dict) and not checkpoint_file.read(1):
-                return state
-    except (pickle.UnpicklingError, EOFError, ValueError, TypeError, AttributeError, ImportError):
-        pass
-    state = joblib.load(path)
-    if not isinstance(state, dict):
-        raise ValueError("滚动检查点必须为字典")
-    return state
+    """读取标准 pickle 检查点，并兼容 joblib 压缩格式（统一委托 build_big5_v2）。"""
+    return load_checkpoint_dict(path)
 
 
 def build_v2_prematch_rows(

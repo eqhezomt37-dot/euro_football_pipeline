@@ -340,20 +340,8 @@ def evaluate_cold_start_by_round(
 
 
 # ---------------------------------------------------------------------------
-# 严谨统计评价扩展：Wilson CI、分块 Bootstrap、配对检验与完整五档结算
+# 严谨统计评价扩展：分块 Bootstrap、配对检验与完整五档结算
 # ---------------------------------------------------------------------------
-
-def wilson_ci(k: float, n: int, z: float = 1.959964) -> tuple[float, float]:
-    """计算二项比例的 Wilson 95% 置信区间（返回百分比 [lo%, hi%]）。"""
-    if n <= 0:
-        return (0.0, 0.0)
-    p = max(0.0, min(1.0, float(k) / float(n)))
-    z2 = z * z
-    denom = 1.0 + z2 / n
-    center = (p + z2 / (2.0 * n)) / denom
-    half = (z * math.sqrt((p * (1.0 - p) + z2 / (4.0 * n)) / n)) / denom
-    return (max(0.0, (center - half) * 100.0), min(100.0, (center + half) * 100.0))
-
 
 def settlement_pnl(unit, hk) -> np.ndarray:
     """按单注五档结算换算盈亏，只有盈利乘港水。"""

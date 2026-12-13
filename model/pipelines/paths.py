@@ -16,9 +16,5 @@ def dataset_path(filename: str) -> Path:
     return DATASETS_DIR / filename
 
 
-def weight_path(filename: str) -> Path:
-    return WEIGHTS_DIR / filename
-
-
 def cache_path(*parts: str) -> Path:
     return CACHE_DIR.joinpath(*parts)

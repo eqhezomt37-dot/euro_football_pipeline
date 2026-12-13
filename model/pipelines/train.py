@@ -22,7 +22,7 @@ from model.core.v2_engine import fit_v2_spec_bundle
 from model.core.feature_sets import get_feature_set
 from model.core.pools import filter_pool
 from model.core.serving import get_environment_lock_sha, save_v2_model_package
-from model.pipelines.paths import ARTIFACTS_DIR, WEIGHTS_DIR, dataset_path, weight_path
+from model.pipelines.paths import ARTIFACTS_DIR, WEIGHTS_DIR, dataset_path
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
