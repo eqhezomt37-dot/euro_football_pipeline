@@ -1,0 +1,2 @@
+﻿run_name,note,oof_dir,model_name,picks,win_rate_no_push,pnl_u,roi_pct,max_dd_u,max_losing_streak,seasons_all_pos,season_pnl_u_json,reference_26_27_json,delta_pnl_u,delta_roi_pct,delta_dd_u
+V3.3_live_prod_baseline,V3.3 F2/F5 临场双 seed 36 窗基线,research/experiments/EXP-V33-F2-F5-L3-PK/V33_F2_F5_d991/raw_oof,V33_F2_F5_d991_live,1279,60.52,113.148,8.85,14.295,7,true,"{""2023-24"": 34.822, ""2024-25"": 73.764, ""2025-26"": 4.562}","{""max_dd_u"": 2.977, ""max_losing_streak"": 2, ""picks"": 25, ""pnl_u"": -2.977, ""roi_pct"": -11.91, ""win_rate_no_push"": 47.83}",0.000,0.00,0.000

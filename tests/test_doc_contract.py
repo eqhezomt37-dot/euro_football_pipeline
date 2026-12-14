@@ -28,6 +28,7 @@ EXPECTED_CN_DOCS = {
     '数据表结构与样本全览.md',
     '模型评估与实验规范.md',
     '研究发现与模型全景.md',
+    '模型实验冠军总榜.md',
     '线上运维与排障手册.md',
 }
 EXPECTED_ARCHIVED_DOCS = {
