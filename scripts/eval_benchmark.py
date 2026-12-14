@@ -158,7 +158,8 @@ def replay_oof(oof_dir: Path, name: str, dataset_path: Path, track: str) -> pd.D
 
 
 def select_picks(frame: pd.DataFrame, active: dict[str, Any], *, score_col: str,
-                 watchlist: set[str]) -> pd.DataFrame:
+                 watchlist: set[str],
+                 market_regular_thresholds: dict[str, float] | None = None) -> pd.DataFrame:
     """按现役 R5+、all_20、水门、分数门槛、观察名单和同场单选重放正式池。"""
     eligible = frame.loc[pd.to_numeric(frame["round_no"], errors="coerce").ge(int(active.get("min_season_round", 5)))].copy()
     pool = POOL_ALIASES.get(str(active.get("pool", "all_20")), str(active.get("pool", "all_20")))
@@ -175,6 +176,7 @@ def select_picks(frame: pd.DataFrame, active: dict[str, Any], *, score_col: str,
         eligible, thresholds=active.get("thresholds"),
         watchlist_top_n=int(active.get("daily_watchlist_top_n", 2)),
         match_cap=int(active.get("max_picks_per_match", 1)),
+        market_regular_thresholds=market_regular_thresholds,
     )
     return actionable
 
@@ -345,7 +347,8 @@ def _report_metrics(picks: pd.DataFrame, active_weeks: int, season_weeks: dict[s
 def _select_variants(oof: pd.DataFrame, active: dict[str, Any],
                      variants: list[tuple[str, str, frozenset[str]]], *,
                      score_min: float | None = None, topk: dict[str, int] | None = None,
-                     prepared: bool = False) -> dict[str, pd.DataFrame]:
+                     prepared: bool = False,
+                     market_regular_thresholds: dict[str, float] | None = None) -> dict[str, pd.DataFrame]:
     """共享候选行并用 NumPy 稳定排序，按分数为各方案执行同场单选。"""
     if active.get("card_drift_breaker_threshold") is not None:
         raise ValueError("active.json 启用了牌类熔断，但该 OOF 未包含可复算的因果漂移快照")
@@ -362,10 +365,18 @@ def _select_variants(oof: pd.DataFrame, active: dict[str, Any],
     ]
     result: dict[str, pd.DataFrame] = {}
     regular = float((active.get("thresholds") or {}).get("regular", 1.8)) if score_min is None else score_min
+    overrides = {str(k): float(v) for k, v in (market_regular_thresholds or {}).items()}
+    if overrides and topk is None:
+        eff_regular = np.array([overrides.get(m, regular) for m in markets], dtype=float)
+    else:
+        eff_regular = None
     for label, score_col, excluded in variants:
         allowed = ~np.isin(markets, np.asarray(sorted(excluded), dtype=object)) if excluded else np.ones(len(base), dtype=bool)
         scores = pd.to_numeric(base[score_col], errors="coerce").to_numpy(dtype=float)
         valid = allowed & np.isfinite(scores)
+        if eff_regular is not None:
+            # 与 split_daily_tiers 保持逐键一致：先按各玩法有效门槛筛达标候选，再同场按原分取 Top-1。
+            valid = valid & (scores >= eff_regular)
         candidate_idx = np.flatnonzero(valid)
         if not len(candidate_idx):
             result[label] = base.iloc[:0].copy()
@@ -377,7 +388,8 @@ def _select_variants(oof: pd.DataFrame, active: dict[str, Any],
         picks = base.iloc[selected].copy()
         picks["score"] = scores[selected]
         if topk is None:
-            picks = picks.loc[picks["score"].ge(regular)]
+            if eff_regular is None:
+                picks = picks.loc[picks["score"].ge(regular)]
         else:
             parts = []
             for key, season_mask in (("dev", picks["season"].astype(str).isin(DEV_SEASONS)),
@@ -388,6 +400,16 @@ def _select_variants(oof: pd.DataFrame, active: dict[str, Any],
             picks = pd.concat(parts, ignore_index=True)
         result[label] = picks
     return result
+
+
+def _track_market_regular_thresholds(track: str, active: dict[str, Any]) -> dict[str, float] | None:
+    """仅临场轨道返回指定玩法降档门槛，早盘始终为 None。"""
+    if track == "early":
+        return None
+    raw = active.get("live_market_regular_thresholds")
+    if not isinstance(raw, dict) or not raw:
+        return None
+    return {str(k): float(v) for k, v in raw.items()}
 
 
 def _track_baseline_config(track: str, active: dict[str, Any]) -> tuple[float, str]:
@@ -403,14 +425,18 @@ def _track_baseline_config(track: str, active: dict[str, Any]) -> tuple[float, s
 def plugin_ablation(oof: pd.DataFrame, active: dict[str, Any], *, base: pd.DataFrame | None = None,
                     active_weeks: int = 0, season_weeks: dict[str, int] | None = None,
                     gate_scan: bool = False, score_min: float | None = None,
-                    baseline_variant: str = "+zpen_0.30") -> list[dict[str, Any]]:
+                    baseline_variant: str = "+zpen_0.30",
+                    market_regular_thresholds: dict[str, float] | None = None) -> list[dict[str, Any]]:
     base = base if base is not None else _eligible_pool(oof, active)
     if not active_weeks or season_weeks is None:
         active_weeks, default_season_weeks, _ = _week_context(base)
         season_weeks = season_weeks or default_season_weeks
     variants = _variant_specs(active)
     watch = frozenset(active.get("watchlist_only_markets") or [])
-    picks_by_variant = _select_variants(base, active, variants, score_min=score_min, prepared=True)
+    picks_by_variant = _select_variants(
+        base, active, variants, score_min=score_min, prepared=True,
+        market_regular_thresholds=market_regular_thresholds,
+    )
     base_picks = picks_by_variant[baseline_variant]
     gate_score_col = "score_zpen_015" if baseline_variant == "+zpen_0.15" else "score_zpen_030"
     rows = []
@@ -418,6 +444,14 @@ def plugin_ablation(oof: pd.DataFrame, active: dict[str, Any], *, base: pd.DataF
         status = "现役配置关闭" if label == "LOO - card_drift_breaker" else "1u 平注基准下关闭" if label == "LOO - VIP_stake" else "启用"
         rows.append({"variant": label, "status": status,
                      **_report_metrics(picks_by_variant[label], active_weeks, season_weeks, base_picks)})
+    if market_regular_thresholds:
+        loo_label = "LOO - live_market_regular_thresholds"
+        loo_picks = _select_variants(
+            base, active, [(loo_label, gate_score_col, frozenset(watch))],
+            score_min=score_min, prepared=True, market_regular_thresholds=None,
+        )[loo_label]
+        rows.append({"variant": loo_label, "status": "启用",
+                     **_report_metrics(loo_picks, active_weeks, season_weeks, base_picks)})
     if gate_scan:
         for gate in (1.6, 1.7, 1.8, 1.9, 2.0):
             label = f"gate >= {gate:.1f}"
@@ -743,10 +777,13 @@ def main() -> None:
         base = r5_pool.loc[pd.to_numeric(r5_pool["hk_odds"], errors="coerce").ge(float(active.get("min_hk", 0.76)))].copy()
         specs = _variant_specs(active)
         track_regular, baseline_variant = _track_baseline_config(track, active)
+        market_floors = _track_market_regular_thresholds(track, active)
         ablations = plugin_ablation(oof, active, base=base, active_weeks=active_weeks,
                                     season_weeks=season_weeks, gate_scan=args.gate_scan,
-                                    score_min=track_regular, baseline_variant=baseline_variant)
-        selected = _select_variants(base, active, specs, score_min=track_regular, prepared=True)
+                                    score_min=track_regular, baseline_variant=baseline_variant,
+                                    market_regular_thresholds=market_floors)
+        selected = _select_variants(base, active, specs, score_min=track_regular, prepared=True,
+                                    market_regular_thresholds=market_floors)
         baseline = selected[baseline_variant]
         topk_base = j1_baseline if track == "live" and args.track == "all" and j1_baseline is not None else baseline
         topk = topk_report(base, active, specs, topk_base, active_weeks, season_weeks,

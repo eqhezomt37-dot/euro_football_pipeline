@@ -1589,9 +1589,12 @@ def run_daily_v2(
     formal_candidates = _formal_daily_candidates(
         eligible, observed, active, watch_markets, track_name=track_name,
     )
+    # 仅临场轨道启用指定玩法降档空场补漏（如客队角球* >= 1.60），早盘保持统一门槛不变。
+    live_market_floors = active.get("live_market_regular_thresholds") if track_name == "live" else None
     actionable, reference, watchlist = split_daily_tiers(
         formal_candidates, thresholds=thresholds, watchlist_top_n=active.get("daily_watchlist_top_n", 2),
         match_cap=int(active.get("max_picks_per_match", 1)),
+        market_regular_thresholds=live_market_floors,
     )
     actionable = actionable.copy()
     actionable["signal_track"] = "main"
@@ -1828,6 +1831,9 @@ def run_daily_v2(
         # 预测快照 ID 随本次 as_of 变化，训练 run ID 仍独立保存在组合键中。
         prediction_run_id = uuid.uuid5(uuid.NAMESPACE_URL, f"v2_prediction:{as_of_iso}").hex
         thresholds = get_active_thresholds(active, track=track_name)
+        live_floor_map = {
+            str(k): float(v) for k, v in (active.get("live_market_regular_thresholds") or {}).items()
+        } if track_name == "live" else {}
         forecasts, quotes, decisions = [], [], []
         forecast_roles = [("prod", active["prod"], "score")]
         if shadow_id:
@@ -1837,7 +1843,12 @@ def run_daily_v2(
                 mid = str(row.get("match_id") or row.get("fixture_id") or "")
                 pid = str(row.get("pair_id") or f"{mid}:{row.get('market', '')}:{row.get('option', '')}")
                 sc = float(row[score_col])
-                tier = classify_signal_tier(sc, thresholds)
+                row_mkt = str(row.get("market") or "")
+                row_thresholds = (
+                    {**thresholds, "regular": live_floor_map[row_mkt]}
+                    if row_mkt in live_floor_map else thresholds
+                )
+                tier = classify_signal_tier(sc, row_thresholds)
                 side_tag = str(row.get("side_tag") or row.get("option") or "")
                 model_package = prod_package if role_name == "prod" else shadow_package
                 training_run_id = model_package["meta"].get("run_id") or role_name

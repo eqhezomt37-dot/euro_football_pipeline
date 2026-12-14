@@ -1,6 +1,6 @@
 {
   "schema_version": "1.0",
-  "updated_at_utc": "2026-12-14T12:35:00+00:00",
+  "updated_at_utc": "2026-12-14T15:25:00+00:00",
   "default_track": "early",
   "feature_version": "v3",
   "kappa_profile": "poisson",
@@ -43,6 +43,10 @@
     "live": {
       "regular": 1.82
     }
+  },
+  "live_market_regular_thresholds": {
+    "全场客队角球*": 1.6,
+    "半场客队角球*": 1.6
   },
   "max_picks_per_match": 1,
   "shift_min_hk": 0.72,

@@ -276,7 +276,56 @@ def test_track_baseline_config_matches_active_v34_tracks():
     active = {
         "thresholds": {"regular": 1.82},
         "track_thresholds": {"early": {"regular": 1.85}, "live": {"regular": 1.82}},
+        "live_market_regular_thresholds": {"全场客队角球*": 1.6, "半场客队角球*": 1.6},
     }
     assert benchmark._track_baseline_config("live_j1", active) == (1.82, "+zpen_0.15")
     assert benchmark._track_baseline_config("live", active) == (1.82, "+zpen_0.15")
     assert benchmark._track_baseline_config("early", active) == (1.85, "+zpen_0.30")
+    assert benchmark._track_market_regular_thresholds("live_j1", active) == {"全场客队角球*": 1.6, "半场客队角球*": 1.6}
+    assert benchmark._track_market_regular_thresholds("early", active) is None
+
+
+def test_live_market_regular_thresholds_fill_empty_matches_without_preempting_and_keep_parity():
+    """不变量校验：不抢占原 >=1.82 正式单、不被未达标废单遮挡、档位标为常规精选，且生产与评测逐键一致。"""
+    from core.picks_common import split_daily_tiers
+
+    active = _active()
+    active["thresholds"]["regular"] = 1.82
+    floors = {"全场客队角球*": 1.60, "半场客队角球*": 1.60}
+    rows = [
+        # 场 1：原 >=1.82 牌单必须胜出，绝不被同场 1.75 客队角球* 抢占
+        {**_candidate(1, "全场大小牌", 1.90), "mcat": "card", "market_key": "card_line"},
+        {**_candidate(1, "全场客队角球*", 1.75), "mcat": "corner", "market_key": "away_corner_ft"},
+        # 场 2：最高分 1.78 牌单未过 1.82，次高 1.62 半场客队角球* 达 1.60 应补漏放行且标为常规精选
+        {**_candidate(2, "全场大小牌", 1.78), "mcat": "card", "market_key": "card_line"},
+        {**_candidate(2, "半场客队角球*", 1.62), "mcat": "corner", "market_key": "away_corner_h1"},
+        # 场 3：1.65 半场主队角球* 未在降档列表内，不应放行进正式池（应落入参考档）
+        {**_candidate(3, "半场主队角球*", 1.65), "mcat": "corner", "market_key": "home_corner_h1"},
+        # 场 4：1.58 客队角球* 低于 1.60，不应放行
+        {**_candidate(4, "全场客队角球*", 1.58), "mcat": "corner", "market_key": "away_corner_ft"},
+    ]
+    frame = pd.DataFrame(rows)
+    core, refs, _ = split_daily_tiers(
+        frame, score_col="score", thresholds=active["thresholds"],
+        watchlist_top_n=0, match_cap=1, market_regular_thresholds=floors,
+    )
+    assert core["match_id"].tolist() == [1, 2]
+    assert core["market"].tolist() == ["全场大小牌", "半场客队角球*"]
+    assert core["decision_type"].tolist() == ["official_pick", "official_pick"]
+    assert core["signal_tier"].tolist() == ["常规精选", "常规精选"]
+    assert core["stake_units"].tolist() == [1.0, 1.0]
+    assert refs["match_id"].tolist() == [3]
+
+    # 校验 eval_benchmark._select_variants 与 select_picks / split_daily_tiers 逐键一致
+    batched = benchmark._select_variants(
+        frame, active, [("live", "score_zpen_015", frozenset())],
+        score_min=1.82, market_regular_thresholds=floors,
+    )["live"]
+    direct = benchmark.select_picks(
+        frame, active, score_col="score_zpen_015", watchlist=set(),
+        market_regular_thresholds=floors,
+    )
+    assert batched["match_id"].tolist() == [1, 2]
+    assert batched["market"].tolist() == ["全场大小牌", "半场客队角球*"]
+    assert direct["match_id"].tolist() == batched["match_id"].tolist()
+    assert direct["market"].tolist() == batched["market"].tolist()
