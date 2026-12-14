@@ -19,7 +19,7 @@ if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from app.cloud_scheduler import (
-    BJT, DEFAULT_DB, ROOT, build_plan as cloud_plan, file_lock, parse_utc, sales_date, schedule_overview, state_write, zc_deadline,
+    BJT, DEFAULT_DB, ROOT, build_plan as cloud_plan, file_lock, parse_utc, sales_date, schedule_overview, state_read, state_write, zc_deadline,
 )
 from app.feed_state import (
     LONG_UNRESOLVED_SPECIAL_STATUSES,
@@ -72,7 +72,7 @@ def live_wave_times(db_path: Path | None, sale_day: date) -> dict[str, datetime]
     try:
         return {
             normalize_fixture_id(fixture["fixture_id"]): job["at"]
-            for job in cloud_plan(db_path, sale_day) if job["kind"] == "live"
+            for job in cloud_plan(db_path, sale_day, start_at=time(12)) if job["kind"] == "live"
             for fixture in job["fixtures"]
         }
     except (OSError, sqlite3.Error, ValueError):
@@ -1439,14 +1439,18 @@ def _load_addons_feed(snapshots: Path, day: date, lottery_db: Path | None = None
                 ]
                 if need_prize:
                     ph = ",".join("?" for _ in need_prize)
-                    prize_map = {
-                        str(r[0]): (r[1], r[2], r[3])
-                        for r in conn.execute(
-                            f"SELECT draw_num, sfc_first_amount, sfc_second_amount, rj9_amount "
-                            f"FROM zc_issues WHERE draw_num IN ({ph})",
-                            tuple(need_prize),
-                        ).fetchall()
-                    }
+                    try:
+                        prize_map = {
+                            str(r[0]): (r[1], r[2], r[3])
+                            for r in conn.execute(
+                                f"SELECT draw_num, sfc_first_amount, sfc_second_amount, rj9_amount "
+                                f"FROM zc_issues WHERE draw_num IN ({ph})",
+                                tuple(need_prize),
+                            ).fetchall()
+                        }
+                    except sqlite3.OperationalError:
+                        # 隔离库缺少开奖表时仍继续生成在售期次预告，不让可选奖级回填阻断主 Feed。
+                        prize_map = {}
                     for x in zc_issues:
                         dn_k = str(x.get("draw_num") or "")
                         if dn_k in prize_map and isinstance(x.get("settlement"), dict):
@@ -1564,6 +1568,29 @@ def upload_feed(path: Path, *, api=None) -> None:
             if attempt == 2:
                 raise
             sleep(2 ** attempt)
+
+
+def _record_wave_timing(sale_day: date, slot: str, key: str) -> None:
+    """只写私有运行台账，记录 Feed 生成/上传完成时间，不扩展公开 Feed 字段。"""
+    if slot not in ("early", "live"):
+        return
+    status_path = SNAPSHOTS / f"run_status_{sale_day}.json"
+    status = state_read(status_path)
+    slot_status = status.get(slot)
+    if not isinstance(slot_status, dict):
+        return
+    receipt = dict(slot_status.get("wave_receipt") or {})
+    receipt[key] = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    boundaries = {
+        "feed_built_at_utc": ("predict_done_at_utc", "feed_built_seconds"),
+        "published_at_utc": ("feed_built_at_utc", "publish_seconds"),
+    }
+    start_key, duration_key = boundaries[key]
+    if receipt.get(start_key):
+        receipt[duration_key] = round((datetime.fromisoformat(receipt[key]) - datetime.fromisoformat(receipt[start_key])).total_seconds(), 3)
+    slot_status["wave_receipt"] = receipt
+    state_write(status_path, status)
+    print(json.dumps({"event": "wave_stage", "slot": slot, **receipt}, ensure_ascii=False), flush=True)
 
 
 def trigger_studio_deploy(
@@ -1759,9 +1786,11 @@ def main(argv: list[str] | None = None) -> int:
             feed = build_feed(args.slot, target_day=args.date)
             json.dumps(feed, allow_nan=False)
             state_write(args.local_out, feed)
+            _record_wave_timing(args.date or sales_date(datetime.now(BJT)), args.slot, "feed_built_at_utc")
             if not args.dry_run and not args.local_only:
                 phase = "上传魔搭"
                 upload_feed(args.local_out)
+                _record_wave_timing(args.date or sales_date(datetime.now(BJT)), args.slot, "published_at_utc")
         mode = "本地校验" if args.dry_run else "本地更新模式" if args.local_only else "魔搭数据上传"
         valid_count = sum(not pick.get("voided") for pick in feed["picks"])
         print(f"{mode}完成，共 {valid_count} 条选单。")

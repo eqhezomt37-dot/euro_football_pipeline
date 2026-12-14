@@ -220,8 +220,9 @@ def test_referee_cards_fall_back_to_fivedollar_events(tmp_path: Path) -> None:
     conn.execute(
         "INSERT INTO source_raw VALUES ('5Dollar','英超','24/25','10',?, '2025-01-01')",
         (json.dumps({"data": {"events": [
-            {"team": "home", "minute": 30, "type": "yellow_card"},
-            {"team": "home", "minute": 30, "type": "red_card"},
+            # 同球员同分钟黄+红才按两黄变红扣 1 点（无 player_id 不启发式误扣）
+            {"team": "home", "minute": 30, "type": "yellow_card", "player_id": "p1"},
+            {"team": "home", "minute": 30, "type": "red_card", "player_id": "p1"},
         ]}}),),
     )
     conn.commit()

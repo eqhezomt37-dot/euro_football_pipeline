@@ -79,7 +79,7 @@ def parse_utc(value: str) -> datetime:
 
 
 def load_fixtures(db_path: Path, target_day: date, *, start_at: time = time(19)) -> list[dict]:
-    """只读读取目标销售日至次日 12:00 的五大联赛赛程，云端默认从 19:00 开始。"""
+    """只读读取指定窗口的五大赛程；生产临场入口显式从销售日 12:00 起算。"""
     start = datetime.combine(target_day, start_at, BJT)
     end = datetime.combine(target_day + timedelta(days=1), time(12), BJT)
     conn = open_readonly_db(db_path)
@@ -108,6 +108,32 @@ def load_fixtures(db_path: Path, target_day: date, *, start_at: time = time(19))
 def zc_deadline(sale_end: datetime) -> datetime:
     """客户看到的定稿时间固定为截售前 3 小时，调度另留 5 分钟计算。"""
     return sale_end - timedelta(hours=3)
+
+
+def _valid_zc_frozen(path: Path, draw_num: str) -> bool:
+    """只认可期号匹配且结构完整的已冻结传足结果，供定稿后发布重用。"""
+    try:
+        doc = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return False
+    return (
+        isinstance(doc, dict)
+        and str(doc.get("draw_num") or "") == draw_num
+        and doc.get("status") in {"recommended", "skipped_chaotic", "off_season"}
+        and isinstance(doc.get("matches"), list)
+        and len(doc["matches"]) == 14
+    )
+
+
+def _has_pending_live_publish(target_day: date, job: dict) -> bool:
+    """只有待发波次与当前任务开球时刻吻合时，才允许过期后安全重发快照。"""
+    path = ROOT / "output" / "studio_feed" / "snapshots" / f"run_status_{target_day}.json"
+    try:
+        live = json.loads(path.read_text(encoding="utf-8")).get("live", {})
+        pending = parse_utc(live.get("pending_publish_wave", "")) if live.get("pending_publish") else None
+    except (OSError, json.JSONDecodeError, TypeError, ValueError):
+        return False
+    return pending is not None and any(item.get("kickoff") == pending for item in job.get("fixtures", []))
 
 
 def zc_score_due(match: dict, now: datetime) -> bool:
@@ -297,7 +323,7 @@ def build_plan(
 
 
 def schedule_overview(db_path: Path, target_day: date, now: datetime | None = None,
-                      *, start_at: time = time(19)) -> dict:
+                      *, start_at: time = time(12)) -> dict:
     """只读汇总销售日早盘和临场波次，数据库不可用时返回空排程。"""
     now = now or datetime.now(BJT)
     overview = {
@@ -433,15 +459,15 @@ def command_for(kind: str, target_day: date, job: dict) -> list[str]:
         "{kickoff_bj}": fixtures[0]["kickoff"].isoformat() if fixtures else "",
         "{fixture_ids}": ",".join(item["fixture_id"] for item in fixtures),
     }
-    # 默认临场回退命令必须显式指定 --track live 且不写早盘台账，避免误跑早盘包与合同冲突。
+    # 默认临场走统一刷新入口，确保采集、临场合同、私有时间台账与发布重发机制完整执行。
     specs = {
         "early": ("CLOUD_PREDICT_COMMAND", ("{sales_date}",), [
             sys.executable, "-B", "code/app/local_auto_refresh.py",
             "--once", "--slot", "early", "--date", day_text,
         ]),
         "live": ("CLOUD_LIVE_COMMAND", ("{sales_date}", "{kickoff_bj}", "{fixture_ids}"), [
-            sys.executable, "-B", "-m", "model.pipelines.predict_daily",
-            "--date", day_text, "--engine", "v2", "--track", "live", "--fetch-oddspapi",
+            sys.executable, "-B", "code/app/local_auto_refresh.py",
+            "--once", "--slot", "live", "--date", day_text,
         ]),
         "settle": ("CLOUD_SETTLE_COMMAND", ("{sales_date}", "{kickoff_bj}", "{fixture_ids}"), [
             sys.executable, "-B", "code/app/local_auto_refresh.py",
@@ -568,8 +594,27 @@ def run_job(job: dict, target_day: date, db_path: Path, backup_dir: Path,
         previous = jobs.get(job["job_key"], {})
         if previous.get("status") == "success":
             return "skipped"
-        if job.get("expires_at") and now >= job["expires_at"]:
+        pending_live_publish = job["kind"] == "live" and _has_pending_live_publish(target_day, job)
+        if job["kind"] == "zc_predict":
+            # 定稿线后只允许安全重发已生成的冻结文件；没有合规冻结文件则记终态，不再空转采集。
+            deadline = parse_utc(job["sale_end_bjt"]) - timedelta(hours=3)
+            frozen = ROOT / "output" / "studio_feed" / "snapshots" / f"zc_issue_{job.get('draw_num')}.json"
+            if (now >= deadline and previous.get("status") == "deadline_expired"
+                    and not _valid_zc_frozen(frozen, str(job.get("draw_num") or ""))):
+                return "deadline_expired"
+            if now >= deadline and not _valid_zc_frozen(frozen, str(job.get("draw_num") or "")):
+                jobs[job["job_key"]] = {"status": "deadline_expired", "finished_at": now.astimezone(timezone.utc).isoformat()}
+                state_write(state_path, state)
+                return "deadline_expired"
+            if now >= deadline and _valid_zc_frozen(frozen, str(job.get("draw_num") or "")):
+                job = {**job, "expires_at": None}
+        if job.get("expires_at") and now >= job["expires_at"] and not pending_live_publish:
             return "expired"
+        if job["kind"] == "live" and not pending_live_publish:
+            # 调度迟到或冷却后窗口不足 5 分钟时不启动新采集和重算。
+            remaining = min((item["kickoff"] - now for item in job.get("fixtures", [])), default=timedelta(0))
+            if remaining < timedelta(seconds=int(os.getenv("CLOUD_LIVE_MIN_WINDOW_SEC", "300"))):
+                return "window_too_short"
         # 上次进程若在 running 状态崩溃，按一次失败计数并遵循冷却，不永久卡住任务。
         crashed_running = previous.get("status") == "running"
         prev_attempts = int(previous.get("attempts") or (1 if previous.get("status") in ("failed", "running") else 0))
@@ -586,8 +631,9 @@ def run_job(job: dict, target_day: date, db_path: Path, backup_dir: Path,
                 return "exhausted"
             next_retry_at = previous.get("next_retry_at")
             if crashed_running and not next_retry_at and previous.get("started_at"):
-                next_retry_at = (parse_utc(previous["started_at"]) + timedelta(
-                    seconds=int(os.getenv("CLOUD_RETRY_COOLDOWN_SEC", "30" if job["kind"] == "early" else "300")))).isoformat()
+                fallback = "30" if job["kind"] == "early" else "45" if job["kind"] == "live" else "300"
+                cooldown = os.getenv("CLOUD_LIVE_RETRY_COOLDOWN_SEC", os.getenv("CLOUD_RETRY_COOLDOWN_SEC", fallback)) if job["kind"] == "live" else os.getenv("CLOUD_RETRY_COOLDOWN_SEC", fallback)
+                next_retry_at = (parse_utc(previous["started_at"]) + timedelta(seconds=int(cooldown))).isoformat()
             if next_retry_at and now < parse_utc(next_retry_at):
                 return "cooldown"
         started_at = now.isoformat()
@@ -617,6 +663,7 @@ def run_job(job: dict, target_day: date, db_path: Path, backup_dir: Path,
                 timeout = int(os.getenv(f"CLOUD_{kind.upper()}_TIMEOUT_SEC", default_timeout))
                 env = build_subprocess_env()
                 env["CLOUD_MANAGES_FAILURE_ALERT"] = "1"
+                env["CLOUD_SCHEDULED_AT_UTC"] = job.get("at", now).astimezone(timezone.utc).isoformat()
                 # football 无权读系统 journal，直接保留子任务 stderr，同时保留 stdout 实时日志。
                 with TemporaryFile() as stderr:
                     try:
@@ -654,8 +701,9 @@ def run_job(job: dict, target_day: date, db_path: Path, backup_dir: Path,
         except Exception as exc:
             done_at = now if supplied_now else datetime.now(BJT)
             attempts = prev_attempts + 1
-            default_cooldown = "30" if job["kind"] == "early" else "300"
-            next_retry_at = (done_at + timedelta(seconds=int(os.getenv("CLOUD_RETRY_COOLDOWN_SEC", default_cooldown)))).isoformat()
+            default_cooldown = "30" if job["kind"] == "early" else "45" if job["kind"] == "live" else "300"
+            cooldown = os.getenv("CLOUD_LIVE_RETRY_COOLDOWN_SEC", os.getenv("CLOUD_RETRY_COOLDOWN_SEC", default_cooldown)) if job["kind"] == "live" else os.getenv("CLOUD_RETRY_COOLDOWN_SEC", default_cooldown)
+            next_retry_at = (done_at + timedelta(seconds=int(cooldown))).isoformat()
             jobs[job["job_key"]] = {
                 "status": "failed", "attempts": attempts, "started_at": started_at,
                 "finished_at": done_at.isoformat(),
@@ -720,7 +768,7 @@ def main(argv: list[str] | None = None) -> int:
         backup_path = backup_database(db_path, backup_dir, int(os.getenv("CLOUD_BACKUP_KEEP_DAYS", "7")))
         print(f"SQLite 备份完成：{backup_path}")
         return 0
-    plan = build_plan(db_path, target_day)
+    plan = build_plan(db_path, target_day, start_at=time(12))
     # 主早盘已成功时，将扩展重试独立排队；local_auto_refresh 会复用主快照，不再运行 predict_daily。
     if target_day == sales_date(now):
         snapshots = ROOT / "output" / "studio_feed" / "snapshots"
@@ -730,12 +778,17 @@ def main(argv: list[str] | None = None) -> int:
     score_job = zc_score_job(ROOT / "output/studio_feed/snapshots", now) if target_day == sales_date(now) else None
     if score_job:
         plan.append(score_job)
+    # 同一分钟多个任务到期时先复核临场，再处理普通结算，避免结算占用采集窗口。
+    priority = {"live": 0, "zc_predict": 1, "early": 2, "settle_wave": 3, "settle": 4}
+    plan.sort(key=lambda job: (job["at"], priority.get(job["kind"], 5), job["kind"]))
     if args.dry_run:
         print_plan(plan)
         return 0
     lock_path = state_path.with_name("cloud_scheduler.lock")
     for job in plan:
-        if job["at"] <= now and (job.get("expires_at") is None or now < job["expires_at"]):
+        may_resend_live = job["kind"] == "live" and _has_pending_live_publish(target_day, job)
+        if job["at"] <= now and (job.get("expires_at") is None or now < job["expires_at"]
+                                 or job["kind"] == "zc_predict" or may_resend_live):
             try:
                 status = run_job(job, target_day, db_path, backup_dir, state_path, lock_path)
             except Exception as exc:

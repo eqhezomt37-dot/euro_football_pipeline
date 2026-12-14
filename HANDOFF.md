@@ -2,7 +2,11 @@
 
 本交接手册沉淀跨窗口即时接手所需的现役生产锚点、最新未收口改动与研究结论、线上红线、已淘汰黑名单与下一阶段执行路线，不重复展开装机细节或历史实验过程。云端部署与排障命令见 [线上运维与排障手册](docs/线上运维与排障手册.md)，多生态路线与结论定级见 [研究发现与模型全景](docs/研究发现与模型全景.md)，数据运行与评估规范见 [数据口径与运行手册](docs/数据口径与运行手册.md) 与 [模型评估与实验规范](docs/模型评估与实验规范.md)。
 
-- 交接日期：2026-12-14 09:05（北京时间）
+- 交接日期：2026-12-14 09:38（北京时间）
+- **2026-12-14 上午三批工程/看板/技术债全面打磨收口（本地 `207 passed` 全绿并推库，待同步 ECS 与魔搭前端）**：
+  - **第一批（实盘正确性与调度 Bug，已审阅并验绿）**：[cloud_scheduler.py](code/app/cloud_scheduler.py)、[local_auto_refresh.py](code/app/local_auto_refresh.py)、[publish_to_modelscope.py](code/app/publish_to_modelscope.py)、[predict_addons.py](model/pipelines/predict_addons.py) 及新增 [test_schedule_boundaries_and_timing.py](tests/test_schedule_boundaries_and_timing.py)——统一云端、本机、发布端临场排程窗口自销售日 `12:00` 起算（早盘仍锁 `[19:00, 次日 12:00)`）并护住恰好 `19:00` 开球场次防状态倒退；补齐私有 `run_status_DAY.json` 的端到端波次时间戳（`scheduled_at_utc` → `started_at_utc` → `presnap_done_at_utc` → `predict_done_at_utc` → `feed_built_at_utc` → `published_at_utc`）与分段耗时日志（不扩展公开 Feed）；临场失败首档冷却缩至默认 `45s`（`CLOUD_LIVE_RETRY_COOLDOWN_SEC` 可覆写）、剩余开球不足 `5min` 停止新采集但仍允许 `pending_publish_wave` 单独重发、同分钟临场先于普通结算，云端默认临场命令接回统一刷新入口；传足过定稿线（`T-3h`）无合规冻结文件记 `deadline_expired` 终态停抓，有合规冻结文件允许安全重发。
+  - **第二批（魔搭看板低成本体验修复，已审阅并验绿；按拍板保留早临评分标尺不变）**：[web_studio/index.html](web_studio/index.html) 与 [test_web_studio_v2.py](tests/test_web_studio_v2.py)——新增 `跟随当前销售日 / 手动历史浏览` 状态（跨 `12:00` 切日自动跟随新日，手动看历史不跳走）；默认首页「主任 2串1」空态按当日真实有效内容展示「早盘稳选 / 全维足球 / 未完结传足期次」一键跳转；全维顶栏与单场待复核文案升级为服务器时间校准的真实预计复核时刻与下波场数（无重复文案）；公告关闭/确认/遮罩统一持久化已读并兼容 `localStorage` 异常；手动刷新对比版本号给出短暂 toast 反馈（`已更新 / 当前已是最新 / 刷新失败`），100% 通过敏感词门禁。
+  - **第三批（线下技术债、历史挂红单测与文档漂移清零）**：修复全部 5 条长期挂红历史单测（[test_context_align.py](tests/test_context_align.py)、[test_freshness.py](tests/test_freshness.py) ×2、[test_mapping_aliases.py](tests/test_mapping_aliases.py)、[test_v2_core.py](tests/test_v2_core.py)）；对齐 [README.md](README.md)、[线上运维与排障手册.md](docs/线上运维与排障手册.md) 与 [数据口径与运行手册.md](docs/数据口径与运行手册.md) 至现役 6 项观察名单 / 原生 J1 概率头 / 停用 6h 避雷针与角球跨庄 / `08:00` 维护口径；[.gitignore](.gitignore) 补齐 `research/**/raw_oof*/` 消除 OOF `metadata.json` 噪音。**注意：本批 4 个后端文件待同步 ECS、`web_studio/index.html` 待执行 `--deploy-studio` 推魔搭；本机 `model/features/v32_new_features.py` 继续严格隔离未推 ECS。**
 - **2026-12-14 隔夜四阶段收口与早间拍板落地（ECS 止血与原生 J1 概率头上线、放回 `半场主队角球*`、2027-01-04 月训防爆拆弹与双轨干净底座 7 项北极星重验全部完工并推库）**：
   - **阶段 1 & 早间拍板生效（深圳 ECS 同步验绿）**：`active.json` 关停伤害性角球跨庄拉升（`corner_ext_vip_threshold: 0.02 → null`），同步第二波 4 路已验证修复代码与本机 [球队FIFA国脚损耗.csv](output/分析基础/球队FIFA国脚损耗.csv)；早间用户拍板后进一步落地两项现役更新——① **选定路线 B（早临共识 + 概率头打金标）并正式晋升原生 J1 36 窗校准版概率头** `model/artifacts/prob_heads/h0_f2_live_v33_closing_j1.joblib`（SHA-256 `09cb77fc...`，`Brier 0.24423 / mean_p 53.6% vs 53.6%`）；② **将 `半场主队角球*` 移出观察名单放回正式池**（观察名单由 7 项精简为 6 项，Dev 放回净增 `+31红/18黑/4走` 替换 `-8红/7黑/0走`，不败率 `63.43% → 63.67%`、`+5.13u`、实水 DD 不变 `9.25u`），`baseline_run_id` 切至 `EXP-V33-CLEAN-REBASE`；本地 `model/features/v32_new_features.py` 继续严格隔离未同步，现役模型主权重与历史推单记录零改动。
   - **阶段 2（`2027-01-04` 月度重训 P0 排雷全部落地并通过不变量单测）**：新建独立无泄漏 19:00 早盘重定价模块 [early1900_builder.py](model/features/early1900_builder.py)（彻底切断 `corner_asian` 收盘盘口回填，强制校验 `quote_time <= cutoff_1900_utc`，实测 `corner_asian_fallback_fixtures=0`）；沉淀 36 窗 OOF 通用回放模块 [oof_replay.py](model/core/oof_replay.py)；改造 [train.py](model/pipelines/train.py) 移除对 `research/experiments/` 的动态导入，且缺失 `>=30` 窗原生 `J1_CLOSING_on_CLOSING` OOF 时硬报错拦截静默回退；改造 [retrain_monthly.py](scripts/retrain_monthly.py) 在重训前自动刷新 `big5_v32_dataset.parquet` 与无泄漏 `big5_v32_early1900_dataset.parquet`（新增 `--skip-dataset-rebuild`，live run-id 统一为 `-c1-j1`）；新增 [test_early1900_builder_and_train_guards.py](tests/test_early1900_builder_and_train_guards.py)。
@@ -223,8 +227,8 @@
 2. **Codex 6.3 全栈诊断报告核心结论与待落地清单（全文见 [2026-12-13_codex_astra63_full_diagnosis.md](research/audits/2026-12-13_codex_astra63_full_diagnosis.md)）**：
    - **总架构判断**：模型成熟度已明显领先于实盘服务与产品运营成熟度；未来 30 天**暂不进入杯赛 `M3`**，重心放在**实盘兑现、端到端时延、风险监控与魔搭产品摩擦修复**（先让 `V3.3` 的每一次判断及时、准确、清楚送达并可复核）。
    - **5 组实测锚点**：早盘原玩法原方向留存仅 `61.17%`（482/788）；最终推荐中早盘完全未出现占 `49.43%`（563/1,139，临场触达决定一半策略价值）；其他五大线有内容时默认首页「主任 2串1」仍为空占 `79.13%`（仅 86 天 vs 412 天）；全维牌盘占 `78.84%`，单日最高总投入 `13.5u` / 最差日 `-5.868u`（但实测简单设每日固定限额反降总收益且未改善最差日）；M1 对偶差分后跨市场特征高度共线（`xm_cor_to_goal` vs `xm_half_cor_ratio` 达 `0.991`），43/54 列并非等价独立信息。
-   - **第一批（第 1–3 天，实盘正确性与时间可观测性）**：① 补齐波次端到端耗时记录（触发 → 采集 → 推理 → Feed → 上传 → 魔搭首读），量化真实 P50/P95 延迟（目标 `T-15` 前可见 `≥95%`）；② 核验 ECS 临场超时/冷却（避免默认 `1,200s / 300s` 跑到开球）、统一云端与本机临场午场窗口；③ 区分传足采集过期与已冻结结果重发；④ 补跨 `12:00 / 18:55 / 19:00 / T-20` 边界测试。
-   - **第二批（第 4–7 天，魔搭低成本体验修复，不改四栏布局与后端全量累计）**：① 主任空状态增加其他栏目真实内容跳转；② 首次公告确认记住已读；③ 全维顶部增加已定稿/待复核摘要与每场预计复核时间；④ 修复跨 `12:00` 销售日页面日期跟随；⑤ 区分评分与概率，取消不同标尺早临直接做差；⑥ 手动刷新明确反馈是否有新版本。
+   - ~~**第一批（第 1–3 天，实盘正确性与时间可观测性）**~~（已于 2026-12-14 上午完成本地开发、审阅与 207 项联合回归全绿，待同步深圳 ECS）。
+   - ~~**第二批（第 4–7 天，魔搭低成本体验修复，不改四栏布局与后端全量累计）**~~（已于 2026-12-14 上午完成日期跟随、主任空态跳转、复核进度/公告持久化/手动刷新反馈改造并通过敏感词与 14 项看板测试，按拍板跳过评分标尺修改，待执行 `--deploy-studio` 推魔搭）。
    - **第三批（第 8–30 天，实盘数据复盘与 3 个受控轻实验）**：① **`2026-12-20` 线上首周联合复盘**：同步云端增量后运行 `python -B scripts/audit_live_feature_parity.py --track live --days 7` 核验主裁 `100%` 与全部 54 列全绿，复盘新版终盘+抖动临盘首周实盘表现、牌盘方案 C 3 列落盘及真实波次延迟 P95；② 做 3 个只读/轻实验（M1 执行滑点压力测试、合并 4 产线的统一只读敞口监控表、主任空状态跳转对照）；③ **`2026-12-27` 5Dollar Ultra 到期**前 2–3 天拍板续费或降级 Pro；④ **`2027-01-04` 每月第一个周一常规月训**一并隔离刷新本机 `v32_new_features.py` 规范球队键并重训四套模型；⑤ 若需评估 M2，仅保留德乙 1 次零调参资格核验，且务必先查 ESPN 能否补齐 M2 确认首发（当前 M2 PitchAPI 赛前确认首发仅 `0%–50%`）。
    - **30 天坚决不做**：不再给 `M1` 无差别塞库存字段、不重启 6 族 HPO/概率头替换/独立角球、不把 `M2` 拉回生产训练、不下调正式门槛、不把早盘提前到 `17:00/18:00`、不设固定每日累计限额、不取消后端全量累计历史。
 
@@ -310,7 +314,7 @@
   - 多庄大小球盘口分歧度 `bm_goal_disp`；跨庄反对直接踢单；进球/让球全池跨庄强挺救单；
   - 残余独立角球副赛道（`enable_corner_solo=true`）、放开半场大小角、同场跨大类双单/双押（注：`半场主队角球*` 已于 2026-12-14 经原生 J1 36 窗验证正向并放回正式池）；
   - `F2+F5` 硬塞 6 族主模型重训、分品类衰减、半月/赛季初加速重训、五大 `Over` 放宽与进球独立赛道、特征 `F15_role` / `F08_pin` / `F09_tm` / `HK_move` / `Move_T20` / `v25_h1_pace` / `v25_ha_prior` / `deep_features`、异构新族/六族 HPO/E1/E3/COMBO、德乙/荷乙、传足 14 场滚存冲刺与避空开规则。
-- **测试基线备注**：全仓核心测试绿灯（`tests/test_doc_contract.py`、`tests/test_cloud_scheduler.py`、`tests/test_predict_daily_guards.py` 等）；已知 5 条与现役改动无关的历史基线旧失败（`test_context_align` 裁判牌数、`test_freshness` 两处旧断言、`test_mapping_aliases` 46 条亚洲杯待核对队名、`test_v2_core::test_v3_prematch_prefers_latest_asof_absence_snapshot`），排查回归时勿误判。
+- **测试基线备注**：全仓核心测试绿灯（`tests/test_doc_contract.py`、`tests/test_cloud_scheduler.py`、`tests/test_schedule_boundaries_and_timing.py`、`tests/test_web_studio_v2.py`、`tests/test_predict_daily_guards.py` 等）；原 5 条历史基线旧失败已于 2026-12-14 全部清零，仅本机隔离的 `v32_new_features.py` 对应 1 条离线基线断言（`tests/test_v32_online_parity.py`）留待 `2027-01-04` 月训刷新底表后一并对齐。
 
 ---
 

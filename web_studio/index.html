@@ -210,6 +210,11 @@ tbody tr:last-child td{border-bottom:0}
 .empty strong{display:block;color:#1e293b;font-size:14.5px;margin-bottom:4px}
 .empty span{display:block;font-size:12px;color:#64748b;line-height:1.5}
 .empty button{margin-top:11px;border:1px solid #cbd5e1;background:#fff;color:#0f172a;border-radius:8px;padding:6px 13px;font-size:12.5px;font-weight:650}
+.empty-links{display:flex;align-items:center;justify-content:center;gap:6px;flex-wrap:wrap;margin-top:10px}
+.empty-links button{margin:0;padding:6px 9px}
+.early-hint{display:block;margin-top:3px;color:#64748b;font-size:10.5px;line-height:1.25;white-space:nowrap;font-weight:600}
+.refresh-toast{position:fixed;top:66px;left:50%;z-index:35;transform:translate(-50%,-8px);opacity:0;pointer-events:none;background:#102c24;color:#fff;padding:8px 13px;border-radius:999px;font-size:12px;font-weight:750;box-shadow:0 6px 18px rgba(15,23,42,.2);transition:opacity .16s,transform .16s;white-space:nowrap}
+.refresh-toast.show{opacity:1;transform:translate(-50%,0)}
 .addon-summary{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin:2px 2px 8px;font-size:12.5px;font-weight:750;color:#334155}
 .addon-summary small{color:#64748b;font-weight:500;font-size:12px}
 .split-note{display:inline-flex;align-items:center;gap:4px;margin-top:3px;color:#64748b;font-size:11px;font-weight:600}
@@ -428,6 +433,7 @@ tbody tr:last-child td{border-bottom:0}
   .status-next .status-value{font-size:10.5px;padding:1px 7px}
   .meta-line{margin:0 2px 5px}
   .recommend-count,.wave-receipt{font-size:11px}
+  .early-hint{font-size:10px;white-space:nowrap}
   .section-title{margin:6px 2px 5px;font-size:13.5px}
   /* 图一：独立圆角卡片分隔 + 赛果对齐方向行右侧 + 评分落底边栏 */
   .main-table-wrap{background:transparent;border:0;box-shadow:none;overflow:visible}
@@ -847,6 +853,7 @@ body{background:#f3f5f5;color:#162821;font-variant-numeric:tabular-nums}
     </div>
   </div>
 </div>
+<div class="refresh-toast" id="refreshToast" role="status" aria-live="polite"></div>
 <div class="modal-shade" id="noticeShade">
   <div class="notice-card" role="dialog" aria-modal="true" aria-label="新版上线说明">
     <button class="follow-close" id="noticeClose" aria-label="关闭">×</button>
@@ -878,7 +885,7 @@ body{background:#f3f5f5;color:#162821;font-variant-numeric:tabular-nums}
 "use strict";
 const OWNER_AVATAR_URI="data:image/jpeg;base64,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";
 const SEEN_KEY="zz_seen_tabs_v2:"+(window.location.pathname||"/").split("/").filter(x=>["demo","replay"].includes(x)).join("");
-const state={activeTab:"parlay",selectedDate:null,selectedZcDraw:null,zcMode:"rj9",zcSlipIdx:0,recapSeries:"parlay",recapRange:"30",recapDetailDays:30,recapDetailOpen:false,statusFilter:"全部",dimFilter:"全部维度",showCancelled:false,guides:{parlay:false,lottery:false,football:false,recap:false},feed:null,serverNow:null,authRequired:false};
+const state={activeTab:"parlay",selectedDate:null,followCurrentDate:true,selectedZcDraw:null,zcMode:"rj9",zcSlipIdx:0,recapSeries:"parlay",recapRange:"30",recapDetailDays:30,recapDetailOpen:false,statusFilter:"全部",dimFilter:"全部维度",showCancelled:false,guides:{parlay:false,lottery:false,football:false,recap:false},feed:null,serverNow:null,serverNowAtMs:0,authRequired:false};
 const statuses=["全部","已复核","仅初筛","仅临场","已撤回"];
 const dimensions=[
   {id:"全部维度",label:"全部"},
@@ -1020,6 +1027,41 @@ function currentSaleDate(){
   if(state.feed?.server_now_bjt||state.serverNow)return serverDay;
   return state.feed?.current_sales_date||serverDay;
 }
+function acceptFeed(feed){
+  state.feed=feed;state.serverNow=feed.server_now_bjt;state.serverNowAtMs=Date.now();
+  if(state.followCurrentDate||!state.selectedDate){state.followCurrentDate=true;state.selectedDate=currentSaleDate()}
+}
+function chooseDate(day){
+  state.selectedDate=day;state.followCurrentDate=day===currentSaleDate();state.showCancelled=false;
+}
+function serverNowMs(){
+  const base=Date.parse(state.serverNow||state.feed?.server_now_bjt||"");
+  return Number.isFinite(base)?base+Math.max(0,Date.now()-(state.serverNowAtMs||Date.now())):Date.now();
+}
+function reviewAt(p){
+  const kickoff=p.kickoff_bjt||p.kickoff_utc;
+  const ms=kickoff?Date.parse(kickoff):NaN;
+  return Number.isFinite(ms)?ms-15*60*1000:null;
+}
+function reviewTime(ms){
+  return new Intl.DateTimeFormat("en-GB",{timeZone:"Asia/Shanghai",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).format(new Date(ms));
+}
+function reviewHint(p){
+  if(p.outcome)return "";
+  const at=reviewAt(p);if(at==null)return "待复核";
+  const left=at-serverNowMs();
+  if(left>8*60*1000)return `预计 ${reviewTime(at)} 复核`;
+  if(left>0)return `约 ${Math.max(1,Math.ceil(left/60000))} 分钟后更新`;
+  if(dailyEntry(state.selectedDate).live_review_state==="in_progress")return "正在复核";
+  return "等待复核";
+}
+function reviewSummary(day){
+  const pending=effectivePicks(day).filter(p=>["early_only","attenuated"].includes(statusOf(p))&&!p.outcome);
+  const future=pending.map(p=>({p,at:reviewAt(p)})).filter(x=>x.at!=null&&x.at>=serverNowMs()).sort((a,b)=>a.at-b.at);
+  if(!future.length)return "";
+  const nextAt=future[0].at,count=future.filter(x=>Math.abs(x.at-nextAt)<60000).length;
+  return `下次约 ${reviewTime(nextAt)}（${count} 场）`;
+}
 function recentSaleDates(){
   const base=currentSaleDate();
   return [0,1,2].map(offset=>{
@@ -1158,8 +1200,8 @@ function statusMarkup(p){
   const s=statusOf(p);
   if(p.voided===true)return `<span class="void-reason" title="${escapeHtml(p.void_reason||"网站 Bug：单轮误入作废")}">作废 · Bug单轮误入</span>`;
   if(isCancelled(p))return `<span class="cancelled-status">已撤回</span>${p.special_case?`<small class="special-reason">${escapeHtml(p.track_reason||"特殊赛况")}</small>`:""}`;
-  if(p.special_case)return `<span class="badge b-early">早盘初筛</span><small class="special-reason">${escapeHtml(p.track_reason||"特殊赛况待结")}</small>`;
-  if(s==="early_only"||s==="attenuated")return `<span class="badge b-early">早盘初筛</span>${p.outcome?"":'<small class="early-hint">赛前15分确认</small>'}`;
+  if(p.special_case)return `<span class="badge b-early">早盘初筛</span>${p.outcome?"":`<small class="early-hint">${escapeHtml(reviewHint(p))}</small>`}<small class="special-reason">${escapeHtml(p.track_reason||"特殊赛况待结")}</small>`;
+  if(s==="early_only"||s==="attenuated")return `<span class="badge b-early">早盘初筛</span>${p.outcome?"":`<small class="early-hint">${escapeHtml(reviewHint(p))}</small>`}`;
   const confirmed=s==="confirmed"||s==="line_shifted"||s==="swapped";
   return `<span class="badge ${confirmed?"b-confirmed":"b-added"}">${s==="swapped"?"同类换盘":confirmed?"双轮确认":"临场新晋"}</span>`;
 }
@@ -1244,6 +1286,20 @@ function emptyMessage(day,validCount,filtered){
   if(!code&&day<currentSaleDate())return "当日无五大赛程";
   return info.summary_text?escapeHtml(info.summary_text):"当日暂无信号";
 }
+function emptyNavigation(day){
+  const links=[];
+  const wind=state.feed?.ww_win_dd?.by_date?.[day]?.picks||[];
+  if(wind.length)links.push(`<button data-open-tab="football" data-open-windd="1">早盘稳选 · ${wind.length} 场，查看</button>`);
+  const football=effectivePicks(day);
+  if(football.length)links.push(`<button data-open-tab="football">全维足球 · ${football.length} 场有效信号，查看</button>`);
+  const issues=state.feed?.zc_lottery?.issues||[];
+  const issue=issues.find(x=>x&&!x.settlement?.all_finished&&x.status==="recommended"&&((x.rj9?.selected_indices?.length&&x.rj9?.slips?.length)||x.sfc14?.selections?.length));
+  if(issue){
+    const labels=[issue.rj9&&"任9",issue.sfc14&&"任14"].filter(Boolean).join(" · ");
+    links.push(`<button data-open-tab="lottery">${escapeHtml(labels||"任9 · 任14")} · ${escapeHtml(issue.draw_num||"")} 期，查看</button>`);
+  }
+  return links.length?`<div class="empty-links">${links.join("")}</div>`:"";
+}
 function cancelledRowMarkup(p){
   const dim=marketType(p);
   const league=p.league||"";
@@ -1264,8 +1320,8 @@ function renderTable(){
   const filtered=rows.length===0&&source.length>0&&(state.statusFilter!=="全部"||state.dimFilter!=="全部维度");
   const countEl=document.getElementById("recommendCount");
   if(totalEff===0){countEl.textContent="共 0 场"}
-  else if(reviewedCnt===totalEff){countEl.textContent=`已复核 ${totalEff} / ${totalEff} 场`}
-  else{countEl.textContent=`已复核 ${reviewedCnt} / 共 ${totalEff} 场`}
+  else{countEl.textContent=`已确认 ${reviewedCnt} · 待复核 ${Math.max(0,totalEff-reviewedCnt)} 场`}
+  document.getElementById("waveReceipt").textContent=reviewSummary(state.selectedDate);
   const card=document.getElementById("cancelledCard");
   card.hidden=!onlyCancelled&&cancelled.length===0;
   const toggleBtn=cancelled.length
@@ -1279,7 +1335,7 @@ function renderTable(){
   document.getElementById("recommendCount").hidden=onlyCancelled;
   const table=items=>`<div class="table-card main-table-wrap"><div class="table-scroll"><table class="main-table"><colgroup><col style="width:27%"><col style="width:22%"><col style="width:23%"><col style="width:15%"><col style="width:13%"></colgroup><thead><tr><th>比赛</th><th>模型方向</th><th>模型评分</th><th>状态</th><th>赛果</th></tr></thead><tbody>${items.map(rowMarkup).join("")}</tbody></table></div></div>`;
   const mainMount=document.getElementById("mainSection");
-  mainMount.innerHTML=rows.length?table(rows):`<div class="empty"><strong>${emptyMessage(state.selectedDate,totalEff,filtered)}</strong>${filtered?'<button data-action="all">查看当日全部</button>':""}</div>`;
+  mainMount.innerHTML=rows.length?table(rows):`<div class="empty"><strong>${emptyMessage(state.selectedDate,totalEff,filtered)}</strong>${filtered?'<button data-action="all">查看当日全部</button>':emptyNavigation(state.selectedDate)}</div>`;
 }
 function renderHeader(){
   const updated=state.feed?.updated_at_bjt;
@@ -1379,15 +1435,15 @@ function renderParlay(){
   const isToday=state.selectedDate===currentSaleDate();
   if(!doc){
     box.innerHTML=isToday
-      ?'<div class="empty"><strong>今日 19:00 定稿</strong><span>随五大联赛在售赛程更新。</span></div>'
-      :'<div class="empty"><strong>当日无五大赛程</strong><span>无五大联赛在售场次。</span></div>';
+      ?`<div class="empty"><strong>今日 19:00 定稿</strong><span>随五大联赛在售赛程更新。</span>${emptyNavigation(state.selectedDate)}</div>`
+      :`<div class="empty"><strong>当日无五大赛程</strong><span>无五大联赛在售场次。</span>${emptyNavigation(state.selectedDate)}</div>`;
     return;
   }
   if(!parlays.length){
     const sc=Number(doc.matched_onsale_matches||0);
     box.innerHTML=sc>0
-      ?`<div class="empty"><strong>当日无达标组合</strong><span>已分析 ${sc} 场在售比赛</span></div>`
-      :'<div class="empty"><strong>当日无五大赛程</strong><span>无五大联赛在售场次。</span></div>';
+      ?`<div class="empty"><strong>当日无达标组合</strong><span>已分析 ${sc} 场在售比赛</span>${emptyNavigation(state.selectedDate)}</div>`
+      :`<div class="empty"><strong>当日无五大赛程</strong><span>无五大联赛在售场次。</span>${emptyNavigation(state.selectedDate)}</div>`;
     return;
   }
   const wonCnt=parlays.filter(p=>["won","win"].includes(String(p.result||"").toLowerCase())).length;
@@ -2063,18 +2119,26 @@ async function copyText(text,btn){
   }catch(_err){}
 }
 function askLogin(){document.getElementById("loginShade").classList.add("show");document.getElementById("password").focus()}
+function contentVersion(feed){
+  const picks=(feed?.picks||[]).map(p=>[p.pick_id,p.sales_date,p.track_status,p.side,p.early_score,p.live_score,p.board_score,p.early_line,p.live_line,p.line,p.outcome,p.actual_text]);
+  return JSON.stringify([picks,feed?.daily_status,feed?.ww_win_dd?.by_date,feed?.jc_parlay?.by_date,feed?.zc_lottery?.issues]);
+}
+function showRefreshFeedback(message){
+  const toast=document.getElementById("refreshToast");if(!toast)return;
+  toast.textContent=message;toast.classList.add("show");
+  clearTimeout(state.refreshTimer);state.refreshTimer=setTimeout(()=>toast.classList.remove("show"),2600);
+}
 async function fetchFeed(force=false){
   const btn=document.getElementById("refresh");
+  const before=force&&state.feed?{updated:state.feed.updated_at_bjt,version:contentVersion(state.feed)}:null;
   if(force){btn.disabled=true}
   try{
     const response=await fetch(`/api/feed${force?"?force=1":""}`,{cache:"no-store"});
     if(response.status===401){state.authRequired=true;renderHeader();askLogin();return}
     if(!response.ok)throw new Error("feed unavailable");
     const feed=await response.json();
-    state.feed=feed;
-    state.serverNow=feed.server_now_bjt;
+    acceptFeed(feed);
     state.authRequired=Boolean(feed.auth_required);
-    if(!state.selectedDate)state.selectedDate=currentSaleDate();
     if(!state.recapTouched&&state.recapSeries==="parlay"){
       const pSettled=Object.values(feed.jc_parlay?.by_date||{}).reduce((s,d)=>s+((d?.parlays||[]).filter(p=>p.result==="won"||p.result==="lost").length),0);
       const hasFbHist=((feed.addons_recap?.football_settled||[]).length>0)||(feed.picks||[]).some(p=>p.voided!==true&&!isCancelled(p)&&p.outcome);
@@ -2082,7 +2146,13 @@ async function fetchFeed(force=false){
     }
     document.getElementById("loginShade").classList.remove("show");
     render();
+    if(force){
+      const stamp=feed.updated_at_bjt&&bjtParts(feed.updated_at_bjt),time=stamp?`${stamp.hour}:${stamp.minute}`:"刚刚";
+      const changed=!before||before.updated!==feed.updated_at_bjt||before.version!==contentVersion(feed);
+      showRefreshFeedback(changed?`已更新 · ${time}`:`当前已是最新 · ${time}`);
+    }
   }catch(_err){
+    if(force)showRefreshFeedback("刷新失败 · 请稍后重试");
     const warn=document.getElementById("warnBar");
     if(warn){warn.textContent="暂时无法读取看板数据，请稍候点击右上角刷新重试。";warn.classList.add("show")}
     if(!state.feed){
@@ -2107,8 +2177,15 @@ document.addEventListener("click",event=>{
   }
   const tab=event.target.closest("[data-tab]");
   if(tab){state.activeTab=tab.dataset.tab;document.querySelector(".mobile-nav")?.classList.remove("nav-hidden");render();window.scrollTo?.({top:0,behavior:"instant"});return}
+  const openTab=event.target.closest("[data-open-tab]");
+  if(openTab){
+    state.activeTab=openTab.dataset.openTab;render();
+    if(openTab.dataset.openWindd){document.getElementById("winddInline")?.scrollIntoView?.({behavior:"smooth",block:"start"})}
+    else window.scrollTo?.({top:0,behavior:"instant"});
+    return;
+  }
   const dateBtn=event.target.closest("[data-date]");
-  if(dateBtn){state.selectedDate=dateBtn.dataset.date;state.showCancelled=false;render();return}
+  if(dateBtn){chooseDate(dateBtn.dataset.date);render();return}
   const zcBtn=event.target.closest("[data-zc]");
   if(zcBtn){state.selectedZcDraw=zcBtn.dataset.zc;state.zcSlipIdx=0;render();return}
   const zcMode=event.target.closest("[data-zcmode]");
@@ -2137,10 +2214,13 @@ document.addEventListener("click",event=>{
   if(guideBtn){const k=guideBtn.dataset.guide;state.guides[k]=!state.guides[k];render();return}
   if(event.target.closest("#followBtn")||event.target.closest("[data-follow]")){document.getElementById("followShade").classList.add("show");return}
   if(event.target.closest("#followClose")||event.target===document.getElementById("followShade")){document.getElementById("followShade").classList.remove("show");return}
-  if(event.target.closest("#noticeDismiss")){try{localStorage.setItem("zz_notice_dismissed_v20261211","1")}catch(_){}document.getElementById("noticeShade").classList.remove("show");return}
-  if(event.target.closest("#noticeClose")||event.target.closest("#noticeOk")||event.target===document.getElementById("noticeShade")){document.getElementById("noticeShade").classList.remove("show")}
+  if(event.target.closest("#noticeDismiss")||event.target.closest("#noticeClose")||event.target.closest("#noticeOk")||event.target===document.getElementById("noticeShade")){closeNotice();return}
 });
 const NOTICE_KEY="zz_notice_dismissed_v20261211";
+function closeNotice(){
+  try{localStorage.setItem(NOTICE_KEY,"1")}catch(_){}
+  document.getElementById("noticeShade")?.classList.remove("show");
+}
 function maybeShowNotice(){
   try{if(localStorage.getItem(NOTICE_KEY)==="1")return}catch(_){}
   if(state.authRequired)return;

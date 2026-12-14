@@ -125,7 +125,8 @@ def test_v2_freshness_passes_with_active_pointer_and_fresh_dataset(tmp_path):
 def test_v3_single_track_freshness_checks_only_prod_and_v3_dataset(tmp_path, monkeypatch, capsys):
     from model.core.serving import save_v2_model_package
 
-    now = datetime(2026, 11, 29, tzinfo=timezone.utc)
+    # 使用当前 UTC 时间，避免随日历推移超过 7 天新鲜度阈值导致假失败。
+    now = datetime.now(timezone.utc)
     active_dir = tmp_path / 'model' / 'registry' / 'deployments'
     active_dir.mkdir(parents=True)
     model_id = 'big5.closing_proxy_early.multi.v24_clean-v2.4.0'
@@ -183,12 +184,13 @@ def test_sync_docs_renders_down_tracks_as_single_track(tmp_path):
 
     rendered = _render_deployment(tmp_path, {}, {})
 
-    assert rendered.count('已下线（单轨模式）') == 2
+    # 现役 sync_docs.py 已统一渲染下线轨道为「已下线」。
+    assert 'shadow=`已下线`' in rendered and 'rollback_target=`已下线`' in rendered
     active.write_text(json.dumps({'prod': 'prod-model', 'shadow': 'shadow-model',
                                   'rollback_target': 'rollback-model'}), encoding='utf-8')
     rendered = _render_deployment(tmp_path, {}, {})
     assert 'shadow=`shadow-model`' in rendered and 'rollback_target=`rollback-model`' in rendered
-    assert '已下线（单轨模式）' not in rendered
+    assert '已下线' not in rendered
 
 
 def test_v2_freshness_rejects_missing_active_pointer(tmp_path):

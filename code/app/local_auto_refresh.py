@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 import csv
 from datetime import date, datetime, time, timedelta, timezone
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -49,10 +50,24 @@ def build_plan(db_path: Path, target_day: date) -> list[dict]:
         elif job["kind"] == "live":
             plan.append({**job, "slot": "live", "trigger": "开球前 T-20",
                          "expires_at": job["fixtures"][0]["kickoff"]})
-        elif job["kind"] == "settle":
+        elif job["kind"] in ("settle", "settle_wave"):
             plan.append({**job, "slot": "settle", "trigger": "赛后收尾亮灯",
                          "expires_at": job["at"] + timedelta(hours=2)})
-    return sorted(plan, key=lambda job: (job["at"], job["kind"]))
+    # 同分钟临场复核先于普通结算，降低文件锁串行导致的临场延迟。
+    priority = {"live": 0, "early": 1, "settle": 2}
+    return sorted(plan, key=lambda job: (job["at"], priority.get(job["kind"], 3), job["kind"]))
+
+
+def _utc_stamp(value: datetime | None = None) -> str:
+    """波次运行台账统一保存 UTC ISO 时间。"""
+    return (value or datetime.now(timezone.utc)).astimezone(timezone.utc).isoformat(timespec="seconds")
+
+
+def _wave_duration(receipt: dict, start_key: str, end_key: str) -> float | None:
+    """按相邻波次时间戳计算分段耗时秒数；缺任一端点时不伪造数据。"""
+    if not receipt.get(start_key) or not receipt.get(end_key):
+        return None
+    return round((datetime.fromisoformat(receipt[end_key]) - datetime.fromisoformat(receipt[start_key])).total_seconds(), 3)
 
 
 def _has_finished_picks(target_day: date, now: datetime) -> bool:
@@ -306,10 +321,18 @@ def run_refresh(slot: str, target_day: date, *, draw_num: str | None = None) -> 
     if os.getenv("SKIP_MODELSCOPE_UPLOAD", "").lower() in ("1", "true", "yes"):
         publish_command.append("--local-only")
     phase = "采集赛前快照"
+    started_utc = _utc_stamp()
+    scheduled_utc = os.getenv("CLOUD_SCHEDULED_AT_UTC") or started_utc
     addon_recovery = False
     try:
         saved_status = state_read(status_path)
         previous = saved_status.get(slot, {})
+        receipt = dict(previous.get("wave_receipt") or {})
+        if previous.get("pending_publish"):
+            receipt.setdefault("scheduled_at_utc", scheduled_utc)
+            receipt.setdefault("started_at_utc", started_utc)
+        else:
+            receipt.update({"scheduled_at_utc": scheduled_utc, "started_at_utc": started_utc})
         addons_marker = SNAPSHOTS / f"addons_status_{target_day}.json"
         if (slot == "early" and isinstance(saved_status.get("early"), dict)
                 and saved_status["early"].get("status") == "success"
@@ -349,9 +372,12 @@ def run_refresh(slot: str, target_day: date, *, draw_num: str | None = None) -> 
                                  if trigger <= now < trigger + timedelta(minutes=20)]
                 publish_only = not current_waves or not pending_wave or max(current_waves) <= parse_utc(pending_wave)
             phase = "发布看板数据"
+            previous["wave_receipt"] = receipt
             previous.update(status="success", error=None)
             state_write(status_path, saved_status)
             run_command(publish_command, timeout=300)
+            saved_status = state_read(status_path)
+            previous = saved_status.get(slot, previous)
             previous.pop("pending_publish", None)
             previous.pop("pending_publish_wave", None)
             if slot == "early" and state_read(addons_marker).get("status") == "computed":
@@ -380,6 +406,8 @@ def run_refresh(slot: str, target_day: date, *, draw_num: str | None = None) -> 
                 espn_status = Path(folder) / "espn_status.json" if slot == "live" else None
                 _collect_presnap(target_day, slot, espn_status)
                 frozen_at = _frozen_presnap_time(target_day) if early else None
+            receipt["presnap_done_at_utc"] = _utc_stamp()
+            receipt["presnap_seconds"] = _wave_duration(receipt, "started_at_utc", "presnap_done_at_utc")
             if early and frozen_at is None:
                 raise RuntimeError("早盘赛前采集未生成有效冻结批次")
             phase = "运行现役模型"
@@ -396,6 +424,8 @@ def run_refresh(slot: str, target_day: date, *, draw_num: str | None = None) -> 
             if early:
                 timeout = min(timeout, max(1, int((recovery_deadline - datetime.now(BJT)).total_seconds())))
             run_command(command, timeout=timeout)
+            receipt["predict_done_at_utc"] = _utc_stamp()
+            receipt["predict_seconds"] = _wave_duration(receipt, "presnap_done_at_utc", "predict_done_at_utc")
             if early and datetime.now(BJT) > recovery_deadline:
                 raise RuntimeError("早盘恢复计算超过 19:15 截止时间")
             phase = "保存档期快照"
@@ -415,6 +445,7 @@ def run_refresh(slot: str, target_day: date, *, draw_num: str | None = None) -> 
 
             fresh = read_rows(staged)
             fresh_scores: list[dict] = read_rows(staged_scores) if staged_scores.is_file() else []
+            blocked_early_ids: set[str] = set()
             if slot == "live":
                 wave_times = live_wave_times(DEFAULT_DB, target_day)
                 # 预测入口会产出整日选单；快照与评分均只收已到波次的场次，历史行仍按 T-20 保留。
@@ -458,6 +489,44 @@ def run_refresh(slot: str, target_day: date, *, draw_num: str | None = None) -> 
                     past_scores = [row for row in read_rows(scores_target)
                                    if _snapshot_key(row) not in fresh_score_keys] if scores_target.is_file() else []
                     _rewrite_csv(staged_scores, past_scores + fresh_scores)
+            elif slot == "early":
+                # 18:55 早盘若排队到开球后才完成，或临场已先确认该场，不再作为新鲜早盘推出。
+                live_path = SNAPSHOTS / f"live_{target_day}.csv"
+                confirmed_ids = {
+                    normalize_fixture_id(row.get("match_id") or row.get("fixture_id"))
+                    for path in (live_path, SNAPSHOTS / f"live_{target_day}_scores.csv")
+                    if path.is_file()
+                    for row in read_rows(path)
+                }
+                actual_now = datetime.now(BJT)
+                if target_day == sales_date(actual_now):
+                    blocked_early_ids = {
+                        normalize_fixture_id(row.get("match_id") or row.get("fixture_id"))
+                        for row in fresh + (read_rows(snapshot) if snapshot.is_file() else [])
+                        if parse_utc(row["kickoff_utc"]) <= actual_now
+                        or normalize_fixture_id(row.get("match_id") or row.get("fixture_id")) in confirmed_ids
+                    }
+                    keep_early = lambda row: (
+                        parse_utc(row["kickoff_utc"]) > actual_now
+                        and normalize_fixture_id(row.get("match_id") or row.get("fixture_id")) not in confirmed_ids
+                    )
+                    fresh = [row for row in fresh if keep_early(row)]
+                    fresh_scores = [row for row in fresh_scores if keep_early(row)]
+                    if blocked_early_ids:
+                        # 清掉早盘旧快照里同场已临场确认/已开球的合同，避免重新发布时状态退回早盘。
+                        retained = {
+                            _snapshot_key(row): row for row in read_rows(snapshot)
+                            if normalize_fixture_id(row.get("match_id") or row.get("fixture_id")) not in blocked_early_ids
+                        } if snapshot.is_file() else {}
+                        retained.update({_snapshot_key(row): row for row in fresh})
+                        _rewrite_csv(staged, list(retained.values()))
+                        if staged_scores.is_file():
+                            retained_scores = {
+                                _snapshot_key(row): row for row in read_rows(scores_target)
+                                if normalize_fixture_id(row.get("match_id") or row.get("fixture_id")) not in blocked_early_ids
+                            } if scores_target.is_file() else {}
+                            retained_scores.update({_snapshot_key(row): row for row in fresh_scores})
+                            _rewrite_csv(staged_scores, list(retained_scores.values()))
             if staged_scores.is_file():
                 os.replace(staged_scores, scores_target)
             if slot == "live":
@@ -473,7 +542,7 @@ def run_refresh(slot: str, target_day: date, *, draw_num: str | None = None) -> 
                     os.replace(exported, tables / name)
             # 真无赛程可能来自跨日改期，已有早盘合同仍留在原销售日供发布跟踪。
             if not (slot == "early" and not fresh and not fresh_scores
-                    and snapshot.is_file() and read_rows(snapshot)):
+                    and snapshot.is_file() and read_rows(snapshot) and not blocked_early_ids):
                 os.replace(staged, snapshot)
         if slot == "early":
             _run_early_addons_best_effort(target_day)
@@ -504,6 +573,9 @@ def run_refresh(slot: str, target_day: date, *, draw_num: str | None = None) -> 
             "status": "success", "at_bjt": as_of.isoformat(timespec="seconds"),
             "pick_count": len(picks), "error": None,
         }
+        receipt["scheduled_at_utc"] = scheduled_utc
+        receipt.setdefault("started_at_utc", started_utc)
+        success_status["wave_receipt"] = receipt
         if slot == "live":
             # 用已落盘临场快照的唯一开球时刻统计真实完成波次，绝不用动态缩水的 upcoming_fixtures 截断。
             live_kos = [
@@ -539,14 +611,19 @@ def run_refresh(slot: str, target_day: date, *, draw_num: str | None = None) -> 
                 if pending_kickoffs:
                     success_status["pending_publish_wave"] = max(pending_kickoffs).isoformat()
         status_doc[slot] = success_status
+        print(json.dumps({"event": "wave_stage", "slot": slot, **receipt}, ensure_ascii=False), flush=True)
         state_write(SNAPSHOTS / f"run_status_{target_day}.json", status_doc)
         phase = "发布看板数据"
         run_command(publish_command, timeout=300)
         if slot == "early" and state_read(addons_marker).get("status") == "computed":
             state_write(addons_marker, {**state_read(addons_marker), "status": "ok"})
         if slot in ("early", "live"):
+            # 发布脚本会更新 Feed/上传时间戳；先重读再清掉待发标记，避免覆盖新台账。
+            status_doc = state_read(status_path)
+            success_status = status_doc.get(slot, success_status)
             success_status.pop("pending_publish", None)
             success_status.pop("pending_publish_wave", None)
+            status_doc[slot] = success_status
             state_write(status_path, status_doc)
     except Exception as exc:
         # 保留原始异常细节，云调度器会将子任务 stderr 带入失败邮件。
@@ -566,6 +643,8 @@ def run_refresh(slot: str, target_day: date, *, draw_num: str | None = None) -> 
         }
         if "waves_done" in prev_slot:
             failed_status["waves_done"] = prev_slot["waves_done"]
+        if slot in ("early", "live") and receipt:
+            failed_status["wave_receipt"] = receipt
         if slot in ("early", "live") and phase == "发布看板数据" and snapshot.is_file():
             failed_status["pending_publish"] = True
             if slot == "live" and prev_slot.get("pending_publish_wave"):

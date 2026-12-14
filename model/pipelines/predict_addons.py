@@ -2371,9 +2371,15 @@ def run_zc_issue(
     if as_of is None:
         frozen = snapshots_dir / f"zc_issue_{dn}.json"
         if frozen.is_file():
-            return json.loads(frozen.read_text(encoding="utf-8"))
+            # 定稿后只读取期号匹配、结构完整的冻结结果；不重新采集，也不改写冻结快照。
+            frozen_doc = json.loads(frozen.read_text(encoding="utf-8"))
+            if (not isinstance(frozen_doc, dict) or str(frozen_doc.get("draw_num") or "") != dn
+                    or frozen_doc.get("status") not in {"recommended", "skipped_chaotic", "off_season"}
+                    or not isinstance(frozen_doc.get("matches"), list) or len(frozen_doc["matches"]) != 14):
+                raise ValueError(f"传足冻结文件 {frozen.name} 期号或结构不合规，禁止重发")
+            return frozen_doc
         if not batch_start <= now_bjt < deadline:
-            raise ValueError("传足不在定稿窗口，禁止使用其他时点的报价")
+            raise ValueError("传足定稿窗口已失效且无合规冻结结果，禁止使用其他时点的报价")
     if not in_zc_golden_window(se_dt):
         doc = {
             "draw_num": dn, "sale_end_time": sale_end, "updated_at_bjt": now_bjt.isoformat(timespec="seconds"),

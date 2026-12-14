@@ -375,7 +375,10 @@ def test_v3_prematch_prefers_latest_asof_absence_snapshot(tmp_path) -> None:
     """)
     conn.execute("INSERT INTO tm_player_absences_history VALUES ('history-player','injury','2025-01-01','2025-01-31')")
     conn.executemany("INSERT INTO tm_absences_snapshot VALUES (?,?,?,?,?)", [
-        ("2025-01-02", "2025-01-02T08:00:00+00:00", "old-snapshot-player", "injury", "2025-01-10"),
+        # 更早快照日不混入最新快照日；同日不同球队分时抓取同时保留；同日同球员同伤停取较晚 fetched_at。
+        ("2025-01-01", "2025-01-01T08:00:00+00:00", "old-day-player", "injury", "2025-01-10"),
+        ("2025-01-02", "2025-01-02T08:00:00+00:00", "same-day-teammate", "injury", "2025-01-12"),
+        ("2025-01-02", "2025-01-02T08:00:00+00:00", "latest-player", "suspension", "2025-01-15"),
         ("2025-01-02", "2025-01-02T09:00:00+00:00", "latest-player", "suspension", "2025-01-20"),
         ("2025-01-03", "2025-01-03T11:00:00+00:00", "future-player", "injury", "2025-01-30"),
     ])
@@ -384,7 +387,8 @@ def test_v3_prematch_prefers_latest_asof_absence_snapshot(tmp_path) -> None:
     v2 = _load_tm_absences(conn.cursor(), "v2", datetime(2025, 1, 3, 10, tzinfo=timezone.utc))
     conn.close()
 
-    assert set(v3) == {"latest-player"}
+    assert set(v3) == {"latest-player", "same-day-teammate"}
+    assert v3["latest-player"][0][1] == "2025-01-20"
     assert v3["latest-player"][0][2] == "susp"
     assert set(v2) == {"history-player"}
 

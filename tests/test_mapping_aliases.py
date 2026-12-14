@@ -50,11 +50,21 @@ def test_pending_euro_and_de2_legacy_teams_resolved_in_reference():
     from pathlib import Path
 
     root = Path(__file__).resolve().parents[1]
-    with (root / 'output' / '分析基础' / '球队待核对.csv').open(encoding='utf-8-sig', newline='') as f:
-        assert sum(1 for _ in csv.DictReader(f)) == 0
+    legacy_fd_ids = {'756159155', '1327225938', '2691099720', '3607554427', '4029503728'}
     with (root / 'data' / 'reference' / '球队别名.csv').open(encoding='utf-8-sig', newline='') as f:
         fd_ids = {
             r['来源球队ID'] for r in csv.DictReader(f)
             if r.get('来源') == '5Dollar' and r.get('来源球队ID')
         }
-    assert {'756159155', '1327225938', '2691099720', '3607554427', '4029503728'} <= fd_ids
+    assert legacy_fd_ids <= fd_ids
+
+    # 未入库的本地导出表允许保留亚洲杯等非核心赛事待补译名，但不得再出现核心欧战/德乙/五大遗留项。
+    pending_csv = root / 'output' / '分析基础' / '球队待核对.csv'
+    if pending_csv.is_file():
+        protected_leagues = {'英超', '西甲', '德甲', '意甲', '法甲', '德乙', '欧冠', '欧联', '欧协联'}
+        with pending_csv.open(encoding='utf-8-sig', newline='') as f:
+            bad_rows = [
+                r for r in csv.DictReader(f)
+                if r.get('来源球队ID') in legacy_fd_ids or r.get('赛事') in protected_leagues
+            ]
+        assert bad_rows == []

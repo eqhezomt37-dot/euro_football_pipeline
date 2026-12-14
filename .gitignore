@@ -38,6 +38,7 @@ model/artifacts/runs/**
 
 # 研究运行可重建的大型数据与模型文件不入库，保留可审阅记录与发布卡。
 research/**/artifacts/
+research/**/raw_oof*/
 research/**/*.pkl
 research/**/*.parquet
 research/**/*.joblib

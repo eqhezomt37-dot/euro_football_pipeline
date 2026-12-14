@@ -510,3 +510,57 @@ def test_zc_score_independent_of_big5(tmp_path):
     assert not due(119) and due(120) and due(240) and not due(250)
     match["result"] = "0"
     assert not due(130)
+
+
+def test_live_retry_uses_short_default_cooldown_and_stops_near_kickoff(tmp_path, monkeypatch):
+    monkeypatch.delenv("CLOUD_RETRY_COOLDOWN_SEC", raising=False)
+    monkeypatch.delenv("CLOUD_LIVE_RETRY_COOLDOWN_SEC", raising=False)
+    monkeypatch.setattr(scheduler.subprocess, "run", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("failed")))
+    now = datetime(2026, 12, 3, 20, 40, tzinfo=scheduler.BJT)
+    job = {"job_key": "live:test", "kind": "live", "at": now,
+           "expires_at": now + scheduler.timedelta(minutes=20),
+           "fixtures": [{"kickoff": now + scheduler.timedelta(minutes=20), "fixture_id": "1"}]}
+    state_path, lock_path = tmp_path / "state.json", tmp_path / "lock"
+    with pytest.raises(RuntimeError):
+        scheduler.run_job(job, date(2026, 12, 3), tmp_path / "db", tmp_path, state_path, lock_path, now=now)
+    failed = json.loads(state_path.read_text(encoding="utf-8"))["jobs"][job["job_key"]]
+    assert failed["next_retry_at"] == (now + scheduler.timedelta(seconds=45)).isoformat()
+    assert scheduler.run_job(job, date(2026, 12, 3), tmp_path / "db", tmp_path, state_path, lock_path,
+                             now=now + scheduler.timedelta(minutes=19, seconds=59)) == "window_too_short"
+
+
+def test_zc_deadline_without_frozen_is_terminal_but_frozen_allows_resend(tmp_path, monkeypatch):
+    monkeypatch.setattr(scheduler, "ROOT", tmp_path)
+    monkeypatch.setattr(scheduler.subprocess, "run", lambda *a, **k: None)
+    day = date(2026, 12, 3)
+    deadline = datetime(2026, 12, 3, 19, 0, tzinfo=scheduler.BJT)
+    job = {"job_key": "zc_predict:26182", "kind": "zc_predict", "draw_num": "26182",
+           "at": deadline - scheduler.timedelta(minutes=5),
+           "expires_at": deadline + scheduler.timedelta(hours=3),
+           "sale_end_bjt": (deadline + scheduler.timedelta(hours=3)).isoformat(), "fixtures": []}
+    state_path, lock_path = tmp_path / "state.json", tmp_path / "lock"
+    assert scheduler.run_job(job, day, tmp_path / "db", tmp_path, state_path, lock_path, now=deadline) == "deadline_expired"
+    state = json.loads(state_path.read_text(encoding="utf-8"))
+    assert state["jobs"][job["job_key"]]["status"] == "deadline_expired"
+    frozen = tmp_path / "output/studio_feed/snapshots/zc_issue_26182.json"
+    frozen.parent.mkdir(parents=True)
+    frozen.write_text(json.dumps({"draw_num": "26182", "status": "recommended", "matches": [{}] * 14}), encoding="utf-8")
+    assert scheduler.run_job(job, day, tmp_path / "db", tmp_path, state_path, lock_path, now=deadline) == "success"
+
+
+def test_pending_live_publish_can_resend_after_kickoff_without_recompute(tmp_path, monkeypatch):
+    monkeypatch.setattr(scheduler, "ROOT", tmp_path)
+    commands = []
+    monkeypatch.setattr(scheduler.subprocess, "run", lambda command, **kwargs: commands.append(command))
+    day = date(2026, 12, 3)
+    kickoff = datetime(2026, 12, 3, 21, 0, tzinfo=scheduler.BJT)
+    snapshots = tmp_path / "output/studio_feed/snapshots"
+    snapshots.mkdir(parents=True)
+    (snapshots / f"run_status_{day}.json").write_text(json.dumps({"live": {
+        "status": "failed", "pending_publish": True, "pending_publish_wave": kickoff.isoformat(),
+    }}), encoding="utf-8")
+    job = {"job_key": "live:resend", "kind": "live", "at": kickoff - scheduler.timedelta(minutes=20),
+           "expires_at": kickoff, "fixtures": [{"kickoff": kickoff, "fixture_id": "1"}]}
+    result = scheduler.run_job(job, day, tmp_path / "db", tmp_path, tmp_path / "state.json", tmp_path / "lock", now=kickoff)
+    assert result == "success"
+    assert commands == [[sys.executable, "-B", "code/app/local_auto_refresh.py", "--once", "--slot", "live", "--date", str(day)]]

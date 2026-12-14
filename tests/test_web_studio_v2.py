@@ -203,7 +203,7 @@ def test_frontend_has_five_column_results_and_mobile_cards():
 
 def test_frontend_uses_plain_statuses_and_separates_cancelled_picks():
     html = (ROOT / "web_studio" / "index.html").read_text(encoding="utf-8")
-    for phrase in ("双轮确认", "临场新晋", "早盘初筛", "赛前15分确认", "已复核", "仅初筛", "仅临场", "已撤回"):
+    for phrase in ("双轮确认", "临场新晋", "早盘初筛", "预计 ", "已确认", "待复核", "仅初筛", "仅临场", "已撤回"):
         assert phrase in html
     for old_label in ("维持确认", "变线确认", "临场新增", "信号撤回", "反向撤回", "状态 / 力度", "1u 标准", "0.5u 轻仓"):
         assert old_label not in html
@@ -279,13 +279,16 @@ def test_frontend_script_executes_render_without_runtime_errors():
 const fs = require("fs");
 const vm = require("vm");
 const elems = new Map();
+let clickHandler = null;
+let windScrolls = 0;
 const makeEl = (id) => ({{
   id, textContent: "", innerHTML: "", className: "", hidden: false, value: "",
   style: {{}}, dataset: {{}}, attributes: {{}},
-  classList: {{ toggle() {{}}, add() {{}}, remove() {{}} }},
+  classList: {{ values: new Set(), toggle(k,on) {{ if(on===undefined) on=!this.values.has(k); on?this.values.add(k):this.values.delete(k); }}, add(k) {{ this.values.add(k); }}, remove(k) {{ this.values.delete(k); }}, contains(k) {{ return this.values.has(k); }} }},
   setAttribute(k, v) {{ this.attributes[k] = v; }},
   addEventListener() {{}},
   closest() {{ return null; }},
+  scrollIntoView() {{ if(id==="winddInline")windScrolls++; }},
   querySelectorAll() {{ return []; }},
 }});
 const ids = [
@@ -293,7 +296,7 @@ const ids = [
   "mainSection", "winddInline", "parlayBody", "parlayDates", "lotteryBody",
   "recapBody", "recapSeries", "recapRange", "updated", "topNextRefresh",
   "logout", "warnBar", "guide", "guideToggle", "refresh", "loginShade",
-  "loginForm", "password", "loginError", "mobileNav", "followShade",
+  "loginForm", "password", "loginError", "mobileNav", "followShade", "noticeShade", "refreshToast",
 ];
 for (const id of ids) elems.set(id, makeEl(id));
 const doc = {{
@@ -302,20 +305,20 @@ const doc = {{
   getElementById(id) {{ if (!elems.has(id)) elems.set(id, makeEl(id)); return elems.get(id); }},
   querySelector(sel) {{ return makeEl(sel); }},
   querySelectorAll() {{ return []; }},
-  addEventListener() {{}},
+  addEventListener(name,handler) {{ if(name==="click")clickHandler=handler; }},
 }};
 const sandbox = {{
   document: doc,
-  window: {{ location: {{ hash: "" }}, innerHeight: 800, scrollY: 0, addEventListener() {{}} }},
+  window: {{ location: {{ hash: "" }}, innerHeight: 800, scrollY: 0, addEventListener() {{}}, scrollTo() {{}} }},
   localStorage: {{ getItem(k) {{ return this[k]||null; }}, setItem(k,v) {{ this[k]=v; }} }},
   fetch: async () => ({{ ok: true, status: 200, json: async () => ({{}}) }}),
-  setInterval() {{ return 0; }}, clearInterval() {{}}, setTimeout() {{ return 0; }},
+  setInterval() {{ return 0; }}, clearInterval() {{}}, setTimeout() {{ return 0; }}, clearTimeout() {{}},
   Intl, Date, Math, Number, String, Array, Object, Boolean, JSON, Map, Set, RegExp, console,
 }};
 sandbox.window.self = sandbox.window;
 sandbox.window.top = sandbox.window;
 sandbox.globalThis = sandbox;
-const code = {json.dumps(match.group(1))} + "\\nthis.__test = {{ state, render, resultPill, loadMoreRecapDetail }};";
+const code = {json.dumps(match.group(1))} + "\\nthis.__test = {{ state, render, resultPill, loadMoreRecapDetail, acceptFeed, chooseDate, fetchFeed, closeNotice, maybeShowNotice }};";
 const script = new vm.Script(code);
 const ctx = vm.createContext(sandbox);
 script.runInContext(ctx);
@@ -359,7 +362,7 @@ ctx.__test.render();
 if (!elems.get("warnBar").textContent.includes("最近缓存")) throw new Error("warnBar ignored warning");
 const mainHtml = elems.get("mainSection").innerHTML;
 if (!mainHtml.includes("★ 重点")) throw new Error("missing star focus badge");
-if (!elems.get("recommendCount").textContent.includes("已复核 1 / 共 2 场")) throw new Error("missing reviewed progress count: " + elems.get("recommendCount").textContent);
+if (!elems.get("recommendCount").textContent.includes("已确认 1 · 待复核 1 场")) throw new Error("missing reviewed progress count: " + elems.get("recommendCount").textContent);
 if (mainHtml.includes("0.0%") || mainHtml.includes("—%")) throw new Error("broken p_unb placeholder");
 
 // 1) 历史回顾 -> 临场多维（近 30 日）：应显示 赢全+1 / 赢半+0.5、宽幅 640、延平至 12-11 且仅 2 个更新日圆点（12-11 无点）
@@ -482,7 +485,100 @@ ctx.__test.render();
 const parlayRecapHtml=elems.get("recapBody").innerHTML;
 if(!parlayRecapHtml.includes('hist-outcome loss">未中</b>')||parlayRecapHtml.includes("#098254"))throw new Error("2串1未中配色未统一为黑色: "+parlayRecapHtml);
 
+// 6) 日期自动跟随只在用户未主动浏览历史日时生效。
+const dayFeed=(date,clock)=>{{const calendar=new Date(date+"T00:00:00Z");if(clock<"12:00")calendar.setUTCDate(calendar.getUTCDate()+1);return {{current_sales_date:date,server_now_bjt:calendar.toISOString().slice(0,10)+"T"+clock+":00+08:00",picks:[],daily_status:{{}}}}}};
+ctx.__test.acceptFeed(dayFeed("2026-12-09","11:59"));
+if(ctx.__test.state.selectedDate!=="2026-12-09"||!ctx.__test.state.followCurrentDate)throw new Error("initial day should follow current sales date");
+ctx.__test.acceptFeed(dayFeed("2026-12-11","12:01"));
+if(ctx.__test.state.selectedDate!=="2026-12-11")throw new Error("following date did not move after 12:00");
+ctx.__test.chooseDate("2026-12-08");
+ctx.__test.acceptFeed(dayFeed("2026-12-12","12:05"));
+if(ctx.__test.state.selectedDate!=="2026-12-08"||ctx.__test.state.followCurrentDate)throw new Error("manual history date was overwritten");
+ctx.__test.chooseDate("2026-12-12");
+ctx.__test.acceptFeed(dayFeed("2026-12-13","12:03"));
+if(ctx.__test.state.selectedDate!=="2026-12-13"||!ctx.__test.state.followCurrentDate)throw new Error("choosing latest day did not restore follow mode");
+
+// 7) 主任空状态仅给有 Feed 内容的栏目入口，早盘入口跳转并定位内嵌区域。
+const emptyFeed={{
+  current_sales_date:"2026-12-13",server_now_bjt:"2026-12-13T20:00:00+08:00",picks:[],
+  daily_status:{{"2026-12-13":{{early_state:"done_empty",fixture_count:4}}}},
+  ww_win_dd:{{by_date:{{"2026-12-13":{{picks:[{{home_team:"A",away_team:"B"}}]}}}}}},
+  jc_parlay:{{by_date:{{"2026-12-13":{{parlays:[],matched_onsale_matches:4}}}}}},
+  zc_lottery:{{issues:[
+    {{draw_num:"26180",status:"recommended",rj9:{{selected_indices:[0],slips:[{{selections:[["3"]]}}]}},sfc14:null,settlement:{{all_finished:true}}}},
+    {{draw_num:"26182",status:"recommended",rj9:{{selected_indices:[0],slips:[{{selections:[["3"]]}}]}},sfc14:null}},
+  ]}},
+}};
+ctx.__test.acceptFeed(emptyFeed);ctx.__test.state.selectedDate="2026-12-13";ctx.__test.render();
+const emptyParlay=elems.get("parlayBody").innerHTML;
+if(!emptyParlay.includes("早盘稳选 · 1 场")||!emptyParlay.includes("任9 · 26182 期")||emptyParlay.includes("26180")||emptyParlay.includes("全维足球 ·"))throw new Error("empty state links did not match available sections or showed a finished issue: "+emptyParlay);
+if(!elems.get("mainSection").innerHTML.includes('data-open-tab="football" data-open-windd="1"'))throw new Error("main empty state missing early section jump");
+const availableFeed={{...emptyFeed,picks:[{{pick_id:"fb",section:"big5",sales_date:"2026-12-13",track_status:"early_only"}}]}};
+ctx.__test.acceptFeed(availableFeed);ctx.__test.state.selectedDate="2026-12-13";ctx.__test.render();
+if(!elems.get("parlayBody").innerHTML.includes("全维足球 · 1 场有效信号"))throw new Error("available football content missing its entry");
+const openEvent={{target:{{closest(sel){{return sel==="[data-open-tab]"?{{dataset:{{openTab:"football",openWindd:"1"}}}}:null;}}}}}};
+clickHandler(openEvent);
+if(ctx.__test.state.activeTab!=="football"||windScrolls!==1)throw new Error("early section jump did not open football and scroll to inline area");
+
+// 8) 复核摘要与单场时间从服务器时钟和开球时间推算。
+const reviewFeed={{
+  current_sales_date:"2026-12-13",server_now_bjt:"2026-12-13T20:00:00+08:00",
+  daily_status:{{"2026-12-13":{{live_review_state:"in_progress"}}}},
+  picks:[
+    {{pick_id:"soon",section:"big5",sales_date:"2026-12-13",track_status:"early_only",kickoff_bjt:"2026-12-13T20:23:00+08:00",market_dim:"goal"}},
+    {{pick_id:"now",section:"big5",sales_date:"2026-12-13",track_status:"attenuated",kickoff_utc:"2026-12-13T12:00:00Z",market_dim:"goal"}},
+  ],
+}};
+ctx.__test.acceptFeed(reviewFeed);ctx.__test.state.selectedDate="2026-12-13";ctx.__test.render();
+const reviewHtml=elems.get("mainSection").innerHTML;
+if(!reviewHtml.includes("约 8 分钟后更新")||!reviewHtml.includes("正在复核"))throw new Error("per-match review timing missing: "+reviewHtml);
+if(elems.get("recommendCount").textContent!=="已确认 0 · 待复核 2 场")throw new Error("review totals missing from left summary");
+if(elems.get("waveReceipt").textContent!=="下次约 20:08（1 场）")throw new Error("right summary should only show next estimated wave: "+elems.get("waveReceipt").textContent);
+reviewFeed.picks.forEach(p=>p.track_status="confirmed");ctx.__test.render();
+if(elems.get("waveReceipt").textContent!=="")throw new Error("next review summary should be blank when nothing is pending");
+
+// 9) 公告的所有关闭操作均持久化；刷新后不再打开。
+elems.get("noticeShade").classList.add("show");
+ctx.__test.closeNotice();
+if(sandbox.localStorage.zz_notice_dismissed_v20261211!=="1"||elems.get("noticeShade").classList.contains("show"))throw new Error("notice close did not persist read state");
+ctx.__test.maybeShowNotice();
+if(elems.get("noticeShade").classList.contains("show"))throw new Error("read notice reopened");
+for(const selector of ["#noticeOk","#noticeClose","#noticeDismiss"]){{
+  sandbox.localStorage.setItem("zz_notice_dismissed_v20261211","0");
+  clickHandler({{target:{{closest(sel){{return sel===selector?{{}}:null;}}}}}});
+  if(sandbox.localStorage.zz_notice_dismissed_v20261211!=="1")throw new Error("notice action did not save read state: "+selector);
+}}
+sandbox.localStorage.setItem("zz_notice_dismissed_v20261211","0");
+const noticeShade=elems.get("noticeShade");
+clickHandler({{target:noticeShade}});
+if(sandbox.localStorage.zz_notice_dismissed_v20261211!=="1")throw new Error("shade close did not save read state");
+const workingStorage=sandbox.localStorage;
+sandbox.localStorage={{getItem(){{throw new Error("blocked")}},setItem(){{throw new Error("blocked")}}}};
+ctx.__test.closeNotice();ctx.__test.maybeShowNotice();
+if(!elems.get("noticeShade").classList.contains("show"))throw new Error("storage exception should not stop notice display");
+elems.get("noticeShade").classList.remove("show");sandbox.localStorage=workingStorage;
+
+// 10) 手动刷新比较更新时间与核心内容，并给出成功/无变化反馈。
+const refreshFeed={{current_sales_date:"2026-12-13",server_now_bjt:"2026-12-13T20:00:00+08:00",updated_at_bjt:"2026-12-13T20:00:00+08:00",picks:[],daily_status:{{}}}};
+ctx.__test.acceptFeed(refreshFeed);
+let nextRefresh={{...refreshFeed,updated_at_bjt:"2026-12-13T20:01:00+08:00",picks:[{{pick_id:"new",sales_date:"2026-12-13",section:"big5",track_status:"added"}}]}};
+ctx.fetch=async()=>({{ok:true,status:200,json:async()=>nextRefresh}});
+await ctx.__test.fetchFeed(true);
+if(!elems.get("refreshToast").textContent.includes("已更新 · 20:01"))throw new Error("changed feed refresh did not show update");
+let contentOnlyRefresh={{...nextRefresh,picks:[...nextRefresh.picks,{{pick_id:"second",sales_date:"2026-12-13",section:"big5",track_status:"early_only"}}]}};
+ctx.fetch=async()=>({{ok:true,status:200,json:async()=>contentOnlyRefresh}});
+await ctx.__test.fetchFeed(true);
+if(!elems.get("refreshToast").textContent.includes("已更新 · 20:01"))throw new Error("core content version was ignored when timestamp stayed the same");
+ctx.fetch=async()=>({{ok:true,status:200,json:async()=>contentOnlyRefresh}});
+await ctx.__test.fetchFeed(true);
+if(!elems.get("refreshToast").textContent.includes("当前已是最新 · 20:01"))throw new Error("unchanged feed refresh did not show current status");
+ctx.fetch=async()=>{{throw new Error("offline")}};
+await ctx.__test.fetchFeed(true);
+if(!elems.get("refreshToast").textContent.includes("刷新失败"))throw new Error("failed refresh did not show failure");
+
 """
+    harness = harness.replace('const fs = require("fs");', 'const fs = require("fs");\n(async()=>{')
+    harness += '\n})().catch(err=>{console.error(err);process.exitCode=1});\n'
     proc = subprocess.run([node, "-"], input=harness, capture_output=True, text=True, encoding="utf-8", check=False)
     assert proc.returncode == 0, f"前端 JS 运行检查失败：{proc.stderr}\n{proc.stdout}"
 
