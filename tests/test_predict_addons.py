@@ -648,3 +648,42 @@ def test_jc_onsale_matching_and_batch_permutation_invariants_property(tmp_path):
             conn.executemany("INSERT INTO jc_onsale_snapshots VALUES (?,?,?,?,?,?,?)", rows_perm)
         batch = mod._load_onsale_batch(sale_day, mod.datetime(2026, 12, 12, 22, tzinfo=mod.BJT), db, latest)
         assert {int(item["match_id"]) for item in batch} == {101, 102}
+
+
+def test_tm_absences_health_checks_batches_zero_rows_and_staleness(tmp_path):
+    """不变量校验：TM 伤停健康检查以 (league, absence_type) 10 批为准，允许 ok=0 行，抓出缺批与超 7 天过期。"""
+    import sqlite3
+    from ingest import sync_absences_tm as tm
+
+    db = tmp_path / "tm_health.db"
+    conn = sqlite3.connect(db)
+    try:
+        tm.ensure_table(conn)
+        # 1) 10 批全齐且新鲜（其中 1 批 row_count=0 且 status='ok' 视为正常无停赛）
+        for lg in tm.BIG5_TM_LEAGUES:
+            for atype in ("injury", "suspension"):
+                rc = 0 if (lg == "法甲" and atype == "suspension") else 12
+                tm.record_run(conn, "2026-12-14", "2026-12-14T09:15:00Z", lg, atype, "ok", rc)
+        h_ok = tm.check_absences_health(conn, as_of_date="2026-12-15", max_age_days=7)
+        assert h_ok["ok"] is True
+        assert h_ok["fresh_ok_batches"] == 10
+        assert h_ok["missing_batches"] == []
+        assert h_ok["stale_batches"] == []
+
+        # 2) 单批超 7 天过期且另 1 批缺失（失败状态不计入 ok）
+        conn.execute(
+            "DELETE FROM tm_absences_runs WHERE league='德甲' AND absence_type='injury'"
+        )
+        tm.record_run(conn, "2026-12-14", "2026-12-14T09:15:00Z", "德甲", "injury", "failed", None)
+        conn.execute(
+            "UPDATE tm_absences_runs SET snapshot_date='2026-12-04' WHERE league='意甲' AND absence_type='suspension'"
+        )
+        conn.commit()
+        h_bad = tm.check_absences_health(conn, as_of_date="2026-12-15", max_age_days=7)
+        assert h_bad["ok"] is False
+        assert h_bad["missing_batches"] == ["德甲/injury"]
+        assert len(h_bad["stale_batches"]) == 1
+        assert h_bad["stale_batches"][0]["batch"] == "意甲/suspension"
+        assert h_bad["stale_batches"][0]["age_days"] == 11
+    finally:
+        conn.close()

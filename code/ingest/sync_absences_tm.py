@@ -19,7 +19,7 @@ from pathlib import Path
 import re
 import sqlite3
 import time
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 
 import requests
 from bs4 import BeautifulSoup
@@ -455,17 +455,94 @@ def import_absences_json(conn, json_path):
     return {'snapshot_date': payload.get('snapshot_date'), 'batches': len(runs), 'rows': len(rows)}
 
 
+BIG5_TM_LEAGUES = ('英超', '西甲', '德甲', '意甲', '法甲')
+
+
+def check_absences_health(conn, *, leagues=None, as_of_date=None, max_age_days=7):
+    """按 (league, absence_type) 最近成功批次校验 TM 伤停覆盖完整性与新鲜度（支持 ok=0 行）。"""
+    target_leagues = list(leagues) if leagues else list(BIG5_TM_LEAGUES)
+    expected = [(lg, atype) for lg in target_leagues for atype, _ in ABSENCE_ENDPOINTS]
+    ref_day = date.fromisoformat(str(as_of_date)[:10]) if as_of_date else datetime.now(timezone.utc).date()
+
+    # 以每个 (league, absence_type) 最近一次 status='ok' 的 snapshot_date 判定新鲜度，不拿整表 MAX 冒充全齐。
+    latest_ok = {}
+    for lg, atype, max_snap in conn.execute(
+        'SELECT league, absence_type, MAX(snapshot_date) FROM tm_absences_runs '
+        'WHERE status=? GROUP BY league, absence_type',
+        ('ok',),
+    ):
+        latest_ok[(lg, atype)] = str(max_snap)[:10] if max_snap else None
+
+    missing_batches = []
+    stale_batches = []
+    ages = []
+    oldest_date = None
+    for lg, atype in expected:
+        snap = latest_ok.get((lg, atype))
+        if not snap:
+            missing_batches.append(f'{lg}/{atype}')
+            continue
+        age_days = (ref_day - date.fromisoformat(snap)).days
+        ages.append(age_days)
+        if oldest_date is None or snap < oldest_date:
+            oldest_date = snap
+        if age_days > int(max_age_days):
+            stale_batches.append({'batch': f'{lg}/{atype}', 'snapshot_date': snap, 'age_days': age_days})
+
+    ok_batches = len(expected) - len(missing_batches) - len(stale_batches)
+    return {
+        'ok': (not missing_batches) and (not stale_batches),
+        'as_of_date': ref_day.isoformat(),
+        'max_age_days_limit': int(max_age_days),
+        'expected_batches': len(expected),
+        'fresh_ok_batches': ok_batches,
+        'oldest_snapshot_date': oldest_date,
+        'max_observed_age_days': max(ages) if ages else None,
+        'missing_batches': missing_batches,
+        'stale_batches': stale_batches,
+    }
+
+
+def _format_health_notice(health):
+    if health['ok']:
+        return (
+            f'[TM伤停健康] 完整且新鲜：{health["fresh_ok_batches"]}/{health["expected_batches"]} 批，'
+            f'最旧批次={health["oldest_snapshot_date"]}（最大滞后 {health["max_observed_age_days"]} 天 <= {health["max_age_days_limit"]} 天）。'
+        )
+    parts = []
+    if health['missing_batches']:
+        parts.append(f'缺失 {len(health["missing_batches"])} 批：{", ".join(health["missing_batches"])}')
+    if health['stale_batches']:
+        stale_txt = ', '.join(f'{x["batch"]}({x["snapshot_date"]}/{x["age_days"]}天)' for x in health['stale_batches'])
+        parts.append(f'过期超 {health["max_age_days_limit"]} 天 {len(health["stale_batches"])} 批：{stale_txt}')
+    return f'[TM伤停告警] 仅影响依赖 TM 3 列的扩展线（五大主线不受影响）：{"；".join(parts)}'
+
+
 def parse_args(argv=None):
     parser = argparse.ArgumentParser(description='采集 Transfermarkt 12 联赛赛前伤停快照')
     parser.add_argument('--leagues', default='', help='逗号分隔的联赛中文名（默认全部 12 联赛）')
     parser.add_argument('--export-only', action='store_true', help='仅从数据库导出最新快照 CSV')
     parser.add_argument('--export-json', type=Path, help='同步后将本次/最新有效快照导出为 JSON 供推送 ECS')
     parser.add_argument('--import-json', type=Path, help='复用调度文件锁按批次幂等导入伤停快照 JSON')
+    parser.add_argument('--check-health', action='store_true', help='只读校验目标联赛 10 批次完整性与 7 天新鲜度')
+    parser.add_argument('--max-age-days', type=int, default=7, help='健康检查允许的最大快照滞后天数（默认 7 天）')
     return parser.parse_args(argv)
 
 
 def main(argv=None):
     args = parse_args(argv)
+    if args.check_health:
+        target_leagues = [lg.strip() for lg in args.leagues.split(',') if lg.strip()] if args.leagues.strip() else list(BIG5_TM_LEAGUES)
+        db_path = Path(os.getenv('CLOUD_DB_PATH', str(DB))).expanduser()
+        conn = connect(db_path=db_path)
+        try:
+            ensure_table(conn)
+            health = check_absences_health(conn, leagues=target_leagues, max_age_days=args.max_age_days)
+        finally:
+            conn.close()
+        print(_format_health_notice(health), flush=True)
+        return 0 if health['ok'] else 2
+
     if args.import_json:
         from app.cloud_scheduler import DEFAULT_STATE, file_lock, load_env
 
@@ -481,9 +558,11 @@ def main(argv=None):
             try:
                 ensure_table(conn)
                 stats = import_absences_json(conn, args.import_json)
+                health = check_absences_health(conn, leagues=BIG5_TM_LEAGUES, max_age_days=args.max_age_days)
             finally:
                 conn.close()
         print(f'TM 伤停快照导入：日期={stats["snapshot_date"]}，{stats["batches"]} 批，{stats["rows"]} 行。', flush=True)
+        print(_format_health_notice(health), flush=True)
         return 0
 
     if args.leagues.strip():
@@ -538,6 +617,8 @@ def main(argv=None):
         if args.export_json:
             jinfo = export_latest_json(conn, args.export_json, leagues=target_leagues)
             print(f'导出 JSON 快照日期={jinfo["snapshot_date"]}，{len(jinfo["runs"])} 批，{len(jinfo["rows"])} 行 -> {args.export_json}', flush=True)
+            health = check_absences_health(conn, leagues=target_leagues, max_age_days=args.max_age_days)
+            print(_format_health_notice(health), flush=True)
         return 1 if (not args.export_only and failures) else 0
     finally:
         conn.close()

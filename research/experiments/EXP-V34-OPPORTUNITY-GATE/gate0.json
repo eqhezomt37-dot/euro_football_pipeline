@@ -1,0 +1,214 @@
+﻿{
+  "g0_a_b0_parity": {
+    "eval_vs_prod_exact_match": true,
+    "b0_dev_picks": 1183,
+    "b0_ref_picks": 37,
+    "b0_total_picks": 1220,
+    "b0_dev_unbeaten_rate": 63.74,
+    "b0_dev_pure_unit": 224.5,
+    "b0_dev_pure_dd": 6.5,
+    "b0_dev_max_losing_streak": 4,
+    "diff_1218_vs_1220_explained": "现役 V3.4 (F0_eq6 + zpen=0.15 @ 1.82) 在 26/27 为 37 单，故全量 1183+37=1220；1218 系混用了旧 zpen=0.30 @ 1.80 的 26/27 35 单。"
+  },
+  "g0_b_fixed_observed": {
+    "mode": "fixed",
+    "warmup_done_utc": "2023-11-04 17:10:00+00:00",
+    "locked_q0": 0.955782,
+    "b0_obs_pass_rate": 0.044218,
+    "final_cells": {
+      "corner_edge": {
+        "n": 220,
+        "weeks": 89,
+        "raw_pnl_mean": null,
+        "unb_raw_pct": null,
+        "hk_lo_n": 0,
+        "hk_lo_pnl_mean": null,
+        "hk_hi_n": 0,
+        "hk_hi_pnl_mean": null
+      },
+      "corner_core": {
+        "n": 131,
+        "weeks": 70,
+        "raw_pnl_mean": null,
+        "unb_raw_pct": null,
+        "hk_lo_n": 0,
+        "hk_lo_pnl_mean": null,
+        "hk_hi_n": 0,
+        "hk_hi_pnl_mean": null
+      },
+      "card_edge": {
+        "n": 202,
+        "weeks": 87,
+        "raw_pnl_mean": null,
+        "unb_raw_pct": null,
+        "hk_lo_n": 0,
+        "hk_lo_pnl_mean": null,
+        "hk_hi_n": 0,
+        "hk_hi_pnl_mean": null
+      },
+      "card_core": {
+        "n": 357,
+        "weeks": 91,
+        "raw_pnl_mean": null,
+        "unb_raw_pct": null,
+        "hk_lo_n": 0,
+        "hk_lo_pnl_mean": null,
+        "hk_hi_n": 0,
+        "hk_hi_pnl_mean": null
+      }
+    },
+    "label": "A1_fixed_observed",
+    "dev_empty_cdf_matches": 79,
+    "dev_empty_mature_matches": 60,
+    "dev_empty_cdf_by_season": {
+      "2023-24": 14,
+      "2024-25": 38,
+      "2025-26": 27
+    },
+    "dev_empty_mature_by_season": {
+      "2023-24": 0,
+      "2024-25": 33,
+      "2025-26": 27
+    },
+    "dev_empty_mature_mcat": {
+      "corner": 60
+    },
+    "ref_empty_cdf_matches": 9,
+    "ref_empty_mature_matches": 9,
+    "a2_both_qualified_dev_matches": 16
+  },
+  "g0_b_roll84_observed": {
+    "mode": "roll84",
+    "warmup_done_utc": "2023-11-04 17:10:00+00:00",
+    "locked_q0": 0.955782,
+    "b0_obs_pass_rate": 0.044218,
+    "final_cells": {
+      "corner_edge": {
+        "n": 92,
+        "weeks": 56,
+        "raw_pnl_mean": null,
+        "unb_raw_pct": null,
+        "hk_lo_n": 0,
+        "hk_lo_pnl_mean": null,
+        "hk_hi_n": 0,
+        "hk_hi_pnl_mean": null
+      },
+      "corner_core": {
+        "n": 117,
+        "weeks": 67,
+        "raw_pnl_mean": null,
+        "unb_raw_pct": null,
+        "hk_lo_n": 0,
+        "hk_lo_pnl_mean": null,
+        "hk_hi_n": 0,
+        "hk_hi_pnl_mean": null
+      },
+      "card_edge": {
+        "n": 119,
+        "weeks": 69,
+        "raw_pnl_mean": null,
+        "unb_raw_pct": null,
+        "hk_lo_n": 0,
+        "hk_lo_pnl_mean": null,
+        "hk_hi_n": 0,
+        "hk_hi_pnl_mean": null
+      },
+      "card_core": {
+        "n": 121,
+        "weeks": 62,
+        "raw_pnl_mean": null,
+        "unb_raw_pct": null,
+        "hk_lo_n": 0,
+        "hk_lo_pnl_mean": null,
+        "hk_hi_n": 0,
+        "hk_hi_pnl_mean": null
+      }
+    },
+    "label": "A1_roll84_observed",
+    "dev_empty_cdf_matches": 10,
+    "dev_empty_mature_matches": 1,
+    "dev_empty_cdf_by_season": {
+      "2023-24": 2,
+      "2024-25": 2,
+      "2025-26": 6
+    },
+    "dev_empty_mature_by_season": {
+      "2023-24": 0,
+      "2024-25": 0,
+      "2025-26": 1
+    },
+    "dev_empty_mature_mcat": {
+      "corner": 1
+    },
+    "ref_empty_cdf_matches": 9,
+    "ref_empty_mature_matches": 9,
+    "a2_both_qualified_dev_matches": 1
+  },
+  "g0_b_diag_roll84_all": {
+    "mode": "roll84",
+    "warmup_done_utc": "2023-11-04 17:10:00+00:00",
+    "locked_q0": 0.938776,
+    "b0_obs_pass_rate": 0.061224,
+    "final_cells": {
+      "corner_edge": {
+        "n": 131,
+        "weeks": 75,
+        "raw_pnl_mean": null,
+        "unb_raw_pct": null,
+        "hk_lo_n": 0,
+        "hk_lo_pnl_mean": null,
+        "hk_hi_n": 0,
+        "hk_hi_pnl_mean": null
+      },
+      "corner_core": {
+        "n": 165,
+        "weeks": 69,
+        "raw_pnl_mean": null,
+        "unb_raw_pct": null,
+        "hk_lo_n": 0,
+        "hk_lo_pnl_mean": null,
+        "hk_hi_n": 0,
+        "hk_hi_pnl_mean": null
+      },
+      "card_edge": {
+        "n": 148,
+        "weeks": 76,
+        "raw_pnl_mean": null,
+        "unb_raw_pct": null,
+        "hk_lo_n": 0,
+        "hk_lo_pnl_mean": null,
+        "hk_hi_n": 0,
+        "hk_hi_pnl_mean": null
+      },
+      "card_core": {
+        "n": 168,
+        "weeks": 71,
+        "raw_pnl_mean": null,
+        "unb_raw_pct": null,
+        "hk_lo_n": 0,
+        "hk_lo_pnl_mean": null,
+        "hk_hi_n": 0,
+        "hk_hi_pnl_mean": null
+      }
+    },
+    "label": "Diag_roll84_all_incl_derived",
+    "dev_empty_cdf_matches": 6,
+    "dev_empty_mature_matches": 4,
+    "dev_empty_cdf_by_season": {
+      "2023-24": 0,
+      "2024-25": 2,
+      "2025-26": 4
+    },
+    "dev_empty_mature_by_season": {
+      "2023-24": 0,
+      "2024-25": 0,
+      "2025-26": 4
+    },
+    "dev_empty_mature_mcat": {
+      "corner": 4
+    },
+    "ref_empty_cdf_matches": 12,
+    "ref_empty_mature_matches": 12,
+    "a2_both_qualified_dev_matches": 4
+  }
+}

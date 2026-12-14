@@ -390,17 +390,29 @@ def _select_variants(oof: pd.DataFrame, active: dict[str, Any],
     return result
 
 
+def _track_baseline_config(track: str, active: dict[str, Any]) -> tuple[float, str]:
+    """按轨道解析现役正式门槛与基准 zpen 变体（临场对齐 live_j1 zpen=0.15@1.82，早盘对齐 zpen=0.30@1.85）。"""
+    track_key = "early" if track == "early" else "live"
+    base_reg = float((active.get("thresholds") or {}).get("regular", 1.8))
+    track_cfg = (active.get("track_thresholds") or {}).get(track_key) or {}
+    regular = float(track_cfg.get("regular", base_reg))
+    baseline_variant = "+zpen_0.30" if track == "early" else "+zpen_0.15"
+    return regular, baseline_variant
+
+
 def plugin_ablation(oof: pd.DataFrame, active: dict[str, Any], *, base: pd.DataFrame | None = None,
                     active_weeks: int = 0, season_weeks: dict[str, int] | None = None,
-                    gate_scan: bool = False) -> list[dict[str, Any]]:
+                    gate_scan: bool = False, score_min: float | None = None,
+                    baseline_variant: str = "+zpen_0.30") -> list[dict[str, Any]]:
     base = base if base is not None else _eligible_pool(oof, active)
     if not active_weeks or season_weeks is None:
         active_weeks, default_season_weeks, _ = _week_context(base)
         season_weeks = season_weeks or default_season_weeks
     variants = _variant_specs(active)
     watch = frozenset(active.get("watchlist_only_markets") or [])
-    picks_by_variant = _select_variants(base, active, variants, prepared=True)
-    base_picks = picks_by_variant["+zpen_0.30"]
+    picks_by_variant = _select_variants(base, active, variants, score_min=score_min, prepared=True)
+    base_picks = picks_by_variant[baseline_variant]
+    gate_score_col = "score_zpen_015" if baseline_variant == "+zpen_0.15" else "score_zpen_030"
     rows = []
     for label, _, _ in variants:
         status = "现役配置关闭" if label == "LOO - card_drift_breaker" else "1u 平注基准下关闭" if label == "LOO - VIP_stake" else "启用"
@@ -409,7 +421,7 @@ def plugin_ablation(oof: pd.DataFrame, active: dict[str, Any], *, base: pd.DataF
     if gate_scan:
         for gate in (1.6, 1.7, 1.8, 1.9, 2.0):
             label = f"gate >= {gate:.1f}"
-            picks = _select_variants(base, active, [(label, "score_zpen_030", frozenset(watch))],
+            picks = _select_variants(base, active, [(label, gate_score_col, frozenset(watch))],
                                      score_min=gate, prepared=True)[label]
             rows.append({"variant": label, "status": "门槛扫描", **_report_metrics(picks, active_weeks, season_weeks, base_picks)})
     return rows
@@ -696,7 +708,7 @@ def main() -> None:
     parser.add_argument("--note", help="总榜备注")
     parser.add_argument("--append-leaderboard", action="store_true", help="幂等更新 CSV 并重渲染 Markdown 总榜")
     parser.add_argument("--plugin-ablation", action="store_true", help="生成裸模、插件阶梯与 LOO 对照")
-    parser.add_argument("--track", choices=("live_j1", "live", "early", "both", "all"), default="live", help="评测轨道，默认临场 T-20")
+    parser.add_argument("--track", choices=("live_j1", "live", "early", "both", "all"), default="live_j1", help="评测轨道，默认现役临场原生 J1")
     parser.add_argument("--dataset-path", type=Path, help="关联轮次数据集 Parquet 路径")
     parser.add_argument("--topk-dev", type=int, help="严格等量对照的 Dev 参考注数，默认同轨基准注数")
     parser.add_argument("--topk-ref", type=int, help="严格等量对照的 26-27 参考注数，默认同轨基准注数")
@@ -730,10 +742,12 @@ def main() -> None:
         active_weeks, season_weeks, effective_matches = _week_context(r5_pool)
         base = r5_pool.loc[pd.to_numeric(r5_pool["hk_odds"], errors="coerce").ge(float(active.get("min_hk", 0.76)))].copy()
         specs = _variant_specs(active)
+        track_regular, baseline_variant = _track_baseline_config(track, active)
         ablations = plugin_ablation(oof, active, base=base, active_weeks=active_weeks,
-                                    season_weeks=season_weeks, gate_scan=args.gate_scan)
-        selected = _select_variants(base, active, specs, prepared=True)
-        baseline = selected["+zpen_0.30"]
+                                    season_weeks=season_weeks, gate_scan=args.gate_scan,
+                                    score_min=track_regular, baseline_variant=baseline_variant)
+        selected = _select_variants(base, active, specs, score_min=track_regular, prepared=True)
+        baseline = selected[baseline_variant]
         topk_base = j1_baseline if track == "live" and args.track == "all" and j1_baseline is not None else baseline
         topk = topk_report(base, active, specs, topk_base, active_weeks, season_weeks,
                            args.topk_dev, args.topk_ref)

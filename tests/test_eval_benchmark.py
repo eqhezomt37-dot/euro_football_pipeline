@@ -269,3 +269,14 @@ def test_leaderboard_track_key_keeps_live_and_early_rows_separate(tmp_path, monk
     assert [(row["track"], row["run_name"]) for row in rows] == [("live", "shared_baseline"), ("early", "shared_baseline")]
     assert "临场 T-20" in md_path.read_text(encoding="utf-8")
     assert "早盘 19:00" in md_path.read_text(encoding="utf-8")
+
+
+def test_track_baseline_config_matches_active_v34_tracks():
+    """不变量校验：临场锚点绑定 zpen=0.15 与 live.regular，早盘绑定 zpen=0.30 与 early.regular。"""
+    active = {
+        "thresholds": {"regular": 1.82},
+        "track_thresholds": {"early": {"regular": 1.85}, "live": {"regular": 1.82}},
+    }
+    assert benchmark._track_baseline_config("live_j1", active) == (1.82, "+zpen_0.15")
+    assert benchmark._track_baseline_config("live", active) == (1.82, "+zpen_0.15")
+    assert benchmark._track_baseline_config("early", active) == (1.85, "+zpen_0.30")
