@@ -1,0 +1,18 @@
+{
+  "window": "2023-24_2023-08",
+  "seed": 42,
+  "sigma": 0.008,
+  "train_rows": 68180,
+  "valid_rows": 4912,
+  "prior_oof_rows": 4888,
+  "task_result": [
+    0.008,
+    "2023-24_2023-08",
+    42,
+    0,
+    0.0,
+    true
+  ],
+  "output": "research/experiments/EXP-V34-V32-CANONICAL-AUDIT/tmp_original/J1_s008_seed42/2023-24_2023-08__s42.npz",
+  "elapsed_sec": 2.35
+}

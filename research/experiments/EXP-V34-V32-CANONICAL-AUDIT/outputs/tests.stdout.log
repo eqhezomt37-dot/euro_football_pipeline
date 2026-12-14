@@ -1,0 +1,13 @@
+============================= test session starts =============================
+platform win32 -- Python 3.12.4, pytest-9.0.3, pluggy-1.6.0
+rootdir: D:\euro_football_pipeline
+configfile: pytest.ini
+plugins: anyio-4.13.0, langsmith-0.4.14
+collected 59 items
+
+tests\test_v32_new_features.py .......                                   [ 11%]
+tests\test_production_parity.py .......                                  [ 23%]
+tests\test_ckpt_only_parity.py ...                                       [ 28%]
+tests\test_property_model_invariants.py ..................               [ 59%]
+tests\test_p2b_ops_guards.py ...................                         [ 91%]
+tests\test_v32_online_parity.py .

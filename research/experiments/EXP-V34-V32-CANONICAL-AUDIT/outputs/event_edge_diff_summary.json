@@ -1,0 +1,242 @@
+{
+  "source": "model/artifacts/datasets/big5_v32_dataset.parquet",
+  "rows": 312772,
+  "matches": 7724,
+  "changed_rows": 307598,
+  "changed_matches": 7724,
+  "features": {
+    "state_adj_event_edge": {
+      "rows": 312772,
+      "changed_rows": 306980,
+      "nan_rate_old": 0.0,
+      "nan_rate_new": 0.0,
+      "nan_rate_delta": 0.0,
+      "max_abs_diff": 5.0067901611328125e-05,
+      "p95_abs_diff": 4.750490188598633e-05,
+      "p99_abs_diff": 4.941225051879883e-05
+    },
+    "state_adj_corner_shift": {
+      "rows": 312772,
+      "changed_rows": 0,
+      "nan_rate_old": 0.0,
+      "nan_rate_new": 0.0,
+      "nan_rate_delta": 0.0,
+      "max_abs_diff": 0.0,
+      "p95_abs_diff": 0.0,
+      "p99_abs_diff": 0.0
+    },
+    "ad_event_edge": {
+      "rows": 312772,
+      "changed_rows": 301112,
+      "nan_rate_old": 0.0,
+      "nan_rate_new": 0.0,
+      "nan_rate_delta": 0.0,
+      "max_abs_diff": 5.0067901611328125e-05,
+      "p95_abs_diff": 4.744529724121094e-05,
+      "p99_abs_diff": 4.941225051879883e-05
+    }
+  },
+  "by_league_season": [
+    {
+      "league": "德甲",
+      "season": "2022-23",
+      "changed_rows": 11364,
+      "changed_matches": 305
+    },
+    {
+      "league": "德甲",
+      "season": "2023-24",
+      "changed_rows": 12432,
+      "changed_matches": 306
+    },
+    {
+      "league": "德甲",
+      "season": "2024-25",
+      "changed_rows": 12412,
+      "changed_matches": 306
+    },
+    {
+      "league": "德甲",
+      "season": "2025-26",
+      "changed_rows": 12622,
+      "changed_matches": 306
+    },
+    {
+      "league": "德甲",
+      "season": "2026-27",
+      "changed_rows": 4464,
+      "changed_matches": 108
+    },
+    {
+      "league": "意甲",
+      "season": "2022-23",
+      "changed_rows": 14312,
+      "changed_matches": 379
+    },
+    {
+      "league": "意甲",
+      "season": "2023-24",
+      "changed_rows": 15370,
+      "changed_matches": 379
+    },
+    {
+      "league": "意甲",
+      "season": "2024-25",
+      "changed_rows": 15408,
+      "changed_matches": 380
+    },
+    {
+      "league": "意甲",
+      "season": "2025-26",
+      "changed_rows": 15538,
+      "changed_matches": 380
+    },
+    {
+      "league": "意甲",
+      "season": "2026-27",
+      "changed_rows": 5730,
+      "changed_matches": 140
+    },
+    {
+      "league": "法甲",
+      "season": "2022-23",
+      "changed_rows": 13430,
+      "changed_matches": 378
+    },
+    {
+      "league": "法甲",
+      "season": "2023-24",
+      "changed_rows": 11766,
+      "changed_matches": 306
+    },
+    {
+      "league": "法甲",
+      "season": "2024-25",
+      "changed_rows": 12000,
+      "changed_matches": 305
+    },
+    {
+      "league": "法甲",
+      "season": "2025-26",
+      "changed_rows": 12364,
+      "changed_matches": 302
+    },
+    {
+      "league": "法甲",
+      "season": "2026-27",
+      "changed_rows": 4812,
+      "changed_matches": 117
+    },
+    {
+      "league": "英超",
+      "season": "2022-23",
+      "changed_rows": 14348,
+      "changed_matches": 380
+    },
+    {
+      "league": "英超",
+      "season": "2023-24",
+      "changed_rows": 15486,
+      "changed_matches": 380
+    },
+    {
+      "league": "英超",
+      "season": "2024-25",
+      "changed_rows": 15572,
+      "changed_matches": 380
+    },
+    {
+      "league": "英超",
+      "season": "2025-26",
+      "changed_rows": 15620,
+      "changed_matches": 380
+    },
+    {
+      "league": "英超",
+      "season": "2026-27",
+      "changed_rows": 5780,
+      "changed_matches": 140
+    },
+    {
+      "league": "西甲",
+      "season": "2022-23",
+      "changed_rows": 14340,
+      "changed_matches": 378
+    },
+    {
+      "league": "西甲",
+      "season": "2023-24",
+      "changed_rows": 15398,
+      "changed_matches": 380
+    },
+    {
+      "league": "西甲",
+      "season": "2024-25",
+      "changed_rows": 15388,
+      "changed_matches": 378
+    },
+    {
+      "league": "西甲",
+      "season": "2025-26",
+      "changed_rows": 15522,
+      "changed_matches": 380
+    },
+    {
+      "league": "西甲",
+      "season": "2026-27",
+      "changed_rows": 6120,
+      "changed_matches": 151
+    }
+  ],
+  "changed_teams": {},
+  "s_tier": {
+    "present": true,
+    "rows": 310744,
+    "matches": 7676,
+    "features": {
+      "state_adj_event_edge": {
+        "rows": 310744,
+        "changed_rows": 1250,
+        "nan_rate_old": 0.0,
+        "nan_rate_new": 0.0,
+        "nan_rate_delta": 0.0,
+        "max_abs_diff": 1.1260715126991272,
+        "p95_abs_diff": 0.0,
+        "p99_abs_diff": 0.0
+      },
+      "state_adj_corner_shift": {
+        "rows": 310744,
+        "changed_rows": 1252,
+        "nan_rate_old": 0.0,
+        "nan_rate_new": 0.0,
+        "nan_rate_delta": 0.0,
+        "max_abs_diff": 0.38848406076431274,
+        "p95_abs_diff": 0.0,
+        "p99_abs_diff": 0.0
+      },
+      "ad_event_edge": {
+        "rows": 310744,
+        "changed_rows": 19826,
+        "nan_rate_old": 0.0,
+        "nan_rate_new": 0.0,
+        "nan_rate_delta": 0.0,
+        "max_abs_diff": 1.4203097820281982,
+        "p95_abs_diff": 4.0531158447265625e-06,
+        "p99_abs_diff": 0.005377188920974739
+      }
+    },
+    "new_path": "research/experiments/EXP-V34-V32-CANONICAL-AUDIT/outputs/big5_v32_s_tier_live_cols_canonical.parquet"
+  },
+  "causal_checks": {
+    "target_decision_is_kickoff": true,
+    "history_ready_gate": "history_ready_at <= target kickoff (kickoff_utc + 150 min)",
+    "cache_disabled_by_target_count": true,
+    "cache_hash_unchanged": true
+  },
+  "cache_sha256_before_after": "d18154d2d2a42023a31a1763ba99c3072348f727c77ba3b492411452e67742ac",
+  "outputs": {
+    "canonical_dataset": "research/experiments/EXP-V34-V32-CANONICAL-AUDIT/outputs/big5_v32_dataset_canonical.parquet",
+    "changed_rows": "research/experiments/EXP-V34-V32-CANONICAL-AUDIT/outputs/event_edge_row_diff.parquet"
+  },
+  "elapsed_sec": 28.58
+}

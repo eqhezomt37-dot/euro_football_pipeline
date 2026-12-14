@@ -1,0 +1,4 @@
+[0/2] 读取原早盘行底表（只读），输出仅写隔离目录
+[v32_new_features] 主库读取完成 (7,727场历史, 0场多庄, 5.2s)
+[1/2] 规范键事件列完成：312,772 行，用时 47.9s
+[2/2] 写入 D:\euro_football_pipeline\research\experiments\EXP-V34-V32-CANONICAL-AUDIT\outputs\big5_v32_s_tier_early_cols_canonical.parquet

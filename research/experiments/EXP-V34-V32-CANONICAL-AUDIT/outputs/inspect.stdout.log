@@ -1,0 +1,17 @@
+model/artifacts/datasets/big5_v32_dataset.parquet: rows=312,772 cols=129 matches=7,724
+ seasons= {'2022-23': 68180, '2023-24': 71660, '2024-25': 72292, '2025-26': 73188, '2026-27': 27452}
+ edge_cols= {'state_adj_event_edge': True, 'state_adj_corner_shift': True, 'ad_event_edge': True}
+ keys= ['match_id', 'league', 'season', 'kickoff_utc', 'pair_id', 'market_key', 'side_tag', 'line', 'eff_line', 'mcat', 'kind', 'is_half']
+model/artifacts/datasets/big5_v32_live_t20_dataset.parquet: rows=310,744 cols=141 matches=7,676
+ seasons= {'2022-23': 68180, '2023-24': 71660, '2024-25': 72280, '2025-26': 73188, '2026-27': 25436}
+ edge_cols= {'state_adj_event_edge': False, 'state_adj_corner_shift': False, 'ad_event_edge': False}
+ keys= ['match_id', 'league', 'season', 'kickoff_utc', 'pair_id', 'market_key', 'side_tag', 'line', 'eff_line', 'mcat', 'kind', 'is_half']
+model/artifacts/datasets/big5_v32_s_tier_live_cols.parquet: rows=310,744 cols=17 matches=7,676
+ seasons= None
+ edge_cols= {'state_adj_event_edge': True, 'state_adj_corner_shift': True, 'ad_event_edge': True}
+ keys= ['match_id', 'market_key', 'side_tag', 'line']
+live_package= {'canonical_id': 'big5.closing_proxy_live.multi.v33_clean-v3.3.0', 'run_id': 'prod-v33-live-20261214-c1-j1', 'kappa_profile': 'poisson', 'package_path': 'model/artifacts/runs/prod-v33-live-20261214-c1-j1/model_package.joblib', 'package_sha256': '3db4b9b76c7e5401c2e14c075eb4b3ecbc79cfd8b82e0c5fa2a01d2c0dc8d1f7'}
+pkg_type= dict
+pkg_keys= ['bundle_bytes', 'content_sha256', 'meta', 'package_id', 'saved_at_utc', 'schema_ver']
+pkg_meta_keys= ['canonical_id', 'config_name', 'data_fp', 'data_snapshot_id', 'deployable', 'environment_lock_sha', 'feature_schema_id', 'feature_set', 'feature_version', 'kappa_profile', 'recipe_hash', 'ref_scales', 'run_id', 'skew_jitter_sigma', 'train_max_kickoff_utc', 'train_max_rel_round', 'training_pool', 'use_canonical_centerer', 'version', 'zero_nongoal_luck']
+feature_cols= None

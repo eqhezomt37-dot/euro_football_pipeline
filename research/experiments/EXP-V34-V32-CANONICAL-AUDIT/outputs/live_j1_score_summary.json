@@ -1,0 +1,38 @@
+{
+  "run_id": "prod-v33-live-20261214-c1-j1",
+  "package_path": "model/artifacts/runs/prod-v33-live-20261214-c1-j1/model_package.joblib",
+  "package_sha256": "3db4b9b76c7e5401c2e14c075eb4b3ecbc79cfd8b82e0c5fa2a01d2c0dc8d1f7",
+  "dataset_rows": 100640,
+  "dataset_matches": 2404,
+  "by_season": {
+    "2025-26": {
+      "rows": 73188,
+      "matches": 1748,
+      "max_abs_score_diff": 0.027284442367626394,
+      "mean_abs_score_diff": 1.3486895468112398e-05,
+      "mean_signed_score_diff": 3.7266276634356255e-08,
+      "cross_up_1_80": 0,
+      "cross_down_1_80": 0
+    },
+    "2026-27": {
+      "rows": 27452,
+      "matches": 656,
+      "max_abs_score_diff": 0.0072568819198387535,
+      "mean_abs_score_diff": 1.1699303923785242e-05,
+      "mean_signed_score_diff": 2.631576787875175e-07,
+      "cross_up_1_80": 0,
+      "cross_down_1_80": 0
+    }
+  },
+  "max_abs_score_diff": 0.027284442367626394,
+  "mean_abs_score_diff": 1.299928653453858e-05,
+  "cross_up_1_80": 0,
+  "cross_down_1_80": 0,
+  "n_nonzero_score_diff": 96740,
+  "inference_seconds": {
+    "old": 13.680763000003935,
+    "canonical": 13.892728999999235
+  },
+  "outputs": "research/experiments/EXP-V34-V32-CANONICAL-AUDIT/outputs/live_j1_score_diff.parquet",
+  "elapsed_sec": 30.22
+}

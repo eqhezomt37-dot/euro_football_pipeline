@@ -1,0 +1,355 @@
+{
+  "main_closing": {
+    "state_adj_event_edge": {
+      "source_vs_raw_id_rebuild": {
+        "rows": 312772,
+        "exact_changed_rows": 307004,
+        "changed_over_1e_6": 300998,
+        "changed_over_1e_4": 946,
+        "max_abs_diff": 1.128357708454132,
+        "p95_abs_diff": 4.762411117553711e-05,
+        "p99_abs_diff": 4.9591064453125e-05,
+        "old_nan_rate": 0.0,
+        "new_nan_rate": 0.0
+      },
+      "source_vs_canonical_rebuild": {
+        "rows": 312772,
+        "exact_changed_rows": 306980,
+        "changed_over_1e_6": 300962,
+        "changed_over_1e_4": 0,
+        "max_abs_diff": 5.0067901611328125e-05,
+        "p95_abs_diff": 4.750490188598633e-05,
+        "p99_abs_diff": 4.941225051879883e-05,
+        "old_nan_rate": 0.0,
+        "new_nan_rate": 0.0
+      },
+      "raw_id_vs_canonical_same_db": {
+        "rows": 312772,
+        "exact_changed_rows": 946,
+        "changed_over_1e_6": 946,
+        "changed_over_1e_4": 946,
+        "max_abs_diff": 1.1283322721719742,
+        "p95_abs_diff": 0.0,
+        "p99_abs_diff": 0.0,
+        "old_nan_rate": 0.0,
+        "new_nan_rate": 0.0
+      }
+    },
+    "state_adj_corner_shift": {
+      "source_vs_raw_id_rebuild": {
+        "rows": 312772,
+        "exact_changed_rows": 946,
+        "changed_over_1e_6": 946,
+        "changed_over_1e_4": 946,
+        "max_abs_diff": 0.38848406076431274,
+        "p95_abs_diff": 0.0,
+        "p99_abs_diff": 0.0,
+        "old_nan_rate": 0.0,
+        "new_nan_rate": 0.0
+      },
+      "source_vs_canonical_rebuild": {
+        "rows": 312772,
+        "exact_changed_rows": 0,
+        "changed_over_1e_6": 0,
+        "changed_over_1e_4": 0,
+        "max_abs_diff": 0.0,
+        "p95_abs_diff": 0.0,
+        "p99_abs_diff": 0.0,
+        "old_nan_rate": 0.0,
+        "new_nan_rate": 0.0
+      },
+      "raw_id_vs_canonical_same_db": {
+        "rows": 312772,
+        "exact_changed_rows": 946,
+        "changed_over_1e_6": 946,
+        "changed_over_1e_4": 946,
+        "max_abs_diff": 0.38848406076431274,
+        "p95_abs_diff": 0.0,
+        "p99_abs_diff": 0.0,
+        "old_nan_rate": 0.0,
+        "new_nan_rate": 0.0
+      }
+    },
+    "ad_event_edge": {
+      "source_vs_raw_id_rebuild": {
+        "rows": 312772,
+        "exact_changed_rows": 301546,
+        "changed_over_1e_6": 295933,
+        "changed_over_1e_4": 11358,
+        "max_abs_diff": 1.4203228950500488,
+        "p95_abs_diff": 4.938244819641113e-05,
+        "p99_abs_diff": 0.00520316958427413,
+        "old_nan_rate": 0.0,
+        "new_nan_rate": 0.0
+      },
+      "source_vs_canonical_rebuild": {
+        "rows": 312772,
+        "exact_changed_rows": 301112,
+        "changed_over_1e_6": 295292,
+        "changed_over_1e_4": 0,
+        "max_abs_diff": 5.0067901611328125e-05,
+        "p95_abs_diff": 4.744529724121094e-05,
+        "p99_abs_diff": 4.941225051879883e-05,
+        "old_nan_rate": 0.0,
+        "new_nan_rate": 0.0
+      },
+      "raw_id_vs_canonical_same_db": {
+        "rows": 312772,
+        "exact_changed_rows": 21720,
+        "changed_over_1e_6": 18600,
+        "changed_over_1e_4": 11314,
+        "max_abs_diff": 1.4203097820281982,
+        "p95_abs_diff": 4.351139068603516e-06,
+        "p99_abs_diff": 0.005207247287034987,
+        "old_nan_rate": 0.0,
+        "new_nan_rate": 0.0
+      }
+    }
+  },
+  "t20_s_tier": {
+    "rows": 310744,
+    "changed_rows_legacy_vs_canonical": 19774,
+    "changed_matches_legacy_vs_canonical": 504,
+    "by_league_season_legacy_vs_canonical": [
+      {
+        "league": "英超",
+        "season": "2025-26",
+        "changed_matches": 103
+      },
+      {
+        "league": "英超",
+        "season": "2026-27",
+        "changed_matches": 130
+      },
+      {
+        "league": "西甲",
+        "season": "2025-26",
+        "changed_matches": 131
+      },
+      {
+        "league": "西甲",
+        "season": "2026-27",
+        "changed_matches": 140
+      }
+    ],
+    "features": {
+      "state_adj_event_edge": {
+        "source_vs_raw_id_rebuild": {
+          "rows": 310744,
+          "exact_changed_rows": 772,
+          "changed_over_1e_6": 772,
+          "changed_over_1e_4": 772,
+          "max_abs_diff": 0.5755010396242142,
+          "p95_abs_diff": 0.0,
+          "p99_abs_diff": 0.0,
+          "old_nan_rate": 0.0,
+          "new_nan_rate": 0.0
+        },
+        "source_vs_canonical_rebuild": {
+          "rows": 310744,
+          "exact_changed_rows": 1250,
+          "changed_over_1e_6": 1250,
+          "changed_over_1e_4": 1250,
+          "max_abs_diff": 1.1260715126991272,
+          "p95_abs_diff": 0.0,
+          "p99_abs_diff": 0.0,
+          "old_nan_rate": 0.0,
+          "new_nan_rate": 0.0
+        },
+        "raw_id_vs_canonical_same_db": {
+          "rows": 310744,
+          "exact_changed_rows": 862,
+          "changed_over_1e_6": 862,
+          "changed_over_1e_4": 862,
+          "max_abs_diff": 1.1260715126991272,
+          "p95_abs_diff": 0.0,
+          "p99_abs_diff": 0.0,
+          "old_nan_rate": 0.0,
+          "new_nan_rate": 0.0
+        }
+      },
+      "state_adj_corner_shift": {
+        "source_vs_raw_id_rebuild": {
+          "rows": 310744,
+          "exact_changed_rows": 774,
+          "changed_over_1e_6": 774,
+          "changed_over_1e_4": 774,
+          "max_abs_diff": 0.4579028645530343,
+          "p95_abs_diff": 0.0,
+          "p99_abs_diff": 0.0,
+          "old_nan_rate": 0.0,
+          "new_nan_rate": 0.0
+        },
+        "source_vs_canonical_rebuild": {
+          "rows": 310744,
+          "exact_changed_rows": 1252,
+          "changed_over_1e_6": 1252,
+          "changed_over_1e_4": 1252,
+          "max_abs_diff": 0.38848406076431274,
+          "p95_abs_diff": 0.0,
+          "p99_abs_diff": 0.0,
+          "old_nan_rate": 0.0,
+          "new_nan_rate": 0.0
+        },
+        "raw_id_vs_canonical_same_db": {
+          "rows": 310744,
+          "exact_changed_rows": 862,
+          "changed_over_1e_6": 862,
+          "changed_over_1e_4": 862,
+          "max_abs_diff": 0.38848406076431274,
+          "p95_abs_diff": 0.0,
+          "p99_abs_diff": 0.0,
+          "old_nan_rate": 0.0,
+          "new_nan_rate": 0.0
+        }
+      },
+      "ad_event_edge": {
+        "source_vs_raw_id_rebuild": {
+          "rows": 310744,
+          "exact_changed_rows": 8908,
+          "changed_over_1e_6": 8112,
+          "changed_over_1e_4": 4402,
+          "max_abs_diff": 0.7823889255523682,
+          "p95_abs_diff": 0.0,
+          "p99_abs_diff": 0.0009655311703681956,
+          "old_nan_rate": 0.0,
+          "new_nan_rate": 0.0
+        },
+        "source_vs_canonical_rebuild": {
+          "rows": 310744,
+          "exact_changed_rows": 19826,
+          "changed_over_1e_6": 18020,
+          "changed_over_1e_4": 10428,
+          "max_abs_diff": 1.4203097820281982,
+          "p95_abs_diff": 4.0531158447265625e-06,
+          "p99_abs_diff": 0.005377188920974739,
+          "old_nan_rate": 0.0,
+          "new_nan_rate": 0.0
+        },
+        "raw_id_vs_canonical_same_db": {
+          "rows": 310744,
+          "exact_changed_rows": 19774,
+          "changed_over_1e_6": 16790,
+          "changed_over_1e_4": 10312,
+          "max_abs_diff": 1.4203097820281982,
+          "p95_abs_diff": 2.205371856689453e-06,
+          "p99_abs_diff": 0.0048839348554611285,
+          "old_nan_rate": 0.0,
+          "new_nan_rate": 0.0
+        }
+      }
+    },
+    "affected_teams_csv": "research/experiments/EXP-V34-V32-CANONICAL-AUDIT/outputs/s_tier_affected_teams.csv",
+    "row_detail": "research/experiments/EXP-V34-V32-CANONICAL-AUDIT/outputs/s_tier_team_season_diff.parquet"
+  },
+  "historical_team_id_drift_groups": [
+    {
+      "canonical_team_id": "CN:1533388495:休达",
+      "team_name": "CN:1533388495:休达",
+      "legacy_raw_team_ids": [
+        "1352685773",
+        "406139251"
+      ],
+      "raw_id_count": 2
+    },
+    {
+      "canonical_team_id": "CN:1533388495:奥伦塞",
+      "team_name": "CN:1533388495:奥伦塞",
+      "legacy_raw_team_ids": [
+        "2538810482",
+        "3413639672"
+      ],
+      "raw_id_count": 2
+    },
+    {
+      "canonical_team_id": "CN:1533388495:洛格罗涅斯",
+      "team_name": "CN:1533388495:洛格罗涅斯",
+      "legacy_raw_team_ids": [
+        "246401873",
+        "2981636801"
+      ],
+      "raw_id_count": 2
+    },
+    {
+      "canonical_team_id": "CN:1533388495:皇家奥维耶多",
+      "team_name": "CN:1533388495:皇家奥维耶多",
+      "legacy_raw_team_ids": [
+        "1446862172",
+        "1731974013"
+      ],
+      "raw_id_count": 2
+    },
+    {
+      "canonical_team_id": "CN:1533388495:萨拉曼卡联合",
+      "team_name": "CN:1533388495:萨拉曼卡联合",
+      "legacy_raw_team_ids": [
+        "3038370545",
+        "30492634"
+      ],
+      "raw_id_count": 2
+    },
+    {
+      "canonical_team_id": "CN:1533388495:阿尔巴塞特",
+      "team_name": "CN:1533388495:阿尔巴塞特",
+      "legacy_raw_team_ids": [
+        "2583639401",
+        "640492157"
+      ],
+      "raw_id_count": 2
+    },
+    {
+      "canonical_team_id": "CN:2003453852:巴黎fc",
+      "team_name": "CN:2003453852:巴黎fc",
+      "legacy_raw_team_ids": [
+        "1000779334",
+        "3395178025"
+      ],
+      "raw_id_count": 2
+    },
+    {
+      "canonical_team_id": "CN:2003453852:第戎",
+      "team_name": "CN:2003453852:第戎",
+      "legacy_raw_team_ids": [
+        "1918480096",
+        "85309761"
+      ],
+      "raw_id_count": 2
+    },
+    {
+      "canonical_team_id": "CN:3453063339:timorleste",
+      "team_name": "CN:3453063339:timorleste",
+      "legacy_raw_team_ids": [
+        "1354660703",
+        "2000154748"
+      ],
+      "raw_id_count": 2
+    },
+    {
+      "canonical_team_id": "CN:426261457:stvincentgrenadines",
+      "team_name": "CN:426261457:stvincentgrenadines",
+      "legacy_raw_team_ids": [
+        "3301369554",
+        "3843930481"
+      ],
+      "raw_id_count": 2
+    },
+    {
+      "canonical_team_id": "PITCH-t_3kZPrE",
+      "team_name": "毕尔巴鄂竞技",
+      "legacy_raw_team_ids": [
+        "1293297733",
+        "908465535"
+      ],
+      "raw_id_count": 2
+    },
+    {
+      "canonical_team_id": "PITCH-t_3x8HUq",
+      "team_name": "皇家奥维耶多",
+      "legacy_raw_team_ids": [
+        "1446862172",
+        "1731974013"
+      ],
+      "raw_id_count": 2
+    }
+  ]
+}

@@ -1,0 +1,14 @@
+============================= test session starts =============================
+platform win32 -- Python 3.12.4, pytest-9.0.3, pluggy-1.6.0 -- D:\Anaconda\python.exe
+rootdir: D:\euro_football_pipeline
+configfile: pytest.ini
+plugins: anyio-4.13.0, langsmith-0.4.14
+collecting ... collected 5 items
+
+tests/test_v32_online_parity.py::test_event_feature_entry_rejects_missing_required_fields PASSED [ 20%]
+tests/test_v32_online_parity.py::test_unscheduled_online_match_computes_nonzero_s_tier_features PASSED [ 40%]
+tests/test_v32_online_parity.py::test_early_and_live_track_select_the_matching_production_package PASSED [ 60%]
+tests/test_v32_online_parity.py::test_min_season_round_stops_only_the_first_four_rounds PASSED [ 80%]
+tests/test_v32_online_parity.py::test_prematch_diagnostics_reports_referee_and_water_skew PASSED [100%]
+
+============================== 5 passed in 7.98s ==============================

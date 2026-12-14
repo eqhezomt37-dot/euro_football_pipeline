@@ -1,0 +1,44 @@
+============================= test session starts =============================
+platform win32 -- Python 3.12.4, pytest-9.0.3, pluggy-1.6.0 -- D:\Anaconda\python.exe
+rootdir: D:\euro_football_pipeline
+configfile: pytest.ini
+plugins: anyio-4.13.0, langsmith-0.4.14
+collecting ... collected 35 items
+
+tests/test_v32_new_features.py::test_parse_match_score_states_splits_lead_draw_trail_and_red_cutoff PASSED [  2%]
+tests/test_v32_new_features.py::test_attack_defense_params_recover_strong_attacker_and_weak_defender PASSED [  5%]
+tests/test_v32_new_features.py::test_extract_opening_multi_ignores_closing_and_inplay PASSED [  8%]
+tests/test_v32_new_features.py::test_hcap_event_edge_preserves_line_after_pair_diff PASSED [ 11%]
+tests/test_v32_new_features.py::test_early_red_card_cuts_exposure_and_ignores_later_events PASSED [ 14%]
+tests/test_v32_new_features.py::test_official_score_mismatch_rejects_event_state_history PASSED [ 17%]
+tests/test_v32_new_features.py::test_minutes_only_player_stats_remain_missing_in_history_means PASSED [ 20%]
+tests/test_production_parity.py::test_skip_reference_is_fixed_three_doubles PASSED [ 22%]
+tests/test_production_parity.py::test_feature_contract PASSED            [ 25%]
+tests/test_production_parity.py::test_current_quote_cannot_reuse_stale_or_future PASSED [ 28%]
+tests/test_production_parity.py::test_share_only_current_batch PASSED    [ 31%]
+tests/test_production_parity.py::test_failure_does_not_publish_partial_or_private_data PASSED [ 34%]
+tests/test_production_parity.py::test_replay_rejects_mismatched_bundle PASSED [ 37%]
+tests/test_production_parity.py::test_canonical_team_key_merges_upstream_id_drift PASSED [ 40%]
+tests/test_ckpt_only_parity.py::test_state_only_matches_full_through_append_rollback_and_noop PASSED [ 42%]
+tests/test_ckpt_only_parity.py::test_incremental_preserves_s_tier_prefix_and_only_prices_new_rows[False] PASSED [ 45%]
+tests/test_ckpt_only_parity.py::test_incremental_preserves_s_tier_prefix_and_only_prices_new_rows[True] PASSED [ 48%]
+tests/test_property_model_invariants.py::test_f09_is_invariant_to_unrelated_games_and_target_status PASSED [ 51%]
+tests/test_property_model_invariants.py::test_f14_respects_per_match_cutoffs_and_actual_availability PASSED [ 54%]
+tests/test_property_model_invariants.py::test_pickle_checkpoint_keeps_type_order_and_float_bits[False] PASSED [ 57%]
+tests/test_property_model_invariants.py::test_pickle_checkpoint_keeps_type_order_and_float_bits[True] PASSED [ 60%]
+tests/test_property_model_invariants.py::test_integer_grid_matches_decimal_and_opposite_side PASSED [ 62%]
+tests/test_property_model_invariants.py::test_settlement_large_and_decimal_context_fallback PASSED [ 65%]
+tests/test_property_model_invariants.py::test_e0_refuses_invalid_pairs_even_in_cached_path[pairs0] PASSED [ 68%]
+tests/test_property_model_invariants.py::test_e0_refuses_invalid_pairs_even_in_cached_path[pairs1] PASSED [ 71%]
+tests/test_property_model_invariants.py::test_raw_oof_refuses_no_positive_family_weight[weights0] PASSED [ 74%]
+tests/test_property_model_invariants.py::test_raw_oof_refuses_no_positive_family_weight[weights1] PASSED [ 77%]
+tests/test_property_model_invariants.py::test_raw_oof_refuses_no_positive_family_weight[weights2] PASSED [ 80%]
+tests/test_property_model_invariants.py::test_tm_snapshot_cutoff_uses_utc_instants PASSED [ 82%]
+tests/test_property_model_invariants.py::test_live_schedule_uses_same_maturity_gate PASSED [ 85%]
+tests/test_property_model_invariants.py::test_large_cache_rejects_wal_only_score_swap_and_same_length_payload PASSED [ 88%]
+tests/test_property_model_invariants.py::test_history_digest_ignores_only_unrelated_snapshots PASSED [ 91%]
+tests/test_property_model_invariants.py::test_f2_eligible_rows_slow_and_fast_cache_agree_on_null_red PASSED [ 94%]
+tests/test_property_model_invariants.py::test_prob_head_dual_symmetry_and_validate_metadata PASSED [ 97%]
+tests/test_property_model_invariants.py::test_canonical_prefix_centerer_invariants PASSED [100%]
+
+============================= 35 passed in 10.54s =============================
