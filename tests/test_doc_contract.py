@@ -32,14 +32,7 @@ EXPECTED_CN_DOCS = {
     '线上运维与排障手册.md',
 }
 EXPECTED_ARCHIVED_DOCS = {
-    '五大联赛模型实验报告.md',
-    '多玩法建模与特征蓝图.md',
-    '工程架构设计方案.md',
-    '数据来源与口径.md',
-    '运行流程.md',
-    '项目进度与后续计划.md',
-    '项目复盘与后续迭代方案.md',
-    'V3演进蓝图与产品策略指导.md',
+    '交接历史日志_2026-12-08至12-14.md',
 }
 OLD_V2_MODEL_IDS = (
     'big5.closing_proxy.multi.v23_clean-v2.3.0',

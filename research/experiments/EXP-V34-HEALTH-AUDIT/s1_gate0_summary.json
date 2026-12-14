@@ -1,0 +1,292 @@
+{
+  "verdict": "INCONCLUSIVE（未通过第零关数据资格线，按预注册协议立即止损）",
+  "passed": false,
+  "checks": {
+    "dev_total_ge_300": true,
+    "each_dev_season_ge_50": true,
+    "ref_2627_ge_20": false,
+    "nonzero_not_single_season_or_league": true,
+    "has_months_with_mature_ge_60": true
+  },
+  "dev_valid": 389,
+  "per_dev_season_valid": {
+    "2023-24": 116,
+    "2024-25": 194,
+    "2025-26": 79
+  },
+  "ref_valid": 4,
+  "dev_nonzero_x": 162,
+  "max_season_nz_share": 0.475,
+  "max_league_nz_share": 0.309,
+  "months_with_mature_ge_60": "24/30",
+  "status_counts": {
+    "ok": 393,
+    "no_1x2_in_window": 60
+  },
+  "season_table": [
+    {
+      "区间": "Dev 合计",
+      "全线正式原单": 1183,
+      "全场小牌原单": 444,
+      "有效可算原单": 389,
+      "有效覆盖率": 87.6,
+      "非零x原单": 162,
+      "非零占比": 41.6,
+      "有效销售日": 209,
+      "有效销售周": 87,
+      "牌报价年龄P50(分)": 694.7,
+      "观察窗长P50(分)": 360.0,
+      "x>0均值": 0.943,
+      "x>0 P90": 1.846
+    },
+    {
+      "区间": "2023-24",
+      "全线正式原单": 403,
+      "全场小牌原单": 129,
+      "有效可算原单": 116,
+      "有效覆盖率": 89.9,
+      "非零x原单": 52,
+      "非零占比": 44.8,
+      "有效销售日": 69,
+      "有效销售周": 31,
+      "牌报价年龄P50(分)": 1324.1,
+      "观察窗长P50(分)": 360.0,
+      "x>0均值": 0.967,
+      "x>0 P90": 1.894
+    },
+    {
+      "区间": "2024-25",
+      "全线正式原单": 499,
+      "全场小牌原单": 225,
+      "有效可算原单": 194,
+      "有效覆盖率": 86.2,
+      "非零x原单": 77,
+      "非零占比": 39.7,
+      "有效销售日": 86,
+      "有效销售周": 31,
+      "牌报价年龄P50(分)": 1197.0,
+      "观察窗长P50(分)": 360.0,
+      "x>0均值": 0.973,
+      "x>0 P90": 2.085
+    },
+    {
+      "区间": "2025-26",
+      "全线正式原单": 281,
+      "全场小牌原单": 90,
+      "有效可算原单": 79,
+      "有效覆盖率": 87.8,
+      "非零x原单": 33,
+      "非零占比": 41.8,
+      "有效销售日": 54,
+      "有效销售周": 25,
+      "牌报价年龄P50(分)": 291.9,
+      "观察窗长P50(分)": 291.9,
+      "x>0均值": 0.835,
+      "x>0 P90": 1.345
+    },
+    {
+      "区间": "2026-27",
+      "全线正式原单": 37,
+      "全场小牌原单": 9,
+      "有效可算原单": 4,
+      "有效覆盖率": 44.4,
+      "非零x原单": 1,
+      "非零占比": 25.0,
+      "有效销售日": 3,
+      "有效销售周": 3,
+      "牌报价年龄P50(分)": 167.8,
+      "观察窗长P50(分)": 167.8,
+      "x>0均值": 0.142,
+      "x>0 P90": 0.142
+    }
+  ],
+  "league_table_dev": [
+    {
+      "联赛": "德甲",
+      "全场小牌原单": 58,
+      "有效可算原单": 51,
+      "非零x原单": 24,
+      "非零占比": 47.1
+    },
+    {
+      "联赛": "意甲",
+      "全场小牌原单": 97,
+      "有效可算原单": 88,
+      "非零x原单": 39,
+      "非零占比": 44.3
+    },
+    {
+      "联赛": "法甲",
+      "全场小牌原单": 42,
+      "有效可算原单": 35,
+      "非零x原单": 12,
+      "非零占比": 34.3
+    },
+    {
+      "联赛": "英超",
+      "全场小牌原单": 104,
+      "有效可算原单": 91,
+      "非零x原单": 37,
+      "非零占比": 40.7
+    },
+    {
+      "联赛": "西甲",
+      "全场小牌原单": 143,
+      "有效可算原单": 124,
+      "非零x原单": 50,
+      "非零占比": 40.3
+    }
+  ],
+  "monthly_mature": [
+    {
+      "month": "2023-09",
+      "mature_hist_valid": 0,
+      "cur_month_valid": 2
+    },
+    {
+      "month": "2023-10",
+      "mature_hist_valid": 2,
+      "cur_month_valid": 4
+    },
+    {
+      "month": "2023-11",
+      "mature_hist_valid": 6,
+      "cur_month_valid": 3
+    },
+    {
+      "month": "2023-12",
+      "mature_hist_valid": 9,
+      "cur_month_valid": 18
+    },
+    {
+      "month": "2024-01",
+      "mature_hist_valid": 27,
+      "cur_month_valid": 15
+    },
+    {
+      "month": "2024-02",
+      "mature_hist_valid": 42,
+      "cur_month_valid": 22
+    },
+    {
+      "month": "2024-03",
+      "mature_hist_valid": 64,
+      "cur_month_valid": 16
+    },
+    {
+      "month": "2024-04",
+      "mature_hist_valid": 80,
+      "cur_month_valid": 19
+    },
+    {
+      "month": "2024-05",
+      "mature_hist_valid": 99,
+      "cur_month_valid": 17
+    },
+    {
+      "month": "2024-09",
+      "mature_hist_valid": 116,
+      "cur_month_valid": 9
+    },
+    {
+      "month": "2024-10",
+      "mature_hist_valid": 125,
+      "cur_month_valid": 10
+    },
+    {
+      "month": "2024-11",
+      "mature_hist_valid": 135,
+      "cur_month_valid": 11
+    },
+    {
+      "month": "2024-12",
+      "mature_hist_valid": 146,
+      "cur_month_valid": 28
+    },
+    {
+      "month": "2025-01",
+      "mature_hist_valid": 174,
+      "cur_month_valid": 21
+    },
+    {
+      "month": "2025-02",
+      "mature_hist_valid": 195,
+      "cur_month_valid": 27
+    },
+    {
+      "month": "2025-03",
+      "mature_hist_valid": 222,
+      "cur_month_valid": 34
+    },
+    {
+      "month": "2025-04",
+      "mature_hist_valid": 256,
+      "cur_month_valid": 27
+    },
+    {
+      "month": "2025-05",
+      "mature_hist_valid": 283,
+      "cur_month_valid": 27
+    },
+    {
+      "month": "2025-09",
+      "mature_hist_valid": 310,
+      "cur_month_valid": 7
+    },
+    {
+      "month": "2025-10",
+      "mature_hist_valid": 317,
+      "cur_month_valid": 1
+    },
+    {
+      "month": "2025-11",
+      "mature_hist_valid": 318,
+      "cur_month_valid": 4
+    },
+    {
+      "month": "2025-12",
+      "mature_hist_valid": 322,
+      "cur_month_valid": 5
+    },
+    {
+      "month": "2026-01",
+      "mature_hist_valid": 327,
+      "cur_month_valid": 11
+    },
+    {
+      "month": "2026-02",
+      "mature_hist_valid": 338,
+      "cur_month_valid": 21
+    },
+    {
+      "month": "2026-03",
+      "mature_hist_valid": 359,
+      "cur_month_valid": 14
+    },
+    {
+      "month": "2026-04",
+      "mature_hist_valid": 373,
+      "cur_month_valid": 5
+    },
+    {
+      "month": "2026-05",
+      "mature_hist_valid": 378,
+      "cur_month_valid": 11
+    },
+    {
+      "month": "2026-10",
+      "mature_hist_valid": 389,
+      "cur_month_valid": 1
+    },
+    {
+      "month": "2026-11",
+      "mature_hist_valid": 390,
+      "cur_month_valid": 2
+    },
+    {
+      "month": "2026-12",
+      "mature_hist_valid": 392,
+      "cur_month_valid": 1
+    }
+  ]
+}

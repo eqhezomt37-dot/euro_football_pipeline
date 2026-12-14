@@ -2,7 +2,7 @@
 
 覆盖 3 条独立业务线（严格只读主库 data/europe_football.sqlite3，体彩隔离于 data/jingcai_lottery.sqlite3）：
 1. 竞彩 JC-V3.3 纯五大 2 串 1（lin_avg_06_12_20，规则 B：R5+、cap=1、腿>=1.25、总赔[2.00,2.70]、无单平）
-2. 外盘 ww 胜平负 / 双平稳胆池（V2_ens_l2_120 改良 2，纯 Bet365、胜单去重 V3.3 早盘、双平按 365 实盘/校准展示与折价护栏）
+2. 外盘 ww 胜平负 / 双平稳胆池（V2_ens_l2_120 改良 2，纯 Bet365、55 列去跨庄噪列、胜单不去重五大早盘、双平按 365 实盘/校准展示与折价护栏）
 3. 传统足彩 任 9 / 任 14 高命中引流基线（9/15~5/10 黄金季、全生态 5 特征温度底座、任 9 1296/最多 4 票、任 14 6144/1 票、因果 Top50%、热门场 5 类展示红灯、官方开奖奖金自动核算）
 """
 from __future__ import annotations
@@ -68,10 +68,10 @@ DIR_VEC = np.array([-3.0, -2.0, -1.0, 0.0, 1.0, 2.0, 3.0], dtype=float) / 3.0
 DRAW_VEC = np.array([0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0], dtype=float)
 SPREAD_VEC = np.array([1.0, 0.35, -0.45, -0.80, -0.45, 0.35, 1.0], dtype=float)
 
-# 59 项纯 19:00 早盘特征清单（严禁含临场首发）
-WW_59_COLS = [
+# 55 项纯 19:00 早盘特征清单（2026-12-14 EXP-V34-ADDON-DENOISE 实证剔除 2 个恒零列 + 2 个重复计价的 Pinnacle 跨庄噪列；严禁含临场首发）
+WW_55_COLS = [
     "line", "hk_odds", "opp_hk_odds", "water_edge_eff", "mkt_water_skew",
-    "open_bm_spread", "open_line_shift_abs", "imp_1x2_h_prob", "imp_1x2_d_prob", "imp_1x2_gap",
+    "imp_1x2_h_prob", "imp_1x2_d_prob", "imp_1x2_gap",
     "season_win_bayes", "ha_win_bayes", "ewm_unit_mean", "r3_unit_mean", "r5_unit_mean",
     "trend_unit", "margin_mean", "margin_sharpe", "sos_edge_all",
     "xg_edge_all", "xg_edge_r5", "luck_overperf", "ppda_edge", "field_tilt_edge",
@@ -84,7 +84,6 @@ WW_59_COLS = [
     "luck_overperf_goal", "xga_edge_all", "xg_xga_matchup", "sos_edge_loo",
     "line_move_24h", "hk_move_24h", "line_move_6h", "hk_move_6h",
     "elo_mean", "elo_diff_dir", "elo_win_prob_gap",
-    "pin_vs_b365_prob_diff", "pin_vs_b365_line_diff",
     "ad_attack_diff", "ad_defense_allow_edge", "state_adj_event_edge",
 ]
 
@@ -641,7 +640,7 @@ def build_jc_parlays_rule_b(
 def select_ww_win_dd_v2(
     candidates: list[dict],
     *,
-    v33_early_main_ids: set[str],
+    v33_early_main_ids: set[str] | None = None,
     p_win_min: float = 0.66,
     ev_win_min: float = -0.04,
     odds_win_min: float = 1.40,
@@ -656,7 +655,7 @@ def select_ww_win_dd_v2(
 
     硬护栏：
     - R5+（前 4 轮停推）；
-    - 胜单硬去重 V3.3 早盘主推 match_id，双平不去重；
+    - 2026-12-14 起胜单默认不再与五大早盘硬去重（传非空 v33_early_main_ids 仅用于历史旧快照复算）；
     - 双平用 R_eh_cons (R_1x2 - 2.5%) 算 EV_est >= 0.00 触发，对外展示严格用 Bet365 实盘或 R_eh_b365 (R_1x2 - 4.5%)，
       并加实盘折价闸门（展示赔率 >= 1.45 且相对估算折价不超过 -0.06）。
     """
@@ -680,8 +679,8 @@ def select_ww_win_dd_v2(
 
         best_cand: dict | None = None
 
-        # 1) 胜负稳胆（|AH| >= 1.00，剔除 V3.3 早盘主推同场）
-        if ah_abs >= 1.0 - 1e-6 and mid not in v33_early_main_ids:
+        # 1) 胜负稳胆（|AH| >= 1.00；线上默认不去重五大早盘，显式传入集合时仅服务历史快照复算）
+        if ah_abs >= 1.0 - 1e-6 and (not v33_early_main_ids or mid not in v33_early_main_ids):
             for side_code, label, prob, odds in (
                 ("win_home", "主胜", ph, oh),
                 ("win_away", "客胜", pa, oa),
@@ -1255,8 +1254,9 @@ def train_all_addon_bundles(
                     previous = manifest["addons"]["zc_leadgen"].get(field)
                 if previous and latest <= pd.Timestamp(previous):
                     raise ValueError(f"{name} 训练底表未更新，最新时间 {latest}")
-    if list(ww_cols) != WW_59_COLS or not df.match_id.is_unique:
-        raise ValueError("五大训练字段顺序或场次唯一性异常")
+    if not set(WW_55_COLS).issubset(set(ww_cols)) or not df.match_id.is_unique:
+        raise ValueError("五大训练字段缺失或场次唯一性异常")
+    ww_cols = list(WW_55_COLS)
     progress(1, "五大训练输入校验通过")
     # 按开球时间过滤成熟样本（开球满 150 分钟）
     now_ns = int(pd.Timestamp.now(tz="UTC").value)
@@ -1353,7 +1353,7 @@ def train_all_addon_bundles(
             "cat_model": cat_model,
             "rule": {
                 "min_season_round": 5, "p_win_min": 0.66, "ev_win_min": -0.04,
-                "odds_win_min": 1.40, "odds_win_max": 1.95,
+                "odds_win_min": 1.40, "odds_win_max": 1.95, "dedup_early_win": False,
                 "p_dd_min": 0.58, "ev_dd_est_min": 0.00, "odds_dd_min": 1.45,
                 "odds_dd_max": 2.20, "dd_max_haircut": -0.06,
             },
@@ -1945,15 +1945,15 @@ def load_addon(path: Path, key: str):
 
 def addon_matrix(frame, jc_bundle, ww_bundle):
     """允许真实数据缺值，但禁止把缺失整列、错序模型或缺轮次悄悄当成正常输入。"""
-    if list(jc_bundle["feature_cols"]) != WW_59_COLS or list(ww_bundle["feature_cols"]) != WW_59_COLS:
+    if list(jc_bundle["feature_cols"]) != WW_55_COLS or list(ww_bundle["feature_cols"]) != WW_55_COLS:
         raise ValueError("扩展冻结包特征顺序与生产合同不一致")
-    missing = sorted(set(WW_59_COLS + ["team_played_min"]) - set(frame.columns))
+    missing = sorted(set(WW_55_COLS + ["team_played_min"]) - set(frame.columns))
     if missing:
         raise ValueError(f"早盘缺少必要字段：{missing}")
     played = pd.to_numeric(frame.team_played_min, errors="coerce")
     if not (played.ge(0) & played.mod(1).eq(0)).all():
         raise ValueError("双方已赛场次数量异常")
-    return frame[WW_59_COLS].to_numpy(dtype=np.float32, na_value=np.nan)
+    return frame[WW_55_COLS].to_numpy(dtype=np.float32, na_value=np.nan)
 
 
 def predict_addon_probs(prior7, X_raw, jc_bundle, ww_bundle):
@@ -2041,9 +2041,6 @@ def _predict_big5_probs_for_day(
         if "crn" in q:
             crn_arr[i] = q["crn"]
 
-    # 训练早盘底表这两列恒为零，开盘跨庄分歧由 S 级旁路按同一市场单独计算。
-    ah["open_bm_spread"] = 0.
-    ah["open_line_shift_abs"] = 0.
     for hours in (6, 24):
         prior = np.array([quotes[fid].get(hours, (np.nan, np.nan)) for fid in fids])
         ah[f"line_move_{hours}h"] = (ah.line - prior[:, 0]).fillna(0.)
@@ -2144,21 +2141,9 @@ def run_early_addons(
     ww_bundle = load_addon(ww_bundle_path, "ww_win_dd")
     rows = _predict_big5_probs_for_day(target_day, db_path=db_path, jc_bundle=jc_bundle, ww_bundle=ww_bundle, as_of=as_of, since=since)
 
-    # 读取当日 V3.3 早盘主推 match_id（仅用于 ww 胜单去重）
-    v33_early_ids: set[str] = set()
-    early_csv = snapshots_dir / f"early_{target_day.isoformat()}.csv"
-    if early_csv.is_file():
-        import csv
-        with early_csv.open(encoding="utf-8-sig", newline="") as f:
-            for r in csv.DictReader(f):
-                if r.get("decision_type") == "official_pick":
-                    mid = normalize_fixture_id(r.get("match_id") or r.get("fixture_id"))
-                    if mid:
-                        v33_early_ids.add(mid)
-
-    # 1) 外盘 ww 胜负 / 双平（改良 2）
+    # 1) 外盘 ww 胜负 / 双平（改良 2；2026-12-14 起胜单不再与五大早盘硬去重）
     ww_cands = [{**r, "p7": r["p7_ww"]} for r in rows]
-    ww_picks = select_ww_win_dd_v2(ww_cands, v33_early_main_ids=v33_early_ids)
+    ww_picks = select_ww_win_dd_v2(ww_cands)
     ww_out = {
         "sales_date": target_day.isoformat(),
         "updated_at_bjt": as_of.astimezone(BJT).isoformat(timespec="seconds"),
@@ -2216,8 +2201,8 @@ def run_early_addons(
         "parlays": parlays,
     }
     _atomic_write_json(snapshots_dir / "audit" / f"early_{target_day}.json", {
-        "as_of": as_of.isoformat(), "feature_cols": WW_59_COLS, "rows": rows, "jc_inputs": jc_matched,
-        "main_ids": sorted(v33_early_ids), "ww": ww_out, "jc": jc_out,
+        "as_of": as_of.isoformat(), "feature_cols": WW_55_COLS, "rows": rows, "jc_inputs": jc_matched,
+        "main_ids": [], "ww": ww_out, "jc": jc_out,
         "hashes": {p.name: sha256_file(p) for p in (jc_bundle_path, ww_bundle_path)},
     })
     _atomic_write_json(snapshots_dir / f"jc_parlay_{target_day.isoformat()}.json", jc_out)

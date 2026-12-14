@@ -81,12 +81,48 @@ def test_ww_win_dd_dedup_and_b365_haircut_guard():
             "p7": [0.03, 0.05, 0.08, 0.30, 0.35, 0.13, 0.06],
         },
     ]
-    picks = mod.select_ww_win_dd_v2(cands, v33_early_main_ids={"301"})
-    by_id = {p["match_id"]: p for p in picks}
+    # 默认不拦截早盘重叠场胜单；显式传入 v33_early_main_ids 仅用于历史快照复算
+    picks_default = mod.select_ww_win_dd_v2(cands)
+    by_id_default = {p["match_id"]: p for p in picks_default}
+    assert by_id_default["301"]["kind"] == "双平"
+    assert by_id_default["302"]["kind"] == "胜负" and by_id_default["302"]["option"] == "win_home"
+    assert "303" not in by_id_default
+
+    # 302 在早盘重叠时：默认保留胜单，仅显式传去重集才拦截（防未来误回退硬去重）
+    picks_no_dedup = mod.select_ww_win_dd_v2([cands[1]])
+    assert len(picks_no_dedup) == 1 and picks_no_dedup[0]["kind"] == "胜负"
+    picks_legacy = mod.select_ww_win_dd_v2(cands, v33_early_main_ids={"301", "302"})
+    by_id = {p["match_id"]: p for p in picks_legacy}
     assert by_id["301"]["kind"] == "双平"
     assert by_id["301"]["odds_source"] == "bet365_eh_calibrated"
-    assert by_id["302"]["kind"] == "胜负" and by_id["302"]["option"] == "win_home"
+    assert "302" not in by_id
     assert "303" not in by_id
+
+
+def test_tm_absences_json_roundtrip_idempotent(tmp_path):
+    """验证 TM 伤停快照 JSON 导出/导入单事务幂等，不重复堆行。"""
+    import sqlite3
+    from ingest import sync_absences_tm as sat
+
+    src_db = tmp_path / "src.sqlite3"
+    dst_db = tmp_path / "dst.sqlite3"
+    out_json = tmp_path / "delta.json"
+    with sqlite3.connect(src_db) as c:
+        sat.ensure_table(c)
+        sat.save_snapshot(
+            c, "2026-12-14", "英超", "injury",
+            [{"tm_player_id": "1001", "player_name": "P1", "club_name": "Arsenal", "tm_club_id": "11"}],
+            {"11": "team_ars"}, {}, "2026-12-14T14:00:00Z",
+        )
+        payload = sat.export_latest_json(c, out_json, leagues=["英超"])
+    assert payload["snapshot_date"] == "2026-12-14" and len(payload["rows"]) == 1
+
+    with sqlite3.connect(dst_db) as c:
+        sat.ensure_table(c)
+        s1 = sat.import_absences_json(c, out_json)
+        s2 = sat.import_absences_json(c, out_json)
+        cnt = c.execute("SELECT COUNT(*) FROM tm_absences_snapshot").fetchone()[0]
+    assert s1["rows"] == 1 and s2["rows"] == 1 and cnt == 1
 
 
 def test_zc_window_solvers_red_flags_and_prize_eval():

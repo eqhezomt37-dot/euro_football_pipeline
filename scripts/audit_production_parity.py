@@ -23,8 +23,10 @@ def verify(path, packages):
         rows = doc["rows"]
         jc = bundle("jc_big5_lin_avg.joblib")
         ww = bundle("ww_win_dd_ens.joblib")
-        if doc["feature_cols"] != z.WW_59_COLS:
-            raise ValueError("早盘特征列顺序不一致")
+        if doc["feature_cols"] != list(jc["feature_cols"]) or doc["feature_cols"] != list(ww["feature_cols"]):
+            raise ValueError("早盘特征列顺序与冻结包不一致")
+        if packages.resolve() == z.DEFAULT_ADDONS_DIR.resolve() and doc["feature_cols"] != z.WW_55_COLS:
+            raise ValueError("早盘特征列顺序与现役合同不一致")
         if not rows:
             if doc["jc"]["parlays"] or doc["ww"]["picks"]:
                 raise ValueError("空赛程存在推荐")
@@ -36,8 +38,9 @@ def verify(path, packages):
             np.testing.assert_allclose(probs, [r[key] for r in rows], atol=1e-10, rtol=0)
         by_id = {r["match_id"]: p for r, p in zip(rows, pj)}
         parlay = z.build_jc_parlays_rule_b([dict(r, p7=by_id[r["match_id"]].tolist()) for r in doc["jc_inputs"]])
+        main_ids = set(doc.get("main_ids") or [])
         picks = z.select_ww_win_dd_v2([dict(r, p7=p.tolist()) for r, p in zip(rows, pw)],
-                                      v33_early_main_ids=set(doc["main_ids"]))
+                                      v33_early_main_ids=main_ids or None)
         if parlay != doc["jc"]["parlays"] or picks != doc["ww"]["picks"]:
             raise ValueError("早盘推荐不一致")
         return len(rows)

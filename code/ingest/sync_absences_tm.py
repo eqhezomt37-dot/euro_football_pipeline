@@ -13,6 +13,9 @@ if _CODE_DIR not in _sys.path:
     _sys.path.insert(0, _CODE_DIR)
 
 import argparse
+import json
+import os
+from pathlib import Path
 import re
 import sqlite3
 import time
@@ -369,15 +372,120 @@ def export_latest_snapshot(conn, out_path=OUT_CSV):
     return latest_date, len(csv_rows)
 
 
+def export_latest_json(conn, out_path, leagues=None):
+    """导出最新 snapshot_date 下各 (league, absence_type) 最新成功批次，供推送 ECS 幂等导入。"""
+    snap_max = conn.execute('SELECT MAX(snapshot_date) FROM tm_absences_snapshot').fetchone()
+    if not snap_max or not snap_max[0]:
+        payload = {'snapshot_date': None, 'runs': [], 'rows': []}
+        Path(out_path).parent.mkdir(parents=True, exist_ok=True)
+        Path(out_path).write_text(json.dumps(payload, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
+        return payload
+
+    latest_date = snap_max[0]
+    league_set = set(leagues) if leagues else None
+    batches = {}
+    for lg, atype, max_ts in conn.execute(
+        'SELECT league, absence_type, MAX(fetched_at) FROM tm_absences_runs '
+        'WHERE snapshot_date=? AND status=? GROUP BY league, absence_type',
+        (latest_date, 'ok'),
+    ):
+        if league_set and lg not in league_set:
+            continue
+        batches[(lg, atype)] = max_ts
+
+    runs = []
+    rows = []
+    for (lg, atype), ts in sorted(batches.items()):
+        cur_rows = conn.execute(
+            '''SELECT snapshot_date, league, absence_type, tm_player_id, player_name,
+                      position, tm_club_id, club_name, team_id, reason,
+                      until_date, matches_missed, market_value, fetched_at
+               FROM tm_absences_snapshot
+               WHERE snapshot_date=? AND fetched_at=? AND league=? AND absence_type=?''',
+            (latest_date, ts, lg, atype),
+        ).fetchall()
+        runs.append({
+            'snapshot_date': latest_date,
+            'fetched_at': ts,
+            'league': lg,
+            'absence_type': atype,
+            'status': 'ok',
+            'row_count': len(cur_rows),
+        })
+        for r in cur_rows:
+            rows.append(list(r))
+
+    payload = {'snapshot_date': latest_date, 'runs': runs, 'rows': rows}
+    Path(out_path).parent.mkdir(parents=True, exist_ok=True)
+    Path(out_path).write_text(json.dumps(payload, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
+    return payload
+
+
+def import_absences_json(conn, json_path):
+    """按 (snapshot_date, fetched_at, league, absence_type) 单事务幂等导入伤停快照 JSON。"""
+    payload = json.loads(Path(json_path).read_text(encoding='utf-8-sig'))
+    runs = payload.get('runs') or []
+    rows = payload.get('rows') or []
+    if not runs:
+        return {'snapshot_date': payload.get('snapshot_date'), 'batches': 0, 'rows': 0}
+
+    def _write():
+        for run in runs:
+            conn.execute(
+                'DELETE FROM tm_absences_snapshot WHERE snapshot_date=? AND fetched_at=? AND league=? AND absence_type=?',
+                (run['snapshot_date'], run['fetched_at'], run['league'], run['absence_type']),
+            )
+            conn.execute(
+                '''INSERT OR REPLACE INTO tm_absences_runs
+                   (snapshot_date, fetched_at, league, absence_type, status, row_count)
+                   VALUES (?, ?, ?, ?, ?, ?)''',
+                (run['snapshot_date'], run['fetched_at'], run['league'], run['absence_type'], run.get('status', 'ok'), run.get('row_count', 0)),
+            )
+        if rows:
+            conn.executemany(
+                '''INSERT OR REPLACE INTO tm_absences_snapshot (
+                    snapshot_date, league, absence_type, tm_player_id, player_name,
+                    position, tm_club_id, club_name, team_id, reason,
+                    until_date, matches_missed, market_value, fetched_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)''',
+                [tuple(r) for r in rows],
+            )
+
+    write_with_retry(conn, _write)
+    return {'snapshot_date': payload.get('snapshot_date'), 'batches': len(runs), 'rows': len(rows)}
+
+
 def parse_args(argv=None):
     parser = argparse.ArgumentParser(description='采集 Transfermarkt 12 联赛赛前伤停快照')
     parser.add_argument('--leagues', default='', help='逗号分隔的联赛中文名（默认全部 12 联赛）')
     parser.add_argument('--export-only', action='store_true', help='仅从数据库导出最新快照 CSV')
+    parser.add_argument('--export-json', type=Path, help='同步后将本次/最新有效快照导出为 JSON 供推送 ECS')
+    parser.add_argument('--import-json', type=Path, help='复用调度文件锁按批次幂等导入伤停快照 JSON')
     return parser.parse_args(argv)
 
 
 def main(argv=None):
     args = parse_args(argv)
+    if args.import_json:
+        from app.cloud_scheduler import DEFAULT_STATE, file_lock, load_env
+
+        load_env()
+        db_path = Path(os.getenv('CLOUD_DB_PATH', str(DB))).expanduser()
+        state_path = Path(os.getenv('CLOUD_STATE_PATH', str(DEFAULT_STATE))).expanduser()
+        # 复用生产调度器的独占文件锁，锁忙时由本机保留增量以便重试。
+        with file_lock(state_path.with_name('cloud_scheduler.lock')) as acquired:
+            if not acquired:
+                print('云端调度锁忙，TM 伤停快照待重试。', flush=True)
+                return 1
+            conn = connect(db_path=db_path)
+            try:
+                ensure_table(conn)
+                stats = import_absences_json(conn, args.import_json)
+            finally:
+                conn.close()
+        print(f'TM 伤停快照导入：日期={stats["snapshot_date"]}，{stats["batches"]} 批，{stats["rows"]} 行。', flush=True)
+        return 0
+
     if args.leagues.strip():
         target_leagues = [lg.strip() for lg in args.leagues.split(',') if lg.strip()]
         invalid = [lg for lg in target_leagues if lg not in LEAGUES]
@@ -390,13 +498,13 @@ def main(argv=None):
     conn = connect(db_path=DB)
     try:
         ensure_table(conn)
+        failures = {}
         if not args.export_only:
             tm_club_map = load_tm_club_map(conn)
             team_idx = load_team_names()
             session = requests.Session()
             session.headers.update(HEADERS)
             snapshot_date = datetime.now(timezone.utc).date().isoformat()
-            failures = {}
             jobs = [(league, kind, endpoint) for league in target_leagues for kind, endpoint in ABSENCE_ENDPOINTS]
             skipped = 0
             for idx, (league, absence_type, endpoint) in enumerate(jobs):
@@ -418,7 +526,7 @@ def main(argv=None):
                         conn, snapshot_date, league, absence_type,
                         rows, tm_club_map, team_idx, fetched_at,
                     )
-                    print(f'[完成] {league} {absence_type}: {saved} 条')
+                    print(f'[完成] {league} {absence_type}: {saved} 条', flush=True)
 
             if failures:
                 count = sum(map(len, failures.values()))
@@ -426,7 +534,10 @@ def main(argv=None):
                 print(f'[TM伤停] 失败 {count}/{len(jobs)} 项，未请求 {skipped} 项，保留旧快照。{reasons}', flush=True)
 
         latest_date, exported = export_latest_snapshot(conn, OUT_CSV)
-        print(f'导出最新快照日期={latest_date}，共 {exported} 条 -> {OUT_CSV}')
+        print(f'导出最新快照日期={latest_date}，共 {exported} 条 -> {OUT_CSV}', flush=True)
+        if args.export_json:
+            jinfo = export_latest_json(conn, args.export_json, leagues=target_leagues)
+            print(f'导出 JSON 快照日期={jinfo["snapshot_date"]}，{len(jinfo["runs"])} 批，{len(jinfo["rows"])} 行 -> {args.export_json}', flush=True)
         return 1 if (not args.export_only and failures) else 0
     finally:
         conn.close()

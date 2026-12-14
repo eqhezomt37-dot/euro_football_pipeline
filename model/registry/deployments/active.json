@@ -73,22 +73,22 @@
     "jc_big5_2x1": {
       "model_name": "jc_big5_lin_avg_06_12_20",
       "package_path": "model/artifacts/addons/jc_big5_lin_avg.joblib",
-      "package_sha256": "8b8ce7f1b24e717c39f05f15bb77e84c6c07d37dafe0f50695123a6c10b0fc9f",
-      "trained_at_utc": "2026-12-12T04:59:25+00:00",
+      "package_sha256": "b2d413b08d2956841a13f3eeaca2c676bee9679ee76b33139e29374ce5200ce5",
+      "trained_at_utc": "2026-12-14T14:27:20+00:00",
       "train_matches": 7673
     },
     "ww_win_dd": {
       "model_name": "ww_win_dd_v2_ens_l2_120",
       "package_path": "model/artifacts/addons/ww_win_dd_ens.joblib",
-      "package_sha256": "4659dd1afd6a53b0267337d287e22a49d967641b0f3945c06116c47cd161b0e5",
-      "trained_at_utc": "2026-12-12T04:59:25+00:00",
+      "package_sha256": "29f8f2e732e34761f53522b9052d4e82261579c8f2e4cb6c565fe35a8c07d32e",
+      "trained_at_utc": "2026-12-14T14:27:20+00:00",
       "train_matches": 7673
     },
     "zc_leadgen": {
       "model_name": "zc_leadgen_5feat_temp_v1",
       "package_path": "model/artifacts/addons/zc_leadgen_base.joblib",
-      "package_sha256": "be253aa67f5db4761d6efd0dbb82387fdbad4cfadf57e3d1984cc48226b4d261",
-      "trained_at_utc": "2026-12-13T06:06:40+00:00",
+      "package_sha256": "4a4630196783c9aefd13328ffd230f767a8f2a82f79180b4b5eff6e85825ac58",
+      "trained_at_utc": "2026-12-14T14:27:20+00:00",
       "train_matches": 8843,
       "max_sale_end": "2026-11-30 22:00:00",
       "rj9_top50_threshold": 0.3929,

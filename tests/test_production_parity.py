@@ -20,10 +20,10 @@ def test_skip_reference_is_fixed_three_doubles():
 
 
 def test_feature_contract():
-    cols = list(z.WW_59_COLS)
+    cols = list(z.WW_55_COLS)
     bundle = dict(feature_cols=cols)
     frame = pd.DataFrame([{**dict.fromkeys(cols, 0.), "team_played_min": 4}])
-    assert z.addon_matrix(frame, bundle, bundle).shape == (1, 59)
+    assert z.addon_matrix(frame, bundle, bundle).shape == (1, 55)
     with pytest.raises(ValueError, match="字段"):
         z.addon_matrix(frame.drop(columns=cols[-1]), bundle, bundle)
     with pytest.raises(ValueError, match="顺序"):

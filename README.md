@@ -11,7 +11,6 @@
 - 线上部署、运维排障、回滚与套餐备忘：[线上运维与排障手册](docs/线上运维与排障手册.md)。
 - 生产交接与当前任务：[HANDOFF.md](HANDOFF.md)。
 - 机器自动生成真源视图：[当前部署](docs/generated/current_deployment.md)、[模型配方](docs/generated/model_evolution.md)、[特征中文辞典](docs/generated/feature_dictionary.md)、[实验总账](docs/generated/research_ledger.md)。
-- 策略历史回测与近 4 轮复盘：[strategy_backtest_report.md](model/artifacts/predictions/strategy_backtest_report.md)。
 - 实验统一账本与归档：[research/ledger.csv](research/ledger.csv)（长模型 ID 注册表见 `model/registry/__init__.py`）。
 - 外部专家原版审计与研究归档：[首次完整审计原版](research/audits/2026-12-02_expert_audit_original.md)、[特征与模型研究专题原版](research/audits/2026-12-02_feature_model_research_original.md)。
 
@@ -47,7 +46,7 @@ model/                     五大联赛预测模型子系统（五区架构）
   features/                零泄露特征工程：build_big5_v2 与 5 季对齐底座
   pipelines/               统一运行入口：train / predict / predict_daily / monitor_v2 / backtest
   artifacts/               本地构建产物：datasets / weights / predictions（二进制文件不入库）
-scripts/                   本机辅助启动器：run_auto_refresh / sync_cloud_delta_weekly
+scripts/                   本机运维与评测脚本：retrain_monthly / eval_benchmark / sync_cloud_delta_weekly / sync_coaches_local_to_ecs
 docs/                      进度、特征辞典、研究全景与数据运行手册
 data/                      europe_football.sqlite3
   reference/               球队对照表（需要版本管理）
@@ -68,24 +67,24 @@ python -B code/app/run_pipeline.py            # 默认增量跑完整轮更新�
 python -B code/app/check_freshness.py         # 检查数据到没到位（加 --strict 作为出单前硬门禁）
 python -B code/app/audit_data.py              # 只读数据完整性与已知例外台账巡检
 
-# 2. 五大联赛 V3.3 C1 双轨本地维护与早盘补跑
+# 2. 五大联赛 V3.4 双轨本地维护与早盘补跑
 python -B -m model.features.build_big5_v2 --feature-version v3 --kappa-profile poisson
 python -B code/app/check_freshness.py --check-v2                # V2 部署指针、数据集与模型包门禁
 python -B -m model.pipelines.predict_daily --date YYYY-MM-DD --engine v2 --track early --fetch-oddspapi --record
 # ECS 每日北京时间 18:55 触发早盘（赛程窗口与对外展示锚定 19:00），逐场 T-20 跑临场
-# all_20（剔除 6 项观察玩法），min_hk = 0.76；正式部署视图见 docs/generated/current_deployment.md
+# all_20（剔除 6 项观察玩法），早盘 >=1.85 且停推算角、临场 >=1.82（zpen=0.15），min_hk = 0.76；详见 docs/generated/current_deployment.md
 
 # 训练、单轨预测与 Walk-Forward 研究入口
-python -B -m model.pipelines.train --config v33_early_clean --track early
-python -B -m model.pipelines.train --config v33_live_clean --track live
-python -B -m model.pipelines.predict --config v33_early_clean --rel-round 4 --top-k 8
-python -B -m model.pipelines.backtest --config v33_early_clean --split holdout
+python -B -m model.pipelines.train --config v34_early_clean --track early
+python -B -m model.pipelines.train --config v34_live_clean --track live
+python -B -m model.pipelines.predict --config v34_early_clean --rel-round 4 --top-k 8
+python -B -m model.pipelines.backtest --config v34_early_clean --split holdout
 
 # 3. 回归测试
 python -B -m pytest tests -p no:cacheprovider -q
 ```
 
-现役为 V3.3 C1 早临双轨包，采用 `route_b_layered` 早临分层纯主推（6 项观察名单）；牌盘强上漂硬熔断、临盘 6h 避雷针和角球跨庄拉升均已关停，临场 VIP `1.5u` 暂停、统一 `1.0u`，V3.0 为冻结回滚目标。销售日为北京时间当日 `12:00`（含）到次日 `12:00`（不含），早盘 `18:55` 触发、赛程窗口从 `19:00` 起算，临场按各场 `T-20` 触发，同一开球时刻才同波。次日 `08:00` 热备后用 `--ckpt-only` 滚动现役检查点。包名和参数见[当前部署机器视图](docs/generated/current_deployment.md)。
+现役为 V3.4 早临双轨包（早盘 `F1_tree75 + zpen=0.30 @ 1.85 + 停推算角`、临场 `F0_eq6 + zpen=0.15 @ 1.82`，原生硬终盘 `J1` `σ=0.008`），采用 `route_b_layered` 早临分层纯主推（6 项观察名单）；牌盘强上漂硬熔断、临盘 6h 避雷针、角球跨庄拉升和旧 `H0+F2` 概率头加注均已关停，临场 VIP 采用纯早临双确认 `early_live_consensus`（同场同盘同向 `early >= 1.90 ∩ live >= 1.82` 升 `1.5u` 并展示 `★ 重点`），V3.0 为冻结回滚目标。销售日为北京时间当日 `12:00`（含）到次日 `12:00`（不含），早盘 `18:55` 触发、赛程窗口从 `19:00` 起算，临场按各场 `T-20` 触发，同一开球时刻才同波。次日 `08:00` 热备后用 `--ckpt-only` 滚动现役检查点。包名和参数见[当前部署机器视图](docs/generated/current_deployment.md)。
 
 改期或特殊赛况保留原销售日记录与早盘合同直至结算，临场暂停更新。红单照常，特殊赛况非红、终止或到期无有效赛果的单折叠撤回并从黑单统计排除。看板赛果沿用红、走、黑三档。
 
