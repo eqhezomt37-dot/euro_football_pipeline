@@ -65,6 +65,8 @@
 | `EXP-V34-NORTHSTAR-VERIFY` | 2026-12-14 | `verified_clean` | `supported` | 1183 | 63.74 | 0.093 | [摘要](../../research/experiments/EXP-V34-NORTHSTAR-VERIFY/product_reselect_and_vip_report.md) |
 | `EXP-V34-J1-SIGMA-BRACKET` | 2026-12-14 | `verified_clean` | `supported` | 184241 | 64.04 | 0.0954 | [摘要](../../research/experiments/EXP-V34-J1-SIGMA-BRACKET/blend_probe_report.md) |
 | `EXP-V34-V32-CANONICAL-AUDIT` | 2026-12-14 | `verified_clean` | `supported` | 184253 | 64.04 | 0.0949 | [摘要](../../research/experiments/EXP-V34-V32-CANONICAL-AUDIT/report.md) |
+| `EXP-V34-CROSS-MARKET-L1` | 2026-12-15 | `verified_clean` | `inconclusive` | 1382 | 65.35 | 0.1229 | [摘要](../../research/experiments/EXP-V34-CROSS-MARKET-L1/report.md) |
+| `EXP-V34-M2-EXPLORE` | 2026-12-15 | `verified_clean` | `supported` | 1370 | 63.28 | 0.0912 | [摘要](../../research/experiments/EXP-V34-M2-EXPLORE/report_l2.md) |
 
 ## 发现索引
 
