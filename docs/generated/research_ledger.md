@@ -54,6 +54,14 @@
 | `EXP-V33-WATER-GATE` | 2026-12-12 | `legacy_unbound` | `descriptive_only` | 4629 |  |  | [摘要](../../research/experiments/EXP-V33-WATER-GATE/water_gate_scan_v33.md) |
 | `EXP-ZC-V33-SFC14-BUDGET` | 2026-12-12 | `legacy_unbound` | `descriptive_only` | 125 |  |  | [摘要](../../research/experiments/EXP-ZC-V33/outputs/budget_sfc14/sfc14_budget_report.md) |
 | `EXP-V33-CLEAN-REBASE` | 2026-12-14 | `verified_clean` | `supported` | 1143 | 63.43 | 0.0884 | [摘要](../../research/experiments/EXP-V33-CLEAN-REBASE/report.md) |
+| `EXP-T2-ZPEN-DRIFT-ABLATION` | 2026-12-14 | `verified_clean` | `supported` | 1304 | 60.17 | 0.0828 | [摘要](../../research/experiments/EXP-T2-ZPEN-DRIFT-ABLATION/report.md) |
+| `EXP-T2-H0F2-LINEFIX` | 2026-12-14 | `verified_clean` | `inconclusive` | 124856 |  |  | [摘要](../../research/experiments/EXP-T2-H0F2-LINEFIX/report.md) |
+| `EXP-T3-ADDONS-AUDIT` | 2026-12-14 | `verified_clean` | `descriptive_only` | 7673 |  |  | [摘要](../../research/experiments/EXP-T3-ADDONS-AUDIT/report.md) |
+| `EXP-T3-ENSEMBLE-WEIGHTS` | 2026-12-14 | `verified_clean` | `rejected` | 1279 |  | 0.0885 | [摘要](../../research/experiments/EXP-T3-ENSEMBLE-WEIGHTS/report.md) |
+| `EXP-T3-HPARAM-FAMILIES` | 2026-12-14 | `verified_clean` | `rejected` | 1765 |  | 0.0759 | [摘要](../../research/experiments/EXP-T3-HPARAM-FAMILIES/report.md) |
+| `EXP-T3-V34-FUSION` | 2026-12-14 | `verified_clean` | `supported` | 963 |  | 0.0958 | [摘要](../../research/experiments/EXP-T3-V34-FUSION/report.md) |
+| `EXP-T3-SKEW-ROBUSTNESS` | 2026-12-14 | `verified_clean` | `inconclusive` | 1218 | 64.20 | 0.1171 | [摘要](../../research/experiments/EXP-T3-SKEW-ROBUSTNESS/report.md) |
+| `EXP-T3-J1-CLOSING-SIGMA` | 2026-12-14 | `verified_clean` | `rejected` | 1140 | 64.21 | 0.0982 | [摘要](../../research/experiments/EXP-T3-J1-CLOSING-SIGMA/report.md) |
 
 ## 发现索引
 
