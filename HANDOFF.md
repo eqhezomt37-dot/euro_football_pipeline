@@ -35,7 +35,7 @@
   1. **【头号主线】启动 `EXP-V34-M2-EXPLORE` `A2` 的 L3 完整 6 族单 seed（`seed=42`）终审验证**（预计 25–35 分钟，严禁超过 6 进程 × 1 线程以防内存/CPU 打满；脚本已支持断点续跑与联训臂五大专用 `ref_scales` 重算）：
      - 启动命令：`$env:PYTHONDONTWRITEBYTECODE='1'; python -B -u research/experiments/EXP-V34-M2-EXPLORE/run_m2_explore.py --mode run --level L3 --arms A2 --workers 6 --inner-threads 1`
      - 若需严格同 seed 对比（顺手复核「M2 真报价 - 牌」L3 6 族表现），追加 `--arms A0`（单跑约 20–25 分钟），之后 `--mode report --level L3` 出标准 15 列并与现役 `live_j1`（2-seed）双基准对照；若 L3 单 seed 在纯模型与策略层均稳定打赢现役 `live_j1`，走规范 §5 阶段 3B 补跑第 2 颗 seed（`seed=2024`）并核对主库 M2 6 联赛日常自动同步链路（`sync_ultra_5dollar.py`），冲击 **V3.5 底座**。
-  2. **线上跟踪与例行维护**：跟踪 V3.4 首批线上临场波次与 `18:55` 早盘实跑（抽查 ECS 调度日志与魔搭 `/api/feed?force=1`）；`2026-12-27` 按计划从 5Dollar Ultra 降级 Pro 并复核覆盖；`2027-01-04` 按修复后的 `scripts/retrain_monthly.py` 执行月度例行重训。
+  2. **线上跟踪与例行维护**：`2026-12-15` 凌晨已完成首波 V3.4 临场 ECS 实跑验收，修复两项线上缺陷并同步 ECS/重发魔搭验绿（① `predict_daily.py` `_load_early_consensus_keys` 兼容 `snapshots/refresh_xxx/` 临时子目录向上探测 `output/studio_feed/snapshots/early_DAY.csv` 及 `5Dollar-` 前缀，恢复纯双确认 `1.5u ★ 重点`；② `publish_to_modelscope.py` 对已完整复核的尾波免受 `T-15` 时间窗滞后假挂复核中，并按确认下架 `2026-12-14` 受影响 2 场单 `1165840335 / 919144402` 且排除战绩统计）。后续重点跟踪 `12-15 18:55` V3.4 早盘包与 55 列扩展包首次实战、`2026-12-27` 5Dollar 降级 Pro 复核及 `2027-01-04` 月度例行重训。
   3. **备选研究支线（按需推进）**：① 诊断跨品类 `K1/CK` 在 `25-26` 与 `26/27` 偏弱根因并验证严格因果融合系数；② 传足 `ZC` 按「黄金期命中率 + 连不中控制」口径评估用 `JC-V3.4` 55 列替换五大场次；③ 专家路线 `E1 M3-STATE-90`（欧战次回合先复现旧 MVP）与 `E2` 早盘 19:00 天气 50 场球场坐标核对；④ 在保持早盘 A 档高不败率（`65.55%`）的前提下优化早盘出单量与球/角/牌结构均衡。
 - A/B 评估与晋级结论统一按 [评估规范](docs/模型评估与实验规范.md) 输出，基准和榜单由 [统一评测入口](scripts/eval_benchmark.py) 与 [模型实验冠军总榜](docs/模型实验冠军总榜.md) 维护。
 

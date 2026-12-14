@@ -2074,3 +2074,89 @@ def test_addon_recovery_permission_failure_preserves_early_success(tmp_path, mon
     with pytest.raises(RuntimeError, match="PermissionError"):
         scheduler.run_refresh("early", day)
     assert scheduler.state_read(run_status)["early"]["status"] == "success"
+
+
+def test_final_live_wave_finished_before_t15_marks_review_done(tmp_path, monkeypatch):
+    """T-20 尾波在 T-15 之前完成全部场次复核时，看板立即切为今日复核已完成，不假挂复核中。"""
+    publisher = _publisher()
+    day = date(2026, 12, 15)
+    snapshots = tmp_path / "snapshots"
+    db_path = tmp_path / "fixtures.sqlite3"
+    db_path.touch()
+    # 04:00 尾波含 2 场，03:40 触发并于 03:42:25 发布完毕（早于 03:45 的 T-15 展示点）
+    ko_utc = "2026-12-15T20:00:00+00:00"  # 2026-12-16 04:00 BJT
+    ko_bjt = "2026-12-16T04:00:00+08:00"
+    now = datetime(2026, 12, 16, 3, 42, 25, tzinfo=BJT)
+    wave = {"kickoff_bjt": ko_bjt, "at_bjt": "2026-12-16T03:40:00+08:00", "fixture_count": 2, "leagues": ["英超", "西甲"]}
+    monkeypatch.setattr(publisher, "schedule_overview", lambda path, sale_day, **kw: {
+        "fixture_count": 2 if sale_day == day else 0,
+        "live_waves": [wave] if sale_day == day else [],
+    })
+    _write_csv(snapshots / f"early_{day}_scores.csv", [
+        {"match_id": "5Dollar-1001", "kickoff_utc": ko_utc},
+        {"match_id": "5Dollar-1002", "kickoff_utc": ko_utc},
+    ])
+    # 先只写 1 场已复核：仍应保持 in_progress，防止半波误判完成
+    _write_csv(snapshots / f"live_{day}_scores.csv", [
+        {"match_id": "5Dollar-1001", "kickoff_utc": ko_utc},
+    ])
+    _write_csv(snapshots / f"live_{day}.csv", [
+        _source_row(match_id="5Dollar-1001", kickoff_utc=ko_utc, score="1.95", decision_type="official_pick"),
+    ])
+    partial = publisher.build_feed(
+        "live", now=now, picks_dir=tmp_path / "missing", snapshots=snapshots,
+        target_day=day, db_path=db_path,
+    )
+    assert partial["daily_status"][day.isoformat()]["live_review_state"] == "in_progress"
+    assert partial["corner_pending_count"] == 2
+
+    # 2 场全部进入 live_scores 后：即使 now < ko - 15min，也应立刻标记 done
+    _write_csv(snapshots / f"live_{day}_scores.csv", [
+        {"match_id": "5Dollar-1001", "kickoff_utc": ko_utc},
+        {"match_id": "5Dollar-1002", "kickoff_utc": ko_utc},
+    ])
+    done = publisher.build_feed(
+        "live", now=now, picks_dir=tmp_path / "missing", snapshots=snapshots,
+        target_day=day, db_path=db_path,
+    )
+    assert done["daily_status"][day.isoformat()]["live_review_state"] == "done"
+    assert done["corner_pending_count"] == 0
+    assert done["next_refresh"]["label"] == "今日复核已完成"
+
+
+def test_suppressed_2026_12_14_picks_omitted_from_board_and_history(tmp_path):
+    """2026-12-14 受双确认路径 Bug 影响的 2 场单不展示在看板且不计入早盘统计与历史战绩。"""
+    publisher = _publisher()
+    day = date(2026, 12, 14)
+    snapshots = tmp_path / "snapshots"
+    _write_csv(snapshots / f"early_{day}.csv", [
+        _source_row(
+            match_id="5Dollar-1165840335", fixture_id="1165840335",
+            kickoff_utc="2026-12-14T19:45:00+00:00", matchup="尤文图斯 vs 蒙扎",
+            market="全场大小牌", market_key="card_line", side="小", line="3.0",
+            score="2.561", decision_type="official_pick",
+        ),
+    ])
+    _write_csv(snapshots / f"live_{day}.csv", [
+        _source_row(
+            match_id="5Dollar-1165840335", fixture_id="1165840335",
+            kickoff_utc="2026-12-14T19:45:00+00:00", matchup="尤文图斯 vs 蒙扎",
+            market="全场大小牌", market_key="card_line", side="小", line="3.0",
+            score="2.228", decision_type="official_pick",
+        ),
+        _source_row(
+            match_id="5Dollar-919144402", fixture_id="919144402",
+            kickoff_utc="2026-12-14T20:00:00+00:00", matchup="西班牙人 vs 塞尔塔",
+            market="全场客队角球*", market_key="away_corner_ft", side="小", line="4.0",
+            score="1.936", decision_type="official_pick",
+        ),
+    ])
+    feed = publisher.build_feed(
+        "live", now=datetime(2026, 12, 15, 4, 50, tzinfo=BJT),
+        picks_dir=tmp_path / "missing", snapshots=snapshots,
+        target_day=day, db_path=tmp_path / "missing.sqlite3",
+    )
+    assert [p for p in feed["picks"] if p["sales_date"] == "2026-12-14"] == []
+    assert feed["daily_status"]["2026-12-14"]["early_pick_count"] == 0
+    assert feed["addons_recap"]["football_settled"] == []
+

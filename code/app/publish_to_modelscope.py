@@ -230,6 +230,19 @@ def _decision_key(row: dict) -> tuple[str, str, str, str]:
     return (str(row.get("run_date") or ""), _match_key(match_id), str(market_key).casefold(), _side_norm(side))
 
 
+# 因线上事故明确下架不展示且不计入战绩的场次（销售日, 规范化 match_id）：
+# 2026-12-14 凌晨受 V3.4 双确认 VIP 路径 Bug 影响，按确认撤回当日 2 场推荐（不误导用户、不入历史统计）。
+_SUPPRESSED_PICKS = frozenset({
+    ("2026-12-14", "1165840335"),  # 意甲 尤文图斯 vs 蒙扎
+    ("2026-12-14", "919144402"),   # 西甲 西班牙人 vs 塞尔塔
+})
+
+
+def _is_suppressed_pick(sale, match_id) -> bool:
+    """匹配已确认下架不展示的事故场次，既不推看板也不计入结算统计。"""
+    return (str(sale or ""), _match_key(match_id)) in _SUPPRESSED_PICKS
+
+
 def _is_voided_pick(sale, match_id, market_key, side, line) -> bool:
     """仅匹配已核实的历史误发，展示字段里的队名不参与判断。"""
     return (sale, _match_key(match_id), market_key, _side_norm(side), number(line)) == (
@@ -243,6 +256,9 @@ def _voided_decision_ids(tables: Path, rows) -> set[str]:
     forecast_sides = None
     for row in rows:
         sale, match_id, market, side = _decision_key(row)
+        if _is_suppressed_pick(sale, match_id):
+            excluded.add(row.get("decision_id"))
+            continue
         if sale != "2026-12-05" or match_id != "2088545865":
             continue
         if not market and row.get("pair_id") == f"{match_id}_away_card_ft":
@@ -757,6 +773,8 @@ def build_feed(slot: str, *, now: datetime | None = None, picks_dir: Path | None
                     ):
                         continue
                 pick_id = pick["pick_id"]
+                if _is_suppressed_pick(row.get("sales_date") or date_key.isoformat(), pick.get("_match_id")):
+                    continue
                 if section == "big5" and row_slot in ("early", "live"):
                     entry = big5_tracks.setdefault((pick_id, row.get("sales_date") or date_key.isoformat()), {})
                     entry[row_slot] = {**pick, "_can_confirm": can_confirm, "_score": pick_score,
@@ -1158,19 +1176,50 @@ def build_feed(slot: str, *, now: datetime | None = None, picks_dir: Path | None
         has_live = snapshot_exists.get(("live", sale_day), False)
         # 合并未开赛排程与已落盘早/临场快照的开球时刻，防止比赛开球离开 upcoming_fixtures 后波次缩水成 1/1。
         upcoming_kos = [dt for item in live_waves if (dt := _kickoff_value(item.get("kickoff_bjt"))) is not None]
-        early_kos = [
-            dt for path in (snapshots / f"early_{date_key}_scores.csv", snapshots / f"early_{date_key}.csv")
-            if path.is_file()
-            for row in _cached_rows(path)
-            if (dt := _kickoff_value(row.get("kickoff_utc") or row.get("kickoff_bjt"))) is not None
-        ]
-        live_kos = [
-            dt for path in (snapshots / f"live_{date_key}_scores.csv", snapshots / f"live_{date_key}.csv")
-            if path.is_file()
-            for row in _cached_rows(path)
-            if (dt := _kickoff_value(row.get("kickoff_utc") or row.get("kickoff_bjt"))) is not None
-        ]
+        wave_counts: dict[datetime, int] = {}
+        for item in live_waves:
+            w_ko = _kickoff_value(item.get("kickoff_bjt"))
+            if w_ko is not None:
+                wave_counts[w_ko] = wave_counts.get(w_ko, 0) + int(item.get("fixture_count") or 0)
+        early_kos: list[datetime] = []
+        expected_ko_ids: dict[datetime, set[str]] = {}
+        for path in (snapshots / f"early_{date_key}_scores.csv", snapshots / f"early_{date_key}.csv"):
+            if path.is_file():
+                for row in _cached_rows(path):
+                    dt = _kickoff_value(row.get("kickoff_utc") or row.get("kickoff_bjt"))
+                    if dt is not None:
+                        early_kos.append(dt)
+                        mid = _match_key(row.get("match_id") or row.get("fixture_id"))
+                        if mid:
+                            expected_ko_ids.setdefault(dt, set()).add(mid)
+        live_kos: list[datetime] = []
+        verified_ids: set[str] = set()
+        verified_ko_ids: dict[datetime, set[str]] = {}
+        for path in (snapshots / f"live_{date_key}_scores.csv", snapshots / f"live_{date_key}.csv"):
+            if path.is_file():
+                for row in _cached_rows(path):
+                    mid = _match_key(row.get("match_id") or row.get("fixture_id"))
+                    if mid:
+                        verified_ids.add(mid)
+                    dt = _kickoff_value(row.get("kickoff_utc") or row.get("kickoff_bjt"))
+                    if dt is not None:
+                        live_kos.append(dt)
+                        if mid:
+                            verified_ko_ids.setdefault(dt, set()).add(mid)
         all_kos = sorted(set(upcoming_kos + early_kos + live_kos))
+
+        def _wave_verified(ko: datetime) -> bool:
+            """判定某开球波次是否已被临场快照完整复核，避免 T-20 提前完成时在 T-15 前假挂复核中。"""
+            v_ids = verified_ko_ids.get(ko)
+            if not v_ids:
+                return False
+            exp_ids = expected_ko_ids.get(ko)
+            if exp_ids and not exp_ids.issubset(v_ids):
+                return False
+            wave_cnt = wave_counts.get(ko, 0)
+            if wave_cnt and len(v_ids) < wave_cnt:
+                return False
+            return True
         fixture_ids = {
             _match_key(row.get("match_id") or row.get("fixture_id"))
             for path in (snapshots / f"early_{date_key}_scores.csv", snapshots / f"live_{date_key}_scores.csv")
@@ -1215,15 +1264,10 @@ def build_feed(slot: str, *, now: datetime | None = None, picks_dir: Path | None
             summary_text = f"尚未到达 19:00 早盘触发点{scope}"
         else:
             summary_text = "当日尚未生成选单记录"
-        review_pending = [ko for ko in all_kos if ko - timedelta(minutes=15) > now_bjt]
-        verified_ids = set()
-        for path in (snapshots / f"live_{date_key}_scores.csv", snapshots / f"live_{date_key}.csv"):
-            if path.is_file():
-                verified_ids.update(
-                    _match_key(row.get("match_id") or row.get("fixture_id"))
-                    for row in _cached_rows(path)
-                    if row.get("match_id") or row.get("fixture_id")
-                )
+        review_pending = [
+            ko for ko in all_kos
+            if ko - timedelta(minutes=15) > now_bjt and not _wave_verified(ko)
+        ]
         if not all_kos and not has_live:
             live_review_text = "赛前 15 分钟自动复核" if sale_day == day and fixture_count else "当日临场暂无记录"
             live_review_state = "pending" if sale_day == day and fixture_count else "empty"
@@ -1254,8 +1298,9 @@ def build_feed(slot: str, *, now: datetime | None = None, picks_dir: Path | None
             "has_live_snapshot": has_live,
             "corner_pending_count": sum(
                 int(wave.get("fixture_count") or 0) for wave in live_waves
-                if _kickoff_value(wave.get("kickoff_bjt")) is not None
-                and _kickoff_value(wave.get("kickoff_bjt")) - timedelta(minutes=15) > now_bjt
+                if (w_ko := _kickoff_value(wave.get("kickoff_bjt"))) is not None
+                and w_ko - timedelta(minutes=15) > now_bjt
+                and not _wave_verified(w_ko)
             ),
             "last_wave_receipt": live_run.get("last_wave") if isinstance(live_run, dict) else None,
             "summary_text": summary_text,
@@ -1269,6 +1314,8 @@ def build_feed(slot: str, *, now: datetime | None = None, picks_dir: Path | None
             next_candidates.append((early_at, "early", f"{day_tag} 19:00 早盘{count_hint}", fixture_count))
         for wave in live_waves:
             kickoff = _kickoff_value(wave.get("kickoff_bjt"))
+            if kickoff is not None and _wave_verified(kickoff):
+                continue
             wave_at = kickoff - timedelta(minutes=15) if kickoff else datetime.fromisoformat(wave["at_bjt"])
             if wave_at > now_bjt:
                 leagues = wave.get("leagues") or []

@@ -162,3 +162,43 @@ def test_consensus_vip_large_int64_ids_and_fail_safe_fallback(tmp_path: Path) ->
     )
     assert fallback["is_vip"].tolist() == [False, False, False, False]
     assert fallback["stake_units"].tolist() == pytest.approx([1.0, 1.0, 1.0, 1.0])
+
+
+def test_consensus_vip_resolves_parent_snapshot_from_refresh_tempdir(tmp_path: Path) -> None:
+    """模拟生产 local_auto_refresh 临时子目录 refresh_xxx/live_DAY.csv，向上命中 snapshots/early_DAY.csv 且兼容 5Dollar- 前缀。"""
+    snapshots = tmp_path / "snapshots"
+    temp_dir = snapshots / "refresh_ab12cd"
+    temp_dir.mkdir(parents=True)
+    day = date(2026, 12, 14)
+
+    early_csv = snapshots / f"early_{day.isoformat()}.csv"
+    pd.DataFrame([
+        {"match_id": "5Dollar-1165840335", "market": "全场大小牌", "market_key": "card_line",
+         "side_tag": "under", "option": "全场大小牌小 3", "score": 2.561, "stake_units": 1.0,
+         "decision_type": "official_pick", "price_origin": "observed"},
+    ]).to_csv(early_csv, index=False, encoding="utf-8-sig")
+
+    live_frame = pd.DataFrame([
+        {"match_id": "5Dollar-1165840335", "market": "全场大小牌", "market_key": "card_line",
+         "side_tag": "under", "option": "全场大小牌小 3", "score": 2.228, "stake_units": 1.0},
+        {"match_id": "1165840335", "market": "全场大小牌", "market_key": "card_line",
+         "side_tag": "under", "option": "全场大小牌小 3", "score": 2.100, "stake_units": 1.0},
+    ])
+    active = {
+        "vip_policy": "early_live_consensus",
+        "vip_consensus_early_min": 1.90,
+        "vip_stake_units": 1.5,
+        "early_drop_derived_corner": True,
+    }
+    predict_daily._apply_board_fields(
+        (live_frame,),
+        db_path=tmp_path / "unused.sqlite3",
+        active=active,
+        track_name="live",
+        as_of=datetime(2026, 12, 14, 19, 40, tzinfo=timezone.utc),
+        target_day=day,
+        csv_out=temp_dir / f"live_{day.isoformat()}.csv",
+    )
+    assert live_frame["is_vip"].tolist() == [True, True]
+    assert live_frame["stake_units"].tolist() == pytest.approx([1.5, 1.5])
+

@@ -973,8 +973,10 @@ def _norm_consensus_side(value: object) -> str:
 
 
 def _norm_match_id_str(value: object) -> str:
-    """规范化比赛 ID 字符串（大整数按 int64 语义去尾 .0，绝不使用 int32）。"""
+    """规范化比赛 ID 字符串（兼容 5Dollar- 前缀与 int64 尾 .0，绝不使用 int32）。"""
     text = str(value or "").strip()
+    if text.casefold().startswith("5dollar-"):
+        text = text[8:]
     if text.endswith(".0"):
         text = text[:-2]
     return text
@@ -994,9 +996,14 @@ def _load_early_consensus_keys(
         candidates.append(Path(early_picks_path))
     elif target_day is not None:
         day_str = target_day.isoformat()
-        candidates.append(PROJECT_ROOT / "data" / "runtime" / "snapshots" / f"early_{day_str}.csv")
         if csv_out is not None:
-            candidates.append(Path(csv_out).parent / f"early_{day_str}.csv")
+            out_dir = Path(csv_out).parent
+            # 线上 local_auto_refresh 将 --csv-out 落在 snapshots/refresh_xxx/ 临时子目录，
+            # 必须同时探测父目录 snapshots/ 与标准快照目录，避免临场双确认找不到同日早盘。
+            candidates.append(out_dir / f"early_{day_str}.csv")
+            candidates.append(out_dir.parent / f"early_{day_str}.csv")
+        candidates.append(PROJECT_ROOT / "output" / "studio_feed" / "snapshots" / f"early_{day_str}.csv")
+        candidates.append(PROJECT_ROOT / "data" / "runtime" / "snapshots" / f"early_{day_str}.csv")
         candidates.append(PROJECT_ROOT / "output" / "每日推荐" / f"v2_picks_{day_str}.csv")
     src = next((p for p in candidates if p.is_file()), None)
     if src is None:
