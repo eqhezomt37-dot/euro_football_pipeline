@@ -758,7 +758,7 @@ body{background:#f3f5f5;color:#162821;font-variant-numeric:tabular-nums}
   <section class="panel active" id="parlay">
     <div class="panel-bar"><span class="rhythm-strip fixed"><strong>19:00 定稿</strong> · 临场不变</span><button class="guide-btn" data-guide="parlay" aria-expanded="false">玩法说明</button></div>
 
-    <div class="model-badge-row"><span class="model-pill"><i class="model-dot"></i><b>现役模型</b><code>jc_big5_lin_avg_06_12_20 / Rule-B</code></span></div>
+    <div class="model-badge-row"><span class="model-pill"><i class="model-dot"></i><b>现役模型</b><code>jc_big5_v34_lin_avg_55f / Rule-B</code></span></div>
     <div class="guide" id="guide-parlay" hidden>五大联赛量化模型筛选，每日 19:00 锁定 2串1，定稿不变。</div>
     <div class="controls sticky-bar"><div class="date-wrap"><div class="date-group" id="parlayDates"></div><span class="date-hint">12:00 切日</span></div></div>
     <div id="parlayBody"></div>
@@ -769,7 +769,7 @@ body{background:#f3f5f5;color:#162821;font-variant-numeric:tabular-nums}
       <button class="guide-btn" data-guide="lottery" aria-expanded="false" style="flex:none">玩法说明</button>
     </div>
 
-    <div class="model-badge-row"><span class="model-pill"><i class="model-dot"></i><b>现役模型</b><code>zc_leadgen_5feat_temp_v1 / Top50%</code></span></div>
+    <div class="model-badge-row"><span class="model-pill"><i class="model-dot"></i><b>现役模型</b><code>zc_leadgen_v34_5feat_oof / Top50%</code></span></div>
     <div class="guide" id="guide-lottery" hidden>欧洲主流 14 场模型评估，截售前 3 小时定稿（夏窗休赛）；未达门槛或资料不足时轮空。任9 显示整套至少一票全中的模型估计，任14 只估计一等奖。各票显示定稿时的全中概率，整套按覆盖结果去重。进度条按当前票排列，空心格为未选场次，点按可定位比赛。场次号旁的金线表示各票选号不同。开球约 110 分钟后开始查比分，未确认的场次每 10 分钟补查至开球后 4 小时。奖金以官方开奖为准。</div>
     <div class="controls sticky-bar"><div class="zc-issues-scroll" id="zcIssueTabs"></div></div>
     <div id="lotteryBody"></div>
@@ -779,7 +779,7 @@ body{background:#f3f5f5;color:#162821;font-variant-numeric:tabular-nums}
       <span class="fb-pulse-pill status-next" id="fbPulsePill"><i class="status-dot" id="earlyDot"></i><span id="earlyStatus">读取中</span><i class="status-dot" id="liveDot" hidden></i><span id="liveStatus" hidden></span><span id="nextRefreshLabel" hidden>预计更新</span><span id="nextRefresh" hidden></span></span>
       <button class="guide-btn" data-guide="football" id="guideToggle" aria-expanded="false">玩法说明</button>
     </div>
-    <div class="model-badge-row"><span class="model-pill"><i class="model-dot"></i><b>早盘模型</b><code>ww_win_dd_v2_ens_l2_120</code></span></div><div class="model-badge-row"><span class="model-pill"><i class="model-dot"></i><b>临场模型</b><code>big5.v34_clean-v3.4.0 / route_b_layered</code></span></div>
+    <div class="model-badge-row"><span class="model-pill"><i class="model-dot"></i><b>早盘模型</b><code>ww_win_dd_v34_ens_55f</code></span></div><div class="model-badge-row"><span class="model-pill"><i class="model-dot"></i><b>临场模型</b><code>big5.v34_clean-v3.4.0 / route_b_layered</code></span></div>
     <div class="guide" id="guide-football" hidden><ul><li><b>早盘稳选：</b>五大联赛方向模型，19:00 一次定稿，低波动优先。</li><li><b>临场多维：</b>五大联赛球 / 角 / 牌模型，19:00 初筛，赛前 15 分结合首发复核。</li></ul></div>
     <div class="controls sticky-bar"><div class="date-wrap"><div class="date-group" id="dates"></div><span class="date-hint">12:00 切日</span></div></div>
     <div id="winddInline"></div>
@@ -860,10 +860,10 @@ body{background:#f3f5f5;color:#162821;font-variant-numeric:tabular-nums}
     <span class="notice-badge">★ V3.4 全新版本上线</span>
     <h2>站长的小站全新升级</h2>
     <ul class="notice-list">
-      <li class="notice-item"><b>主任 2串1 · JC-V3.3 模型上线</b>纯五大联赛串子精选，每日 19:00 定稿、临场不变，支持一键复制。</li>
-      <li class="notice-item"><b>任9 · 任14 · ZC-V3.3 模型上线</b>每期截售前 3 小时 定稿，任9 任14 覆盖，附冷门预警。</li>
+      <li class="notice-item"><b>主任 2串1 · JC-V3.4 模型上线</b>55 列精简去噪，纯五大联赛串子精选，每日 19:00 定稿、临场不变，支持一键复制。</li>
+      <li class="notice-item"><b>任9 · 任14 · ZC-V3.4 模型上线</b>严格因果 OOF 门槛，每期截售前 3 小时 定稿，任9 任14 覆盖，附冷门预警。</li>
       <li class="notice-item"><b>全维足球 · 升级至 V3.4 模型</b>早盘 A 档高不败率筛选，临场同步覆盖 ⚽ / 🚩 / 🟨，纯早临双确认恢复重点标记。</li>
-      <li class="notice-item"><b>早盘稳选 · WW-V2 模型上线</b>内嵌于全维足球顶部，每日 19:00 定稿、无需等临场。</li>
+      <li class="notice-item"><b>早盘稳选 · WW-V3.4 模型上线</b>55 列精简去噪并放开早盘去重，内嵌于全维足球顶部，每日 19:00 定稿、无需等临场。</li>
       <li class="notice-item"><b>新增历史回顾 & 全站 UI 升级</b>四大板块独立统计走势，焕新导航与手机端体验，修复若干 Bug。</li>
     </ul>
     <div class="notice-actions">

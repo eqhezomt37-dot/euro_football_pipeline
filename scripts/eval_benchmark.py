@@ -197,7 +197,7 @@ def risk_metrics(frame: pd.DataFrame, active_weeks: int = 0) -> dict[str, Any]:
     empty = {"picks": 0, "weekly_picks": 0.0, "mcat_mix": "球 0.0% / 角 0.0% / 牌 0.0%",
              "wins": 0, "losses": 0, "pushes": 0, "unbeaten_rate": 0.0, "win_rate_no_push": 0.0,
              "pure_unit": 0.0, "pure_unit_dd": 0.0, "pnl_u": 0.0, "max_dd_u": 0.0,
-             "roi_pct": 0.0, "max_losing_streak": 0, "max_losing_days": 0}
+             "roi_pct": 0.0, "max_losing_streak": 0, "max_losing_days": 0, "water_max_losing_days": 0}
     if frame.empty:
         return empty
     ordered = frame.sort_values(["kickoff_utc", "match_id"], kind="mergesort")
@@ -211,10 +211,15 @@ def risk_metrics(frame: pd.DataFrame, active_weeks: int = 0) -> dict[str, Any]:
     loss_changes = np.diff(np.r_[False, black, False].astype(np.int8))
     starts, ends = np.flatnonzero(loss_changes == 1), np.flatnonzero(loss_changes == -1)
     streak = int((ends - starts).max()) if len(starts) else 0
-    losing_day = daily_pnl < -1e-12
-    day_changes = np.diff(np.r_[False, losing_day, False].astype(np.int8))
-    day_starts, day_ends = np.flatnonzero(day_changes == 1), np.flatnonzero(day_changes == -1)
-    losing_days = int((day_ends - day_starts).max()) if len(day_starts) else 0
+    # 最长连亏日统一按纯 unit 日净负计算（与纯 unit / 连黑单口径一致），另留实水连亏日作副护栏字段。
+    unit_losing_day = daily_unit < -1e-12
+    unit_day_changes = np.diff(np.r_[False, unit_losing_day, False].astype(np.int8))
+    unit_day_starts, unit_day_ends = np.flatnonzero(unit_day_changes == 1), np.flatnonzero(unit_day_changes == -1)
+    losing_days = int((unit_day_ends - unit_day_starts).max()) if len(unit_day_starts) else 0
+    water_losing_day = daily_pnl < -1e-12
+    water_day_changes = np.diff(np.r_[False, water_losing_day, False].astype(np.int8))
+    water_day_starts, water_day_ends = np.flatnonzero(water_day_changes == 1), np.flatnonzero(water_day_changes == -1)
+    water_losing_days = int((water_day_ends - water_day_starts).max()) if len(water_day_starts) else 0
     cats = ordered.get("mcat", pd.Series("", index=ordered.index)).astype(str).value_counts(normalize=True) * 100.0
     n = len(ordered)
     return {
@@ -226,7 +231,7 @@ def risk_metrics(frame: pd.DataFrame, active_weeks: int = 0) -> dict[str, Any]:
         "pure_unit": round(float(unit.sum()), 3), "pure_unit_dd": round(_max_drawdown(daily_unit), 3),
         "pnl_u": round(float(pnl.sum()), 3), "max_dd_u": round(_max_drawdown(daily_pnl), 3),
         "roi_pct": round(float(pnl.sum() / n * 100.0), 2),
-        "max_losing_streak": streak, "max_losing_days": losing_days,
+        "max_losing_streak": streak, "max_losing_days": losing_days, "water_max_losing_days": water_losing_days,
     }
 
 

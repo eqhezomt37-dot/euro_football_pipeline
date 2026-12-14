@@ -1301,7 +1301,7 @@ def train_all_addon_bundles(
     joblib.dump(
         {
             "schema_version": "1.0",
-            "model_name": "jc_big5_lin_avg_06_12_20",
+            "model_name": "jc_big5_v34_lin_avg_55f",
             "trained_at_utc": now_iso,
             "train_matches": int(len(df_tr)),
             "prior_uses_multi_1x2": prior_uses_multi_1x2,
@@ -1339,7 +1339,7 @@ def train_all_addon_bundles(
     joblib.dump(
         {
             "schema_version": "1.0",
-            "model_name": "ww_win_dd_v2_ens_l2_120",
+            "model_name": "ww_win_dd_v34_ens_55f",
             "trained_at_utc": now_iso,
             "train_matches": int(len(df_tr)),
             "prior_uses_multi_1x2": prior_uses_multi_1x2,
@@ -1376,14 +1376,14 @@ def train_all_addon_bundles(
     # 登记到 active.json 的独立 addons 节点（绝不改动 prod / prod_live / rollback_target）
     summary = {
         "jc_big5_2x1": {
-            "model_name": "jc_big5_lin_avg_06_12_20",
+            "model_name": "jc_big5_v34_lin_avg_55f",
             "package_path": str(jc_path.relative_to(ROOT).as_posix()),
             "package_sha256": sha256_file(jc_path),
             "trained_at_utc": now_iso,
             "train_matches": int(len(df_tr)),
         },
         "ww_win_dd": {
-            "model_name": "ww_win_dd_v2_ens_l2_120",
+            "model_name": "ww_win_dd_v34_ens_55f",
             "package_path": str(ww_path.relative_to(ROOT).as_posix()),
             "package_sha256": sha256_file(ww_path),
             "trained_at_utc": now_iso,
@@ -1491,7 +1491,7 @@ def train_zc_addon_bundle(
     joblib.dump(
         {
             "schema_version": "1.0",
-            "model_name": "zc_leadgen_5feat_temp_v1",
+            "model_name": "zc_leadgen_v34_5feat_oof",
             "trained_at_utc": now_iso,
             "train_matches": int(fit_m.sum()),
             "max_sale_end": str(zc_df.sale_dt.max()),
@@ -1513,7 +1513,7 @@ def train_zc_addon_bundle(
     progress(3, f"传足冻结包已写入（任9门槛={r9_thr:.5f}，任14门槛={r14_thr:.5f}）")
 
     zc_summary = {
-        "model_name": "zc_leadgen_5feat_temp_v1",
+        "model_name": "zc_leadgen_v34_5feat_oof",
         "package_path": str(zc_path.relative_to(ROOT).as_posix()),
         "package_sha256": sha256_file(zc_path),
         "trained_at_utc": now_iso,
@@ -2147,7 +2147,7 @@ def run_early_addons(
     ww_out = {
         "sales_date": target_day.isoformat(),
         "updated_at_bjt": as_of.astimezone(BJT).isoformat(timespec="seconds"),
-        "model_name": ww_bundle.get("model_name", "ww_win_dd_v2_ens_l2_120"),
+        "model_name": ww_bundle.get("model_name", "ww_win_dd_v34_ens_55f"),
         "scanned_matches": len(rows),
         "picks": ww_picks,
     }
@@ -2194,7 +2194,7 @@ def run_early_addons(
     jc_out = {
         "sales_date": target_day.isoformat(),
         "updated_at_bjt": as_of.astimezone(BJT).isoformat(timespec="seconds"),
-        "model_name": jc_bundle.get("model_name", "jc_big5_lin_avg_06_12_20"),
+        "model_name": jc_bundle.get("model_name", "jc_big5_v34_lin_avg_55f"),
         "status": "missing_data" if rows and not jc_matched else "ok",
         "matched_onsale_matches": len(jc_matched),
         "unmatched_big5_onsale": unmatched_big5_onsale,

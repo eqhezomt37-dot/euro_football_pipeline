@@ -230,9 +230,9 @@ def test_frontend_has_status_board_guides_footer_and_complete_example_feed():
         'class="site-footer"', "本站仅作赛事数据统计，不构成任何决策建议",
         "主任 2串1", "任9 · 任14", "全维足球", "历史回顾",
         "早盘稳选", "临场多维", "五大联赛方向模型",
-        "<b>现役模型</b><code>jc_big5_lin_avg_06_12_20 / Rule-B",
-        "<b>现役模型</b><code>zc_leadgen_5feat_temp_v1 / Top50%",
-        "<b>早盘模型</b><code>ww_win_dd_v2_ens_l2_120",
+        "<b>现役模型</b><code>jc_big5_v34_lin_avg_55f / Rule-B",
+        "<b>现役模型</b><code>zc_leadgen_v34_5feat_oof / Top50%",
+        "<b>早盘模型</b><code>ww_win_dd_v34_ens_55f",
         "<b>临场模型</b><code>big5.v34_clean-v3.4.0 / route_b_layered",
     ):
         assert phrase in html

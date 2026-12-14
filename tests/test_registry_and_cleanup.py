@@ -39,6 +39,7 @@ def test_long_model_ids_and_aliases():
         "v24_early_clean", "v24_live_clean", "v25_early_clean",
         "v30_early_clean", "v30_live_clean", "v31_early_clean", "v31_live_clean",
             "v32_early_clean", "v32_live_clean", "v33_early_clean", "v33_live_clean",
+            "v34_early_clean", "v34_live_clean",
     }
     for alias, canonical in LEGACY_MODEL_ALIASES.items():
         assert resolve_model_id(alias) == canonical

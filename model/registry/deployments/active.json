@@ -1,6 +1,6 @@
 {
   "schema_version": "1.0",
-  "updated_at_utc": "2026-12-14T15:25:00+00:00",
+  "updated_at_utc": "2026-12-14T15:36:00+00:00",
   "default_track": "early",
   "feature_version": "v3",
   "kappa_profile": "poisson",
@@ -45,8 +45,8 @@
     }
   },
   "live_market_regular_thresholds": {
-    "全场客队角球*": 1.6,
-    "半场客队角球*": 1.6
+    "全场客队角球*": 1.55,
+    "半场客队角球*": 1.55
   },
   "max_picks_per_match": 1,
   "shift_min_hk": 0.72,
@@ -75,23 +75,23 @@
   },
   "addons": {
     "jc_big5_2x1": {
-      "model_name": "jc_big5_lin_avg_06_12_20",
+      "model_name": "jc_big5_v34_lin_avg_55f",
       "package_path": "model/artifacts/addons/jc_big5_lin_avg.joblib",
-      "package_sha256": "b2d413b08d2956841a13f3eeaca2c676bee9679ee76b33139e29374ce5200ce5",
+      "package_sha256": "cc11b1f8c69507d2e28fbf8ba0fa77485ee2d662c136dbb2206524c9046b2ab3",
       "trained_at_utc": "2026-12-14T14:27:20+00:00",
       "train_matches": 7673
     },
     "ww_win_dd": {
-      "model_name": "ww_win_dd_v2_ens_l2_120",
+      "model_name": "ww_win_dd_v34_ens_55f",
       "package_path": "model/artifacts/addons/ww_win_dd_ens.joblib",
-      "package_sha256": "29f8f2e732e34761f53522b9052d4e82261579c8f2e4cb6c565fe35a8c07d32e",
+      "package_sha256": "83584de5b9fe49bb7f94db62f6791e2ccbb7d44a57fc317eefd86e7ef766a657",
       "trained_at_utc": "2026-12-14T14:27:20+00:00",
       "train_matches": 7673
     },
     "zc_leadgen": {
-      "model_name": "zc_leadgen_5feat_temp_v1",
+      "model_name": "zc_leadgen_v34_5feat_oof",
       "package_path": "model/artifacts/addons/zc_leadgen_base.joblib",
-      "package_sha256": "4a4630196783c9aefd13328ffd230f767a8f2a82f79180b4b5eff6e85825ac58",
+      "package_sha256": "2a2a360af64433e6e48262699d56d2a4eebc7f18ea03df69be21819a05f669e6",
       "trained_at_utc": "2026-12-14T14:27:20+00:00",
       "train_matches": 8843,
       "max_sale_end": "2026-11-30 22:00:00",

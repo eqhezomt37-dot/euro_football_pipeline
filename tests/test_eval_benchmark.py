@@ -31,7 +31,7 @@ def test_risk_metrics_use_water_pnl_daily_drawdown_and_losing_streak():
         "wins": 2, "losses": 3, "pushes": 1, "unbeaten_rate": 50.0,
         "win_rate_no_push": 40.0, "pure_unit": -1.0, "pure_unit_dd": 1.0,
         "pnl_u": -1.3, "max_dd_u": 1.3, "roi_pct": -21.67,
-        "max_losing_streak": 2, "max_losing_days": 3,
+        "max_losing_streak": 2, "max_losing_days": 1, "water_max_losing_days": 3,
     }
 
 
@@ -276,12 +276,12 @@ def test_track_baseline_config_matches_active_v34_tracks():
     active = {
         "thresholds": {"regular": 1.82},
         "track_thresholds": {"early": {"regular": 1.85}, "live": {"regular": 1.82}},
-        "live_market_regular_thresholds": {"全场客队角球*": 1.6, "半场客队角球*": 1.6},
+        "live_market_regular_thresholds": {"全场客队角球*": 1.55, "半场客队角球*": 1.55},
     }
     assert benchmark._track_baseline_config("live_j1", active) == (1.82, "+zpen_0.15")
     assert benchmark._track_baseline_config("live", active) == (1.82, "+zpen_0.15")
     assert benchmark._track_baseline_config("early", active) == (1.85, "+zpen_0.30")
-    assert benchmark._track_market_regular_thresholds("live_j1", active) == {"全场客队角球*": 1.6, "半场客队角球*": 1.6}
+    assert benchmark._track_market_regular_thresholds("live_j1", active) == {"全场客队角球*": 1.55, "半场客队角球*": 1.55}
     assert benchmark._track_market_regular_thresholds("early", active) is None
 
 
@@ -291,18 +291,18 @@ def test_live_market_regular_thresholds_fill_empty_matches_without_preempting_an
 
     active = _active()
     active["thresholds"]["regular"] = 1.82
-    floors = {"全场客队角球*": 1.60, "半场客队角球*": 1.60}
+    floors = {"全场客队角球*": 1.55, "半场客队角球*": 1.55}
     rows = [
         # 场 1：原 >=1.82 牌单必须胜出，绝不被同场 1.75 客队角球* 抢占
         {**_candidate(1, "全场大小牌", 1.90), "mcat": "card", "market_key": "card_line"},
         {**_candidate(1, "全场客队角球*", 1.75), "mcat": "corner", "market_key": "away_corner_ft"},
-        # 场 2：最高分 1.78 牌单未过 1.82，次高 1.62 半场客队角球* 达 1.60 应补漏放行且标为常规精选
+        # 场 2：最高分 1.78 牌单未过 1.82，次高 1.57 半场客队角球* 达 1.55 应补漏放行且标为常规精选
         {**_candidate(2, "全场大小牌", 1.78), "mcat": "card", "market_key": "card_line"},
-        {**_candidate(2, "半场客队角球*", 1.62), "mcat": "corner", "market_key": "away_corner_h1"},
+        {**_candidate(2, "半场客队角球*", 1.57), "mcat": "corner", "market_key": "away_corner_h1"},
         # 场 3：1.65 半场主队角球* 未在降档列表内，不应放行进正式池（应落入参考档）
         {**_candidate(3, "半场主队角球*", 1.65), "mcat": "corner", "market_key": "home_corner_h1"},
-        # 场 4：1.58 客队角球* 低于 1.60，不应放行
-        {**_candidate(4, "全场客队角球*", 1.58), "mcat": "corner", "market_key": "away_corner_ft"},
+        # 场 4：1.54 客队角球* 低于 1.55，不应放行
+        {**_candidate(4, "全场客队角球*", 1.54), "mcat": "corner", "market_key": "away_corner_ft"},
     ]
     frame = pd.DataFrame(rows)
     core, refs, _ = split_daily_tiers(
