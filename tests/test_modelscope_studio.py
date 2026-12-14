@@ -1727,12 +1727,12 @@ def test_s2_dropped_main_corner_falls_back_to_corner_solo_monotonically(tmp_path
 
 
 def test_live_vip_disabled_at_publish_for_all_live_statuses(tmp_path, monkeypatch):
-    """发布端对所有临场状态统一锁定普通标记、1.0u 与 89 分上限。"""
+    """V3.4 纯双确认 VIP 仅放行同场同盘同向且早盘>=1.90 的 confirmed 单；换盘/新晋及旧 prob_head 模式一律锁 1.0u。"""
     publisher = _publisher()
     monkeypatch.setattr(publisher, "_live_confirm_policy", lambda: "route_b_layered")
     day = date(2026, 12, 7)
     snapshots = tmp_path / "snapshots"
-    # 911/912/913 分别覆盖双确认、换盘、新晋临场；发布端均不得恢复旧的重点状态。
+    # 911/912/913 分别覆盖双确认(early=1.95>=1.90)、换盘、新晋临场。
     _write_csv(snapshots / f"early_{day}.csv", [
         _source_row(
             match_id="911", fixture_id="911", kickoff_utc="2026-12-07T14:00:00+00:00",
@@ -1765,20 +1765,33 @@ def test_live_vip_disabled_at_publish_for_all_live_statuses(tmp_path, monkeypatc
             board_score="94.2", is_vip="True", stake_units="1.5",
         ),
     ])
+    # 1) V3.4 early_live_consensus：仅 911 双确认且早盘>=1.90 保留 VIP 1.5u；912 换盘与 913 新晋锁 1.0u
+    feed_v34 = publisher.build_feed(
+        "live", now=datetime(2026, 12, 7, 21, 50, tzinfo=BJT), snapshots=snapshots,
+        picks_dir=tmp_path / "missing", target_day=day, db_path=tmp_path / "missing.sqlite3",
+    )
+    by_ms = {(p["matchup"], p["track_status"]): p for p in feed_v34["picks"]}
+    p_conf = by_ms[("共识A vs 共识B", "confirmed")]
+    assert p_conf["is_vip"] is True and p_conf["stake_units"] == 1.5
+    p_swap = by_ms[("换盘A vs 换盘B", "swapped")]
+    assert p_swap["is_vip"] is False and p_swap["board_score"] == 89.0 and p_swap["stake_units"] == 1.0
+    assert ("换盘A vs 换盘B", "cancelled") in by_ms
+    p_new = by_ms[("新晋A vs 新晋B", "added")]
+    assert p_new["is_vip"] is False and p_new["board_score"] == 89.0 and p_new["stake_units"] == 1.0
+
+    # 2) 旧 prob_head 模式（LIVE_VIP_STAKING_ENABLED=False）：所有临场状态一律锁 1.0u / 89 分上限
+    monkeypatch.setattr(publisher, "_vip_policy_and_min", lambda: ("prob_head", 1.90))
     feed = publisher.build_feed(
         "live", now=datetime(2026, 12, 7, 21, 50, tzinfo=BJT), snapshots=snapshots,
         picks_dir=tmp_path / "missing", target_day=day, db_path=tmp_path / "missing.sqlite3",
     )
     by_match_status = {(p["matchup"], p["track_status"]): p for p in feed["picks"]}
-    p_conf = by_match_status[("共识A vs 共识B", "confirmed")]
-    assert p_conf["is_vip"] is False and p_conf["board_score"] == 89.0 and p_conf["stake_units"] == 1.0
-
-    p_swap = by_match_status[("换盘A vs 换盘B", "swapped")]
-    assert p_swap["is_vip"] is False and p_swap["board_score"] == 89.0 and p_swap["stake_units"] == 1.0
-    assert ("换盘A vs 换盘B", "cancelled") in by_match_status
-
-    p_new = by_match_status[("新晋A vs 新晋B", "added")]
-    assert p_new["is_vip"] is False and p_new["board_score"] == 89.0 and p_new["stake_units"] == 1.0
+    p_conf_old = by_match_status[("共识A vs 共识B", "confirmed")]
+    assert p_conf_old["is_vip"] is False and p_conf_old["board_score"] == 89.0 and p_conf_old["stake_units"] == 1.0
+    p_swap_old = by_match_status[("换盘A vs 换盘B", "swapped")]
+    assert p_swap_old["is_vip"] is False and p_swap_old["board_score"] == 89.0 and p_swap_old["stake_units"] == 1.0
+    p_new_old = by_match_status[("新晋A vs 新晋B", "added")]
+    assert p_new_old["is_vip"] is False and p_new_old["board_score"] == 89.0 and p_new_old["stake_units"] == 1.0
 
 
 def test_live_vip_disabled_overrides_corner_boost_and_strips_internal_flag(tmp_path, monkeypatch):

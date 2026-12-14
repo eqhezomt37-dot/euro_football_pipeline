@@ -67,6 +67,23 @@ def _live_confirm_policy() -> str:
     return get_live_confirm_policy(active_path=ACTIVE_PATH)
 
 
+def _vip_policy_and_min() -> tuple[str, float]:
+    """统一读取临场 VIP 策略与早盘双确认门槛；缺省回退旧 prob_head。"""
+    if str(ROOT) not in sys.path:
+        sys.path.insert(0, str(ROOT))
+    from model.registry.deployment import get_vip_policy, load_active_deployment
+
+    policy = get_vip_policy(active_path=ACTIVE_PATH)
+    early_min = 1.90
+    try:
+        cfg = json.loads(ACTIVE_PATH.read_text(encoding="utf-8-sig")) if ACTIVE_PATH.is_file() else load_active_deployment()
+        if isinstance(cfg, dict) and cfg.get("vip_consensus_early_min") is not None:
+            early_min = float(cfg["vip_consensus_early_min"])
+    except (OSError, UnicodeError, ValueError, TypeError):
+        pass
+    return policy, early_min
+
+
 def live_wave_times(db_path: Path | None, sale_day: date) -> dict[str, datetime]:
     """按生产排程建立比赛 ID 到临场波次触发时间的映射。"""
     if db_path is None or not db_path.is_file():
@@ -972,13 +989,32 @@ def build_feed(slot: str, *, now: datetime | None = None, picks_dir: Path | None
                 base["stake_units"] = 1.0
             if base.get("board_score") is not None and float(base["board_score"]) >= 90.0:
                 base["board_score"] = 89.0
-        if live_pick and not LIVE_VIP_STAKING_ENABLED:
-            base["is_vip"] = False
-            base["_ext_vip_boost"] = False
-            if base.get("stake_units") is not None and float(base["stake_units"]) > 1.0:
-                base["stake_units"] = 1.0
-            if base.get("board_score") is not None:
-                base["board_score"] = min(89.0, float(base["board_score"]))
+        vip_policy, vip_early_min = _vip_policy_and_min()
+        if live_pick:
+            if vip_policy == "early_live_consensus":
+                # V3.4 纯早临双确认 VIP 硬守卫：仅主轨同场同盘同向双确认（confirmed / line_shifted）
+                # 且早盘达到确认门槛时放行 1.5u 重点；换盘、临场新晋、独立角球与旧跨庄角球加权一律锁回 1.0u。
+                consensus_vip_ok = (
+                    track_status in ("confirmed", "line_shifted")
+                    and base.get("signal_track", "main") == "main"
+                    and bool(base.get("is_vip"))
+                    and early_score is not None
+                    and float(early_score) >= vip_early_min
+                )
+                if not consensus_vip_ok:
+                    base["is_vip"] = False
+                    base["_ext_vip_boost"] = False
+                    if base.get("stake_units") is not None and float(base["stake_units"]) > 1.0:
+                        base["stake_units"] = 1.0
+                    if base.get("board_score") is not None:
+                        base["board_score"] = min(89.0, float(base["board_score"]))
+            elif not LIVE_VIP_STAKING_ENABLED:
+                base["is_vip"] = False
+                base["_ext_vip_boost"] = False
+                if base.get("stake_units") is not None and float(base["stake_units"]) > 1.0:
+                    base["stake_units"] = 1.0
+                if base.get("board_score") is not None:
+                    base["board_score"] = min(89.0, float(base["board_score"]))
         base["line_changed"] = bool(line_delta is not None and abs(line_delta) > 1e-9)
         base["line_delta"] = line_delta
         base["odds_delta"] = odds_delta

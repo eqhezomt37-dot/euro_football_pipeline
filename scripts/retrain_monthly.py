@@ -1,9 +1,10 @@
 """本机每月第一个周一统一一键重训 4 套模型底座（严禁在 ECS 2C2G 上运行）。
 
 默认顺序：
-1. 外盘 V3.3 早盘/临场主轨 + H0+F2 概率头（可传 --addons-only 仅快训三大新增轻量包，耗时取决于历史报价量）
-2. 竞彩 JC-V3.3 (lin_avg_06_12_20) + 外盘 ww 胜/双平 (V2_ens_l2_120) + 传统足彩非五大 5 特征温度底座
-3. 打印产物 SHA-256 与同步深圳 ECS 一键命令（不做无人值守自动覆盖线上生产权重）。
+1. 重建五大终盘底表、无泄漏早盘 19:00 底表与早盘规范键事件特征表（s_tier_early）
+2. 外盘 V3.4 早盘 A 档（F1_tree75 + zpen0.30）与临场主轨（F0_eq6 + zpen0.15 + J1 σ=0.008）
+3. 竞彩 JC-V3.3 (lin_avg_06_12_20) + 外盘 ww 胜/双平 (V2_ens_l2_120) + 传统足彩非五大 5 特征温度底座
+4. 打印产物 SHA-256 与同步深圳 ECS 一键命令（不做无人值守自动覆盖线上生产权重）。
 """
 from __future__ import annotations
 
@@ -47,15 +48,19 @@ def build_commands(
                 "重建无泄漏五大早盘 19:00 底表",
                 [*py, "-m", "model.features.early1900_builder"],
             ))
+            cmds.append((
+                "重建早盘规范键事件特征表 (s_tier_early)",
+                [*py, "-m", "model.features.v32_new_features", "--track", "early"],
+            ))
         cmds.append((
-            "外盘 V3.3 早盘主轨",
-            [*py, "-m", "model.pipelines.train", "--config", "big5.closing_proxy_early.multi.v33_clean-v3.3.0",
-             "--run-id", f"prod-v33-early-{stamp}-c1"],
+            "外盘 V3.4 早盘 A 档主轨",
+            [*py, "-m", "model.pipelines.train", "--config", "big5.closing_proxy_early.multi.v34_clean-v3.4.0",
+             "--kappa-profile", "poisson", "--run-id", f"prod-v34-early-{stamp}"],
         ))
         cmds.append((
-            "外盘 V3.3 临场主轨",
-            [*py, "-m", "model.pipelines.train", "--config", "big5.closing_proxy_live.multi.v33_clean-v3.3.0",
-             "--run-id", f"prod-v33-live-{stamp}-c1-j1"],
+            "外盘 V3.4 临场主轨",
+            [*py, "-m", "model.pipelines.train", "--config", "big5.closing_proxy_live.multi.v34_clean-v3.4.0",
+             "--kappa-profile", "poisson", "--run-id", f"prod-v34-live-{stamp}-j1"],
         ))
     cmds.append((
         "三大新增底座（JC-V3.3 / ww胜双平 / 传足引流）",

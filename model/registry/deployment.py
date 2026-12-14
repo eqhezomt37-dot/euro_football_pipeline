@@ -19,6 +19,7 @@ DEFAULT_THRESHOLDS: dict[str, float] = {
     "super_signal": 2.2,
 }
 VALID_LIVE_CONFIRM_POLICIES = ("route_b_layered", "same_category_swap", "exclude_added", "include_added")
+VALID_VIP_POLICIES = ("prob_head", "early_live_consensus")
 
 
 def load_active_deployment(project_root: Path | str = PROJECT_ROOT) -> dict:
@@ -33,9 +34,10 @@ def load_active_deployment(project_root: Path | str = PROJECT_ROOT) -> dict:
 def get_active_thresholds(
     active: Mapping | None = None,
     *,
+    track: str | None = None,
     project_root: Path | str = PROJECT_ROOT,
 ) -> dict[str, float]:
-    """统一读取现役选单阈值；配置缺失时回退 V3.2 默认门槛。"""
+    """统一读取现役选单阈值；传入 track 时叠加上轨道专属门槛（如早盘 1.85 / 临场 1.82）。"""
     payload = active
     if payload is None:
         try:
@@ -43,9 +45,37 @@ def get_active_thresholds(
         except (OSError, UnicodeError, ValueError):
             payload = None
     raw = payload.get("thresholds") if isinstance(payload, Mapping) else None
-    if isinstance(raw, Mapping) and "regular" in raw:
-        return {**DEFAULT_THRESHOLDS, **{str(k): float(v) for k, v in raw.items()}}
-    return dict(DEFAULT_THRESHOLDS)
+    merged = (
+        {**DEFAULT_THRESHOLDS, **{str(k): float(v) for k, v in raw.items()}}
+        if isinstance(raw, Mapping) and "regular" in raw
+        else dict(DEFAULT_THRESHOLDS)
+    )
+    if track and isinstance(payload, Mapping):
+        track_map = payload.get("track_thresholds")
+        override = track_map.get(str(track)) if isinstance(track_map, Mapping) else None
+        if isinstance(override, Mapping):
+            merged.update({str(k): float(v) for k, v in override.items()})
+    return merged
+
+
+def get_vip_policy(
+    active: Mapping | None = None,
+    *,
+    project_root: Path | str = PROJECT_ROOT,
+    active_path: Path | str | None = None,
+) -> str:
+    """统一读取临场 VIP 判定策略；缺省保持旧 prob_head 兼容。"""
+    payload = active
+    if payload is None:
+        path = Path(active_path) if active_path is not None else (
+            Path(project_root) / "model" / "registry" / "deployments" / "active.json"
+        )
+        try:
+            payload = json.loads(path.read_text(encoding="utf-8-sig"))
+        except (OSError, UnicodeError, json.JSONDecodeError):
+            return "prob_head"
+    policy = payload.get("vip_policy") if isinstance(payload, Mapping) else None
+    return str(policy) if policy in VALID_VIP_POLICIES else "prob_head"
 
 
 def get_live_confirm_policy(
@@ -82,6 +112,9 @@ def select_track_deployment(active: dict, track: str | None = None) -> tuple[dic
         selected["prod"] = live_id
         selected["packages"] = dict(active.get("packages") or {})
         selected["packages"]["prod"] = live_package
+    # 分轨门槛（如早盘 1.85 / 临场 1.82）在此合入 selected["thresholds"]，确保推理、日报与落库同口径。
+    if isinstance(active.get("track_thresholds"), Mapping):
+        selected["thresholds"] = get_active_thresholds(active, track=track_name)
     shadow_id = selected.get("shadow") if track_name == "early" else None
     return selected, track_name, shadow_id
 

@@ -73,6 +73,8 @@ _RECIPES = (
     ("big5.closing_proxy_live.multi.v32_clean-v3.2.0", "v32_live_clean", "Clean v3.2 live recipe", "trainable"),
     ("big5.closing_proxy_early.multi.v33_clean-v3.3.0", "v33_early_clean", "Clean v3.3 C1 debiased early recipe", "trainable"),
     ("big5.closing_proxy_live.multi.v33_clean-v3.3.0", "v33_live_clean", "Clean v3.3 C1 debiased live recipe", "trainable"),
+    ("big5.closing_proxy_early.multi.v34_clean-v3.4.0", "v34_early_clean", "Clean v3.4 F1_tree75 early recipe", "trainable"),
+    ("big5.closing_proxy_live.multi.v34_clean-v3.4.0", "v34_live_clean", "Clean v3.4 F0_eq6 zpen015 live recipe", "trainable"),
     ("big5.closing_proxy.multi.dist_challenger-v1.0.0", "dist_challenger", "Distribution challenger recipe", "prototype"),
 )
 STANDARD_MODEL_IDS = tuple(row[0] for row in _RECIPES)
@@ -96,6 +98,8 @@ LEGACY_MODEL_ALIASES = {
     "v32_live_clean": "big5.closing_proxy_live.multi.v32_clean-v3.2.0",
     "v33_early_clean": "big5.closing_proxy_early.multi.v33_clean-v3.3.0",
     "v33_live_clean": "big5.closing_proxy_live.multi.v33_clean-v3.3.0",
+    "v34_early_clean": "big5.closing_proxy_early.multi.v34_clean-v3.4.0",
+    "v34_live_clean": "big5.closing_proxy_live.multi.v34_clean-v3.4.0",
 }
 # 旧冠军简称指向含混且已下架，明确提示迁移目标，避免静默落到另一条轨道。
 DEPRECATED_MODEL_ALIASES = {

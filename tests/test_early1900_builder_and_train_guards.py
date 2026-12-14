@@ -162,20 +162,24 @@ def test_train_prob_head_fails_loud_without_native_j1_oof(tmp_path: Path) -> Non
 
 
 def test_retrain_monthly_includes_dataset_rebuilds_by_default() -> None:
-    """核心不变量：月训默认先重建终盘与无泄漏 19:00 早盘底表，避免复用陈旧底表。"""
+    """核心不变量：月训默认先重建终盘、19:00 早盘底表与早盘规范键事件特征表，并默认训练 V3.4 双轨。"""
     full_cmds = retrain_monthly.build_commands("20270104")
     joined = [" ".join(cmd) for _, cmd in full_cmds]
     assert any("model.features.build_big5_v2" in s and "--kappa-profile poisson" in s for s in joined)
     assert any("model.features.early1900_builder" in s for s in joined)
-    assert joined.index(next(s for s in joined if "build_big5_v2" in s)) < joined.index(
-        next(s for s in joined if "early1900_builder" in s)
-    )
-    assert joined.index(next(s for s in joined if "early1900_builder" in s)) < joined.index(
-        next(s for s in joined if "model.pipelines.train" in s)
-    )
+    assert any("model.features.v32_new_features" in s and "--track early" in s for s in joined)
+    assert any("big5.closing_proxy_early.multi.v34_clean-v3.4.0" in s for s in joined)
+    assert any("big5.closing_proxy_live.multi.v34_clean-v3.4.0" in s for s in joined)
+    idx_closing = joined.index(next(s for s in joined if "build_big5_v2" in s))
+    idx_early = joined.index(next(s for s in joined if "early1900_builder" in s))
+    idx_stier = joined.index(next(s for s in joined if "v32_new_features" in s))
+    idx_train = joined.index(next(s for s in joined if "model.pipelines.train" in s))
+    idx_addons = joined.index(next(s for s in joined if "predict_addons" in s))
+    assert idx_closing < idx_early < idx_stier < idx_train < idx_addons
 
     skipped = [" ".join(cmd) for _, cmd in retrain_monthly.build_commands("20270104", skip_dataset_rebuild=True)]
     assert not any("early1900_builder" in s for s in skipped)
+    assert not any("v32_new_features" in s for s in skipped)
 
     addons = [" ".join(cmd) for _, cmd in retrain_monthly.build_commands("20270104", addons_only=True)]
     assert len(addons) == 1 and "predict_addons" in addons[0]

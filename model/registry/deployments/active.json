@@ -1,6 +1,6 @@
 {
   "schema_version": "1.0",
-  "updated_at_utc": "2026-12-14T03:30:00+00:00",
+  "updated_at_utc": "2026-12-14T12:35:00+00:00",
   "default_track": "early",
   "feature_version": "v3",
   "kappa_profile": "poisson",
@@ -14,41 +14,53 @@
     "半场大小球",
     "半场让球"
   ],
+  "early_drop_derived_corner": true,
   "live_steam_veto_threshold": null,
   "enable_corner_solo": false,
   "corner_ext_vip_threshold": null,
   "card_drift_breaker_threshold": null,
-  "prod": "big5.closing_proxy_early.multi.v33_clean-v3.3.0",
-  "prod_live": "big5.closing_proxy_live.multi.v33_clean-v3.3.0",
+  "prod": "big5.closing_proxy_early.multi.v34_clean-v3.4.0",
+  "prod_live": "big5.closing_proxy_live.multi.v34_clean-v3.4.0",
   "shadow": null,
   "rollback_target": "big5.closing_proxy_early.multi.v30_clean-v3.0.0",
   "min_season_round": 5,
   "live_confirm_policy": "route_b_layered",
+  "vip_policy": "early_live_consensus",
+  "vip_consensus_early_min": 1.9,
+  "vip_stake_units": 1.5,
   "prob_head_path": "model/artifacts/prob_heads/h0_f2_live_v33_closing_j1.joblib",
-  "baseline_run_id": "EXP-V33-CLEAN-REBASE",
+  "baseline_run_id": "EXP-V34-NORTHSTAR-VERIFY",
   "thresholds": {
     "reference": 1.6,
-    "regular": 1.8,
+    "regular": 1.82,
     "high_confidence": 2.0,
     "super_signal": 2.2
+  },
+  "track_thresholds": {
+    "early": {
+      "regular": 1.85
+    },
+    "live": {
+      "regular": 1.82
+    }
   },
   "max_picks_per_match": 1,
   "shift_min_hk": 0.72,
   "daily_watchlist_top_n": 2,
   "packages": {
     "prod": {
-      "canonical_id": "big5.closing_proxy_early.multi.v33_clean-v3.3.0",
-      "run_id": "prod-v33-early-20261207-c1",
+      "canonical_id": "big5.closing_proxy_early.multi.v34_clean-v3.4.0",
+      "run_id": "prod-v34-early-20261214",
       "kappa_profile": "poisson",
-      "package_path": "model/artifacts/runs/prod-v33-early-20261207-c1/model_package.joblib",
-      "package_sha256": "6c9a48155bad182f64ed0f6d277407166024bdb1946bff6747f77519576e639d"
+      "package_path": "model/artifacts/runs/prod-v34-early-20261214/model_package.joblib",
+      "package_sha256": "f1659685ba3bfd72d034f4ef1dafbb7eb0cd7a92ac3b9d762d3369ddfe62aa8f"
     },
     "prod_live": {
-      "canonical_id": "big5.closing_proxy_live.multi.v33_clean-v3.3.0",
-      "run_id": "prod-v33-live-20261214-c1-j1",
+      "canonical_id": "big5.closing_proxy_live.multi.v34_clean-v3.4.0",
+      "run_id": "prod-v34-live-20261214-j1",
       "kappa_profile": "poisson",
-      "package_path": "model/artifacts/runs/prod-v33-live-20261214-c1-j1/model_package.joblib",
-      "package_sha256": "3db4b9b76c7e5401c2e14c075eb4b3ecbc79cfd8b82e0c5fa2a01d2c0dc8d1f7"
+      "package_path": "model/artifacts/runs/prod-v34-live-20261214-j1/model_package.joblib",
+      "package_sha256": "e6a79d7687948be81cf970c72dc07cd2c4981317e77615c53231779c9022282b"
     },
     "rollback_target": {
       "canonical_id": "big5.closing_proxy_early.multi.v30_clean-v3.0.0",

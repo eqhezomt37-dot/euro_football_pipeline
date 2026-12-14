@@ -598,7 +598,7 @@ def test_two_tier_empty_day_watchlist_and_html_card(tmp_path):
     from model.registry.deployment import load_active_deployment
 
     active = load_active_deployment()
-    assert active['prod'] == 'big5.closing_proxy_early.multi.v33_clean-v3.3.0' and active['shadow'] is None
+    assert active['prod'] == 'big5.closing_proxy_early.multi.v34_clean-v3.4.0' and active['shadow'] is None
     assert active['rollback_target'] == 'big5.closing_proxy_early.multi.v30_clean-v3.0.0'
     cands = pd.DataFrame([
         {'match_id': 'm1', 'matchup': '国米 vs 尤文', 'market': '全场角球', 'option': '小', 'cur_line': 9.5, 'hk_odds': 0.90, 'score': 1.35, 'score_shadow': 1.20},

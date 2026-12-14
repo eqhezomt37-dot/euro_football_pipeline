@@ -256,18 +256,20 @@ def test_predict_daily_uses_shared_snapshot_tools():
 
 
 def test_v25_three_daily_tiers_and_explanation_fields():
-    """覆盖当前 V3.3 双轨部署阈值、每场一单三档和消融解释卡字段。"""
+    """覆盖当前 V3.4 双轨部署阈值、每场一单三档和消融解释卡字段。"""
     from model.registry import deployment
 
     active = deployment.load_active_deployment(ROOT)
-    assert active["prod"] == "big5.closing_proxy_early.multi.v33_clean-v3.3.0"
-    assert active["prod_live"] == "big5.closing_proxy_live.multi.v33_clean-v3.3.0"
+    assert active["prod"] == "big5.closing_proxy_early.multi.v34_clean-v3.4.0"
+    assert active["prod_live"] == "big5.closing_proxy_live.multi.v34_clean-v3.4.0"
     assert active["shadow"] is None
-    assert active["thresholds"] == {"reference": 1.6, "regular": 1.8, "high_confidence": 2.0, "super_signal": 2.2}
+    assert active["thresholds"] == {"reference": 1.6, "regular": 1.82, "high_confidence": 2.0, "super_signal": 2.2}
+    assert deployment.get_active_thresholds(active, track="early")["regular"] == 1.85
+    assert deployment.get_active_thresholds(active, track="live")["regular"] == 1.82
     scored = pd.DataFrame({
         "match_id": ["m1", "m2", "m3", "m4", "m5"],
         "pair_id": list("abcde"),
-        "score": [1.8, 1.65, 1.55, 2.4, 1.2],
+        "score": [1.85, 1.65, 1.55, 2.4, 1.2],
     })
     core, ref, watch = picks_common.split_daily_tiers(scored, thresholds=active["thresholds"])
     assert core["match_id"].tolist() == ["m4", "m1"]

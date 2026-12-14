@@ -267,7 +267,10 @@ def run_train(
         "run_id": resolved_run_id,
     })
     save_v2_model_package(bundle, bundle_meta, out_file)
-    if "live" in str(spec.dataset_filename).lower() or getattr(spec, "track", "") == "live":
+    # V3.4 临场改用纯早临同场同盘同向双确认 VIP，不再依赖 H0+F2 概率头与旧 V3.3 OOF。
+    is_live_track = "live" in str(spec.dataset_filename).lower() or getattr(spec, "track", "") == "live"
+    needs_legacy_prob_head = is_live_track and ("v34_clean" not in str(spec.canonical_id))
+    if needs_legacy_prob_head:
         head_filename = "h0_f2_live_v33.joblib" if "v33_clean" in str(spec.canonical_id) else "h0_f2_live.joblib"
         default_head = (PROJECT_ROOT / f"model/artifacts/prob_heads/{head_filename}").resolve()
         staged_head = (

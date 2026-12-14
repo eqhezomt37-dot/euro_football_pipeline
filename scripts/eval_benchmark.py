@@ -520,33 +520,52 @@ def _rank_key(row: dict[str, str]) -> tuple[float, ...]:
     )
 
 
-STD14_HEADERS = ("方案 / 版本", "注数", "周均单数", "球 / 角 / 牌占比", "不败率", "去走胜率", "纯 unit",
-                 "纯 unit 回撤", "实水 PnL", "实水回撤", "实际 ROI", "最长连黑单", "最长连亏日", "2026-27 纯 unit")
+# 各 Dev 赛季简写标签（如 23/24/25），用于「各季出单占比」列头展示。
+_DEV_SEASON_SHORT = "/".join(season.split("-")[0][-2:] for season in DEV_SEASONS)
+STD15_HEADERS = (
+    "方案 / 版本", "注数", "周均单数", f"各季出单占比 ({_DEV_SEASON_SHORT})",
+    "球 / 角 / 牌占比", "不败率", "去走胜率", "纯 unit",
+    "纯 unit 回撤", "实水 PnL", "实水回撤", "实际 ROI", "最长连黑单", "最长连亏日", "2026-27 纯 unit",
+)
 
 
-def _std14_values(label: str, metrics: dict[str, Any]) -> list[str]:
+def _season_share_mix(metrics: dict[str, Any]) -> str:
+    """计算各完整 Dev 季在该方案 Dev 总注数中的出单占比。"""
+    season_metrics = metrics.get("season_metrics") or {}
+    if not season_metrics:
+        return "-"
+    counts = [int((season_metrics.get(season) or {}).get("picks", 0)) for season in DEV_SEASONS]
+    total = sum(counts)
+    if total <= 0:
+        return " / ".join("0.0%" for _ in DEV_SEASONS)
+    return " / ".join(f"{count / total * 100.0:.1f}%" for count in counts)
+
+
+def _std15_values(label: str, metrics: dict[str, Any]) -> list[str]:
     ref = metrics.get("reference_26_27", {})
-    return [label, str(metrics.get("picks", 0)), f"{metrics.get('weekly_picks', 0):.2f}",
-            str(metrics.get("mcat_mix", "-")), f"{metrics.get('unbeaten_rate', 0):.2f}%",
-            f"{metrics.get('win_rate_no_push', 0):.2f}%", f"{metrics.get('pure_unit', 0):+.3f}",
-            f"{metrics.get('pure_unit_dd', 0):.3f}", f"{metrics.get('pnl_u', 0):+.3f}",
-            f"{metrics.get('max_dd_u', 0):.3f}", f"{metrics.get('roi_pct', 0):+.2f}%",
-            str(metrics.get("max_losing_streak", 0)), str(metrics.get("max_losing_days", 0)),
-            f"{ref.get('pure_unit', 0):+.3f}"]
+    return [
+        label, str(metrics.get("picks", 0)), f"{metrics.get('weekly_picks', 0):.2f}",
+        _season_share_mix(metrics), str(metrics.get("mcat_mix", "-")),
+        f"{metrics.get('unbeaten_rate', 0):.2f}%", f"{metrics.get('win_rate_no_push', 0):.2f}%",
+        f"{metrics.get('pure_unit', 0):+.3f}", f"{metrics.get('pure_unit_dd', 0):.3f}",
+        f"{metrics.get('pnl_u', 0):+.3f}", f"{metrics.get('max_dd_u', 0):.3f}",
+        f"{metrics.get('roi_pct', 0):+.2f}%", str(metrics.get("max_losing_streak", 0)),
+        str(metrics.get("max_losing_days", 0)), f"{ref.get('pure_unit', 0):+.3f}",
+    ]
 
 
-def _std14_table(rows: list[tuple[str, dict[str, Any]]]) -> list[str]:
-    lines = ["| " + " | ".join(STD14_HEADERS) + " |", "| " + " | ".join(["---"] + ["---:"] * 13) + " |"]
+def _std15_table(rows: list[tuple[str, dict[str, Any]]]) -> list[str]:
+    lines = ["| " + " | ".join(STD15_HEADERS) + " |", "| " + " | ".join(["---"] + ["---:"] * 14) + " |"]
     if not rows:
         return lines
-    best_columns = {4: ("unbeaten_rate", False), 5: ("win_rate_no_push", False),
-                    6: ("pure_unit", False), 7: ("pure_unit_dd", True), 8: ("pnl_u", False),
-                    9: ("max_dd_u", True), 10: ("roi_pct", False),
-                    11: ("max_losing_streak", True), 12: ("max_losing_days", True)}
+    best_columns = {5: ("unbeaten_rate", False), 6: ("win_rate_no_push", False),
+                    7: ("pure_unit", False), 8: ("pure_unit_dd", True), 9: ("pnl_u", False),
+                    10: ("max_dd_u", True), 11: ("roi_pct", False),
+                    12: ("max_losing_streak", True), 13: ("max_losing_days", True)}
     ref_values = [float(metrics.get("reference_26_27", {}).get("pure_unit", 0.0)) for _, metrics in rows]
     if ref_values:
-        best_columns[13] = ("reference_26_27.pure_unit", False)
-    rendered = [_std14_values(label, metrics) for label, metrics in rows]
+        best_columns[14] = ("reference_26_27.pure_unit", False)
+    rendered = [_std15_values(label, metrics) for label, metrics in rows]
     for index, (field, minimize) in best_columns.items():
         if field == "reference_26_27.pure_unit":
             values = ref_values
@@ -594,7 +613,7 @@ def render_leaderboard(rows: list[dict[str, str]]) -> str:
         for row in sorted(track_rows, key=_rank_key, reverse=True):
             report = _row_report(row)
             history_table.append((row["run_name"], report.get("metrics", {})))
-        lines.extend(_std14_table(history_table))
+        lines.extend(_std15_table(history_table))
         for row in sorted(track_rows, key=_rank_key, reverse=True):
             report = _row_report(row)
             lines.append(f"\n{row['run_name']} 相对首发锚点 ΔPnL {row.get('delta_pnl_u', '0')}u / ΔROI {row.get('delta_roi_pct', '0')}pp / ΔDD {row.get('delta_dd_u', '0')}u；新增/移除红黑走：{report.get('metrics', {}).get('diff_rbp', '历史记录未保存')}。")
@@ -604,10 +623,10 @@ def render_leaderboard(rows: list[dict[str, str]]) -> str:
             lines.append(f"\n**现役 J1 对照：**T-20 正式单相对 `V3.3_live_j1_prod_baseline` 的新增/移除红黑走为 {j1['diff_rbp']}；Top-K 参考注数为 Dev {j1['topk_dev']} 单、26-27 {j1['topk_ref']} 单。")
         ablations = report.get("ablations", [])
         lines.extend(["", f"#### {title} 插件逐项体检", ""])
-        lines.extend(_std14_table([(item["variant"], item) for item in ablations]))
+        lines.extend(_std15_table([(item["variant"], item) for item in ablations]))
         lines.extend(["", "#### 等量 Top-K", ""])
         topk_rows = report.get("topk", [])
-        lines.extend(_std14_table([(f"{item['variant']} Top-K", item) for item in topk_rows]))
+        lines.extend(_std15_table([(f"{item['variant']} Top-K", item) for item in topk_rows]))
         if topk_rows:
             reference = report.get("live_j1_comparison", {}).get("topk_reference_run", "同轨基准")
             lines.append(f"\nTop-K 固定 Dev {topk_rows[0]['topk_dev']} 单、26-27 {topk_rows[0]['topk_ref']} 单；差异红黑走参考：{reference}。")
@@ -732,7 +751,7 @@ def main() -> None:
                 "topk_ref": int(j1_baseline["season"].astype(str).eq(REFERENCE_SEASON).sum()),
             }
         row = _csv_row(track, run_name, note, oof_dir, name, metrics, report)
-        print(f"\n{track} 标准北极星基准：{_std14_values(run_name, metrics)}", flush=True)
+        print(f"\n{track} 标准北极星基准：{_std15_values(run_name, metrics)}", flush=True)
         print(f"红线通过={metrics['guard_pass']}，Top-K={topk[0]['topk_dev']}/{topk[0]['topk_ref']}，26-27 出单率变化={drift['reference_drop_pct']:.1f}%", flush=True)
         if drift["alert"]:
             print(f"告警：{track} 轨 26-27 出单率较 Dev 均值下降超过 50%", flush=True)

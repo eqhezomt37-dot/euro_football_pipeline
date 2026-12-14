@@ -233,7 +233,7 @@ def test_frontend_has_status_board_guides_footer_and_complete_example_feed():
         "<b>现役模型</b><code>jc_big5_lin_avg_06_12_20 / Rule-B",
         "<b>现役模型</b><code>zc_leadgen_5feat_temp_v1 / Top50%",
         "<b>早盘模型</b><code>ww_win_dd_v2_ens_l2_120",
-        "<b>临场模型</b><code>big5.v33_clean-v3.3.0 / route_b_layered",
+        "<b>临场模型</b><code>big5.v34_clean-v3.4.0 / route_b_layered",
     ):
         assert phrase in html
     feed = json.loads((ROOT / "web_studio" / "example_feed.json").read_text(encoding="utf-8"))
@@ -361,8 +361,8 @@ ctx.__test.state.selectedDate = "2026-12-11";
 ctx.__test.render();
 if (!elems.get("warnBar").textContent.includes("最近缓存")) throw new Error("warnBar ignored warning");
 const mainHtml = elems.get("mainSection").innerHTML;
-if (mainHtml.includes("★ 重点")) throw new Error("disabled live focus badge reappeared");
-if (!mainHtml.includes("临 89.0")) throw new Error("live board score exceeded the disabled-focus cap");
+if (!mainHtml.includes("★ 重点")) throw new Error("V3.4 confirmed live focus badge missing");
+if (!mainHtml.includes("临 95.0")) throw new Error("live board score missing for V3.4 focus pick");
 if (!elems.get("recommendCount").textContent.includes("已确认 1 · 待复核 1 场")) throw new Error("missing reviewed progress count: " + elems.get("recommendCount").textContent);
 if (mainHtml.includes("0.0%") || mainHtml.includes("—%")) throw new Error("broken p_unb placeholder");
 

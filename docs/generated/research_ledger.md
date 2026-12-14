@@ -62,6 +62,9 @@
 | `EXP-T3-V34-FUSION` | 2026-12-14 | `verified_clean` | `supported` | 963 |  | 0.0958 | [摘要](../../research/experiments/EXP-T3-V34-FUSION/report.md) |
 | `EXP-T3-SKEW-ROBUSTNESS` | 2026-12-14 | `verified_clean` | `inconclusive` | 1218 | 64.20 | 0.1171 | [摘要](../../research/experiments/EXP-T3-SKEW-ROBUSTNESS/report.md) |
 | `EXP-T3-J1-CLOSING-SIGMA` | 2026-12-14 | `verified_clean` | `rejected` | 1140 | 64.21 | 0.0982 | [摘要](../../research/experiments/EXP-T3-J1-CLOSING-SIGMA/report.md) |
+| `EXP-V34-NORTHSTAR-VERIFY` | 2026-12-14 | `verified_clean` | `supported` | 1183 | 63.74 | 0.093 | [摘要](../../research/experiments/EXP-V34-NORTHSTAR-VERIFY/product_reselect_and_vip_report.md) |
+| `EXP-V34-J1-SIGMA-BRACKET` | 2026-12-14 | `verified_clean` | `supported` | 184241 | 64.04 | 0.0954 | [摘要](../../research/experiments/EXP-V34-J1-SIGMA-BRACKET/blend_probe_report.md) |
+| `EXP-V34-V32-CANONICAL-AUDIT` | 2026-12-14 | `verified_clean` | `supported` | 184253 | 64.04 | 0.0949 | [摘要](../../research/experiments/EXP-V34-V32-CANONICAL-AUDIT/report.md) |
 
 ## 发现索引
 

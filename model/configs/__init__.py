@@ -256,6 +256,32 @@ V33_LIVE_CLEAN = ModelSpec(
     zero_nongoal_luck=True, use_canonical_centerer=True,
     skew_jitter_sigma=0.008,
 )
+# V3.4 早盘 A 档：6 视角下树族占 75%（lgb_reg/xgb_reg/lgb_cls 各 25%），线性/核族占 25%（各 1/12）。
+_V34_EARLY_TREE75 = {
+    "lin_reg": 1.0 / 12.0, "cls_bt": 1.0 / 12.0, "krr_nys": 1.0 / 12.0,
+    "lgb_reg": 0.25, "xgb_reg": 0.25, "lgb_cls": 0.25,
+}
+V34_EARLY_CLEAN = ModelSpec(
+    name="v34_early_clean", version="v3.4.0", description="V3.4 早盘稳选正式配方（F1_tree75 + zpen0.30 + C1去偏）",
+    dataset_filename="big5_v32_early1900_dataset.parquet", weight_filename="v34_early_clean.pkl",
+    feature_set="V3_3_EARLY_CLEAN", views=V30_EARLY_CLEAN.views,
+    family_weights=dict(_V34_EARLY_TREE75), decay=1.0, seeds=(42, 2024),
+    si_pow=0.50, use_tanh=True, zpen_gamma=0.30, default_pool="all_20",
+    engine="v2", track="early",
+    canonical_id="big5.closing_proxy_early.multi.v34_clean-v3.4.0",
+    zero_nongoal_luck=True, use_canonical_centerer=True,
+)
+V34_LIVE_CLEAN = ModelSpec(
+    name="v34_live_clean", version="v3.4.0", description="V3.4 全维临场正式配方（F0_eq6 + zpen0.15 + J1反对称水位抖动0.008）",
+    dataset_filename="big5_v32_dataset.parquet", weight_filename="v34_live_clean.pkl",
+    feature_set="V3_3_LIVE_CLEAN", views=V30_LIVE_CLEAN.views,
+    family_weights=dict(_V32_FAMILIES), decay=0.991, seeds=(42, 2024),
+    si_pow=0.50, use_tanh=True, zpen_gamma=0.15, default_pool="all_20",
+    engine="v2", track="live",
+    canonical_id="big5.closing_proxy_live.multi.v34_clean-v3.4.0",
+    zero_nongoal_luck=True, use_canonical_centerer=True,
+    skew_jitter_sigma=0.008,
+)
 V24_LIVE_CLEAN = ModelSpec(
     name="v24_live_clean", version="v2.4_clean", description="V2.4 融合升级临场干净配方",
     dataset_filename="big5_v2_dataset.parquet", weight_filename="v24_live_clean.pkl",
@@ -288,6 +314,8 @@ _REGISTRY: dict[str, ModelSpec] = {
     V32_LIVE_CLEAN.name: V32_LIVE_CLEAN,
     V33_EARLY_CLEAN.name: V33_EARLY_CLEAN,
     V33_LIVE_CLEAN.name: V33_LIVE_CLEAN,
+    V34_EARLY_CLEAN.name: V34_EARLY_CLEAN,
+    V34_LIVE_CLEAN.name: V34_LIVE_CLEAN,
     V24_LIVE_CLEAN.name: V24_LIVE_CLEAN,
 }
 

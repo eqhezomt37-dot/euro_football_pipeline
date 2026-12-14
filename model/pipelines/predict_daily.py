@@ -396,9 +396,24 @@ def _select_watch_observed(eligible: pd.DataFrame, watch_markets: set[str], thre
     return observed
 
 
-def _formal_daily_candidates(eligible: pd.DataFrame, observed: pd.DataFrame,
-                             active: dict, watch_markets: set[str]) -> pd.DataFrame:
-    """排除观察玩法，并按部署池决定派生盘口是否进入正式候选。"""
+def _is_derived_corner_mask(frame: pd.DataFrame) -> pd.Series:
+    """识别模型推算的角球盘口行（早盘 A 档按配置禁进正式早盘，只入研究观察）。"""
+    mcat = frame.get("mcat", pd.Series("", index=frame.index)).fillna("").astype(str).str.casefold()
+    market_key = frame.get("market_key", pd.Series("", index=frame.index)).fillna("").astype(str).str.casefold()
+    market_cn = frame.get("market", pd.Series("", index=frame.index)).fillna("").astype(str)
+    is_corner = mcat.eq("corner") | market_key.str.contains("corner", regex=False) | market_cn.str.contains("角", regex=False)
+    return _derived_mask(frame) & is_corner
+
+
+def _formal_daily_candidates(
+    eligible: pd.DataFrame,
+    observed: pd.DataFrame,
+    active: dict,
+    watch_markets: set[str],
+    *,
+    track_name: str = "early",
+) -> pd.DataFrame:
+    """排除观察玩法，并按部署池与轨道开关决定派生盘口是否进入正式候选。"""
     derived = _derived_mask(eligible)
     allow_derived = _allows_derived_formal(active)
     if allow_derived and derived.any():
@@ -407,7 +422,12 @@ def _formal_daily_candidates(eligible: pd.DataFrame, observed: pd.DataFrame,
     formal = eligible[~eligible.index.isin(observed.index)] if not watch_markets else eligible[
         ~eligible.get("market", pd.Series(index=eligible.index, dtype=object)).isin(watch_markets)
     ]
-    return formal if allow_derived else formal.loc[~derived.reindex(formal.index, fill_value=False)]
+    if not allow_derived:
+        return formal.loc[~derived.reindex(formal.index, fill_value=False)]
+    if track_name == "early" and bool(active.get("early_drop_derived_corner", False)):
+        drop_dc = _is_derived_corner_mask(formal)
+        formal = formal.loc[~drop_dc]
+    return formal
 
 
 def _card_market_mask(frame: pd.DataFrame) -> pd.Series:
@@ -937,9 +957,149 @@ def _lookup_corner_ext_open_edge(
     return edges
 
 
-def _apply_board_fields(frames: tuple[pd.DataFrame, ...], *, db_path: Path, active: dict,
-                        track_name: str, as_of: datetime) -> None:
-    """给最终候选单补充统一百分制与 VIP；F2 由只读主库在临场即时重算。"""
+_CONSENSUS_SIDE_MAP = {
+    "over": "over", "大": "over",
+    "under": "under", "小": "under",
+    "home": "home", "主": "home",
+    "away": "away", "客": "away",
+    "draw": "draw", "平": "draw",
+}
+
+
+def _norm_consensus_side(value: object) -> str:
+    """将早盘/临场方向统一为规范标签，避免中英文方向名不一致导致双确认漏匹配。"""
+    raw = str(value or "").strip().casefold()
+    return _CONSENSUS_SIDE_MAP.get(raw, raw)
+
+
+def _norm_match_id_str(value: object) -> str:
+    """规范化比赛 ID 字符串（大整数按 int64 语义去尾 .0，绝不使用 int32）。"""
+    text = str(value or "").strip()
+    if text.endswith(".0"):
+        text = text[:-2]
+    return text
+
+
+def _load_early_consensus_keys(
+    target_day: date | None,
+    *,
+    early_min: float = 1.90,
+    drop_derived_corner: bool = True,
+    csv_out: Path | None = None,
+    early_picks_path: Path | None = None,
+) -> tuple[set[tuple[str, str, str]], set[tuple[str, str, str]]]:
+    """读取同销售日早盘正式单，提取达到早盘 VIP 确认门槛的合同键集合。"""
+    candidates: list[Path] = []
+    if early_picks_path is not None:
+        candidates.append(Path(early_picks_path))
+    elif target_day is not None:
+        day_str = target_day.isoformat()
+        candidates.append(PROJECT_ROOT / "data" / "runtime" / "snapshots" / f"early_{day_str}.csv")
+        if csv_out is not None:
+            candidates.append(Path(csv_out).parent / f"early_{day_str}.csv")
+        candidates.append(PROJECT_ROOT / "output" / "每日推荐" / f"v2_picks_{day_str}.csv")
+    src = next((p for p in candidates if p.is_file()), None)
+    if src is None:
+        return set(), set()
+    try:
+        early_df = pd.read_csv(src, encoding="utf-8-sig", dtype={"match_id": str, "fixture_id": str})
+    except (OSError, UnicodeError, ValueError, pd.errors.EmptyDataError):
+        return set(), set()
+    if early_df.empty:
+        return set(), set()
+    # 仅采信正式早盘出手单（排除观察名单、零注单及低于早盘 VIP 确认阈值的单）。
+    if "decision_type" in early_df.columns:
+        early_df = early_df.loc[early_df["decision_type"].fillna("").astype(str).ne("watchlist_only")]
+    if "stake_units" in early_df.columns:
+        early_df = early_df.loc[pd.to_numeric(early_df["stake_units"], errors="coerce").fillna(0.0).gt(0.0)]
+    scores = pd.to_numeric(early_df.get("score"), errors="coerce")
+    early_df = early_df.loc[scores.ge(float(early_min))]
+    if early_df.empty:
+        return set(), set()
+    keys_mk: set[tuple[str, str, str]] = set()
+    keys_cn: set[tuple[str, str, str]] = set()
+    for row in early_df.to_dict(orient="records"):
+        if drop_derived_corner:
+            origin = str(row.get("price_origin") or row.get("quote_origin") or "").strip().casefold()
+            mcat = str(row.get("mcat") or "").strip().casefold()
+            mk = str(row.get("market_key") or "").strip().casefold()
+            mcn = str(row.get("market") or "").strip()
+            is_dc = (
+                ("model_derived" in origin or "推算" in origin or str(row.get("is_star") or "") == "1")
+                and (mcat == "corner" or "corner" in mk or "角" in mcn)
+            )
+            if is_dc:
+                continue
+        mid = _norm_match_id_str(row.get("match_id") or row.get("fixture_id"))
+        side = _norm_consensus_side(row.get("side_tag") or row.get("option") or row.get("side"))
+        if not mid or not side:
+            continue
+        mk_val = str(row.get("market_key") or "").strip().casefold()
+        cn_val = str(row.get("market") or "").strip()
+        if mk_val:
+            keys_mk.add((mid, mk_val, side))
+        if cn_val:
+            keys_cn.add((mid, cn_val, side))
+    return keys_mk, keys_cn
+
+
+def _apply_board_fields(
+    frames: tuple[pd.DataFrame, ...],
+    *,
+    db_path: Path,
+    active: dict,
+    track_name: str,
+    as_of: datetime,
+    target_day: date | None = None,
+    csv_out: Path | None = None,
+    early_picks_path: Path | None = None,
+) -> None:
+    """给最终候选单补充 VIP 与注码；V3.4 走纯早临双确认 VIP，旧配置保留 H0+F2 兼容。"""
+    vip_policy = str(active.get("vip_policy") or "prob_head")
+    if vip_policy == "early_live_consensus":
+        early_min = float(active.get("vip_consensus_early_min", 1.90))
+        vip_stake = float(active.get("vip_stake_units", 1.5))
+        drop_dc = bool(active.get("early_drop_derived_corner", True))
+        keys_mk, keys_cn = (
+            _load_early_consensus_keys(
+                target_day,
+                early_min=early_min,
+                drop_derived_corner=drop_dc,
+                csv_out=csv_out,
+                early_picks_path=early_picks_path,
+            )
+            if track_name == "live"
+            else (set(), set())
+        )
+        for frame in frames:
+            if frame.empty:
+                continue
+            if "signal_track" not in frame:
+                frame["signal_track"] = "main"
+            frame["p_unb"] = np.nan
+            frame["ev"] = np.nan
+            frame["ext_vip_boost"] = False
+            frame["board_score"] = None
+            if track_name != "live":
+                frame["is_vip"] = False
+                continue
+            vip_flags: list[bool] = []
+            for row in frame.to_dict(orient="records"):
+                mid = _norm_match_id_str(row.get("match_id") or row.get("fixture_id"))
+                side = _norm_consensus_side(row.get("side_tag") or row.get("option") or row.get("side"))
+                mk_val = str(row.get("market_key") or "").strip().casefold()
+                cn_val = str(row.get("market") or "").strip()
+                hit = bool(
+                    mid and side and (
+                        (mk_val and (mid, mk_val, side) in keys_mk)
+                        or (cn_val and (mid, cn_val, side) in keys_cn)
+                    )
+                )
+                vip_flags.append(hit)
+            frame["is_vip"] = vip_flags
+            frame["stake_units"] = np.where(frame["is_vip"], vip_stake, 1.0)
+        return
+
     from model.core.settlement_probability_head import (
         SettlementProbabilityHead, compute_board_score, is_vip_signal,
     )
@@ -1416,13 +1576,19 @@ def run_daily_v2(
     derived_observed = eligible.iloc[0:0].copy()
     if not allow_derived_formal:
         derived_observed = eligible.loc[derived_mask & ~eligible.index.isin(observed.index)].copy()
-        if not derived_observed.empty:
-            derived_observed["price_origin"] = "model_derived"
-            derived_observed["quote_basis"] = "derived_research"
-            derived_observed["decision_type"] = "watchlist_only"
-            derived_observed["signal_tier"] = "派生研究观察"
-            derived_observed["stake_units"] = 0.0
-    formal_candidates = _formal_daily_candidates(eligible, observed, active, watch_markets)
+    elif track_name == "early" and bool(active.get("early_drop_derived_corner", False)):
+        # V3.4 早盘 A 档：模型推算角球不参与早盘正式单竞争，分流至派生研究观察。
+        early_dc = _is_derived_corner_mask(eligible) & ~eligible.index.isin(observed.index)
+        derived_observed = eligible.loc[early_dc].copy()
+    if not derived_observed.empty:
+        derived_observed["price_origin"] = "model_derived"
+        derived_observed["quote_basis"] = "derived_research"
+        derived_observed["decision_type"] = "watchlist_only"
+        derived_observed["signal_tier"] = "派生研究观察"
+        derived_observed["stake_units"] = 0.0
+    formal_candidates = _formal_daily_candidates(
+        eligible, observed, active, watch_markets, track_name=track_name,
+    )
     actionable, reference, watchlist = split_daily_tiers(
         formal_candidates, thresholds=thresholds, watchlist_top_n=active.get("daily_watchlist_top_n", 2),
         match_cap=int(active.get("max_picks_per_match", 1)),
@@ -1459,7 +1625,15 @@ def run_daily_v2(
             corner = _corner_candidates(eligible, actionable)
             if not corner.empty:
                 actionable = pd.concat([actionable, corner], ignore_index=True, sort=False)
-    _apply_board_fields((actionable,), db_path=db_path, active=active, track_name=track_name, as_of=as_of)
+    _apply_board_fields(
+        (actionable,),
+        db_path=db_path,
+        active=active,
+        track_name=track_name,
+        as_of=as_of,
+        target_day=target_day,
+        csv_out=csv_out,
+    )
     for frame in (reference, watchlist):
         if not frame.empty:
             frame["signal_track"] = "main"
@@ -1653,7 +1827,7 @@ def run_daily_v2(
         run_day = target_day.isoformat()
         # 预测快照 ID 随本次 as_of 变化，训练 run ID 仍独立保存在组合键中。
         prediction_run_id = uuid.uuid5(uuid.NAMESPACE_URL, f"v2_prediction:{as_of_iso}").hex
-        thresholds = get_active_thresholds(active)
+        thresholds = get_active_thresholds(active, track=track_name)
         forecasts, quotes, decisions = [], [], []
         forecast_roles = [("prod", active["prod"], "score")]
         if shadow_id:
@@ -1706,7 +1880,7 @@ def run_daily_v2(
             shadow_eligible = eligible.assign(score=eligible["score_shadow"])
             shadow_observed = _select_watch_observed(shadow_eligible, watch_markets, thresholds)
             shadow_formal = _formal_daily_candidates(
-                shadow_eligible, shadow_observed, active, watch_markets,
+                shadow_eligible, shadow_observed, active, watch_markets, track_name=track_name,
             )
             shadow_act, shadow_ref, shadow_watch = split_daily_tiers(
                 shadow_formal,

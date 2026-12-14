@@ -183,7 +183,22 @@ def test_j1_track_and_northstar_rank_prefer_guard_then_unbeaten_rate():
             "northstar_json": json.dumps({"metrics": {"unbeaten_rate": 70, "pure_unit": 1, "pnl_u": -1, "max_dd_u": 8, "max_losing_days": 3}})}
     assert benchmark._rank_key(high) > benchmark._rank_key(low)
     assert benchmark.J1_DS.name == "big5_v32_dataset.parquet"
-    assert len(benchmark.STD14_HEADERS) == 14
+    assert len(benchmark.STD15_HEADERS) == 15
+    assert "各季出单占比" in benchmark.STD15_HEADERS[3]
+
+
+def test_season_share_mix_invariants():
+    """不变量校验：正常分布总和为 100%，全零与缺失不报错。"""
+    sample = {
+        "season_metrics": {
+            "2023-24": {"picks": 1},
+            "2024-25": {"picks": 2},
+            "2025-26": {"picks": 1},
+        }
+    }
+    assert benchmark._season_share_mix(sample) == "25.0% / 50.0% / 25.0%"
+    assert benchmark._season_share_mix({"season_metrics": {"2023-24": {"picks": 0}}}) == "0.0% / 0.0% / 0.0%"
+    assert benchmark._season_share_mix({}) == "-"
 
 
 def test_derived_half_mask_only_covers_requested_markets():
