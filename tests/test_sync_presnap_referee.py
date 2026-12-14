@@ -15,65 +15,15 @@ for _p in (str(ROOT), str(ROOT / "code")):
         sys.path.insert(0, _p)
 
 from ingest import sync_presnap
-from model.features.v2_schedule_reader import _match_lineup_snapshot
+from model.features.v2_schedule_reader import _extract_xi, _match_lineup_snapshot, _snapshot_priority
 from model.pipelines.predict_daily import _evaluate_prematch_health, _notify_prematch_health_alerts
 
 
-def test_sync_presnap_fetches_single_match_referee_and_caches(monkeypatch):
-    """列表与阵容接口缺主裁时应调一次 /matches/{id} 补全；已有缓存场次不得重复请求。"""
+def test_api_football_batch_referee_and_big5_lineup_fallback(monkeypatch):
+    """主裁按日期批量请求；仅五大赛 ESPN 缺完整首发时补 API-Football 首发。"""
     calls = []
     ko_iso = "2099-05-01T18:00:00Z"
 
-    def fake_pitch_get(path, key, params=None, timeout=None, getter=None):
-        calls.append(path)
-        if path.endswith("/matches"):
-            return {
-                "data": {
-                    "matches": [
-                        {
-                            "id": 1001,
-                            "time_utc": ko_iso,
-                            "home_team": {"id": 1, "name": "Arsenal"},
-                            "away_team": {"id": 2, "name": "Chelsea"},
-                        },
-                        {
-                            "id": 1002,
-                            "time_utc": ko_iso,
-                            "home_team": {"id": 3, "name": "Liverpool"},
-                            "away_team": {"id": 4, "name": "Everton"},
-                        },
-                    ]
-                }
-            }, None
-        if path == "/matches/1001/lineups":
-            return {
-                "data": {
-                    "match_id": 1001,
-                    "home_team": {"id": 1, "name": "Arsenal"},
-                    "away_team": {"id": 2, "name": "Chelsea"},
-                    "home": {"starters": [{"name": "A"}]},
-                    "away": {"starters": [{"name": "B"}]},
-                }
-            }, None
-        if path == "/matches/1002/lineups":
-            return {
-                "data": {
-                    "match_id": 1002,
-                    "home_team": {"id": 3, "name": "Liverpool"},
-                    "away_team": {"id": 4, "name": "Everton"},
-                    "home": {"starters": [{"name": "C"}]},
-                    "away": {"starters": [{"name": "D"}]},
-                }
-            }, None
-        if path == "/matches/1001":
-            return {"data": {"id": 1001, "referee": "Michael Oliver"}}, None
-        raise AssertionError(f"意外重复调用接口: {path}")
-
-    monkeypatch.setenv("PITCHAPI_KEY", "test-key")
-    monkeypatch.setattr(sync_presnap, "PITCH_LEAGUES", {"英超": 1})
-    monkeypatch.setattr(sync_presnap, "SECONDARY", {})
-    monkeypatch.setattr(sync_presnap, "pitch_get", fake_pitch_get)
-    # 将“当前时间”锚定在开赛前 2 小时，确保进入 48 小时赛前窗口。
     fake_now = datetime(2099, 5, 1, 16, 0, tzinfo=timezone.utc)
 
     class _FakeDateTime(datetime):
@@ -82,18 +32,49 @@ def test_sync_presnap_fetches_single_match_referee_and_caches(monkeypatch):
             return fake_now if tz is not None else fake_now.replace(tzinfo=None)
 
     monkeypatch.setattr(sync_presnap, "datetime", _FakeDateTime)
+    monkeypatch.setenv("API_FOOTBALL_KEY", "mock-key")
 
-    rows, failures = sync_presnap._fetch_lineups_data(
-        espn_rows=[],
-        known_refs={"1002": "Anthony Taylor"},
-    )
-    assert failures == []
-    assert len(rows) == 2
-    by_fid = {str(r[3]): json.loads(r[6]) for r in rows}
-    assert by_fid["1001"]["referee"] == "Michael Oliver"
-    assert by_fid["1002"]["referee"] == "Anthony Taylor"
-    assert "/matches/1001" in calls
-    assert "/matches/1002" not in calls
+    class Response:
+        def __init__(self, payload): self.payload = payload
+        def raise_for_status(self): pass
+        def json(self): return self.payload
+
+    def fake_get(url, *, headers, params, timeout):
+        calls.append((url, params))
+        if url.endswith("/fixtures/lineups"):
+            response = []
+            for team_id, team_name in ((1, "Arsenal"), (2, "Chelsea")):
+                response.append({"team": {"id": team_id, "name": team_name}, "startXI": [
+                    {"player": {"id": i + team_id * 100, "name": f"Player {i}", "number": i, "pos": "G" if i == 0 else "D"}}
+                    for i in range(11)
+                ]})
+            return Response({"response": response})
+        if params["date"] == "2099-05-01":
+            return Response({"response": [
+                {"league": {"id": 39}, "fixture": {"id": 1001, "date": ko_iso, "referee": "Michael Oliver"},
+                 "teams": {"home": {"name": "Arsenal"}, "away": {"name": "Chelsea"}}},
+                {"league": {"id": 40}, "fixture": {"id": 1002, "date": ko_iso, "referee": "Championship Ref"},
+                 "teams": {"home": {"name": "Leeds"}, "away": {"name": "Norwich"}}},
+            ]})
+        return Response({"response": []})
+
+    monkeypatch.setattr(sync_presnap.requests, "get", fake_get)
+    rows, warnings = sync_presnap._fetch_api_football_data(espn_rows=[])
+    assert warnings == []
+    assert len(rows) == 2 and all(row[0] == "API-Football" for row in rows)
+    payload = json.loads(next(row[6] for row in rows if row[3] == "1001"))
+    assert payload["referee"] == "Michael Oliver"
+    assert payload["home"]["confirmed"] and len(payload["home"]["starters"]) == 11
+    assert sum(url.endswith("/fixtures/lineups") for url, _ in calls) == 1
+    assert json.loads(next(row[6] for row in rows if row[3] == "1002"))["referee"] == "Championship Ref"
+
+
+def test_api_football_missing_key_is_non_blocking_and_does_not_request(monkeypatch):
+    monkeypatch.delenv("API_FOOTBALL_KEY", raising=False)
+    monkeypatch.setattr(sync_presnap.requests, "get", lambda *args, **kwargs: (_ for _ in ()).throw(AssertionError("unexpected request")))
+    rows, warnings = sync_presnap._fetch_api_football_data()
+    assert rows == []
+    assert len(warnings) == 1 and "API_FOOTBALL_KEY" in warnings[0]
 
 
 def test_match_lineup_snapshot_merges_pitch_referee_into_espn_confirmed():
@@ -135,6 +116,26 @@ def test_match_lineup_snapshot_merges_pitch_referee_into_espn_confirmed():
     assert picked["payload"]["referee"] == "Michael Oliver"
     # 不污染原快照 dict
     assert snaps[1]["payload"]["referee"] == ""
+
+
+def test_api_football_referee_snapshot_cannot_replace_confirmed_lineup():
+    ko = datetime(2026, 12, 13, 19, 0, tzinfo=timezone.utc)
+    confirmed = {"source": "ESPN", "collected_at": "2026-12-13T18:00:00Z",
+                 "collected_dt": datetime(2026, 12, 13, 18, tzinfo=timezone.utc),
+                 "payload": {"home": {"confirmed": True, "starters": [{"name": "x"}] * 11},
+                             "away": {"confirmed": True, "starters": [{"name": "y"}] * 11}}}
+    referee_only = {"source": "API-Football", "collected_at": "2026-12-13T18:30:00Z",
+                    "collected_dt": datetime(2026, 12, 13, 18, 30, tzinfo=timezone.utc),
+                    "payload": {"referee": "Referee", "home_team": {"name": "A"}, "away_team": {"name": "B"}}}
+    assert _snapshot_priority(confirmed) > _snapshot_priority(referee_only)
+
+
+def test_api_football_raw_player_id_uses_internal_name_mapping():
+    state = {"player_name_to_pid": {"Arsenal": {"john smith": "internal-1"}},
+             "player_shirt_to_pid": {}, "player_stats_hist": {}}
+    xi = {"confirmed": True, "starters": [{"player_id": "api-998", "name": "John Smith", "shirt_number": "9", "position_id": 1}]}
+    _, players, _ = _extract_xi(xi, "Arsenal", state, trust_raw_id=False)
+    assert players == [("internal-1", False)]
 
 
 def test_prematch_health_alerts_detect_referee_lineup_skew_and_dedup(monkeypatch, tmp_path):

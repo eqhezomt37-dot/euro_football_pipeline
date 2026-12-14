@@ -54,6 +54,8 @@ SPECIAL_FIXTURE_STATUSES = {
     "interrupted", "cancelled", "canceled", "awarded",
 }
 S2_OFFICIAL_ONLY_SINCE = date(2026, 12, 6)
+# 临场 VIP 加注已由生产推理关闭，发布端也执行同一锁定，防止旧评分字段恢复徽章或 1.5u。
+LIVE_VIP_STAKING_ENABLED = False
 
 
 def _live_confirm_policy() -> str:
@@ -970,6 +972,13 @@ def build_feed(slot: str, *, now: datetime | None = None, picks_dir: Path | None
                 base["stake_units"] = 1.0
             if base.get("board_score") is not None and float(base["board_score"]) >= 90.0:
                 base["board_score"] = 89.0
+        if live_pick and not LIVE_VIP_STAKING_ENABLED:
+            base["is_vip"] = False
+            base["_ext_vip_boost"] = False
+            if base.get("stake_units") is not None and float(base["stake_units"]) > 1.0:
+                base["stake_units"] = 1.0
+            if base.get("board_score") is not None:
+                base["board_score"] = min(89.0, float(base["board_score"]))
         base["line_changed"] = bool(line_delta is not None and abs(line_delta) > 1e-9)
         base["line_delta"] = line_delta
         base["odds_delta"] = odds_delta

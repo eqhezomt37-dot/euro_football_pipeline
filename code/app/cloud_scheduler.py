@@ -262,12 +262,15 @@ def build_plan(
     """按开球间隔聚合临场波次，加入早盘、波次动态结算、传足排程和 08:00 绝对低峰维护。"""
     fixtures = load_fixtures(db_path, target_day, start_at=start_at)
     lot_db = lottery_db if lottery_db is not None else Path(os.getenv("CLOUD_LOTTERY_DB_PATH", str(DEFAULT_LOTTERY_DB)))
-    # 每日 12:05 切日巡检体彩传足在售期次与精确截售时间。
-    zc_scan_at = datetime.combine(target_day, time(12, 5), BJT)
+    # 每日 12:05 全量巡检，14:05 与 18:05 做轻量补扫。
+    zc_scan_times = (time(12, 5), time(14, 5), time(18, 5))
     # 早盘提前 5 分钟于 18:55 启动，保障 19:00 整点前出单；赛程窗口与对外文案仍锚定 19:00。
     early = datetime.combine(target_day, time(18, 55), BJT)
     plan = [
-        {"job_key": f"zc_scan:{target_day}", "kind": "zc_scan", "at": zc_scan_at, "fixtures": []},
+        *[{
+            "job_key": (f"zc_scan:{target_day}" if index == 0 else f"zc_scan:{target_day}:{at:%H%M}"),
+            "kind": "zc_scan", "at": datetime.combine(target_day, at, BJT), "fixtures": [],
+        } for index, at in enumerate(zc_scan_times)],
         {"job_key": f"early:{target_day}", "kind": "early", "at": early, "fixtures": []},
     ]
     # 同时到期先跑耗时较短的传足，随后早盘复用同一销售日。
@@ -513,54 +516,60 @@ def command_for(kind: str, target_day: date, job: dict) -> list[str]:
     return rendered
 
 
-def _refresh_upstream_context_tables() -> None:
-    """每日低峰容错增量刷新 4 张云端 API 上游表（ESPN / PitchAPI / Football-Data / ClubElo）。"""
+def _refresh_upstream_context_tables() -> dict:
+    """重试执行 6 项低峰上游任务，并返回逐项状态供备份台账和邮件汇总。"""
+    labels = ("ESPN上下文", "PitchAPI进阶裁判", "Football-Data赛果犯规", "ClubElo俱乐部评分",
+              "V3检查点增量推进", "V3上下文缓存预热")
     if os.getenv("CLOUD_SYNC_UPSTREAM", "1").strip().lower() in ("0", "false", "no"):
-        return
+        return {label: {"status": "skipped", "attempts": 0, "error": "上游同步已关闭"} for label in labels}
+    timeout_sec = int(os.getenv("CLOUD_UPSTREAM_TIMEOUT_SEC", "180"))
+    retries = max(1, int(os.getenv("CLOUD_UPSTREAM_MAX_RETRIES", "2")))
+    delay = max(0, float(os.getenv("CLOUD_UPSTREAM_RETRY_DELAY_SEC", "5")))
+    sub_env = build_subprocess_env()
+    results = {}
+
+    def run_item(label, command, timeout):
+        error = ""
+        for attempt in range(1, retries + 1):
+            try:
+                subprocess.run(command, cwd=ROOT, env=sub_env, check=True, timeout=timeout)
+                print(f"[upstream] {label} 完成（尝试 {attempt}/{retries}）", flush=True)
+                return {"status": "success", "attempts": attempt, "error": None}
+            except Exception as exc:
+                error = f"{type(exc).__name__}: {exc}"[:500]
+                if attempt < retries:
+                    clock.sleep(delay)
+        print(f"[upstream] {label} 最终失败：{error}", flush=True)
+        return {"status": "failed", "attempts": retries, "error": error}
+
     scripts = (
         ("ESPN上下文", [sys.executable, "-B", "code/ingest/sync_espn_context.py"]),
         ("PitchAPI进阶裁判", [sys.executable, "-B", "code/ingest/sync_pitch_fixtures_and_officials.py"]),
-        # 保障 V3.2 现役概率头 F2 特征（读 fd_matches）与 ClubElo 实时榜单持续新鲜。
         ("Football-Data赛果犯规", [sys.executable, "-B", "code/ingest/sync_football_data_history.py", "--current-only"]),
         ("ClubElo俱乐部评分", [sys.executable, "-B", "code/ingest/sync_clubelo.py", "--today"]),
     )
-    timeout_sec = int(os.getenv("CLOUD_UPSTREAM_TIMEOUT_SEC", "180"))
-    sub_env = build_subprocess_env()
-    for label, cmd in scripts:
-        try:
-            subprocess.run(cmd, cwd=ROOT, env=sub_env, check=True, timeout=timeout_sec)
-            print(f"[upstream] {label} 增量同步完成", flush=True)
-        except Exception as exc:
-            print(f"[upstream] {label} 增量同步告警（不影响主流程）：{type(exc).__name__}: {exc}", flush=True)
-    # 低内存 ECS 只滚动现役检查点，无需读写全量 Parquet。
-    v3_ckpt = ROOT / "model" / "artifacts" / "cache" / "builder_ckpt" / "big5_v3_dataset_state.joblib"
-    if v3_ckpt.is_file():
-        try:
-            subprocess.run(
-                [sys.executable, "-B", "model/features/build_big5_v2.py",
-                 "--feature-version", "v3", "--kappa-profile", "poisson",
-                 "--ckpt-path", str(v3_ckpt), "--incremental", "--ckpt-only"],
-                cwd=ROOT, env=sub_env, check=True, timeout=int(os.getenv("CLOUD_CKPT_TIMEOUT_SEC", "300")),
-            )
-            print("[upstream] V3 滚动状态检查点增量推进完成", flush=True)
-        except Exception as exc:
-            print(f"[upstream] V3 检查点增量推进告警（不影响主流程）：{type(exc).__name__}: {exc}", flush=True)
-        # 每日 08:00 同步全量对账并预热上下文旁车缓存，确保日间 18:55 早盘与各波临场秒级热命中。
-        db_file = Path(os.getenv("CLOUD_DB_PATH") or (ROOT / "data" / "europe_football.sqlite3"))
-        if db_file.is_file():
-            try:
-                subprocess.run(
-                    [sys.executable, "-B", "-c",
-                     "import sys; from pathlib import Path; r = Path.cwd(); "
-                     "sys.path[:0] = [str(r), str(r / 'code')]; "
-                     "from model.features.v2_prematch import refresh_context_state_cache; "
-                     "refresh_context_state_cache(sys.argv[1], sys.argv[2])",
-                     str(db_file), str(v3_ckpt)],
-                    cwd=ROOT, env=sub_env, check=True, timeout=int(os.getenv("CLOUD_CKPT_TIMEOUT_SEC", "300")),
-                )
-                print("[upstream] V3 上下文旁车缓存全量对账与预热完成", flush=True)
-            except Exception as exc:
-                print(f"[upstream] V3 上下文缓存预热告警（不影响主流程）：{type(exc).__name__}: {exc}", flush=True)
+    for label, command in scripts:
+        results[label] = run_item(label, command, timeout_sec)
+
+    ckpt = ROOT / "model" / "artifacts" / "cache" / "builder_ckpt" / "big5_v3_dataset_state.joblib"
+    if not ckpt.is_file():
+        results["V3检查点增量推进"] = {"status": "skipped", "attempts": 0, "error": "检查点文件不存在"}
+        results["V3上下文缓存预热"] = {"status": "skipped", "attempts": 0, "error": "检查点文件不存在"}
+        return results
+    ckpt_command = [sys.executable, "-B", "model/features/build_big5_v2.py", "--feature-version", "v3",
+                    "--kappa-profile", "poisson", "--ckpt-path", str(ckpt), "--incremental", "--ckpt-only"]
+    ckpt_timeout = int(os.getenv("CLOUD_CKPT_TIMEOUT_SEC", "300"))
+    results["V3检查点增量推进"] = run_item("V3检查点增量推进", ckpt_command, ckpt_timeout)
+    db_file = Path(os.getenv("CLOUD_DB_PATH") or (ROOT / "data" / "europe_football.sqlite3"))
+    if not db_file.is_file():
+        results["V3上下文缓存预热"] = {"status": "skipped", "attempts": 0, "error": "主库文件不存在"}
+    else:
+        cache_command = [sys.executable, "-B", "-c",
+                         "import sys; from pathlib import Path; r=Path.cwd(); sys.path[:0]=[str(r),str(r/'code')]; "
+                         "from model.features.v2_prematch import refresh_context_state_cache; "
+                         "refresh_context_state_cache(sys.argv[1],sys.argv[2])", str(db_file), str(ckpt)]
+        results["V3上下文缓存预热"] = run_item("V3上下文缓存预热", cache_command, ckpt_timeout)
+    return results
 
 
 def _sync_sporttery_onsale_snapshot() -> bool:
@@ -642,11 +651,19 @@ def run_job(job: dict, target_day: date, db_path: Path, backup_dir: Path,
         }
         state_write(state_path, state)
         stderr_tail: deque[str] = deque(maxlen=30)
+        upstream_summary = None
         try:
             if job["kind"] == "backup":
                 result = backup_database(db_path, backup_dir, int(os.getenv("CLOUD_BACKUP_KEEP_DAYS", "7")))
                 print(f"SQLite 备份完成：{result}")
-                _refresh_upstream_context_tables()
+                upstream_summary = _refresh_upstream_context_tables()
+                failed_upstream = {name: info for name, info in upstream_summary.items()
+                                   if info.get("status") == "failed"}
+                if failed_upstream:
+                    lines = ["08:00 备份已完成，但以下上游同步重试后仍失败："]
+                    lines.extend(f"- {name}：{item.get('attempts', 0)} 次；{item.get('error') or '未知错误'}"
+                                 for name, item in failed_upstream.items())
+                    send_alert_email(f"[足球上游告警] {target_day} 08:00 同步失败汇总", "\n".join(lines))
                 # 08:00 绝对低峰顺手同步传足最新在售与昨日开奖公告（非阻塞容错）。
                 try:
                     subprocess.run(
@@ -696,6 +713,11 @@ def run_job(job: dict, target_day: date, db_path: Path, backup_dir: Path,
                 "status": "success", "attempts": prev_attempts + 1, "started_at": started_at,
                 "finished_at": done_at.isoformat(),
             }
+            if upstream_summary is not None:
+                jobs[job["job_key"]]["upstream"] = upstream_summary
+                jobs[job["job_key"]]["upstream_failed"] = any(
+                    item.get("status") == "failed" for item in upstream_summary.values()
+                )
             state_write(state_path, state)
             return "success"
         except Exception as exc:

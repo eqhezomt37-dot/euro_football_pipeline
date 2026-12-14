@@ -950,6 +950,8 @@ def build_big5_v2_dataset(
         # 裁判名称与名单进入历史状态，数值上下文只服务于构表。
         ref_r = ref_df.loc[fid] if fid in ref_df.index else None
         ref_norm = str(ref_r["referee_norm"]) if (ref_r is not None and pd.notna(ref_r["referee_norm"])) else ""
+        # 裁判名有效性是逐场元数据；占位文本不得被当作真实主裁。
+        referee_valid = bool(ref_norm.strip() and ref_norm.strip().casefold() not in {"unknown", "unk", "none", "null", "n/a", "na", "tbd", "待定", "未知", "无"})
         if not ckpt_only:
             st_r = state_df.loc[fid] if fid in state_df.index else None
             ref_values = ref_r.to_dict() if ref_r is not None else {}
@@ -1041,6 +1043,7 @@ def build_big5_v2_dataset(
 
             # 赛程间隔与三明治负荷 + FIFA 窗口
             sched_f = {"home": (7.0, 1.0, 2.0, 0.0), "away": (7.0, 1.0, 2.0, 0.0)}
+            schedule_history_missing = True
             fifa_f = {"home": (0.0, 0.0, 0.0, 0.0), "away": (0.0, 0.0, 0.0, 0.0)}
             for side, raw_nm, tname in (("home", row.home_team, ht), ("away", row.away_team, at)):
                 if k_dt:
@@ -1048,6 +1051,8 @@ def build_big5_v2_dataset(
                     schedule = all_schedule.get(sched_key, ())
                     schedule_dates = all_schedule_dates.get(sched_key, ())
                     sched_cutoff = (_parse_iso_dt(str(effective_as_of)) or k_dt) - timedelta(minutes=150)
+                    if any(d < k_dt and d <= sched_cutoff for d in schedule_dates):
+                        schedule_history_missing = False
                     sched_f[side] = compute_schedule_load(schedule, schedule_dates, k_dt, decision_as_of_dt=sched_cutoff)
                     for fw in fifa_by_team_ssn.get((tname, ssn), ()):
                         days_since = (k_dt - fw["end_dt"].replace(tzinfo=k_dt.tzinfo) if fw["end_dt"].tzinfo is None and k_dt.tzinfo else k_dt - fw["end_dt"]).total_seconds() / 86400.0
@@ -1061,6 +1066,7 @@ def build_big5_v2_dataset(
                 unavailable_player_ids=missing_eids,
                 league=lg, home_team=ht, away_team=at,
             )
+            live_xi_missing = not bool(live_sides.get("has_live_xi_mask"))
 
         # 提取主盘收盘线与双边欧赔（合并 Titan 让角）
         def _mkt_cl(mk: str) -> tuple[float | None, float | None, float | None]:
@@ -1108,6 +1114,7 @@ def build_big5_v2_dataset(
                 imp_1x2_gap = imp_1x2_h - imp_1x2_a
             else:
                 imp_1x2_h, imp_1x2_d, imp_1x2_gap = 0.44, 0.27, 0.15
+            missing_1x2 = not (o1x2_h and o1x2_d and o1x2_a and min(o1x2_h, o1x2_d, o1x2_a) > 1.0)
 
             # 跨市场信号
             ah_eff = poisson_eff.get("asian_handicap") if use_poisson_kappa else effective_line(m_ah[0], m_ah[1], m_ah[2], "asian_handicap", kappas=cur_kappas)
@@ -1118,6 +1125,9 @@ def build_big5_v2_dataset(
             xm_hcap_cor = (ca_eff - ah_eff * 2.0) if (ca_eff is not None and ah_eff is not None) else 0.0
             xm_cor_goal = (cl_eff / max(0.5, gl_eff)) if (cl_eff is not None and gl_eff is not None) else 3.8
             xm_half_cor = (clh_eff / max(1.0, cl_eff)) if (clh_eff is not None and cl_eff is not None) else 0.47
+            missing_xm_hcap_cor = ca_eff is None or ah_eff is None
+            missing_xm_cor_goal = cl_eff is None or gl_eff is None
+            missing_xm_half_cor = clh_eff is None or cl_eff is None
 
         # 匹配实际结果
         ev11_cur = _extract_11v11_metrics(ev_list, hg, ag, hc, ac, hec, aec)
@@ -1415,13 +1425,16 @@ def build_big5_v2_dataset(
                 is_h_tt = kind == "team_total" and market_key.startswith("home_")
                 team_dir = dir_sign if is_h_tt else -dir_sign
 
-                ref_cb = float(ref_values["ref_eff_cards_bayes"]) if pd.notna(ref_values.get("ref_eff_cards_bayes")) else 4.0
+                has_ref_cards = referee_valid and pd.notna(ref_values.get("ref_eff_cards_bayes"))
+                has_ref_r5 = referee_valid and (pd.notna(ref_values.get("ref_cards_r5")) or pd.notna(ref_values.get("ref_eff_cards_bayes")))
+                has_ref_fouls = referee_valid and pd.notna(ref_values.get("ref_fouls_bayes"))
+                ref_cb = float(ref_values["ref_eff_cards_bayes"]) if has_ref_cards else 4.0
                 ref_r5 = float(ref_values["ref_cards_r5"]) if pd.notna(ref_values.get("ref_cards_r5")) else ref_cb
                 ref_r10 = float(ref_values["ref_cards_r10"]) if pd.notna(ref_values.get("ref_cards_r10")) else ref_cb
                 ref_std = float(ref_values["ref_cards_std"]) if pd.notna(ref_values.get("ref_cards_std")) else 1.8
                 ref_red = float(ref_values["ref_red_rate"]) if pd.notna(ref_values.get("ref_red_rate")) else 0.12
                 ref_hb = float(ref_values["ref_home_card_bias"]) if pd.notna(ref_values.get("ref_home_card_bias")) else 0.0
-                ref_fb = float(ref_values["ref_fouls_bayes"]) if pd.notna(ref_values.get("ref_fouls_bayes")) else 23.0
+                ref_fb = float(ref_values["ref_fouls_bayes"]) if has_ref_fouls else 23.0
 
                 pts_gap = (float(state_values["home_pts"]) - float(state_values["away_pts"])) if st_r is not None else 0.0
                 rk_diff = float(state_values["rank_diff"]) if st_r is not None and pd.notna(state_values.get("rank_diff")) else 0.0
@@ -1501,15 +1514,15 @@ def build_big5_v2_dataset(
                     "is_quarter_line": int(abs(frac - 0.25) < 1e-6 or abs(frac - 0.75) < 1e-6),
                     "water_edge_eff": water_edge,
                     "mkt_water_skew": mkt_water_skew,
-                    "imp_1x2_h_prob": dir_sign * imp_1x2_h,
-                    "imp_1x2_d_prob": dir_sign * imp_1x2_d,
-                    "imp_1x2_gap": dir_sign * imp_1x2_gap,
+                    "imp_1x2_h_prob": np.nan if missing_1x2 else dir_sign * imp_1x2_h,
+                    "imp_1x2_d_prob": np.nan if missing_1x2 else dir_sign * imp_1x2_d,
+                    "imp_1x2_gap": np.nan if missing_1x2 else dir_sign * imp_1x2_gap,
                     "sos_edge_all": sos_exp,
                     "open_bm_spread": open_bm_spread,
                     "open_line_shift_abs": open_shift,
-                    "xm_hcap_cor_dir": dir_sign * xm_hcap_cor,
-                    "xm_cor_to_goal": dir_sign * xm_cor_goal,
-                    "xm_half_cor_ratio": dir_sign * xm_half_cor,
+                    "xm_hcap_cor_dir": np.nan if missing_xm_hcap_cor else dir_sign * xm_hcap_cor,
+                    "xm_cor_to_goal": np.nan if missing_xm_cor_goal else dir_sign * xm_cor_goal,
+                    "xm_half_cor_ratio": np.nan if missing_xm_half_cor else dir_sign * xm_half_cor,
                     "ev11_rate_edge": ev_edge,
                     "ev11_r5_edge": ev_r5_edge,
                     "ev11_h1_ratio_edge": (dir_sign * (h1_rat_h if is_h_tt else h1_rat_a)) if kind == "team_total" else dir_sign * (0.5 * (h1_rat_h + h1_rat_a) if kind != "hcap" else (h1_rat_h - h1_rat_a)),
@@ -1527,28 +1540,30 @@ def build_big5_v2_dataset(
                     "rank_diff_dir": team_dir * rk_diff if kind == "team_total" else dir_sign * rk_diff,
                     "relegation_pressure_dir": team_dir * rel_p if kind == "team_total" else dir_sign * rel_p,
                     "euro_race_dir": team_dir * eu_p if kind == "team_total" else dir_sign * eu_p,
-                    "rest_days_dir": h_sign * sched_f["home"][0] + a_sign * sched_f["away"][0],
-                    "games_7d_dir": h_sign * sched_f["home"][1] + a_sign * sched_f["away"][1],
-                    "games_14d_dir": h_sign * sched_f["home"][2] + a_sign * sched_f["away"][2],
+                    "rest_days_dir": np.nan if schedule_history_missing else h_sign * sched_f["home"][0] + a_sign * sched_f["away"][0],
+                    "games_7d_dir": np.nan if schedule_history_missing else h_sign * sched_f["home"][1] + a_sign * sched_f["away"][1],
+                    "games_14d_dir": np.nan if schedule_history_missing else h_sign * sched_f["home"][2] + a_sign * sched_f["away"][2],
                     "sandwich_euro_dir": h_sign * sched_f["home"][3] + a_sign * sched_f["away"][3],
                     "fifa_callups_dir": h_sign * fifa_f["home"][0] + a_sign * fifa_f["away"][0],
                     "fifa_starters_dir": h_sign * fifa_f["home"][1] + a_sign * fifa_f["away"][1],
                     "fifa_longhaul_dir": h_sign * fifa_f["home"][2] + a_sign * fifa_f["away"][2],
                     "fifa_mins_dir": h_sign * fifa_f["home"][3] + a_sign * fifa_f["away"][3],
-                    "ref_cards_bayes": dir_sign * ref_cb,
-                    "ref_cards_r5": dir_sign * ref_r5,
+                    "referee_valid": "1" if referee_valid else "0",
+                    "ref_cards_bayes": dir_sign * ref_cb if has_ref_cards else np.nan,
+                    "ref_cards_r5": dir_sign * ref_r5 if has_ref_r5 else np.nan,
                     "ref_cards_r10": dir_sign * ref_r10,
                     "ref_cards_std": dir_sign * ref_std,
                     "ref_red_rate": dir_sign * ref_red,
                     "ref_home_bias_dir": team_dir * ref_hb if kind == "team_total" else dir_sign * ref_hb,
-                    "ref_fouls_bayes": dir_sign * ref_fb,
-                    "card_ref_inter": (dir_sign * (ref_cb - 4.0)) if mcat == "card" else 0.0,
+                    "ref_fouls_bayes": dir_sign * ref_fb if has_ref_fouls else np.nan,
+                    "card_ref_inter": (dir_sign * (ref_cb - 4.0)) if mcat == "card" and has_ref_cards else (np.nan if mcat == "card" else 0.0),
                     "is_max100": is_max100_v,
                     "r3_unit_min": r3_min_v,
-                    "card_clash_edge": (dir_sign * (ev_h_all + ev_a_all - 4.0) * (ref_cb / 4.0)) if mcat == "card" else 0.0,
+                    "card_clash_edge": (dir_sign * (ev_h_all + ev_a_all - 4.0) * (ref_cb / 4.0)) if mcat == "card" and has_ref_cards else (np.nan if mcat == "card" else 0.0),
                     "ref_mkt_unit": (sgn * sum(ref_mkt_hist[(ref_norm, mcat, kind)]) / (len(ref_mkt_hist[(ref_norm, mcat, kind)]) + 8.0)) if (ref_norm and ref_mkt_hist.get((ref_norm, mcat, kind))) else 0.0,
                     "new_coach_w5_dir": h_sign * new_coach_w5["home"] + a_sign * new_coach_w5["away"],
-                    "continuity_w_dir": h_sign * cont_w["home"] + a_sign * cont_w["away"],
+                    "continuity_w_dir": (h_sign * cont_w["home"] + a_sign * cont_w["away"])
+                    if team_prev_core_xi.get((lg, ht)) or team_prev_core_xi.get((lg, at)) else np.nan,
                     "tm_injury_loss_dir": h_sign * tm_inj["home"] + a_sign * tm_inj["away"],
                     "tm_fresh_injury_dir": h_sign * tm_fresh["home"] + a_sign * tm_fresh["away"],
                     "tm_susp_loss_dir": h_sign * tm_susp["home"] + a_sign * tm_susp["away"],
@@ -1572,7 +1587,11 @@ def build_big5_v2_dataset(
                         "tm_susp_lag1d_dir": h_sign * tm_susp_lag1d["home"] + a_sign * tm_susp_lag1d["away"],
                     })
                 # 临场首发特征按市场物理语义投影（让盘差值、单队盘自身、大小盘双队均值）。
-                row_d.update(project_live_xi_features(live_sides, kind, market_key, dir_sign, sgn))
+                live_side = project_live_xi_features(live_sides, kind, market_key, dir_sign, sgn)
+                row_d.update({
+                    name: (np.nan if live_xi_missing and name != "has_live_xi_mask" else value)
+                    for name, value in live_side.items()
+                })
                 rows_out.append(row_d)
 
         # === 展开 21 个市场 ===

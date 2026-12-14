@@ -1,0 +1,5 @@
+﻿threshold,league_months,unique_matches,blocked_recommendations,blocked_over,blocked_under,blocked_win_rate,blocked_roi_pct,blocked_pnl_u
+0.04,40,209,25,0,25,63.64,14.48,3.621
+0.06,19,87,9,0,9,75.0,32.77,2.949
+0.08,11,41,4,0,4,100.0,62.38,2.495
+0.1,5,17,1,0,1,100.0,85.0,0.85

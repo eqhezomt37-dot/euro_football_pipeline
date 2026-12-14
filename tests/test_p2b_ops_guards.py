@@ -211,10 +211,10 @@ def test_p0_guards_lock_artifacts_rollback_readonly_and_scheduler_track(tmp_path
     with pytest.raises(ValueError, match="mode=ro"):
         match_spine.open_readonly_db("file:test.sqlite3?mode=rw")
 
-    # 4. cloud_scheduler 早盘回退命令显式传 --track early
+    # 4. cloud_scheduler 早盘回退命令显式传 --slot early
     monkeypatch.delenv("CLOUD_PREDICT_COMMAND", raising=False)
     cmd = cloud_scheduler.command_for("early", datetime(2026, 12, 7).date(), {})
-    assert "--track" in cmd and cmd[cmd.index("--track") + 1] == "early"
+    assert "--slot" in cmd and cmd[cmd.index("--slot") + 1] == "early"
 
 
 def test_readonly_modules_do_not_bypass_open_readonly_db():

@@ -39,6 +39,74 @@ def test_sales_window_and_wave_grouping_filters_out_of_window_and_other_leagues(
     assert scheduler.sales_date(datetime(2026, 12, 4, 12, tzinfo=scheduler.BJT)) == date(2026, 12, 4)
 
 
+def test_zc_scan_plan_keeps_three_sorted_sales_day_scans(tmp_path):
+    db_path = tmp_path / "fixtures.sqlite3"
+    make_db(db_path, [])
+    jobs = scheduler.build_plan(db_path, date(2026, 12, 3))
+    scans = [job for job in jobs if job["kind"] == "zc_scan"]
+    assert [(job["job_key"], job["at"].strftime("%H:%M")) for job in scans] == [
+        ("zc_scan:2026-12-03", "12:05"),
+        ("zc_scan:2026-12-03:1405", "14:05"),
+        ("zc_scan:2026-12-03:1805", "18:05"),
+    ]
+    assert jobs == sorted(jobs, key=lambda job: (job["at"], job["kind"] != "zc_predict", job["kind"]))
+
+
+def test_upstream_retries_return_per_item_summary(monkeypatch, tmp_path):
+    monkeypatch.setattr(scheduler, "ROOT", tmp_path)
+    ckpt = tmp_path / "model" / "artifacts" / "cache" / "builder_ckpt" / "big5_v3_dataset_state.joblib"
+    ckpt.parent.mkdir(parents=True)
+    ckpt.touch()
+    db = tmp_path / "db.sqlite3"
+    db.touch()
+    monkeypatch.setenv("CLOUD_DB_PATH", str(db))
+    monkeypatch.setenv("CLOUD_UPSTREAM_MAX_RETRIES", "2")
+    monkeypatch.setenv("CLOUD_UPSTREAM_RETRY_DELAY_SEC", "0")
+    monkeypatch.setattr(scheduler, "build_subprocess_env", lambda: {})
+    counts = {}
+
+    def run_once(command, **kwargs):
+        name = command[2] if len(command) > 2 else "cache"
+        counts[name] = counts.get(name, 0) + 1
+        if counts[name] == 1:
+            raise RuntimeError("temporary")
+
+    monkeypatch.setattr(scheduler.subprocess, "run", run_once)
+    summary = scheduler._refresh_upstream_context_tables()
+    assert len(summary) == 6
+    assert all(item["status"] == "success" and item["attempts"] == 2 for item in summary.values())
+
+
+def test_upstream_missing_checkpoint_is_skipped(monkeypatch, tmp_path):
+    monkeypatch.setattr(scheduler, "ROOT", tmp_path)
+    monkeypatch.setattr(scheduler, "build_subprocess_env", lambda: {})
+    monkeypatch.setattr(scheduler.subprocess, "run", lambda *args, **kwargs: None)
+    monkeypatch.setenv("CLOUD_UPSTREAM_RETRY_DELAY_SEC", "0")
+    summary = scheduler._refresh_upstream_context_tables()
+    assert summary["V3检查点增量推进"]["status"] == "skipped"
+    assert summary["V3上下文缓存预热"]["status"] == "skipped"
+
+
+def test_backup_stays_success_and_records_upstream_failures(tmp_path, monkeypatch):
+    db = tmp_path / "main.sqlite3"
+    with sqlite3.connect(db) as conn:
+        conn.execute("CREATE TABLE sample (value TEXT)")
+    state_path = tmp_path / "cloud_scheduler_state.json"
+    job = {"job_key": "backup:2026-12-03", "kind": "backup"}
+    summary = {"ESPN上下文": {"status": "failed", "attempts": 2, "error": "RuntimeError: down"}}
+    monkeypatch.setattr(scheduler, "_refresh_upstream_context_tables", lambda: summary)
+    monkeypatch.setattr(scheduler.subprocess, "run", lambda *args, **kwargs: None)
+    monkeypatch.setattr(scheduler, "build_subprocess_env", lambda: {})
+    sent = []
+    monkeypatch.setattr(scheduler, "send_alert_email", lambda subject, body: sent.append((subject, body)) or True)
+    result = scheduler.run_job(job, date(2026, 12, 3), db, tmp_path / "backups", state_path,
+                               tmp_path / "lock", now=datetime(2026, 12, 4, 8, tzinfo=scheduler.BJT))
+    saved = json.loads(state_path.read_text(encoding="utf-8"))["jobs"][job["job_key"]]
+    assert result == "success" and saved["status"] == "success"
+    assert saved["upstream_failed"] is True and saved["upstream"] == summary
+    assert len(sent) == 1 and "ESPN上下文" in sent[0][1] and "2 次" in sent[0][1]
+
+
 def test_dry_run_prints_plan_without_state_write(tmp_path, monkeypatch, capsys):
     db_path = tmp_path / "empty.sqlite3"
     conn = sqlite3.connect(db_path)

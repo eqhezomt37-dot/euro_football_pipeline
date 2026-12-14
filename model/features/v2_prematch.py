@@ -1258,6 +1258,8 @@ def build_v2_prematch_rows(
         if isinstance(ref_df.loc[fid], pd.DataFrame) if fid in ref_df.index else False:
             ref_values = ref_df.loc[fid].iloc[-1].to_dict()
         ref_norm = str(ref_values["referee_norm"]) if pd.notna(ref_values.get("referee_norm")) else ""
+        # 过滤第三方常见的空白占位；裁判名字有效性作为逐场标记向推理与告警输出传递。
+        referee_valid = bool(ref_norm.strip() and ref_norm.strip().casefold() not in {"unknown", "unk", "none", "null", "n/a", "na", "tbd", "待定", "未知", "无"})
         if fid in state_df.index:
             st_obj = state_df.loc[fid]
             state_values = (st_obj.iloc[-1] if isinstance(st_obj, pd.DataFrame) else st_obj).to_dict()
@@ -1341,17 +1343,22 @@ def build_v2_prematch_rows(
             unavailable_player_ids=missing_eids,
             league=lg, home_team=ht, away_team=at,
         )
+        live_xi_missing = not bool(live_sides.get("has_live_xi_mask"))
 
         # 赛程间隔与 FIFA 损耗
         sched_f = {"home": (7.0, 1.0, 2.0, 0.0), "away": (7.0, 1.0, 2.0, 0.0)}
+        schedule_history_missing = True
         fifa_f = {"home": (0.0, 0.0, 0.0, 0.0), "away": (0.0, 0.0, 0.0, 0.0)}
         for side, raw_nm, tname in (("home", str(m["home"]), ht), ("away", str(m["away"]), at)):
             sched_list = all_schedule.get(tname) or all_schedule.get(raw_nm) or ()
             sched_key = tname if all_schedule.get(tname) else raw_nm
             sched_dates = all_schedule_dates.get(sched_key, ())
+            schedule_cutoff = decision_cutoff - pd.Timedelta(minutes=150)
+            if any(d < k_dt and d <= schedule_cutoff for d in sched_dates):
+                schedule_history_missing = False
             # 在线历史赛程需开球满 150 分钟，避免把尚未成熟的比赛计入负荷。
             sched_f[side] = compute_schedule_load(
-                sched_list, sched_dates, k_dt, decision_cutoff - pd.Timedelta(minutes=150)
+                sched_list, sched_dates, k_dt, schedule_cutoff
             )
             fifa_f[side] = _fifa_window_features(fifa_by_team_ssn, tname, ssn, k_dt)
 
@@ -1365,6 +1372,7 @@ def build_v2_prematch_rows(
             imp_1x2_gap = imp_1x2_h - ((1.0 / o1x2_a) / inv_s)
         else:
             imp_1x2_h, imp_1x2_d, imp_1x2_gap = 0.44, 0.27, 0.15
+        missing_1x2 = not (o1x2_h and o1x2_d and o1x2_a and min(o1x2_h, o1x2_d, o1x2_a) > 1.0)
 
         m_ah = _extract_market_quote(odds_json, "asian_handicap")
         m_gl = _extract_market_quote(odds_json, "goal_line")
@@ -1385,6 +1393,9 @@ def build_v2_prematch_rows(
         xm_hcap_cor = (ca_eff - ah_eff * 2.0) if (ca_eff is not None and ah_eff is not None) else 0.0
         xm_cor_goal = (cl_eff / max(0.5, gl_eff)) if (cl_eff is not None and gl_eff is not None) else 3.8
         xm_half_cor = (clh_eff / max(1.0, cl_eff)) if (clh_eff is not None and cl_eff is not None) else 0.47
+        missing_xm_hcap_cor = ca_eff is None or ah_eff is None
+        missing_xm_cor_goal = cl_eff is None or gl_eff is None
+        missing_xm_half_cor = clh_eff is None or cl_eff is None
 
         # 预聚合 11v11 历史与 SOS
         match_history = _match_11v11(
@@ -1405,10 +1416,13 @@ def build_v2_prematch_rows(
         xg_r5_a = float(state_values["away_fast_r5_xg"]) if pd.notna(state_values.get("away_fast_r5_xg")) else np.nan
         ppda_h = float(state_values["home_fast_r5_ppda"]) if pd.notna(state_values.get("home_fast_r5_ppda")) else np.nan
         ppda_a = float(state_values["away_fast_r5_ppda"]) if pd.notna(state_values.get("away_fast_r5_ppda")) else np.nan
-        ref_cb = float(ref_values["ref_eff_cards_bayes"]) if pd.notna(ref_values.get("ref_eff_cards_bayes")) else 4.0
+        has_ref_cards = referee_valid and pd.notna(ref_values.get("ref_eff_cards_bayes"))
+        has_ref_r5 = referee_valid and (pd.notna(ref_values.get("ref_cards_r5")) or pd.notna(ref_values.get("ref_eff_cards_bayes")))
+        has_ref_fouls = referee_valid and pd.notna(ref_values.get("ref_fouls_bayes"))
+        ref_cb = float(ref_values["ref_eff_cards_bayes"]) if has_ref_cards else 4.0
         ref_r5 = float(ref_values["ref_cards_r5"]) if pd.notna(ref_values.get("ref_cards_r5")) else ref_cb
         ref_hb = float(ref_values["ref_home_card_bias"]) if pd.notna(ref_values.get("ref_home_card_bias")) else 0.0
-        ref_fb = float(ref_values["ref_fouls_bayes"]) if pd.notna(ref_values.get("ref_fouls_bayes")) else 23.0
+        ref_fb = float(ref_values["ref_fouls_bayes"]) if has_ref_fouls else 23.0
         pts_gap = (float(state_values["home_pts"]) - float(state_values["away_pts"])) if has_st else 0.0
         rk_diff = float(state_values["rank_diff"]) if has_st and pd.notna(state_values.get("rank_diff")) else 0.0
         rel_p = (abs(float(state_values["home_gap_rel"])) - abs(float(state_values["away_gap_rel"]))) if has_st else 0.0
@@ -1649,12 +1663,12 @@ def build_v2_prematch_rows(
                     "tgt_vs_hist_gap": t_mean - m_mean,
                     "water_edge_eff": water_edge,
                     "mkt_water_skew": mkt_water_skew,
-                    "imp_1x2_h_prob": dir_sign * imp_1x2_h,
-                    "imp_1x2_d_prob": dir_sign * imp_1x2_d,
-                    "imp_1x2_gap": dir_sign * imp_1x2_gap,
-                    "xm_hcap_cor_dir": dir_sign * xm_hcap_cor,
-                    "xm_cor_to_goal": dir_sign * xm_cor_goal,
-                    "xm_half_cor_ratio": dir_sign * xm_half_cor,
+                    "imp_1x2_h_prob": np.nan if missing_1x2 else dir_sign * imp_1x2_h,
+                    "imp_1x2_d_prob": np.nan if missing_1x2 else dir_sign * imp_1x2_d,
+                    "imp_1x2_gap": np.nan if missing_1x2 else dir_sign * imp_1x2_gap,
+                    "xm_hcap_cor_dir": np.nan if missing_xm_hcap_cor else dir_sign * xm_hcap_cor,
+                    "xm_cor_to_goal": np.nan if missing_xm_cor_goal else dir_sign * xm_cor_goal,
+                    "xm_half_cor_ratio": np.nan if missing_xm_half_cor else dir_sign * xm_half_cor,
                     "ev11_rate_edge": ev_edge,
                     "ev11_r5_edge": ev_r5_edge,
                     "sos_edge_all": sos_exp,
@@ -1667,34 +1681,37 @@ def build_v2_prematch_rows(
                     "ppda_edge": side_features["ppda_edge"],
                     "field_tilt_edge": side_features["field_tilt_edge"],
                     "box_touches_edge": side_features["box_touches_edge"],
-                    **live_side,
+                    **{name: (np.nan if live_xi_missing and name != "has_live_xi_mask" else value)
+                       for name, value in live_side.items()},
                     "has_pitch_mask": 1.0 if not math.isnan(side_features["xg_edge_all"]) else 0.0,
                     "has_ev11_mask": 1.0 if has_ev_hist else 0.0,
                     "pts_gap_dir": team_dir * pts_gap if kind == "team_total" else dir_sign * pts_gap,
                     "rank_diff_dir": team_dir * rk_diff if kind == "team_total" else dir_sign * rk_diff,
                     "relegation_pressure_dir": team_dir * rel_p if kind == "team_total" else dir_sign * rel_p,
                     "euro_race_dir": team_dir * eu_p if kind == "team_total" else dir_sign * eu_p,
-                    "rest_days_dir": h_sign * sched_f["home"][0] + a_sign * sched_f["away"][0],
-                    "games_7d_dir": h_sign * sched_f["home"][1] + a_sign * sched_f["away"][1],
-                    "games_14d_dir": h_sign * sched_f["home"][2] + a_sign * sched_f["away"][2],
+                    "rest_days_dir": np.nan if schedule_history_missing else h_sign * sched_f["home"][0] + a_sign * sched_f["away"][0],
+                    "games_7d_dir": np.nan if schedule_history_missing else h_sign * sched_f["home"][1] + a_sign * sched_f["away"][1],
+                    "games_14d_dir": np.nan if schedule_history_missing else h_sign * sched_f["home"][2] + a_sign * sched_f["away"][2],
                     "fifa_callups_dir": h_sign * fifa_f["home"][0] + a_sign * fifa_f["away"][0],
                     "fifa_starters_dir": h_sign * fifa_f["home"][1] + a_sign * fifa_f["away"][1],
                     "fifa_longhaul_dir": h_sign * fifa_f["home"][2] + a_sign * fifa_f["away"][2],
                     "fifa_mins_dir": h_sign * fifa_f["home"][3] + a_sign * fifa_f["away"][3],
-                    "ref_cards_bayes": dir_sign * ref_cb,
-                    "ref_cards_r5": dir_sign * ref_r5,
+                    "referee_valid": "1" if referee_valid else "0",
+                    "ref_cards_bayes": dir_sign * ref_cb if has_ref_cards else np.nan,
+                    "ref_cards_r5": dir_sign * ref_r5 if has_ref_r5 else np.nan,
                     "ref_home_bias_dir": team_dir * ref_hb if kind == "team_total" else dir_sign * ref_hb,
-                    "ref_fouls_bayes": dir_sign * ref_fb,
-                    "card_ref_inter": (dir_sign * (ref_cb - 4.0)) if mcat == "card" else 0.0,
+                    "ref_fouls_bayes": dir_sign * ref_fb if has_ref_fouls else np.nan,
+                    "card_ref_inter": (dir_sign * (ref_cb - 4.0)) if mcat == "card" and has_ref_cards else (np.nan if mcat == "card" else 0.0),
                     "new_coach_w5_dir": h_sign * new_coach_w5["home"] + a_sign * new_coach_w5["away"],
-                    "continuity_w_dir": h_sign * cont_w["home"] + a_sign * cont_w["away"],
+                    "continuity_w_dir": (h_sign * cont_w["home"] + a_sign * cont_w["away"])
+                    if team_prev_core_xi.get((lg, ht)) or team_prev_core_xi.get((lg, at)) else np.nan,
                     "tm_injury_loss_dir": h_sign * tm_inj["home"] + a_sign * tm_inj["away"],
                     "tm_fresh_injury_dir": h_sign * tm_fresh["home"] + a_sign * tm_fresh["away"],
                     "tm_susp_loss_dir": h_sign * tm_susp["home"] + a_sign * tm_susp["away"],
                     "is_bookmaker_crown": 0.0,
                     "is_max100": is_max100_v,
                     "r3_unit_min": r3_min_v,
-                    "card_clash_edge": (dir_sign * (ev_h_all + ev_a_all - 4.0) * (ref_cb / 4.0)) if mcat == "card" else 0.0,
+                    "card_clash_edge": (dir_sign * (ev_h_all + ev_a_all - 4.0) * (ref_cb / 4.0)) if mcat == "card" and has_ref_cards else (np.nan if mcat == "card" else 0.0),
                     "ref_mkt_unit": (sgn * sum(ref_mkt_hist[(ref_norm, mcat, kind)]) / (len(ref_mkt_hist[(ref_norm, mcat, kind)]) + 8.0)) if (ref_norm and ref_mkt_hist.get((ref_norm, mcat, kind))) else 0.0,
                 })
                 if addon_features and m_key == "asian_handicap" and s_tag == "home":

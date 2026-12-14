@@ -1,7 +1,4 @@
-"""采集赛前快照：5Dollar 的 Bet365 盘口和 PitchAPI 的预计或已公布阵容。
-
-两份快照都只在采集时间严格早于开球时写入，是项目里唯一能当作“赛前已知信息”的数据。
-"""
+"""采集赛前 5Dollar 赔率，以及 ESPN / API-Football 官方阵容和主裁快照。"""
 import sys as _sys
 from pathlib import Path as _Path
 _CODE_DIR = str(_Path(__file__).resolve().parents[1])
@@ -17,12 +14,11 @@ from datetime import datetime, timedelta, timezone
 import requests
 
 from core.common import (APIError, Client, FIVEDOLLAR_LEAGUES, SEASON_5D, SEASON_LABEL,
-                         SEASON_PITCH, connect, fivedollar_min_interval, get_nested, load_keys,
+                         connect, fivedollar_min_interval, get_nested, load_keys, load_env_vars,
                          normalize_list_odds_payload, odds_block,
                          thread_session_get)
-from core.pitch_data import LEAGUES as PITCH_LEAGUES, pitch_get
 from ingest.sync_big5 import BASE as ESPN_BASE, ESPN_LEAGUES
-from ingest.sync_pitch_fixtures_and_officials import SECONDARY
+from core.team_lookup import translate_name
 
 LEAGUES = FIVEDOLLAR_LEAGUES
 
@@ -284,155 +280,162 @@ def _call_fetch_odds(multi_out):
         return _fetch_odds_data()
 
 
-def _extract_pitch_referee(node):
-    """兼容字符串与字典格式提取 PitchAPI 裁判名。"""
-    if isinstance(node, dict):
-        return str(node.get('name') or node.get('full_name') or node.get('fullName') or '').strip()
-    return str(node or '').strip()
+_API_FOOTBALL_LEAGUES = {
+    39: '英超', 140: '西甲', 135: '意甲', 78: '德甲', 61: '法甲',
+    40: '英冠', 141: '西乙', 136: '意乙', 79: '德乙', 62: '法乙', 88: '荷甲', 94: '葡超',
+}
+_API_FOOTBALL_BIG5_IDS = frozenset({39, 140, 135, 78, 61})
+_API_FOOTBALL_BASE = 'https://v3.football.api-sports.io'
 
 
-def _load_known_pitch_referees(db_path=None):
-    """只读读取近 7 天已入库的 PitchAPI 主裁，避免同场比赛反复请求 /matches/{id}。"""
+def _api_referee(value):
+    """提取 API-Football 主裁姓名。"""
+    if isinstance(value, dict):
+        return str(value.get('name') or value.get('full_name') or value.get('fullName') or '').strip()
+    return str(value or '').strip()
+
+
+def _load_known_api_football():
+    """读取近 7 天已保存的 API-Football 主裁快照，减少重复落盘。"""
     try:
         from core.common import DB_PATH, open_readonly_db
-        target = db_path or DB_PATH
-        if not target or not _Path(target).is_file():
+        if not DB_PATH or not _Path(DB_PATH).is_file():
             return {}
         since = (datetime.now(timezone.utc) - timedelta(days=7)).isoformat()
-        with open_readonly_db(target) as conn:
+        with open_readonly_db(DB_PATH) as conn:
             rows = conn.execute(
-                """SELECT fixture_id, payload FROM lineup_snapshots
-                   WHERE source='PitchAPI' AND collected_at >= ?
-                   ORDER BY collected_at DESC""",
+                "SELECT fixture_id,payload FROM lineup_snapshots WHERE source='API-Football' AND collected_at>=? ORDER BY collected_at DESC",
                 (since,),
             ).fetchall()
+        result = {}
+        for fid, raw in rows:
+            try:
+                result.setdefault(str(fid), json.loads(raw) if raw else {})
+            except (TypeError, ValueError):
+                continue
+        return result
     except Exception:
         return {}
-    known = {}
-    for fid, raw in rows:
-        key = str(fid or '').strip()
-        if not key or key in known or not raw:
-            continue
-        try:
-            ref = _extract_pitch_referee(json.loads(raw).get('referee'))
-        except Exception:
-            ref = ''
-        if ref:
-            known[key] = ref
-    return known
 
 
-def _fetch_lineups_data(espn_rows=None, known_refs=None):
-    """并发抓取 14 项赛事未来 48 小时的预计或已确认阵容（纯网络请求，主线程统一写库）。"""
-    key = os.getenv('PITCHAPI_KEY')
+def _fetch_api_football_data(espn_rows=None, known_matches=None):
+    """每天按 UTC 日期批量查 12 个联赛主裁，五大赛前 2 小时内按需补首发。"""
+    key = os.getenv('API_FOOTBALL_KEY')
     if not key:
-        raise SystemExit('缺少 PITCHAPI_KEY。')
-    failures, lineup_rows = [], []
-    espn_rows = espn_rows or []
-    known_ref_map = dict(known_refs) if known_refs is not None else _load_known_pitch_referees()
-    getter = lambda url, **kw: thread_session_get(url, requests_mod=requests, **kw)
-    targets = list({**PITCH_LEAGUES, **SECONDARY}.items())
+        return [], ['未配置 API_FOOTBALL_KEY，跳过 API-Football 备用源（5Dollar 与 ESPN 继续运行）。']
+    now = datetime.now(timezone.utc)
+    deadline = now + timedelta(hours=48)
+    # 48 小时窗口可能跨两个 UTC 日期边界；逐日批量查询，最多三次即可完整覆盖。
+    days = tuple(now.date() + timedelta(days=offset)
+                 for offset in range((deadline.date() - now.date()).days + 1))
+    known = known_matches if known_matches is not None else _load_known_api_football()
+    espn_rows = espn_rows() if callable(espn_rows) else (espn_rows or [])
+    warnings, rows, fixtures = [], [], []
+    headers = {'x-apisports-key': key}
+    for day in days:
+        try:
+            response = requests.get(f'{_API_FOOTBALL_BASE}/fixtures', headers=headers,
+                                    params={'date': day.isoformat()}, timeout=(5, 15))
+            response.raise_for_status()
+            for item in response.json().get('response') or []:
+                league_id = (item.get('league') or {}).get('id')
+                league = _API_FOOTBALL_LEAGUES.get(league_id)
+                fixture = item.get('fixture') or {}
+                if not league or not fixture.get('date'):
+                    continue
+                kickoff = datetime.fromisoformat(fixture['date'].replace('Z', '+00:00'))
+                if not now < kickoff <= deadline:
+                    continue
+                teams = item.get('teams') or {}
+                fixtures.append((league_id, league, str(fixture.get('id') or ''), kickoff,
+                                 str((teams.get('home') or {}).get('name') or ''),
+                                 str((teams.get('away') or {}).get('name') or ''),
+                                 _api_referee(fixture.get('referee'))))
+        except Exception as exc:
+            warnings.append(f'API-Football {day} 主裁批量查询失败（{type(exc).__name__}: {exc}）')
 
-    def has_espn_xi(league, start, fixture):
-        """仅当联赛、开球时刻和双方队名都吻合时，才用 ESPN 官方首发覆盖 PitchAPI 失败。"""
-        teams = {side: fixture.get(side + '_team') or {} for side in ('home', 'away')}
-        names = tuple(str((teams.get(side) or {}).get('name') or '').strip().casefold() for side in ('home', 'away'))
-        if not all(names):
-            return False
-        for row in (espn_rows() if callable(espn_rows) else espn_rows):
-            if row[1] != league or row[4] != start.isoformat():
-                continue
+    def _norm_team_key(name, league_name):
+        """统一映射为中文标准队名再小写比对，消除 Bayern Munich / Bayern München 等拼写漂移。"""
+        text = str(name or '').strip()
+        if not text:
+            return ''
+        return (translate_name(text, league=league_name) or text).strip().casefold()
+
+    def has_espn_xi(league, kickoff, home, away):
+        target_pair = (_norm_team_key(home, league), _norm_team_key(away, league))
+        for row in espn_rows:
             try:
                 payload = json.loads(row[6])
-            except (TypeError, ValueError, IndexError):
-                continue
-            row_names = tuple(str((payload.get(side + '_team') or {}).get('name') or '').strip().casefold()
+                row_kickoff = datetime.fromisoformat(str(row[4]).replace('Z', '+00:00'))
+                names = tuple(_norm_team_key((payload.get(side + '_team') or {}).get('name'), league)
                               for side in ('home', 'away'))
-            if row_names == names and all(
-                (payload.get(side) or {}).get('confirmed') is True
-                and len((payload.get(side) or {}).get('starters') or []) == 11
-                for side in ('home', 'away')
-            ):
-                return True
+                if (row[1] == league and abs((row_kickoff - kickoff).total_seconds()) <= 900
+                        and names == target_pair
+                        and all((payload.get(side) or {}).get('confirmed') is True
+                                and len((payload.get(side) or {}).get('starters') or []) == 11
+                                for side in ('home', 'away'))):
+                    return True
+            except (ValueError, TypeError, IndexError, KeyError):
+                continue
         return False
 
-    def record_lineup_failure(message, league, start, fixture):
-        if has_espn_xi(league, start, fixture):
-            failures.append(f'WARNING: {message}，已使用 ESPN 官方首发')
-        else:
-            failures.append(message)
-
-    def fetch_upcoming(item):
-        league, league_id = item
-        payload, error = pitch_get(f'/leagues/{league_id}/matches', key,
-                                   params={'season': SEASON_PITCH, 'status': 'upcoming'},
-                                   timeout=(5, 15), getter=getter)
-        fixtures = (payload['data'].get('matches') if payload else None)
-        return league, fixtures, error
-
-    with ThreadPoolExecutor(max_workers=6) as pool:
-        league_results = list(pool.map(fetch_upcoming, targets))
-
-    lineup_jobs = []
-    for league, fixtures, error in league_results:
-        if error or not isinstance(fixtures, list):
-            failures.append(f'{league} 赛程获取失败')
+    for league_id, league, fid, kickoff, home, away, referee in fixtures:
+        if not fid or not home or not away:
             continue
-        for fixture in fixtures:
+        if datetime.now(timezone.utc) >= kickoff:
+            continue
+        old_referee = _api_referee((known.get(fid) or {}).get('referee'))
+        old_payload = known.get(fid) or {}
+        old_confirmed_xi = all(
+            (old_payload.get(side) or {}).get('confirmed') is True
+            and len((old_payload.get(side) or {}).get('starters') or []) == 11
+            for side in ('home', 'away')
+        )
+        payload = {'match_id': fid, 'referee': referee or old_referee,
+                   'home_team': {'name': home}, 'away_team': {'name': away}}
+        espn_confirmed = has_espn_xi(league, kickoff, home, away)
+        needs_lineup = (league_id in _API_FOOTBALL_BIG5_IDS
+                        and kickoff - now <= timedelta(hours=2)
+                        and not espn_confirmed and not old_confirmed_xi)
+        if needs_lineup:
             try:
-                start = datetime.fromisoformat(fixture['time_utc'].replace('Z', '+00:00'))
-                now = datetime.now(timezone.utc)
-                if now < start <= now + timedelta(hours=48):
-                    lineup_jobs.append((league, fixture, start))
-            except (ValueError, KeyError):
-                failures.append(f"{league} {fixture.get('id')} 阵容获取失败")
-
-    def fetch_lineup(job):
-        league, fixture, start = job
-        fid = str(fixture['id'])
-        lineup_payload, err = pitch_get(f"/matches/{fid}/lineups", key,
-                                        timeout=(5, 15), getter=getter)
-        ref_name = _extract_pitch_referee(fixture.get('referee')) or known_ref_map.get(fid, '')
-        if not err and lineup_payload:
-            data = lineup_payload.get('data') or {}
-            ref_name = _extract_pitch_referee(data.get('referee')) or ref_name
-            # 列表与阵容接口均不含主裁时，仅对尚未缓存主裁的比赛补查一次单场接口 /matches/{id}。
-            if not ref_name:
-                match_payload, _ = pitch_get(f"/matches/{fid}", key, timeout=(5, 15), getter=getter)
-                if isinstance(match_payload, dict):
-                    ref_name = _extract_pitch_referee((match_payload.get('data') or {}).get('referee'))
-        return league, fixture, start, lineup_payload, err, datetime.now(timezone.utc), ref_name
-
-    if lineup_jobs:
-        with ThreadPoolExecutor(max_workers=6) as pool:
-            for league, fixture, start, lineup_payload, err, captured, ref_name in pool.map(fetch_lineup, lineup_jobs):
-                try:
-                    if err or not lineup_payload:
-                        record_lineup_failure(f"{league} {fixture.get('id')} 阵容获取失败", league, start, fixture)
-                        continue
-                    data = lineup_payload['data']
-                    if captured >= start or data.get('match_id') != fixture['id']:
-                        continue
-                    if not any((data.get(side) or {}).get('starters') for side in ('home', 'away')):
-                        continue
-                    if any((data.get(side + '_team') or {}).get('id') != (fixture.get(side + '_team') or {}).get('id')
-                           for side in ('home', 'away')):
-                        record_lineup_failure(f"{league} {fixture['id']} 球队 ID 不符", league, start, fixture)
-                        continue
-                    # 统一回填赛前主裁（优先阵容自有 -> 赛程 -> 缓存 -> /matches/{id} 单场接口）。
-                    if not _extract_pitch_referee(data.get('referee')) and ref_name:
-                        data['referee'] = ref_name
-                    lineup_rows.append((
-                        'PitchAPI', league, SEASON_LABEL, fixture['id'], start.isoformat(),
-                        captured.isoformat(), json.dumps(data, ensure_ascii=False),
-                    ))
-                except (ValueError, KeyError):
-                    record_lineup_failure(f"{league} {fixture.get('id')} 阵容获取失败", league, start, fixture)
-    return lineup_rows, failures
+                response = requests.get(f'{_API_FOOTBALL_BASE}/fixtures/lineups', headers=headers,
+                                        params={'fixture': fid}, timeout=(5, 15))
+                response.raise_for_status()
+                sides = {}
+                home_key = _norm_team_key(home, league)
+                away_key = _norm_team_key(away, league)
+                for entry in response.json().get('response') or []:
+                    team_key = _norm_team_key((entry.get('team') or {}).get('name'), league)
+                    side = 'home' if team_key == home_key else 'away' if team_key == away_key else ''
+                    starters = []
+                    for node in entry.get('startXI') or []:
+                        player = node.get('player') or {}
+                        pid, name = player.get('id'), str(player.get('name') or '').strip()
+                        if pid is not None and name:
+                            starters.append({'player_id': str(pid), 'name': name,
+                                'shirt_number': str(player.get('number') or ''),
+                                'position_id': 11 if str(player.get('pos') or '').upper() == 'G' else 1})
+                    if side and len(starters) == 11 and len({player['player_id'] for player in starters}) == 11:
+                        sides[side] = {'confirmed': True, 'starters': starters}
+                if len(sides) == 2:
+                    payload.update(sides)
+            except Exception as exc:
+                warnings.append(f'API-Football {league} {home} vs {away} 首发查询失败（{type(exc).__name__}: {exc}）')
+        # 仅当主裁未变更且无需补查首发时跳过重复落盘；若足协临场更换主裁则及时写入更新。
+        if old_referee and (not referee or referee == old_referee) and not needs_lineup:
+            continue
+        if not payload['referee'] and 'home' not in payload:
+            continue
+        collected = datetime.now(timezone.utc)
+        if collected < kickoff:
+            rows.append(('API-Football', league, SEASON_LABEL, fid, kickoff.isoformat(),
+                         collected.isoformat(), json.dumps(payload, ensure_ascii=False)))
+    return rows, warnings
 
 
 def _parse_espn_lineup_payload(event_id, home_team, away_team, summary):
-    """将 ESPN summary 官方首发转为与 PitchAPI 同构的 payload；双方均满 11 名首发才返回。"""
+    """将 ESPN summary 官方首发转为统一 payload；双方均满 11 名首发才返回。"""
     rosters = summary.get('rosters') or []
     if not rosters:
         return None
@@ -589,28 +592,29 @@ def _write_lineups_data(conn, lineup_rows):
 
 def main():
     load_keys()
+    # API-Football 密钥单独从 .env 读取，避免扩大公共密钥白名单。
+    load_env_vars(('API_FOOTBALL_KEY',), skip_empty=True)
     multi_rows = []
-    # 三源并行；只有遇到 PitchAPI 单场失败时才等待 ESPN 结果确认能否降级。
+    # 赔率与 ESPN 并行执行；API-Football 等 ESPN 结果返回后再按缺口补查。
     with ThreadPoolExecutor(max_workers=3) as pool:
         odds_fut = pool.submit(_call_fetch_odds, multi_rows)
         espn_fut = pool.submit(_fetch_espn_lineups_data)
-        lineups_fut = pool.submit(_fetch_lineups_data, lambda: espn_fut.result()[0])
         cand_count, upcoming_rows, snapshot_rows, odds_failures, ok_leagues = odds_fut.result()
         espn_rows, espn_warnings = espn_fut.result()
-        lineup_rows, lineup_failures = lineups_fut.result()
+    lineup_rows, lineup_warnings = _fetch_api_football_data(espn_rows=espn_rows)
     with connect() as conn:
         _write_odds_data(conn, upcoming_rows, snapshot_rows, ok_leagues=ok_leagues, multi_rows=multi_rows)
         _write_lineups_data(conn, lineup_rows + espn_rows)
     print(f'赛前 24 小时内 {cand_count} 场，保存 {len(snapshot_rows)} 份赔率快照（多庄 {len(multi_rows)} 条）。', flush=True)
-    print(f'保存赛前阵容快照 PitchAPI {len(lineup_rows)} 份、ESPN 官方首发 {len(espn_rows)} 份。', flush=True)
+    print(f'保存赛前阵容快照 API-Football {len(lineup_rows)} 份、ESPN 官方首发 {len(espn_rows)} 份。', flush=True)
     for warn in espn_warnings:
         print('ESPN 首发告警（不影响主流程）', warn)
     # 临场父进程提供本波独立临时路径，避免前一波的异常混入邮件。
     if len(_sys.argv) == 3 and _sys.argv[1] == '--espn-status':
-        _Path(_sys.argv[2]).write_text(json.dumps({'warnings': espn_warnings}, ensure_ascii=False), encoding='utf-8')
-    failures = odds_failures + [failure for failure in lineup_failures if not failure.startswith('WARNING:')]
-    for warning in (failure for failure in lineup_failures if failure.startswith('WARNING:')):
-        print('PitchAPI 阵容告警（已由 ESPN 官方首发覆盖）', warning.removeprefix('WARNING: '))
+        _Path(_sys.argv[2]).write_text(json.dumps({'warnings': espn_warnings + lineup_warnings}, ensure_ascii=False), encoding='utf-8')
+    failures = odds_failures
+    for warning in lineup_warnings:
+        print('API-Football 赛前告警（不影响主流程）', warning, flush=True)
     for failure in failures:
         # 调度器用 stderr 附上失败原因，普通采集进度仍走 stdout。
         print('采集失败', failure, file=_sys.stderr, flush=True)

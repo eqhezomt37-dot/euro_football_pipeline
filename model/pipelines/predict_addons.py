@@ -1992,7 +1992,14 @@ def _predict_big5_probs_for_day(
     all_matches = _discover_v2_sales_day_matches(
         target_day, v2_state, db_path=db_path, as_of_utc=as_of,
     )
-    big5_matches = [m for m in all_matches if m.get("league") in BIG5_LEAGUES]
+    window_start = datetime.combine(target_day, time(19), BJT)
+    window_end = datetime.combine(target_day + timedelta(days=1), time(12), BJT)
+    big5_matches = [
+        m for m in all_matches
+        if m.get("league") in BIG5_LEAGUES
+        and m.get("kickoff_utc")
+        and window_start <= datetime.fromisoformat(str(m["kickoff_utc"]).replace("Z", "+00:00")).astimezone(BJT) < window_end
+    ]
     if not big5_matches:
         return []
     playable, _ = evaluate_match_preflight_gate(big5_matches, as_of_utc=as_of, track="early")

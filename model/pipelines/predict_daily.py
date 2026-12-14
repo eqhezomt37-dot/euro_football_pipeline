@@ -75,6 +75,9 @@ from model.registry.deployment import (
     select_track_deployment as _select_track_deployment,
 )  # noqa: E402
 
+# H0+F2 的 t_model 存在盘口尾数偏差，暂时关闭临场 1.5u 加注；待第二梯队修复回测通过后恢复。
+LIVE_VIP_STAKING_ENABLED = False
+
 QUOTE_LOG_COLUMNS = [
     "推荐日期", "开赛时间", "联赛", "对阵", "档位", "玩法", "方向", "365盘口", "365港水", "模型分",
     "皇冠盘口", "皇冠港水", "平博盘口", "平博港水", "核价状态", "保本底线参考", "实盘手填平台",
@@ -405,6 +408,27 @@ def _formal_daily_candidates(eligible: pd.DataFrame, observed: pd.DataFrame,
         ~eligible.get("market", pd.Series(index=eligible.index, dtype=object)).isin(watch_markets)
     ]
     return formal if allow_derived else formal.loc[~derived.reindex(formal.index, fill_value=False)]
+
+
+def _card_market_mask(frame: pd.DataFrame) -> pd.Series:
+    """识别牌类候选，兼容 mcat 与市场键两种数据来源。"""
+    mcat = frame.get("mcat", pd.Series("", index=frame.index)).astype(str).str.casefold()
+    market_key = frame.get("market_key", pd.Series("", index=frame.index)).astype(str).str.casefold()
+    return mcat.eq("card") | market_key.str.contains("card", regex=False)
+
+
+def _mark_referee_card_blocks(frame: pd.DataFrame) -> pd.DataFrame:
+    """给全量评分行写入稳定字符串标记，不删除诊断与落盘记录。"""
+    out = frame.copy()
+    referee_flag = out.get("referee_valid", pd.Series("0", index=out.index)).fillna("0").astype(str)
+    out["referee_valid"] = referee_flag.where(referee_flag.isin(("0", "1")), "0")
+    out["card_ref_blocked"] = np.where(out["referee_valid"].eq("0") & _card_market_mask(out), "1", "0")
+    return out
+
+
+def _exclude_blocked_card_candidates(frame: pd.DataFrame) -> pd.DataFrame:
+    """只从候选层剔除无裁判牌盘，goal/corner 与全量 scores 保持不变。"""
+    return frame.loc[~frame.get("card_ref_blocked", pd.Series("0", index=frame.index)).astype(str).eq("1")]
 
 
 def _corner_candidates(eligible: pd.DataFrame, main: pd.DataFrame) -> pd.DataFrame:
@@ -1025,13 +1049,18 @@ def _apply_board_fields(frames: tuple[pd.DataFrame, ...], *, db_path: Path, acti
                 market_key=mk,
                 enable_corner_solo=plugins.enable_corner_solo,
             )
+            if not LIVE_VIP_STAKING_ENABLED:
+                # 概率头仍运行并保留原始字段，只关闭 VIP、加注与 90 分以上看板分。
+                vip = False
+                boosted = False
+                bscore = min(89.0, bscore) if bscore is not None else None
             vip_flags.append(vip)
             board_scores.append(bscore)
             ext_boosts.append(boosted)
         frame["is_vip"] = vip_flags
         frame["ext_vip_boost"] = ext_boosts
         frame["board_score"] = board_scores
-        frame["stake_units"] = np.where(frame["is_vip"], 1.5, 1.0)
+        frame["stake_units"] = np.where(frame["is_vip"] & LIVE_VIP_STAKING_ENABLED, 1.5, 1.0)
 
 
 def _parse_kickoff_bjt(match: Mapping[str, Any]) -> datetime | None:
@@ -1320,6 +1349,12 @@ def run_daily_v2(
     scored["score"] = scores_prod
     scored["score_raw_odd"] = scores_raw_odd
     scored["score_shadow"] = scores_shadow
+    # 告警与评分归档共用稳定的字符串标记，且不依赖最终推荐筛选结果。
+    if "referee_valid" not in scored:
+        scored["referee_valid"] = scored["match_id"].map(
+            lambda mid: "1" if str(meta_by_mid[mid].get("referee") or meta_by_mid[mid].get("ref_name") or "").strip() else "0"
+        )
+    scored = _mark_referee_card_blocks(scored)
     scored["_score_row_id"] = np.arange(len(scored))
     scored["model_prod"] = active["prod"]
     scored["model_shadow"] = shadow_id
@@ -1345,6 +1380,8 @@ def run_daily_v2(
     # 保留全量打分明细供 scores.csv 和早临场对照使用，只在正式推荐候选中
     # 执行赛季前四轮停推，避免影响模型诊断与原有 CSV 导出逻辑。
     eligible = _apply_min_season_round(eligible, active.get("min_season_round"))
+    # 无有效赛前主裁时整场牌盘不进入正式/观察候选；全量评分行仍保留拦截标记。
+    eligible = _exclude_blocked_card_candidates(eligible)
     if active.get("pool"):
         from model.core.pools import POOL_ALIASES, filter_pool
         resolved_pool = POOL_ALIASES.get(str(active["pool"]), str(active["pool"]))
@@ -1572,6 +1609,7 @@ def run_daily_v2(
         "market", "market_key", "side_tag", "line", "hk_odds", "score", "quote_origin",
         "crown_quote_text", "pinnacle_quote_text", "lineup_fallback", "lineup_source",
         "league_card_drift_delta", "card_drift_breaker_status", "card_drift_breaker_reason",
+        "referee_valid", "card_ref_blocked",
     ]
     scores_export = scored.reindex(columns=score_columns).copy()
     current_line = scored["cur_line"] if "cur_line" in scored else pd.Series(index=scored.index, dtype=object)

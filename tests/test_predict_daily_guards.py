@@ -178,7 +178,7 @@ def test_live_steam_poisson_handles_line_shift_and_handicap_sign(tmp_path, monke
     assert z_none is None and src_none == "no_6h_data"
 
 
-def test_corner_ext_open_vip_preserves_90_iff_vip_invariant(tmp_path, monkeypatch):
+def test_corner_ext_open_vip_is_suppressed_while_live_staking_is_disabled(tmp_path, monkeypatch):
     db = _mk_test_db(tmp_path)
     as_of = datetime(2026, 12, 7, 19, 40, tzinfo=timezone.utc)
 
@@ -204,19 +204,18 @@ def test_corner_ext_open_vip_preserves_90_iff_vip_invariant(tmp_path, monkeypatc
         (frame,), db_path=db, active={"corner_ext_vip_threshold": 0.02},
         track_name="live", as_of=as_of,
     )
-    # 1) 正 EV 主推角球因外庄开盘强挺升级 VIP=True, stake=1.5, board_score>=90
-    assert bool(frame.loc[0, "is_vip"]) is True
-    assert bool(frame.loc[0, "ext_vip_boost"]) is True
-    assert float(frame.loc[0, "stake_units"]) == 1.5
-    assert float(frame.loc[0, "board_score"]) >= 90.0
-    # 2) 负 EV 角球与罚牌主推均不升级
+    # 概率头仍输出原值，但跨庄加权也不能恢复临场重点标记或 90+ 分。
+    assert bool(frame.loc[0, "is_vip"]) is False
+    assert bool(frame.loc[0, "ext_vip_boost"]) is False
+    assert float(frame.loc[0, "stake_units"]) == 1.0
+    assert float(frame.loc[0, "board_score"]) == 89.0
+    assert float(frame.loc[0, "p_unb"]) == 0.62 and float(frame.loc[0, "ev"]) == 0.05
+    # 负 EV 角球与罚牌主推同样保持普通出手。
     assert bool(frame.loc[1, "is_vip"]) is False and float(frame.loc[1, "board_score"]) < 90.0
     assert bool(frame.loc[2, "is_vip"]) is False and float(frame.loc[2, "board_score"]) < 90.0
-    # 3) 全表硬不变量：90+ <=> VIP
-    for vip, bs in zip(frame["is_vip"], frame["board_score"]):
-        assert bool(vip) == (float(bs) >= 90.0)
+    assert (pd.to_numeric(frame["board_score"]) <= 89.0).all()
 
-    # 4) 开关关闭（threshold=None）时主推角球不得升级；显式开启 enable_corner_solo 仍兼容独立角球副赛道
+    # 关闭外挂阈值与显式开启独立角球副赛道时，VIP 仍由总开关统一关闭。
     frame_off = frame.iloc[[0]].copy()
     predict_daily._apply_board_fields(
         (frame_off,), db_path=db, active={"corner_ext_vip_threshold": None},
@@ -231,7 +230,9 @@ def test_corner_ext_open_vip_preserves_90_iff_vip_invariant(tmp_path, monkeypatc
         (frame_solo,), db_path=db, active={"corner_ext_vip_threshold": 0.02, "enable_corner_solo": True},
         track_name="live", as_of=as_of,
     )
-    assert bool(frame_solo.loc[0, "is_vip"]) is True and float(frame_solo.loc[0, "board_score"]) >= 90.0
+    assert bool(frame_solo.loc[0, "is_vip"]) is False
+    assert float(frame_solo.loc[0, "board_score"]) == 89.0
+    assert float(frame_solo.loc[0, "stake_units"]) == 1.0
 
 
 def test_v33_feature_aliases_and_strategy_plugins_invariants():
@@ -398,7 +399,10 @@ def test_board_fields_consumes_score_raw_odd_and_degrades_on_incompatible_head(t
     }])
     predict_daily._apply_board_fields((frame,), db_path=db, active={}, track_name="live", as_of=as_of)
     assert seen_z == [2.50]
-    assert bool(frame.loc[0, "is_vip"]) is True and float(frame.loc[0, "stake_units"]) == 1.5
+    assert bool(frame.loc[0, "is_vip"]) is False
+    assert float(frame.loc[0, "stake_units"]) == 1.0
+    assert float(frame.loc[0, "board_score"]) <= 89.0
+    assert float(frame.loc[0, "p_unb"]) == 0.68 and float(frame.loc[0, "ev"]) == 0.10
 
     # 不兼容的旧分数口径必须降级，绝不误出 VIP
     monkeypatch.setattr(
@@ -410,6 +414,23 @@ def test_board_fields_consumes_score_raw_odd_and_degrades_on_incompatible_head(t
     assert bool(frame_bad.loc[0, "is_vip"]) is False
     assert float(frame_bad.loc[0, "stake_units"]) == 1.0
     assert pd.isna(frame_bad.loc[0, "p_unb"])
+
+
+def test_missing_referee_blocks_every_card_market_but_keeps_other_scores():
+    """无主裁时牌类候选全部被拦，目标场进球/角球与全量评分行仍保留。"""
+    scored = pd.DataFrame([
+        {"mcat": "card", "market_key": "card_line", "referee_valid": "0"},
+        {"mcat": "goal", "market_key": "home_goal_ft", "referee_valid": "0"},
+        {"mcat": "corner", "market_key": "corner_line", "referee_valid": "0"},
+        {"mcat": "goal", "market_key": "away_card_ft", "referee_valid": "0"},
+        {"mcat": "card", "market_key": "card_line", "referee_valid": "1"},
+    ])
+    marked = predict_daily._mark_referee_card_blocks(scored)
+    candidates = predict_daily._exclude_blocked_card_candidates(marked)
+    assert marked["card_ref_blocked"].tolist() == ["1", "0", "0", "1", "0"]
+    assert len(marked) == 5
+    assert candidates.index.tolist() == [1, 2, 4]
+    assert set(candidates.loc[:2, "mcat"]) == {"goal", "corner"}
 
 
 def test_corner_routing_monotonic_after_main_steam_veto(tmp_path):
@@ -704,6 +725,7 @@ def test_card_drift_breaker_end_to_end_private_csv_and_public_feed_isolation(tmp
                     "kickoff_utc": "2026-12-13T15:00:00+00:00" if mid == "m_epl" else "2026-12-13T16:30:00+00:00",
                     "mcat": "card", "kind": "total", "is_half": 0, "is_star": 0,
                     "pool_tag": "Real_Asian", "market_key": "card_line", "market": "全场大小牌",
+                    "referee_valid": "1",
                     "side_tag": side, "option": opt, "line": 4.5, "cur_line": 4.5,
                     "hk_odds": 0.90, "hk": 0.90, "team_played_min": 15, "x": sc,
                 })
@@ -753,7 +775,9 @@ def test_card_drift_breaker_end_to_end_private_csv_and_public_feed_isolation(tmp
         assert "未触发(delta=-0.0123<=+0.060)" == str(out.iloc[0]["card_drift_breaker_status"])
         # 2) 私有全量打分快照完整保留被熔断的英超小牌与自解释原因，便于 2026-12-20 复盘
         scores_df = pd.read_csv(csv_path.with_name(f"{csv_path.stem}_scores.csv"), encoding="utf-8-sig")
+        assert {"referee_valid", "card_ref_blocked"}.issubset(scores_df.columns)
         epl_under = scores_df.loc[(scores_df["match_id"] == "m_epl") & (scores_df["side_tag"] == "under")].iloc[0]
+        assert (str(epl_under["referee_valid"]), str(epl_under["card_ref_blocked"])) == ("1", "0")
         assert abs(float(epl_under["league_card_drift_delta"]) - 0.0812) < 1e-6
         assert "已熔断(delta=+0.0812>+0.060,跳过小牌)" == str(epl_under["card_drift_breaker_status"])
         assert "强上漂硬熔断跳过小牌" in str(epl_under["card_drift_breaker_reason"])

@@ -1180,10 +1180,12 @@ function scoreDeltaHtml(newVal,oldVal,digits=1){
   const sign=diff>0?"+":"";
   return `<span class="delta ${diff>0?"up":"down"}">${sign}${diff.toFixed(digits)}</span>`;
 }
+// 与推理和发布端一致，临场重点标记关闭时看板分数不超过 89。
+const LIVE_FOCUS_ENABLED=false;
 function modelMarkup(p){
   const s=statusOf(p);
   const earlyPct=rawToPct(p.early_score);
-  const livePct=(typeof p.board_score==="number"&&Number.isFinite(p.board_score))?Number(p.board_score.toFixed(1)):rawToPct(p.live_score);
+  const livePct=(typeof p.board_score==="number"&&Number.isFinite(p.board_score))?Number(Math.min(LIVE_FOCUS_ENABLED?100:89,p.board_score).toFixed(1)):rawToPct(p.live_score);
   const hasEarly=earlyPct!==null;
   const hasLive=livePct!==null;
   if(s==="added"){
@@ -1263,7 +1265,7 @@ function directionMarkup(p){
 function rowMarkup(p){
   const s=statusOf(p);
   const dim=marketType(p);
-  const star=p.is_vip?'<span class="star">★ 重点</span>':"";
+  const star=LIVE_FOCUS_ENABLED&&p.is_vip?'<span class="star">★ 重点</span>':"";
   const league=p.league||"";
   const iconKind=dim==="角球"?"corner":dim==="罚牌"?"card":"goal";
   const modelHtml=modelMarkup(p);

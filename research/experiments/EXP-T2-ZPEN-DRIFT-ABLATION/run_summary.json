@@ -1,0 +1,668 @@
+{
+  "windows": 36,
+  "arm": "V33_F2_F5_d991_live",
+  "db_path": "D:\\euro_football_pipeline\\data\\europe_football.sqlite3",
+  "active": {
+    "schema_version": "1.0",
+    "updated_at_utc": "2026-12-14T01:02:00+00:00",
+    "default_track": "early",
+    "feature_version": "v3",
+    "kappa_profile": "poisson",
+    "pool": "all_20",
+    "min_hk": 0.76,
+    "watchlist_only_markets": [
+      "全场让角",
+      "半场主让角*",
+      "半场大小角",
+      "全场主队角球*",
+      "半场大小球",
+      "半场让球"
+    ],
+    "live_steam_veto_threshold": null,
+    "enable_corner_solo": false,
+    "corner_ext_vip_threshold": null,
+    "card_drift_breaker_threshold": 0.06,
+    "prod": "big5.closing_proxy_early.multi.v33_clean-v3.3.0",
+    "prod_live": "big5.closing_proxy_live.multi.v33_clean-v3.3.0",
+    "shadow": null,
+    "rollback_target": "big5.closing_proxy_early.multi.v30_clean-v3.0.0",
+    "min_season_round": 5,
+    "live_confirm_policy": "route_b_layered",
+    "prob_head_path": "model/artifacts/prob_heads/h0_f2_live_v33_closing_j1.joblib",
+    "baseline_run_id": "EXP-V33-CLEAN-REBASE",
+    "thresholds": {
+      "reference": 1.6,
+      "regular": 1.8,
+      "high_confidence": 2.0,
+      "super_signal": 2.2
+    },
+    "max_picks_per_match": 1,
+    "shift_min_hk": 0.72,
+    "daily_watchlist_top_n": 2,
+    "packages": {
+      "prod": {
+        "canonical_id": "big5.closing_proxy_early.multi.v33_clean-v3.3.0",
+        "run_id": "prod-v33-early-20261207-c1",
+        "kappa_profile": "poisson",
+        "package_path": "model/artifacts/runs/prod-v33-early-20261207-c1/model_package.joblib",
+        "package_sha256": "6c9a48155bad182f64ed0f6d277407166024bdb1946bff6747f77519576e639d"
+      },
+      "prod_live": {
+        "canonical_id": "big5.closing_proxy_live.multi.v33_clean-v3.3.0",
+        "run_id": "prod-v33-live-20261214-c1-j1",
+        "kappa_profile": "poisson",
+        "package_path": "model/artifacts/runs/prod-v33-live-20261214-c1-j1/model_package.joblib",
+        "package_sha256": "3db4b9b76c7e5401c2e14c075eb4b3ecbc79cfd8b82e0c5fa2a01d2c0dc8d1f7"
+      },
+      "rollback_target": {
+        "canonical_id": "big5.closing_proxy_early.multi.v30_clean-v3.0.0",
+        "run_id": "prod-v30-early-20261202",
+        "package_path": "model/artifacts/runs/prod-v30-early-20261202/model_package.joblib",
+        "package_sha256": "c005c9f6b5f8de40dbd3f6024ed188e400d71b419c1c8a90cec176d7b2a12014"
+      }
+    },
+    "addons": {
+      "jc_big5_2x1": {
+        "model_name": "jc_big5_lin_avg_06_12_20",
+        "package_path": "model/artifacts/addons/jc_big5_lin_avg.joblib",
+        "package_sha256": "8b8ce7f1b24e717c39f05f15bb77e84c6c07d37dafe0f50695123a6c10b0fc9f",
+        "trained_at_utc": "2026-12-12T04:59:25+00:00",
+        "train_matches": 7673
+      },
+      "ww_win_dd": {
+        "model_name": "ww_win_dd_v2_ens_l2_120",
+        "package_path": "model/artifacts/addons/ww_win_dd_ens.joblib",
+        "package_sha256": "4659dd1afd6a53b0267337d287e22a49d967641b0f3945c06116c47cd161b0e5",
+        "trained_at_utc": "2026-12-12T04:59:25+00:00",
+        "train_matches": 7673
+      },
+      "zc_leadgen": {
+        "model_name": "zc_leadgen_5feat_temp_v1",
+        "package_path": "model/artifacts/addons/zc_leadgen_base.joblib",
+        "package_sha256": "be253aa67f5db4761d6efd0dbb82387fdbad4cfadf57e3d1984cc48226b4d261",
+        "trained_at_utc": "2026-12-13T06:06:40+00:00",
+        "train_matches": 8843,
+        "max_sale_end": "2026-11-30 22:00:00",
+        "rj9_top50_threshold": 0.3929,
+        "sfc14_top50_threshold": 0.05548,
+        "rule": {
+          "rj9_budget": 1296,
+          "rj9_max_slips": 4,
+          "sfc14_budget": 6144,
+          "top_frac": 0.5
+        }
+      }
+    }
+  },
+  "deployment_zpen": {
+    "prod": {
+      "run_id": "prod-v33-early-20261207-c1",
+      "package_path": "model/artifacts/runs/prod-v33-early-20261207-c1/model_package.joblib",
+      "components": [
+        {
+          "name": "v33_early_clean_seed42",
+          "zpen_gamma": 0.3,
+          "mkt_zcal": false
+        },
+        {
+          "name": "v33_early_clean_seed2024",
+          "zpen_gamma": 0.3,
+          "mkt_zcal": false
+        }
+      ]
+    },
+    "prod_live": {
+      "run_id": "prod-v33-live-20261214-c1-j1",
+      "package_path": "model/artifacts/runs/prod-v33-live-20261214-c1-j1/model_package.joblib",
+      "components": [
+        {
+          "name": "v33_live_clean_seed42",
+          "zpen_gamma": 0.3,
+          "mkt_zcal": false
+        },
+        {
+          "name": "v33_live_clean_seed2024",
+          "zpen_gamma": 0.3,
+          "mkt_zcal": false
+        }
+      ]
+    }
+  },
+  "gammas": [
+    0.0,
+    0.15,
+    0.3,
+    0.6
+  ],
+  "thresholds": [
+    0.04,
+    0.06,
+    0.08,
+    0.1
+  ],
+  "penalties": [
+    {
+      "gamma": 0.0,
+      "candidate_rows": 229890,
+      "rows_with_penalty": 0,
+      "trigger_pct": 0.0,
+      "mean_penalty": 0.0,
+      "picks": 1376
+    },
+    {
+      "gamma": 0.15,
+      "candidate_rows": 229890,
+      "rows_with_penalty": 93500,
+      "trigger_pct": 40.672,
+      "mean_penalty": 0.03168,
+      "picks": 1332
+    },
+    {
+      "gamma": 0.3,
+      "candidate_rows": 229890,
+      "rows_with_penalty": 93500,
+      "trigger_pct": 40.672,
+      "mean_penalty": 0.063359,
+      "picks": 1304
+    },
+    {
+      "gamma": 0.6,
+      "candidate_rows": 229890,
+      "rows_with_penalty": 93500,
+      "trigger_pct": 40.672,
+      "mean_penalty": 0.126718,
+      "picks": 1277
+    }
+  ],
+  "penalty_detail": [
+    {
+      "gamma": 0.0,
+      "season": "2023-24",
+      "category": "card",
+      "candidates": 13144,
+      "triggered": 0,
+      "trigger_pct": 0.0,
+      "mean_penalty": 0.0
+    },
+    {
+      "gamma": 0.0,
+      "season": "2023-24",
+      "category": "corner",
+      "candidates": 27808,
+      "triggered": 0,
+      "trigger_pct": 0.0,
+      "mean_penalty": 0.0
+    },
+    {
+      "gamma": 0.0,
+      "season": "2023-24",
+      "category": "goal",
+      "candidates": 27790,
+      "triggered": 0,
+      "trigger_pct": 0.0,
+      "mean_penalty": 0.0
+    },
+    {
+      "gamma": 0.0,
+      "season": "2024-25",
+      "category": "card",
+      "candidates": 12972,
+      "triggered": 0,
+      "trigger_pct": 0.0,
+      "mean_penalty": 0.0
+    },
+    {
+      "gamma": 0.0,
+      "season": "2024-25",
+      "category": "corner",
+      "candidates": 27740,
+      "triggered": 0,
+      "trigger_pct": 0.0,
+      "mean_penalty": 0.0
+    },
+    {
+      "gamma": 0.0,
+      "season": "2024-25",
+      "category": "goal",
+      "candidates": 27364,
+      "triggered": 0,
+      "trigger_pct": 0.0,
+      "mean_penalty": 0.0
+    },
+    {
+      "gamma": 0.0,
+      "season": "2025-26",
+      "category": "card",
+      "candidates": 13712,
+      "triggered": 0,
+      "trigger_pct": 0.0,
+      "mean_penalty": 0.0
+    },
+    {
+      "gamma": 0.0,
+      "season": "2025-26",
+      "category": "corner",
+      "candidates": 27652,
+      "triggered": 0,
+      "trigger_pct": 0.0,
+      "mean_penalty": 0.0
+    },
+    {
+      "gamma": 0.0,
+      "season": "2025-26",
+      "category": "goal",
+      "candidates": 27690,
+      "triggered": 0,
+      "trigger_pct": 0.0,
+      "mean_penalty": 0.0
+    },
+    {
+      "gamma": 0.0,
+      "season": "2026-27",
+      "category": "card",
+      "candidates": 4794,
+      "triggered": 0,
+      "trigger_pct": 0.0,
+      "mean_penalty": 0.0
+    },
+    {
+      "gamma": 0.0,
+      "season": "2026-27",
+      "category": "corner",
+      "candidates": 9560,
+      "triggered": 0,
+      "trigger_pct": 0.0,
+      "mean_penalty": 0.0
+    },
+    {
+      "gamma": 0.0,
+      "season": "2026-27",
+      "category": "goal",
+      "candidates": 9664,
+      "triggered": 0,
+      "trigger_pct": 0.0,
+      "mean_penalty": 0.0
+    },
+    {
+      "gamma": 0.15,
+      "season": "2023-24",
+      "category": "card",
+      "candidates": 13144,
+      "triggered": 0,
+      "trigger_pct": 0.0,
+      "mean_penalty": 0.0
+    },
+    {
+      "gamma": 0.15,
+      "season": "2023-24",
+      "category": "corner",
+      "candidates": 27808,
+      "triggered": 14128,
+      "trigger_pct": 50.806,
+      "mean_penalty": 0.026649
+    },
+    {
+      "gamma": 0.15,
+      "season": "2023-24",
+      "category": "goal",
+      "candidates": 27790,
+      "triggered": 14028,
+      "trigger_pct": 50.479,
+      "mean_penalty": 0.044362
+    },
+    {
+      "gamma": 0.15,
+      "season": "2024-25",
+      "category": "card",
+      "candidates": 12972,
+      "triggered": 0,
+      "trigger_pct": 0.0,
+      "mean_penalty": 0.0
+    },
+    {
+      "gamma": 0.15,
+      "season": "2024-25",
+      "category": "corner",
+      "candidates": 27740,
+      "triggered": 14120,
+      "trigger_pct": 50.901,
+      "mean_penalty": 0.026284
+    },
+    {
+      "gamma": 0.15,
+      "season": "2024-25",
+      "category": "goal",
+      "candidates": 27364,
+      "triggered": 13584,
+      "trigger_pct": 49.642,
+      "mean_penalty": 0.052746
+    },
+    {
+      "gamma": 0.15,
+      "season": "2025-26",
+      "category": "card",
+      "candidates": 13712,
+      "triggered": 0,
+      "trigger_pct": 0.0,
+      "mean_penalty": 0.0
+    },
+    {
+      "gamma": 0.15,
+      "season": "2025-26",
+      "category": "corner",
+      "candidates": 27652,
+      "triggered": 14018,
+      "trigger_pct": 50.694,
+      "mean_penalty": 0.028577
+    },
+    {
+      "gamma": 0.15,
+      "season": "2025-26",
+      "category": "goal",
+      "candidates": 27690,
+      "triggered": 13940,
+      "trigger_pct": 50.343,
+      "mean_penalty": 0.055848
+    },
+    {
+      "gamma": 0.15,
+      "season": "2026-27",
+      "category": "card",
+      "candidates": 4794,
+      "triggered": 0,
+      "trigger_pct": 0.0,
+      "mean_penalty": 0.0
+    },
+    {
+      "gamma": 0.15,
+      "season": "2026-27",
+      "category": "corner",
+      "candidates": 9560,
+      "triggered": 4834,
+      "trigger_pct": 50.565,
+      "mean_penalty": 0.026137
+    },
+    {
+      "gamma": 0.15,
+      "season": "2026-27",
+      "category": "goal",
+      "candidates": 9664,
+      "triggered": 4848,
+      "trigger_pct": 50.166,
+      "mean_penalty": 0.056909
+    },
+    {
+      "gamma": 0.3,
+      "season": "2023-24",
+      "category": "card",
+      "candidates": 13144,
+      "triggered": 0,
+      "trigger_pct": 0.0,
+      "mean_penalty": 0.0
+    },
+    {
+      "gamma": 0.3,
+      "season": "2023-24",
+      "category": "corner",
+      "candidates": 27808,
+      "triggered": 14128,
+      "trigger_pct": 50.806,
+      "mean_penalty": 0.053298
+    },
+    {
+      "gamma": 0.3,
+      "season": "2023-24",
+      "category": "goal",
+      "candidates": 27790,
+      "triggered": 14028,
+      "trigger_pct": 50.479,
+      "mean_penalty": 0.088724
+    },
+    {
+      "gamma": 0.3,
+      "season": "2024-25",
+      "category": "card",
+      "candidates": 12972,
+      "triggered": 0,
+      "trigger_pct": 0.0,
+      "mean_penalty": 0.0
+    },
+    {
+      "gamma": 0.3,
+      "season": "2024-25",
+      "category": "corner",
+      "candidates": 27740,
+      "triggered": 14120,
+      "trigger_pct": 50.901,
+      "mean_penalty": 0.052567
+    },
+    {
+      "gamma": 0.3,
+      "season": "2024-25",
+      "category": "goal",
+      "candidates": 27364,
+      "triggered": 13584,
+      "trigger_pct": 49.642,
+      "mean_penalty": 0.105493
+    },
+    {
+      "gamma": 0.3,
+      "season": "2025-26",
+      "category": "card",
+      "candidates": 13712,
+      "triggered": 0,
+      "trigger_pct": 0.0,
+      "mean_penalty": 0.0
+    },
+    {
+      "gamma": 0.3,
+      "season": "2025-26",
+      "category": "corner",
+      "candidates": 27652,
+      "triggered": 14018,
+      "trigger_pct": 50.694,
+      "mean_penalty": 0.057154
+    },
+    {
+      "gamma": 0.3,
+      "season": "2025-26",
+      "category": "goal",
+      "candidates": 27690,
+      "triggered": 13940,
+      "trigger_pct": 50.343,
+      "mean_penalty": 0.111696
+    },
+    {
+      "gamma": 0.3,
+      "season": "2026-27",
+      "category": "card",
+      "candidates": 4794,
+      "triggered": 0,
+      "trigger_pct": 0.0,
+      "mean_penalty": 0.0
+    },
+    {
+      "gamma": 0.3,
+      "season": "2026-27",
+      "category": "corner",
+      "candidates": 9560,
+      "triggered": 4834,
+      "trigger_pct": 50.565,
+      "mean_penalty": 0.052273
+    },
+    {
+      "gamma": 0.3,
+      "season": "2026-27",
+      "category": "goal",
+      "candidates": 9664,
+      "triggered": 4848,
+      "trigger_pct": 50.166,
+      "mean_penalty": 0.113818
+    },
+    {
+      "gamma": 0.6,
+      "season": "2023-24",
+      "category": "card",
+      "candidates": 13144,
+      "triggered": 0,
+      "trigger_pct": 0.0,
+      "mean_penalty": 0.0
+    },
+    {
+      "gamma": 0.6,
+      "season": "2023-24",
+      "category": "corner",
+      "candidates": 27808,
+      "triggered": 14128,
+      "trigger_pct": 50.806,
+      "mean_penalty": 0.106595
+    },
+    {
+      "gamma": 0.6,
+      "season": "2023-24",
+      "category": "goal",
+      "candidates": 27790,
+      "triggered": 14028,
+      "trigger_pct": 50.479,
+      "mean_penalty": 0.177449
+    },
+    {
+      "gamma": 0.6,
+      "season": "2024-25",
+      "category": "card",
+      "candidates": 12972,
+      "triggered": 0,
+      "trigger_pct": 0.0,
+      "mean_penalty": 0.0
+    },
+    {
+      "gamma": 0.6,
+      "season": "2024-25",
+      "category": "corner",
+      "candidates": 27740,
+      "triggered": 14120,
+      "trigger_pct": 50.901,
+      "mean_penalty": 0.105134
+    },
+    {
+      "gamma": 0.6,
+      "season": "2024-25",
+      "category": "goal",
+      "candidates": 27364,
+      "triggered": 13584,
+      "trigger_pct": 49.642,
+      "mean_penalty": 0.210986
+    },
+    {
+      "gamma": 0.6,
+      "season": "2025-26",
+      "category": "card",
+      "candidates": 13712,
+      "triggered": 0,
+      "trigger_pct": 0.0,
+      "mean_penalty": 0.0
+    },
+    {
+      "gamma": 0.6,
+      "season": "2025-26",
+      "category": "corner",
+      "candidates": 27652,
+      "triggered": 14018,
+      "trigger_pct": 50.694,
+      "mean_penalty": 0.114309
+    },
+    {
+      "gamma": 0.6,
+      "season": "2025-26",
+      "category": "goal",
+      "candidates": 27690,
+      "triggered": 13940,
+      "trigger_pct": 50.343,
+      "mean_penalty": 0.223392
+    },
+    {
+      "gamma": 0.6,
+      "season": "2026-27",
+      "category": "card",
+      "candidates": 4794,
+      "triggered": 0,
+      "trigger_pct": 0.0,
+      "mean_penalty": 0.0
+    },
+    {
+      "gamma": 0.6,
+      "season": "2026-27",
+      "category": "corner",
+      "candidates": 9560,
+      "triggered": 4834,
+      "trigger_pct": 50.565,
+      "mean_penalty": 0.104546
+    },
+    {
+      "gamma": 0.6,
+      "season": "2026-27",
+      "category": "goal",
+      "candidates": 9664,
+      "triggered": 4848,
+      "trigger_pct": 50.166,
+      "mean_penalty": 0.227636
+    }
+  ],
+  "monthly": [
+    {
+      "threshold": 0.04,
+      "league_months": 40,
+      "unique_matches": 209,
+      "blocked_recommendations": 25,
+      "blocked_over": 0,
+      "blocked_under": 25,
+      "blocked_win_rate": 63.64,
+      "blocked_roi_pct": 14.48,
+      "blocked_pnl_u": 3.621
+    },
+    {
+      "threshold": 0.06,
+      "league_months": 19,
+      "unique_matches": 87,
+      "blocked_recommendations": 9,
+      "blocked_over": 0,
+      "blocked_under": 9,
+      "blocked_win_rate": 75.0,
+      "blocked_roi_pct": 32.77,
+      "blocked_pnl_u": 2.949
+    },
+    {
+      "threshold": 0.08,
+      "league_months": 11,
+      "unique_matches": 41,
+      "blocked_recommendations": 4,
+      "blocked_over": 0,
+      "blocked_under": 4,
+      "blocked_win_rate": 100.0,
+      "blocked_roi_pct": 62.38,
+      "blocked_pnl_u": 2.495
+    },
+    {
+      "threshold": 0.1,
+      "league_months": 5,
+      "unique_matches": 17,
+      "blocked_recommendations": 1,
+      "blocked_over": 0,
+      "blocked_under": 1,
+      "blocked_win_rate": 100.0,
+      "blocked_roi_pct": 85.0,
+      "blocked_pnl_u": 0.85
+    }
+  ],
+  "drift_validation": {
+    "n": 4858,
+    "max_abs_error": 1.1102230246251565e-15,
+    "within_1e_12": true
+  },
+  "zpen_validation": {
+    "n": 229890,
+    "max_abs_error": 4.440892098500626e-16,
+    "within_1e_12": true
+  },
+  "runtime_seconds": 37.745
+}

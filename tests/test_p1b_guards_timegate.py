@@ -55,7 +55,7 @@ def test_serving_requires_train_maturity_and_decision_time(monkeypatch):
 
     predictor = serving.V2ResidentPredictor()
     predictor._pkg = {"meta": {"train_max_kickoff_utc": "2026-11-01T18:00:00Z"}, "bundle": {}}
-    monkeypatch.setattr(serving, "predict_v2_bundle", lambda bundle, frame: np.zeros(len(frame)))
+    monkeypatch.setattr(serving, "predict_v2_bundle", lambda bundle, frame, return_bundle=False: np.zeros(len(frame)))
     with pytest.raises(ValueError, match="150 分钟"):
         predictor.predict_batch(pd.DataFrame({"kickoff_utc": ["2026-11-01T19:00:00Z"]}))
     with pytest.raises(ValueError, match="决策时间"):

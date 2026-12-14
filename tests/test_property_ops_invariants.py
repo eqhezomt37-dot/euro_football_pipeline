@@ -285,33 +285,30 @@ def test_truncated_presnap_page_cannot_delete_schedule(tmp_path, monkeypatch):
         assert conn.execute("SELECT fixture_id FROM upcoming_fixtures").fetchall() == [("42",)]
 
 
-@pytest.mark.parametrize("starters,odds_fail,expected", [(10, False, 1), (11, False, 0), (11, True, 1)])
-def test_espn_official_lineup_covers_pitch_failure(tmp_path, monkeypatch, capsys, starters, odds_fail, expected):
+@pytest.mark.parametrize("api_warn,odds_fail,expected", [(True, False, 0), (False, False, 0), (False, True, 1)])
+def test_espn_and_api_football_warnings_do_not_block_odds(tmp_path, monkeypatch, capsys, api_warn, odds_fail, expected):
     kickoff = datetime.now(timezone.utc) + timedelta(minutes=30)
     teams = {"home_team": {"id": "a", "name": "A"}, "away_team": {"id": "b", "name": "B"}}
-    sides = {side: {"confirmed": True, "starters": [{"player_id": str(i)} for i in range(starters)]}
+    sides = {side: {"confirmed": True, "starters": [{"player_id": str(i)} for i in range(11)]}
              for side in ("home", "away")}
     payload = json.dumps({**teams, **sides})
-    fixture = dict(teams, id="pitch-42", time_utc=kickoff.isoformat())
     espn = ("ESPN", "英超", "26/27", "espn-42", kickoff.isoformat(), datetime.now(timezone.utc).isoformat(), payload)
-    monkeypatch.setenv("PITCHAPI_KEY", "offline")
     monkeypatch.setattr(sync_presnap, "load_keys", lambda: None)
-    monkeypatch.setattr(sync_presnap, "PITCH_LEAGUES", {"英超": "league"})
-    monkeypatch.setattr(sync_presnap, "SECONDARY", {})
+    monkeypatch.setattr(sync_presnap, "load_env_vars", lambda *args, **kwargs: None)
     monkeypatch.setattr(sync_presnap, "_fetch_odds_data", lambda: (1, [], [], ["赔率失败"] if odds_fail else [], set()))
     monkeypatch.setattr(sync_presnap, "_fetch_espn_lineups_data", lambda: ([espn], []))
+    monkeypatch.setattr(
+        sync_presnap,
+        "_fetch_api_football_data",
+        lambda espn_rows=None: ([], ["API-Football timeout"] if api_warn else []),
+    )
     monkeypatch.setattr(sync_presnap, "connect", lambda: closing(sqlite3.connect(tmp_path / "presnap.sqlite3")))
 
-    def pitch(path, *args, **kwargs):
-        if path.endswith("/matches"):
-            return {"data": {"matches": [fixture]}}, None
-        return None, "timeout"
-
-    monkeypatch.setattr(sync_presnap, "pitch_get", pitch)
     assert sync_presnap.main() == expected
     captured = capsys.readouterr()
     assert ("采集失败" in captured.err) == bool(expected)
     assert ("赔率失败" in captured.err) == odds_fail
+    assert ("API-Football 赛前告警" in captured.out) == api_warn
 
 
 def _result_fixture_db(path, key_type):

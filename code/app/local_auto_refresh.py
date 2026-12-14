@@ -188,8 +188,42 @@ def _alert_live_anomalies(
         send_alert_email(f"[足球临场提醒] {target_day} {len(degraded)} 场临场降级使用预测首发", body)
 
 
+def _alert_card_ref_blocked(target_day: date, slot: str, fresh_scores: list[dict], status_path: Path) -> None:
+    """按销售日、档位和比赛 ID 持久去重，汇总通知被主裁门禁拦截的牌盘。"""
+    status = state_read(status_path) if status_path.is_file() else {}
+    sent = status.setdefault("card_ref_alerted", {})
+    grouped = {}
+    for row in fresh_scores:
+        if str(row.get("card_ref_blocked")) != "1":
+            continue
+        match_id = normalize_fixture_id(row.get("match_id") or row.get("fixture_id"))
+        if not match_id:
+            continue
+        key = f"{target_day.isoformat()}:{slot}:{match_id}"
+        if key in sent:
+            continue
+        item = grouped.setdefault(key, {
+            "league": str(row.get("league") or "未知联赛"),
+            "matchup": str(row.get("matchup") or f"{row.get('home_team', '')} vs {row.get('away_team', '')}"),
+            "markets": set(),
+        })
+        market = str(row.get("market_key") or row.get("market") or "牌盘")
+        item["markets"].add(market)
+    if not grouped:
+        return
+    lines = [f"销售日 {target_day} {slot} 刷新发现主裁缺失导致牌盘被门禁拦截："]
+    for key, item in grouped.items():
+        match_id = key.rsplit(":", 1)[-1]
+        lines.append(f"- {item['league']} {item['matchup']}（{match_id}）：{', '.join(sorted(item['markets']))}")
+        sent[key] = datetime.now(BJT).isoformat(timespec="seconds")
+    state_write(status_path, status)
+    send_alert_email(f"[足球牌盘告警] {target_day} {slot} {len(grouped)} 场缺主裁拦截", "\n".join(lines))
+
+
 def _collect_presnap(target_day: date, slot: str, espn_status: Path | None = None) -> None:
     """同一销售日 18:55 同批任务只抓一次，临场和其他传足档位独立采集。"""
+    if espn_status is None:
+        espn_status = SNAPSHOTS / "audit" / f"presnap_sources_{target_day}.json"
     start = datetime.now(BJT)
     anchor = datetime.combine(target_day, time(18, 55), BJT)
     deadline = anchor + timedelta(minutes=5)
@@ -210,8 +244,8 @@ def _collect_presnap(target_day: date, slot: str, espn_status: Path | None = Non
             # 赛前公共采集只能在 18:55–19:00 内完成，避免采到晚盘阵容或水位。
             timeout = max(1, min(150, int((deadline - datetime.now(BJT)).total_seconds()))) if shared else (150 if slot == "zc" else 900)
             command = [sys.executable, "-B", "code/ingest/sync_presnap.py"]
-            if espn_status is not None:
-                command.extend(["--espn-status", str(espn_status)])
+            espn_status.parent.mkdir(parents=True, exist_ok=True)
+            command.extend(["--espn-status", str(espn_status)])
             run_command(command, timeout=timeout)
     except subprocess.SubprocessError:
         if slot != "zc":
@@ -324,6 +358,7 @@ def run_refresh(slot: str, target_day: date, *, draw_num: str | None = None) -> 
     started_utc = _utc_stamp()
     scheduled_utc = os.getenv("CLOUD_SCHEDULED_AT_UTC") or started_utc
     addon_recovery = False
+    presnap_warnings: tuple[str, ...] = ()
     try:
         saved_status = state_read(status_path)
         previous = saved_status.get(slot, {})
@@ -403,8 +438,11 @@ def run_refresh(slot: str, target_day: date, *, draw_num: str | None = None) -> 
             if late_recovery and frozen_at is None:
                 raise RuntimeError("19:00 后没有合规的早盘冻结输入，禁止采集或补算")
             if not late_recovery:
-                espn_status = Path(folder) / "espn_status.json" if slot == "live" else None
+                # 早盘和临场都将 ESPN/API-Football 非阻断告警写入本档期状态。
+                espn_status = Path(folder) / "espn_status.json" if slot in ("early", "live") else None
                 _collect_presnap(target_day, slot, espn_status)
+                if espn_status is not None:
+                    presnap_warnings = tuple(state_read(espn_status).get("warnings", ()))
                 frozen_at = _frozen_presnap_time(target_day) if early else None
             receipt["presnap_done_at_utc"] = _utc_stamp()
             receipt["presnap_seconds"] = _wave_duration(receipt, "started_at_utc", "presnap_done_at_utc")
@@ -527,6 +565,8 @@ def run_refresh(slot: str, target_day: date, *, draw_num: str | None = None) -> 
                             } if scores_target.is_file() else {}
                             retained_scores.update({_snapshot_key(row): row for row in fresh_scores})
                             _rewrite_csv(staged_scores, list(retained_scores.values()))
+            if slot in ("early", "live"):
+                _alert_card_ref_blocked(target_day, slot, fresh_scores, status_path)
             if staged_scores.is_file():
                 os.replace(staged_scores, scores_target)
             if slot == "live":
@@ -573,6 +613,8 @@ def run_refresh(slot: str, target_day: date, *, draw_num: str | None = None) -> 
             "status": "success", "at_bjt": as_of.isoformat(timespec="seconds"),
             "pick_count": len(picks), "error": None,
         }
+        if presnap_warnings:
+            success_status["presnap_warnings"] = list(presnap_warnings)
         receipt["scheduled_at_utc"] = scheduled_utc
         receipt.setdefault("started_at_utc", started_utc)
         success_status["wave_receipt"] = receipt

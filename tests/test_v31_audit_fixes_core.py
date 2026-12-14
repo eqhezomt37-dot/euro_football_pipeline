@@ -19,11 +19,34 @@ from core.settlement import effective_cards
 from model.core.evaluation import evaluate_equity_and_risk
 from model.core.pools import apply_execution_policy, paired_hk_odds
 from model.core.raw_oof_store import combine_view_family_duals
+from model.core.canonical_center import CanonicalPrefixCenterer
 from model.features import v2_prematch
 from model.pipelines.predict_daily import _quote_values, add_opposite_water
 
 
 FAMILIES = {f"f{i}": 1.0 for i in range(6)}
+
+
+def test_canonical_centerer_zeros_true_missing_but_centers_real_zero():
+    """缺失特征输出严格中性零，真实零仍参与正常中心化，双边缺失保持反对称。"""
+    train = pd.DataFrame([
+        {"match_id": i, "league": "英超", "mcat": "goal", "kind": "total", "is_half": 0,
+         "side_tag": "over", "ref_cards_bayes": value, "new_coach_w5_dir": coach,
+         "fifa_callups_dir": fifa}
+        for i, (value, coach, fifa) in enumerate(((2.0, 1.0, 2.0), (4.0, 1.0, 2.0), (6.0, 1.0, 2.0)), 1)
+    ])
+    centerer = CanonicalPrefixCenterer(cols=("ref_cards_bayes", "new_coach_w5_dir", "fifa_callups_dir")).fit(train)
+    sample = pd.DataFrame([
+        {"match_id": 9, "league": "英超", "mcat": "goal", "kind": "total", "is_half": 0,
+         "side_tag": "over", "ref_cards_bayes": np.nan, "new_coach_w5_dir": 0.0, "fifa_callups_dir": 0.0},
+        {"match_id": 9, "league": "英超", "mcat": "goal", "kind": "total", "is_half": 0,
+         "side_tag": "under", "ref_cards_bayes": np.nan, "new_coach_w5_dir": 0.0, "fifa_callups_dir": 0.0},
+    ])
+    got = centerer.transform(sample)
+    assert got["ref_cards_bayes"].tolist() == [0.0, 0.0]
+    assert got["new_coach_w5_dir"].iloc[0] != 0.0
+    assert got["fifa_callups_dir"].iloc[0] != 0.0
+    assert got["new_coach_w5_dir"].sum() == pytest.approx(0.0)
 
 
 def _score_rows(away_shift: float = 0.0) -> tuple[pd.DataFrame, dict]:

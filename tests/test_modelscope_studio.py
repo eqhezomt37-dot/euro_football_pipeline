@@ -144,7 +144,7 @@ def test_publish_exposes_board_fields_without_internal_probability_details(tmp_p
     )
     pick = feed["picks"][0]
     assert (pick["signal_track"], pick["board_score"], pick["is_vip"], pick["stake_units"]) == (
-        "corner_solo", 95.0, True, 1.5,
+        "corner_solo", 89.0, False, 1.0,
     )
     assert "p_unb" not in pick and "ev" not in pick and "internal_path" not in json.dumps(feed)
 
@@ -1726,15 +1726,13 @@ def test_s2_dropped_main_corner_falls_back_to_corner_solo_monotonically(tmp_path
     assert not any(p["matchup"] == "牌盘主 vs 牌盘客" for p in feed["picks"])
 
 
-def test_route_b_layered_allows_live_added_but_caps_stake_and_board_score(tmp_path, monkeypatch):
-    """路线 B 早临分层：临场新晋放行但强制锁 1.0u 常规且百分制封顶 89 分；早临同大类共识保留 90+ 重点 1.5u。"""
+def test_live_vip_disabled_at_publish_for_all_live_statuses(tmp_path, monkeypatch):
+    """发布端对所有临场状态统一锁定普通标记、1.0u 与 89 分上限。"""
     publisher = _publisher()
     monkeypatch.setattr(publisher, "_live_confirm_policy", lambda: "route_b_layered")
     day = date(2026, 12, 7)
     snapshots = tmp_path / "snapshots"
-    # 911: 早临同合同共识（保留 93.5 重点 1.5u）
-    # 912: 早盘看大小牌、临场换客队牌同大类换盘（保留 92.0 重点 1.5u，原早盘撤回）
-    # 913: 无早盘的临场首发新晋（即便单轨算 94.2 / True / 1.5u，必须放行并压回 89.0 / False / 1.0u）
+    # 911/912/913 分别覆盖双确认、换盘、新晋临场；发布端均不得恢复旧的重点状态。
     _write_csv(snapshots / f"early_{day}.csv", [
         _source_row(
             match_id="911", fixture_id="911", kickoff_utc="2026-12-07T14:00:00+00:00",
@@ -1773,18 +1771,18 @@ def test_route_b_layered_allows_live_added_but_caps_stake_and_board_score(tmp_pa
     )
     by_match_status = {(p["matchup"], p["track_status"]): p for p in feed["picks"]}
     p_conf = by_match_status[("共识A vs 共识B", "confirmed")]
-    assert p_conf["is_vip"] is True and p_conf["board_score"] == 93.5 and p_conf["stake_units"] == 1.5
+    assert p_conf["is_vip"] is False and p_conf["board_score"] == 89.0 and p_conf["stake_units"] == 1.0
 
     p_swap = by_match_status[("换盘A vs 换盘B", "swapped")]
-    assert p_swap["is_vip"] is True and p_swap["board_score"] == 92.0 and p_swap["stake_units"] == 1.5
+    assert p_swap["is_vip"] is False and p_swap["board_score"] == 89.0 and p_swap["stake_units"] == 1.0
     assert ("换盘A vs 换盘B", "cancelled") in by_match_status
 
     p_new = by_match_status[("新晋A vs 新晋B", "added")]
     assert p_new["is_vip"] is False and p_new["board_score"] == 89.0 and p_new["stake_units"] == 1.0
 
 
-def test_route_b_layered_l5b_exempts_corner_ext_vip_boost_and_strips_internal_flag(tmp_path, monkeypatch):
-    """L5b 合并 VIP：临场新晋角球跨庄强挺升重点豁免路线 B 封顶；普通临场新晋与早盘仍严守上限且不泄漏内部字段。"""
+def test_live_vip_disabled_overrides_corner_boost_and_strips_internal_flag(tmp_path, monkeypatch):
+    """已关闭临场重点时，跨庄角球加权也不能恢复徽章、加注或 90+。"""
     publisher = _publisher()
     monkeypatch.setattr(publisher, "_live_confirm_policy", lambda: "route_b_layered")
     day = date(2026, 12, 8)
@@ -1818,7 +1816,7 @@ def test_route_b_layered_l5b_exempts_corner_ext_vip_boost_and_strips_internal_fl
     by_match = {p["matchup"]: p for p in feed["picks"]}
     p_boost = by_match["跨庄角A vs 跨庄角B"]
     assert p_boost["track_status"] == "added"
-    assert p_boost["is_vip"] is True and p_boost["board_score"] == 90.0 and p_boost["stake_units"] == 1.5
+    assert p_boost["is_vip"] is False and p_boost["board_score"] == 89.0 and p_boost["stake_units"] == 1.0
     assert "_ext_vip_boost" not in p_boost and "ext_vip_boost" not in p_boost
 
     p_plain = by_match["普通新A vs 普通新B"]

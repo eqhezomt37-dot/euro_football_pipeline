@@ -225,7 +225,7 @@ def test_live_schedule_uses_same_maturity_gate(fixture_db, tmp_path, monkeypatch
     kickoff = _t("2026-02-03 20:00")
     as_of = kickoff - timedelta(minutes=20)
     schedule_cutoff = as_of - timedelta(minutes=150)
-    def schedule(_cursor, _teams, _start, _end):
+    def schedule(_cursor, _teams, _start, _end, target_cn_names=None):
         prior = [(schedule_cutoff.to_pydatetime(), "league"), (as_of.to_pydatetime(), "league")]
         from core.team_lookup import translate_name
         return {translate_name("Real Madrid", league="西甲"): prior}

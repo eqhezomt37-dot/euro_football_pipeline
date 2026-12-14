@@ -361,7 +361,8 @@ ctx.__test.state.selectedDate = "2026-12-11";
 ctx.__test.render();
 if (!elems.get("warnBar").textContent.includes("最近缓存")) throw new Error("warnBar ignored warning");
 const mainHtml = elems.get("mainSection").innerHTML;
-if (!mainHtml.includes("★ 重点")) throw new Error("missing star focus badge");
+if (mainHtml.includes("★ 重点")) throw new Error("disabled live focus badge reappeared");
+if (!mainHtml.includes("临 89.0")) throw new Error("live board score exceeded the disabled-focus cap");
 if (!elems.get("recommendCount").textContent.includes("已确认 1 · 待复核 1 场")) throw new Error("missing reviewed progress count: " + elems.get("recommendCount").textContent);
 if (mainHtml.includes("0.0%") || mainHtml.includes("—%")) throw new Error("broken p_unb placeholder");
 

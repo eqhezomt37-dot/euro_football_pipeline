@@ -256,12 +256,12 @@ def test_predict_daily_uses_shared_snapshot_tools():
 
 
 def test_v25_three_daily_tiers_and_explanation_fields():
-    """覆盖当前 V3.2 双轨部署阈值、每场一单三档和消融解释卡字段。"""
+    """覆盖当前 V3.3 双轨部署阈值、每场一单三档和消融解释卡字段。"""
     from model.registry import deployment
 
     active = deployment.load_active_deployment(ROOT)
-    assert active["prod"] == "big5.closing_proxy_early.multi.v32_clean-v3.2.0"
-    assert active["prod_live"] == "big5.closing_proxy_live.multi.v32_clean-v3.2.0"
+    assert active["prod"] == "big5.closing_proxy_early.multi.v33_clean-v3.3.0"
+    assert active["prod_live"] == "big5.closing_proxy_live.multi.v33_clean-v3.3.0"
     assert active["shadow"] is None
     assert active["thresholds"] == {"reference": 1.6, "regular": 1.8, "high_confidence": 2.0, "super_signal": 2.2}
     scored = pd.DataFrame({
@@ -561,7 +561,7 @@ def test_run_daily_v2_record_uses_temporary_db_and_exports_tables(tmp_path, monk
         def __init__(self):
             pass
 
-        def predict_batch(self, frame):
+        def predict_batch(self, frame, return_bundle=False):
             return np.full(len(frame), 2.3), {"elapsed_ms": 1.0}
 
     monkeypatch.setattr(predict_daily, "V2ResidentPredictor", Predictor)
@@ -689,7 +689,7 @@ def test_run_daily_v2_single_track_watchlist_does_not_block_formal_pick(tmp_path
         def __init__(self):
             pass
 
-        def predict_batch(self, frame):
+        def predict_batch(self, frame, return_bundle=False):
             scores = frame["market"].map({"全场让角": 2.4, "全场进球": 2.3}).to_numpy()
             return scores, {"elapsed_ms": 1.0}
 

@@ -103,12 +103,12 @@ def load_v2_history_state(project_root: Path = PROJECT_ROOT) -> dict:
 
 
 def _load_lineup_snapshots(conn: sqlite3.Connection, as_of_utc: datetime) -> list[dict]:
-    """读取采集时间不晚于决策时点且早于开球的阵容快照（支持 ESPN 官方首发与 PitchAPI 双源）。"""
+    """读取决策时点前、开球前的 ESPN / API-Football / 历史 PitchAPI 阵容快照。"""
     try:
         lg_marks = ",".join("?" for _ in BIG5_LEAGUES)
         rows = conn.execute(
             "SELECT id, source, league, fixture_id, kickoff_utc, collected_at, payload "
-            f"FROM lineup_snapshots WHERE source IN ('ESPN', 'PitchAPI') AND league IN ({lg_marks}) "
+            f"FROM lineup_snapshots WHERE source IN ('ESPN', 'API-Football', 'PitchAPI') AND league IN ({lg_marks}) "
             "ORDER BY collected_at DESC",
             tuple(BIG5_LEAGUES),
         ).fetchall()
@@ -116,7 +116,7 @@ def _load_lineup_snapshots(conn: sqlite3.Connection, as_of_utc: datetime) -> lis
         return []
     best_by_key: dict[tuple[str, str, str], dict] = {}
     for sid, source, league, fixture_id, kickoff, collected, payload_text in rows:
-        if source not in ("ESPN", "PitchAPI") or league not in BIG5_LEAGUES:
+        if source not in ("ESPN", "API-Football", "PitchAPI") or league not in BIG5_LEAGUES:
             continue
         kickoff_dt, collected_dt = parse_utc(kickoff), parse_utc(collected)
         if not kickoff_dt or not collected_dt or collected_dt >= kickoff_dt or collected_dt > as_of_utc:
@@ -139,18 +139,20 @@ def _load_lineup_snapshots(conn: sqlite3.Connection, as_of_utc: datetime) -> lis
     return list(best_by_key.values())
 
 
-def _snapshot_priority(snapshot: dict) -> tuple[int, int, float]:
-    """双源优先级：ESPN 官方首发 > PitchAPI 官方首发 > PitchAPI 预测兜底，同档按真实 UTC 时间戳取最新。"""
+def _snapshot_priority(snapshot: dict) -> tuple[int, int, int, float]:
+    """官方确认首发按 ESPN、API-Football、PitchAPI 排序；预测首发再高于仅主裁快照。"""
     payload = snapshot.get("payload") or {}
     both_confirmed = int(all(
         isinstance(payload.get(side), dict) and bool(payload[side].get("confirmed"))
         and len(payload[side].get("starters") or []) >= 11
         for side in ("home", "away")
     ))
-    source_rank = 2 if snapshot.get("source") == "ESPN" else 1
+    source_rank = {"ESPN": 4, "API-Football": 3, "PitchAPI": 2}.get(snapshot.get("source"), 0)
     collected_dt = snapshot.get("collected_dt") or parse_utc(snapshot.get("collected_at"))
     ts = collected_dt.timestamp() if collected_dt is not None else float("-inf")
-    return (both_confirmed, source_rank, ts)
+    # 显式把确认名单和预测名单分层，确保仅主裁快照无法覆盖有阵容的快照。
+    has_xi = int(any((payload.get(side) or {}).get("starters") for side in ("home", "away")))
+    return (both_confirmed, has_xi, source_rank, ts)
 
 
 def _extract_referee_name(payload: dict | None) -> str:
@@ -173,23 +175,24 @@ def _match_lineup_snapshot(snapshots: list[dict], league: str, kickoff_dt: datet
     if not matched:
         return None
     best = max(matched, key=_snapshot_priority)
-    # 跨源兜底：当高优先级快照（如 ESPN 确认首发）缺少赛前主裁时，合并同场最新含主裁的快照（如 PitchAPI）。
+    # 跨源补齐裁判：优先使用 API-Football，其次使用最新的其他含主裁快照。
     if not _extract_referee_name(best.get("payload")):
         ref_candidates = [
-            (snap.get("collected_at") or "", _extract_referee_name(snap.get("payload")))
-            for snap in matched
+            (0 if snap.get("source") == "API-Football" else 1,
+             -(snap.get("collected_dt") or parse_utc(snap.get("collected_at"))).timestamp(),
+             _extract_referee_name(snap.get("payload")))
+            for snap in matched if _extract_referee_name(snap.get("payload"))
         ]
-        ref_candidates = [(ts, ref) for ts, ref in ref_candidates if ref]
         if ref_candidates:
-            ref_candidates.sort(key=lambda pair: pair[0], reverse=True)
+            ref_candidates.sort()
             merged_payload = dict(best.get("payload") or {})
-            merged_payload["referee"] = ref_candidates[0][1]
+            merged_payload["referee"] = ref_candidates[0][2]
             best = {**best, "payload": merged_payload}
     return best
 
 
 def _extract_xi(side_payload: dict | None, team: str, state: dict, *,
-                trust_raw_id: bool = False) -> tuple[str, list | None, str]:
+                trust_raw_id: bool = False, trust_known_id: bool = True) -> tuple[str, list | None, str]:
     if not isinstance(side_payload, dict):
         return "", None, "无"
     formation = str(side_payload.get("formation") or "").strip()
@@ -209,8 +212,8 @@ def _extract_xi(side_payload: dict | None, team: str, state: dict, *,
         name = normalize_player_name(str(starter.get("name") or ""))
         shirt = str(starter.get("shirt_number") or "").strip()
         goalkeeper = starter.get("position_id") == 11
-        # ESPN 官方首发自带原生 athlete.id，直接信任不再依赖静态旧 CSV，避免升班马整队被拒。
-        mapped = raw_id if (raw_id and (trust_raw_id or raw_id in known)) else names.get(name) or shirts.get(shirt)
+        # 仅 ESPN 原生 athlete.id 直接信任；历史 PitchAPI 保留 known 命中；API-Football 数字 ID 仅走姓名/号码映射避免撞号。
+        mapped = raw_id if (raw_id and (trust_raw_id or (trust_known_id and raw_id in known))) else names.get(name) or shirts.get(shirt)
         if mapped:
             matched += 1
             xi.append((mapped, goalkeeper))
@@ -295,8 +298,13 @@ def discover_sales_day_matches(target_day: date, state: dict, *, league: str | N
         snap_referee = ""
         if lineup:
             is_espn = lineup.get("source") == "ESPN"
-            home_form, home_xi, home_tag = _extract_xi(lineup["payload"].get("home"), item["home"], state, trust_raw_id=is_espn)
-            away_form, away_xi, away_tag = _extract_xi(lineup["payload"].get("away"), item["away"], state, trust_raw_id=is_espn)
+            trust_known = lineup.get("source") != "API-Football"
+            home_form, home_xi, home_tag = _extract_xi(
+                lineup["payload"].get("home"), item["home"], state, trust_raw_id=is_espn, trust_known_id=trust_known
+            )
+            away_form, away_xi, away_tag = _extract_xi(
+                lineup["payload"].get("away"), item["away"], state, trust_raw_id=is_espn, trust_known_id=trust_known
+            )
             raw_ref = lineup["payload"].get("referee")
             if isinstance(raw_ref, dict):
                 snap_referee = str(raw_ref.get("name") or raw_ref.get("fullName") or "").strip()

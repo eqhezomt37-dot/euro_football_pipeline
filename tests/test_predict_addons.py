@@ -458,6 +458,32 @@ def test_zc_default_budgets_are_1296_and_6144():
     assert r14 is not None and 4096 < r14["stake_yuan"] <= 6144 and len(r14["selections"]) == 14
 
 
+def test_big5_addons_share_1900_to_next_noon_window(monkeypatch, tmp_path):
+    import pytest
+    from datetime import datetime
+    import model.features.v2_prematch as prematch
+    import model.pipelines.predict_daily as daily
+
+    matches = [
+        {"fixture_id": "before", "league": "英超", "kickoff_utc": "2026-12-12T10:59:00Z"},
+        {"fixture_id": "start", "league": "英超", "kickoff_utc": "2026-12-12T11:00:00Z"},
+        {"fixture_id": "last", "league": "法甲", "kickoff_utc": "2026-12-13T03:59:00Z"},
+        {"fixture_id": "noon", "league": "西甲", "kickoff_utc": "2026-12-13T04:00:00Z"},
+        {"fixture_id": "other", "league": "荷甲", "kickoff_utc": "2026-12-12T15:00:00Z"},
+    ]
+    monkeypatch.setattr(daily, "load_v2_history_state", lambda root: {})
+    monkeypatch.setattr(daily, "_discover_v2_sales_day_matches", lambda *args, **kwargs: matches)
+    seen = []
+    monkeypatch.setattr(prematch, "evaluate_match_preflight_gate",
+                        lambda rows, **kwargs: (seen.extend(rows) or [], []))
+    with pytest.raises(ValueError, match="没有通过赛前数据检查"):
+        mod._predict_big5_probs_for_day(
+            date(2026, 12, 12), db_path=tmp_path / "db.sqlite3", jc_bundle={}, ww_bundle={},
+            as_of=datetime(2026, 12, 12, 19, tzinfo=mod.BJT),
+        )
+    assert [row["fixture_id"] for row in seen] == ["start", "last"]
+
+
 def test_zc_issue_and_audit_parity_respect_bundle_rule(tmp_path, monkeypatch):
     """run_zc_issue 与 audit_production_parity.py 对旧 1024/4096 包与新 1296/6144 包均按包内 rule 精确复算。"""
     import sqlite3

@@ -165,6 +165,10 @@ class CanonicalPrefixCenterer:
             # 先还原无符号标量 a = x * sgn，减冻结中心除以冻结尺度后再乘回 sgn。
             a_unsigned = raw_x * sgn_use
             transformed = sgn_use * ((a_unsigned - mu_vec) / sd_vec)
-            col_vals[idx_use] = np.where(np.isfinite(raw_x), transformed, raw_x)
+            # 缺失值参与推理时必须回到严格中性点；旧 joblib 实例会复用此方法，
+            # 因此该修复无需重训或改动冻结模型包。真实有限值（包括 0）保持原变换。
+            col_vals[idx_use] = np.where(np.isfinite(raw_x), transformed, 0.0)
+            # hcap 行不做中心化，但同一输入列的真缺失也不能以 NaN 进入下游模型。
+            col_vals[~np.isfinite(col_vals)] = 0.0
             out[col] = col_vals
         return out
