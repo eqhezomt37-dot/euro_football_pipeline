@@ -29,10 +29,24 @@ def _run(cmd: list[str], label: str) -> None:
     print(f"[retrain] 完成：{label}", flush=True)
 
 
-def build_commands(stamp: str, *, addons_only: bool = False) -> list[tuple[str, list[str]]]:
+def build_commands(
+    stamp: str,
+    *,
+    addons_only: bool = False,
+    skip_dataset_rebuild: bool = False,
+) -> list[tuple[str, list[str]]]:
     py = [sys.executable, "-B", "-u"]
     cmds: list[tuple[str, list[str]]] = []
     if not addons_only:
+        if not skip_dataset_rebuild:
+            cmds.append((
+                "重建五大终盘底表 (V3 零κ泊松)",
+                [*py, "-m", "model.features.build_big5_v2", "--feature-version", "v3", "--kappa-profile", "poisson"],
+            ))
+            cmds.append((
+                "重建无泄漏五大早盘 19:00 底表",
+                [*py, "-m", "model.features.early1900_builder"],
+            ))
         cmds.append((
             "外盘 V3.3 早盘主轨",
             [*py, "-m", "model.pipelines.train", "--config", "big5.closing_proxy_early.multi.v33_clean-v3.3.0",
@@ -41,7 +55,7 @@ def build_commands(stamp: str, *, addons_only: bool = False) -> list[tuple[str, 
         cmds.append((
             "外盘 V3.3 临场主轨",
             [*py, "-m", "model.pipelines.train", "--config", "big5.closing_proxy_live.multi.v33_clean-v3.3.0",
-             "--run-id", f"prod-v33-live-{stamp}-c1"],
+             "--run-id", f"prod-v33-live-{stamp}-c1-j1"],
         ))
     cmds.append((
         "三大新增底座（JC-V3.3 / ww胜双平 / 传足引流）",
@@ -53,11 +67,12 @@ def build_commands(stamp: str, *, addons_only: bool = False) -> list[tuple[str, 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--addons-only", action="store_true", help="仅快速重训三大新增底座（耗时取决于历史报价量）")
+    ap.add_argument("--skip-dataset-rebuild", action="store_true", help="跳过终盘与早盘 19:00 底表重建（仅刚手动刷完底表时使用）")
     ap.add_argument("--dry-run", action="store_true", help="只打印重训命令，不实际执行")
     args = ap.parse_args(argv)
 
     stamp = datetime.now(BJT).strftime("%Y%m%d")
-    cmds = build_commands(stamp, addons_only=args.addons_only)
+    cmds = build_commands(stamp, addons_only=args.addons_only, skip_dataset_rebuild=args.skip_dataset_rebuild)
     if args.dry_run:
         for label, cmd in cmds:
             print(f"[DRY-RUN] {label}: {' '.join(cmd)}")

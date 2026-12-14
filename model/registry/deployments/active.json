@@ -1,6 +1,6 @@
 {
   "schema_version": "1.0",
-  "updated_at_utc": "2026-12-13T18:23:00+00:00",
+  "updated_at_utc": "2026-12-14T01:02:00+00:00",
   "default_track": "early",
   "feature_version": "v3",
   "kappa_profile": "poisson",
@@ -10,14 +10,13 @@
     "全场让角",
     "半场主让角*",
     "半场大小角",
-    "半场主队角球*",
     "全场主队角球*",
     "半场大小球",
     "半场让球"
   ],
   "live_steam_veto_threshold": null,
   "enable_corner_solo": false,
-  "corner_ext_vip_threshold": 0.02,
+  "corner_ext_vip_threshold": null,
   "card_drift_breaker_threshold": 0.06,
   "prod": "big5.closing_proxy_early.multi.v33_clean-v3.3.0",
   "prod_live": "big5.closing_proxy_live.multi.v33_clean-v3.3.0",
@@ -26,7 +25,7 @@
   "min_season_round": 5,
   "live_confirm_policy": "route_b_layered",
   "prob_head_path": "model/artifacts/prob_heads/h0_f2_live_v33_closing_j1.joblib",
-  "baseline_run_id": "EXP-V33-ODDS-SHIFT",
+  "baseline_run_id": "EXP-V33-CLEAN-REBASE",
   "thresholds": {
     "reference": 1.6,
     "regular": 1.8,

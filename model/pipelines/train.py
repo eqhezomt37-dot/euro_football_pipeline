@@ -38,10 +38,10 @@ def _training_rows(df: pd.DataFrame, default_pool: str) -> pd.DataFrame:
 
 
 _F2_SIDECAR_KEY = ("match_id", "market_key", "side_tag", "line")
-_DEFAULT_LIVE_F2_SIDECAR = PROJECT_ROOT / "research/experiments/EXP-V33-FAST-LAB/v33_micro_sidecar_live.parquet"
 _DEFAULT_CLOSING_F2_SIDECAR = PROJECT_ROOT / "research/experiments/EXP-V33-ODDS-SHIFT/v33_micro_sidecar_closing.parquet"
 _J1_CLOSING_RAW_OOF = PROJECT_ROOT / "research/experiments/EXP-V33-ODDS-SHIFT/raw_oof_j1"
-_PURE_CLOSING_RAW_OOF = PROJECT_ROOT / "research/experiments/EXP-V33-ODDS-SHIFT/raw_oof"
+_DEFAULT_J1_ARM_NAME = "J1_CLOSING_on_CLOSING"
+_MIN_OOF_WINDOWS = 30
 
 
 def _attach_live_f2(frame: pd.DataFrame, sidecar: Path) -> pd.DataFrame:
@@ -63,106 +63,67 @@ def _save_live_h0_f2(
     target_path: Path | None = None,
     *,
     cutoff_utc: str | None = None,
-    base_canonical_id: str = "big5.closing_proxy_live.multi.v32_clean-v3.2.0",
+    base_canonical_id: str = "big5.closing_proxy_live.multi.v33_clean-v3.3.0",
+    oof_dir: Path | None = None,
+    arm_name: str | None = None,
+    dataset_override: Path | None = None,
+    sidecar_override: Path | None = None,
+    min_windows: int = _MIN_OOF_WINDOWS,
 ) -> Path:
-    """基于 36 窗 OOF 与同合同 F2 sidecar 更新独立轻量头（V3.3 优先使用终盘 36 窗双 seed OOF）。"""
+    """基于原生 36 窗 RawOOFStore 与同合同 F2 sidecar 更新独立轻量头（缺失目标 OOF 直接 fail-loud，禁止静默回退）。"""
+    import numpy as np
+    from model.core.oof_replay import (
+        attach_decision_and_ready_times,
+        calibration_metrics,
+        replay_raw_oof_arm,
+        run_monthly_prob_head,
+    )
+    from model.core.raw_oof_store import RawOOFStore
     from model.core.settlement_probability_head import SettlementProbabilityHead
-    from model.pipelines.paths import DATASETS_DIR, PROJECT_ROOT
+    from model.pipelines.paths import DATASETS_DIR
 
     is_v33 = "v33_clean" in str(base_canonical_id)
-    use_j1_oof = is_v33 and (_J1_CLOSING_RAW_OOF / "J1_CLOSING_on_CLOSING").is_dir()
-    use_pure_closing_oof = is_v33 and (not use_j1_oof) and (_PURE_CLOSING_RAW_OOF / "CLOSING_on_CLOSING").is_dir()
-    use_closing_base = use_j1_oof or use_pure_closing_oof
+    resolved_oof_dir = Path(oof_dir) if oof_dir is not None else _J1_CLOSING_RAW_OOF
+    resolved_arm = str(arm_name or _DEFAULT_J1_ARM_NAME)
+    arm_dir = resolved_oof_dir / resolved_arm
+    if not arm_dir.is_dir():
+        raise FileNotFoundError(
+            f"缺少原生 {resolved_arm} RawOOFStore 目录（{arm_dir}），拒绝静默回退至其他 OOF 标定概率头。"
+        )
+    oof_store = RawOOFStore(resolved_oof_dir)
+    wids = sorted(oof_store.list_windows(resolved_arm))
+    if len(wids) < int(min_windows):
+        raise FileNotFoundError(
+            f"{resolved_arm} 仅包含 {len(wids)} 个窗口（要求 >= {int(min_windows)}），拒绝使用残缺 OOF 标定概率头。"
+        )
 
-    dataset = DATASETS_DIR / ("big5_v32_dataset.parquet" if use_closing_base else "big5_v32_live_t20_train_clean.parquet")
-    sidecar = _DEFAULT_CLOSING_F2_SIDECAR if use_closing_base else _DEFAULT_LIVE_F2_SIDECAR
+    dataset = Path(dataset_override) if dataset_override is not None else (DATASETS_DIR / "big5_v32_dataset.parquet")
+    sidecar = Path(sidecar_override) if sidecar_override is not None else _DEFAULT_CLOSING_F2_SIDECAR
     if not sidecar.is_file():
         from model.features.v33_micro_features import build_track_sidecar
         sidecar.parent.mkdir(parents=True, exist_ok=True)
         build_track_sidecar("live", dataset_path=dataset, out_path=sidecar)
 
-    import importlib.util
-    prob_path = PROJECT_ROOT / "research/experiments/EXP-V33-PROB-HEAD/run_v33_prob_lab.py"
-    spec = importlib.util.spec_from_file_location("v33_prob_lab_for_training", prob_path)
-    if spec is None or spec.loader is None:
-        raise ImportError(f"无法加载严格因果 OOF 重放流程：{prob_path}")
-    probability_lab = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(probability_lab)
+    ds_meta = pd.read_parquet(
+        dataset,
+        columns=["match_id", "team_played_min", "league", "is_half", "label_available_at"],
+        use_threads=False,
+    )
+    ds_meta["match_id"] = pd.to_numeric(ds_meta["match_id"], errors="raise").astype(np.int64)
+    ds_meta = ds_meta.drop_duplicates("match_id")
+    frame = replay_raw_oof_arm(oof_store, resolved_arm, wids, ds_meta)
+    frame = attach_decision_and_ready_times(frame, decision_lead_minutes=20, settle_buffer_minutes=150)
+    source_label = f"{resolved_arm} {len(wids)}-window RawOOFStore (42+2024)"
 
-    if use_closing_base:
-        import numpy as np
-        from model.core.raw_oof_store import RawOOFStore
-        shift_path = PROJECT_ROOT / "research/experiments/EXP-V33-ODDS-SHIFT/run_odds_shift_36w.py"
-        shift_spec = importlib.util.spec_from_file_location("odds_shift_36w_for_training", shift_path)
-        if shift_spec is None or shift_spec.loader is None:
-            raise ImportError(f"无法加载终盘 36 窗 OOF 重放模块：{shift_path}")
-        shift_mod = importlib.util.module_from_spec(shift_spec)
-        shift_spec.loader.exec_module(shift_mod)
-        oof_dir = _J1_CLOSING_RAW_OOF if use_j1_oof else _PURE_CLOSING_RAW_OOF
-        arm_name = "J1_CLOSING_on_CLOSING" if use_j1_oof else "CLOSING_on_CLOSING"
-        oof_store = RawOOFStore(oof_dir)
-        wids = sorted(oof_store.list_windows(arm_name))
-        ds_meta = pd.read_parquet(
-            dataset, columns=["match_id", "team_played_min", "league", "is_half", "label_available_at"],
-            use_threads=False,
-        )
-        ds_meta["match_id"] = pd.to_numeric(ds_meta["match_id"], errors="raise").astype(np.int64)
-        ds_meta = ds_meta.drop_duplicates("match_id")
-        frame = shift_mod._replay_arm(oof_store, arm_name, wids, ds_meta)
-        # 补齐概率头严格因果拟合所需的 decision_as_of_utc（T-20）与 ready_at 字段（开球 + 150 分钟与 label_available_at 取晚）。
-        ko_utc = pd.to_datetime(frame["kickoff_utc"], format="mixed", utc=True)
-        frame["decision_as_of_utc"] = ko_utc - pd.Timedelta(minutes=20)
-        ready = ko_utc + pd.Timedelta(minutes=150)
-        extra_meta = [c for c in ("league", "is_half", "label_available_at") if c in ds_meta.columns and c not in frame.columns]
-        if extra_meta:
-            frame = frame.merge(ds_meta[["match_id", *extra_meta]], on="match_id", how="left", validate="many_to_one")
-        elif "label_available_at" in ds_meta.columns:
-            frame = frame.merge(ds_meta[["match_id", "label_available_at"]], on="match_id", how="left", suffixes=("", "_ds"))
-        la_col = "label_available_at_ds" if "label_available_at_ds" in frame.columns else ("label_available_at" if "label_available_at" in frame.columns else None)
-        if la_col:
-            la = pd.to_datetime(frame[la_col], format="mixed", utc=True, errors="coerce")
-            ready = pd.to_datetime(np.where(la.notna() & (la > ready), la, ready), utc=True)
-        frame["ready_at"] = ready
-        source_label = f"{arm_name} 36-window RawOOFStore (42+2024)"
-    elif is_v33:
-        import numpy as np
-        from model.core.raw_oof_store import RawOOFStore
-        exp_path = PROJECT_ROOT / "research/experiments/EXP-V33-C0-C1/run_c0_c1_experiment.py"
-        exp_spec = importlib.util.spec_from_file_location("c0_c1_exp_for_training", exp_path)
-        if exp_spec is None or exp_spec.loader is None:
-            raise ImportError(f"无法加载 C1 双 seed 重放模块：{exp_path}")
-        exp_mod = importlib.util.module_from_spec(exp_spec)
-        exp_spec.loader.exec_module(exp_mod)
-        l0_store = RawOOFStore(exp_mod.L0_RAW)
-        exp_store = RawOOFStore(exp_mod.EXP_RAW_DIR)
-        wids = l0_store.list_windows("V32_clean_base_live")
-        ds_meta = pd.read_parquet(
-            dataset, columns=[*exp_mod.KEY, "team_played_min", "league", "is_half", "label_available_at"],
-            use_threads=False,
-        )
-        ds_meta["match_id"] = pd.to_numeric(ds_meta["match_id"], errors="raise").astype(np.int64)
-        ds_meta = ds_meta.drop_duplicates(list(exp_mod.KEY))
-        frame = exp_mod._replay_2seed_merged(
-            exp_store, "C1_live_s42", "C1_live_s2024", ds_meta,
-            fallback_full_mname="C1_live", window_ids=wids,
-        )
-        source_label = "C1_2seed 36-window RawOOFStore (42+2024)"
-    else:
-        raw = PROJECT_ROOT / "research/experiments/EXP-V33-F2-F5-L3-PK/V32_clean_base/raw_oof"
-        oof = PROJECT_ROOT / "research/experiments/EXP-V33-F2-F5-L3-PK/V32_clean_base/oof.parquet"
-        frame = probability_lab._load_track_with_raw_odd(
-            raw, "V32_clean_base_live", oof, dataset, "live",
-        )
-        source_label = "V32_clean_base 36-window RawOOFStore"
     live_pool = filter_pool(frame, "excl_corner_hcap")
     live_pool = live_pool.loc[pd.to_numeric(live_pool["round_no"], errors="coerce").ge(5)].copy()
     with_f2 = _attach_live_f2(live_pool, sidecar)
     # 概率头统一使用严格奇对称的 score_raw_odd，避免 zpen 破坏对偶侧取负还原契约。
     with_f2["z"] = pd.to_numeric(with_f2["score_raw_odd"], errors="coerce")
-    validation = probability_lab.run_monthly_prob_head(
+    validation = run_monthly_prob_head(
         with_f2, extra_cols=("foul_supply_demand_edge",),
     )
-    validation_metrics = probability_lab._calibration_metrics(validation)
+    validation_metrics = calibration_metrics(validation)
     validation_non_cold = int((~validation["cold_start"].astype(bool) & validation["p_unb"].notna()).sum())
     cutoff = pd.to_datetime(cutoff_utc, utc=True) if cutoff_utc else pd.Timestamp.now(tz="UTC")
     head = SettlementProbabilityHead(min_matches=200, c=0.1)
@@ -171,7 +132,7 @@ def _save_live_h0_f2(
         raise ValueError(f"H0+F2 有效历史比赛不足：{head.training_matches}")
     from model.features.v33_micro_features import F2_CACHE_SCHEMA_VER
     max_ready = pd.to_datetime(with_f2["ready_at"], utc=True).max()
-    default_name = "h0_f2_live_v33.joblib" if is_v33 else "h0_f2_live.joblib"
+    default_name = "h0_f2_live_v33_closing_j1.joblib" if is_v33 else "h0_f2_live.joblib"
     artifact = Path(target_path) if target_path is not None else PROJECT_ROOT / f"model/artifacts/prob_heads/{default_name}"
     head.save(artifact, {
         "track": "live", "source": source_label,
