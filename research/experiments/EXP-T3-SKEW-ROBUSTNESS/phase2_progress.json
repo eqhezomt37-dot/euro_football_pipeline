@@ -1,0 +1,119 @@
+{
+  "tasks_completed": 16,
+  "tasks_total": 16,
+  "processes_next_batch": 2,
+  "results": [
+    {
+      "window_id": "2024-25_2025-04",
+      "config": "S3_jit_035_clean",
+      "elapsed_sec": 237.08,
+      "peak_working_set_gib": 3.284656524658203,
+      "available_memory_gib_after_task": 7.257987976074219
+    },
+    {
+      "window_id": "2024-25_2025-05",
+      "config": "S3_jit_035_clean",
+      "elapsed_sec": 243.97,
+      "peak_working_set_gib": 3.422626495361328,
+      "available_memory_gib_after_task": 9.341197967529297
+    },
+    {
+      "window_id": "2025-26_2025-08",
+      "config": "S3_jit_035_clean",
+      "elapsed_sec": 252.03,
+      "peak_working_set_gib": 3.524944305419922,
+      "available_memory_gib_after_task": 7.252872467041016
+    },
+    {
+      "window_id": "2025-26_2025-09",
+      "config": "S3_jit_035_clean",
+      "elapsed_sec": 259.4,
+      "peak_working_set_gib": 3.6103897094726562,
+      "available_memory_gib_after_task": 9.471748352050781
+    },
+    {
+      "window_id": "2025-26_2025-11",
+      "config": "S3_jit_035_clean",
+      "elapsed_sec": 278.15,
+      "peak_working_set_gib": 3.856525421142578,
+      "available_memory_gib_after_task": 8.235733032226562
+    },
+    {
+      "window_id": "2025-26_2025-12",
+      "config": "S3_jit_035_clean",
+      "elapsed_sec": 286.08,
+      "peak_working_set_gib": 3.9923477172851562,
+      "available_memory_gib_after_task": 9.455375671386719
+    },
+    {
+      "window_id": "2025-26_2026-01",
+      "config": "S3_jit_035_clean",
+      "elapsed_sec": 294.14,
+      "peak_working_set_gib": 4.036304473876953,
+      "available_memory_gib_after_task": 7.881748199462891
+    },
+    {
+      "window_id": "2025-26_2026-02",
+      "config": "S3_jit_035_clean",
+      "elapsed_sec": 302.54,
+      "peak_working_set_gib": 4.153461456298828,
+      "available_memory_gib_after_task": 9.190486907958984
+    },
+    {
+      "window_id": "2025-26_2026-03",
+      "config": "S3_jit_035_clean",
+      "elapsed_sec": 316.79,
+      "peak_working_set_gib": 4.2966461181640625,
+      "available_memory_gib_after_task": 7.465450286865234
+    },
+    {
+      "window_id": "2025-26_2026-04",
+      "config": "S3_jit_035_clean",
+      "elapsed_sec": 321.62,
+      "peak_working_set_gib": 4.384449005126953,
+      "available_memory_gib_after_task": 9.281883239746094
+    },
+    {
+      "window_id": "2025-26_2026-05",
+      "config": "S3_jit_035_clean",
+      "elapsed_sec": 321.08,
+      "peak_working_set_gib": 4.530750274658203,
+      "available_memory_gib_after_task": 7.646976470947266
+    },
+    {
+      "window_id": "2026-27_2026-08",
+      "config": "S3_jit_035_clean",
+      "elapsed_sec": 327.77,
+      "peak_working_set_gib": 4.638763427734375,
+      "available_memory_gib_after_task": 9.269817352294922
+    },
+    {
+      "window_id": "2026-27_2026-09",
+      "config": "S3_jit_035_clean",
+      "elapsed_sec": 339.44,
+      "peak_working_set_gib": 4.671958923339844,
+      "available_memory_gib_after_task": 7.0909423828125
+    },
+    {
+      "window_id": "2026-27_2026-10",
+      "config": "S3_jit_035_clean",
+      "elapsed_sec": 345.06,
+      "peak_working_set_gib": 4.700466156005859,
+      "available_memory_gib_after_task": 8.984455108642578
+    },
+    {
+      "window_id": "2026-27_2026-11",
+      "config": "S3_jit_035_clean",
+      "elapsed_sec": 360.78,
+      "peak_working_set_gib": 4.860538482666016,
+      "available_memory_gib_after_task": 6.947246551513672
+    },
+    {
+      "window_id": "2026-27_2026-12",
+      "config": "S3_jit_035_clean",
+      "elapsed_sec": 366.16,
+      "peak_working_set_gib": 4.956623077392578,
+      "available_memory_gib_after_task": 8.8936767578125
+    }
+  ]
+}

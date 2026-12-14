@@ -1,0 +1,159 @@
+{
+  "window_id": "2025-26_2025-10",
+  "train_cutoff_utc": "2025-10-03 18:10:00+00:00",
+  "train_rows": 215214,
+  "head_rows": 172706,
+  "cal_rows": 42508,
+  "valid_rows": 6504,
+  "inner_selection": {
+    "goal": {
+      "winner": "lgb_strong_reg",
+      "mae": {
+        "lgb_strong_reg": 0.8180043359012433,
+        "lgb_depth4_reg": 0.8180883502231105,
+        "catboost_reg": 0.8183295910437131,
+        "huber_reg": 1.2101459088856112
+      }
+    },
+    "corner": {
+      "winner": "lgb_depth4_reg",
+      "mae": {
+        "lgb_strong_reg": 0.9244129704093528,
+        "lgb_depth4_reg": 0.9237246908531542,
+        "catboost_reg": 0.9243171127022444,
+        "huber_reg": 1.0430710577272626
+      }
+    },
+    "card": {
+      "winner": "lgb_depth4_reg",
+      "mae": {
+        "lgb_strong_reg": 0.8676100952793069,
+        "lgb_depth4_reg": 0.8663647450958568,
+        "catboost_reg": 0.8675961426491091,
+        "huber_reg": 6.113079606342166
+      }
+    }
+  },
+  "timings_sec": {
+    "inner:goal:lgb_strong_reg": 0.6061425999996573,
+    "inner:goal:lgb_depth4_reg": 0.6197228000000905,
+    "inner:goal:catboost_reg": 1.3939664000008634,
+    "inner:goal:huber_reg": 5.90003169999909,
+    "inner:corner:lgb_strong_reg": 0.5503637999991042,
+    "inner:corner:lgb_depth4_reg": 0.6352110999996512,
+    "inner:corner:catboost_reg": 1.248329799998828,
+    "inner:corner:huber_reg": 7.194761499999004,
+    "inner:card:lgb_strong_reg": 0.2244819000006828,
+    "inner:card:lgb_depth4_reg": 0.26647310000043944,
+    "inner:card:catboost_reg": 0.7297775999995793,
+    "inner:card:huber_reg": 4.760356699998738,
+    "outer:lgb_strong_reg:goal:valid": 0.43311830000129703,
+    "outer:lgb_strong_reg:goal:cal": 0.5086312999992515,
+    "outer:lgb_strong_reg:corner:valid": 0.46995369999967807,
+    "outer:lgb_strong_reg:corner:cal": 0.4658446000012191,
+    "outer:lgb_strong_reg:card:valid": 0.1866847000001144,
+    "outer:lgb_strong_reg:card:cal": 0.22303569999894535,
+    "outer:lgb_depth4_reg:goal:valid": 0.5118013000010251,
+    "outer:lgb_depth4_reg:goal:cal": 0.5629150000004302,
+    "outer:lgb_depth4_reg:corner:valid": 0.5261504999998579,
+    "outer:lgb_depth4_reg:corner:cal": 0.5773421999983839,
+    "outer:lgb_depth4_reg:card:valid": 0.2409377999993012,
+    "outer:lgb_depth4_reg:card:cal": 0.24189750000005006,
+    "outer:catboost_reg:goal:valid": 1.1367578999997932,
+    "outer:catboost_reg:goal:cal": 1.1821223000006285,
+    "outer:catboost_reg:corner:valid": 1.092065700000603,
+    "outer:catboost_reg:corner:cal": 1.1184591000001092,
+    "outer:catboost_reg:card:valid": 0.6558375000004162,
+    "outer:catboost_reg:card:cal": 0.6420843000014429,
+    "outer:huber_reg:goal:valid": 5.307515699998476,
+    "outer:huber_reg:goal:cal": 5.156739500000185,
+    "outer:huber_reg:corner:valid": 4.879389900001115,
+    "outer:huber_reg:corner:cal": 4.504620199999408,
+    "outer:huber_reg:card:valid": 3.0020973999999114,
+    "outer:huber_reg:card:cal": 3.633499199999278
+  },
+  "rss_after_candidate_mb": {
+    "lgb_strong_reg": 1531.9,
+    "lgb_depth4_reg": 1532.1,
+    "catboost_reg": 1533.6,
+    "huber_reg": 1591.6
+  },
+  "correlation_to_live_families": {
+    "lgb_strong_reg": {
+      "lin_reg": 0.7195863225804668,
+      "cls_bt": 0.6851342931079374,
+      "krr_nys": 0.5727042974992143,
+      "lgb_reg": 0.7467630848573542,
+      "xgb_reg": 0.7440870446551807,
+      "lgb_cls": 0.7037650746814887
+    },
+    "lgb_depth4_reg": {
+      "lin_reg": 0.669787191273861,
+      "cls_bt": 0.644160552556485,
+      "krr_nys": 0.5588522036466894,
+      "lgb_reg": 0.7093888123877709,
+      "xgb_reg": 0.704100032841169,
+      "lgb_cls": 0.6838854549847795
+    },
+    "catboost_reg": {
+      "lin_reg": 0.691865365688907,
+      "cls_bt": 0.6449389073348318,
+      "krr_nys": 0.5758175262156603,
+      "lgb_reg": 0.7219248364607975,
+      "xgb_reg": 0.718660997024346,
+      "lgb_cls": 0.6609539943363032
+    },
+    "huber_reg": {
+      "lin_reg": 0.010087138647337828,
+      "cls_bt": 0.00528780814399164,
+      "krr_nys": -0.058847631434647905,
+      "lgb_reg": -0.06746048085657773,
+      "xgb_reg": -0.06912484181064017,
+      "lgb_cls": -0.07314559081281923
+    }
+  },
+  "candidate_correlation": {
+    "lgb_strong_reg": {
+      "lgb_strong_reg": 1.0,
+      "lgb_depth4_reg": 0.927964600599061,
+      "catboost_reg": 0.9042943135869687,
+      "huber_reg": 0.04065489294578268
+    },
+    "lgb_depth4_reg": {
+      "lgb_strong_reg": 0.9279646005990609,
+      "lgb_depth4_reg": 1.0,
+      "catboost_reg": 0.8517971764975951,
+      "huber_reg": 0.03935646939656252
+    },
+    "catboost_reg": {
+      "lgb_strong_reg": 0.9042943135869687,
+      "lgb_depth4_reg": 0.8517971764975951,
+      "catboost_reg": 1.0,
+      "huber_reg": 0.028497446924597034
+    },
+    "huber_reg": {
+      "lgb_strong_reg": 0.040654892945782686,
+      "lgb_depth4_reg": 0.03935646939656251,
+      "catboost_reg": 0.028497446924597034,
+      "huber_reg": 1.0
+    }
+  },
+  "baseline_alignment": {
+    "valid_row_keys_equal": true,
+    "train_cutoff_equal": true,
+    "protocol_sha": "1ea876c1c25e06ed"
+  },
+  "peak_rss_mb": 1876.3,
+  "total_elapsed_sec": 67.3640290000003,
+  "estimated_36_window_candidate_suite_sec": 2425.105080000023,
+  "selected_by_category": {
+    "goal": "lgb_strong_reg",
+    "corner": "lgb_depth4_reg",
+    "card": "lgb_depth4_reg"
+  },
+  "resource": {
+    "tree_n_jobs": 4,
+    "group_workers": 2,
+    "threads": 1
+  }
+}

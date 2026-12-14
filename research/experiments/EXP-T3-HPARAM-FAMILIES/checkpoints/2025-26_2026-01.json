@@ -1,0 +1,49 @@
+{
+  "window_id": "2025-26_2026-01",
+  "train_rows": 236038,
+  "head_rows": 187568,
+  "cal_rows": 48470,
+  "valid_rows": 8920,
+  "train_cutoff_utc": "2026-01-01 17:10:00+00:00",
+  "selected": {
+    "goal": "catboost_reg",
+    "corner": "catboost_reg",
+    "card": "catboost_reg"
+  },
+  "inner_scores_mae": {
+    "goal": {
+      "lgb_v33_default": 0.8167761473445567,
+      "lgb_strong_reg": 0.8165449937395226,
+      "lgb_depth4_reg": 0.816772506108601,
+      "catboost_reg": 0.8162118078520217
+    },
+    "corner": {
+      "lgb_v33_default": 0.9180320134529917,
+      "lgb_strong_reg": 0.9186786420126968,
+      "lgb_depth4_reg": 0.9180972169012823,
+      "catboost_reg": 0.9180196787832227
+    },
+    "card": {
+      "lgb_v33_default": 0.8757613839200468,
+      "lgb_strong_reg": 0.8758168128547078,
+      "lgb_depth4_reg": 0.8761556276873858,
+      "catboost_reg": 0.8753004944711913
+    }
+  },
+  "timings_sec": {
+    "42:goal:full_to_valid": 3.1698780999995506,
+    "42:goal:head_to_cal": 2.8056156000002375,
+    "42:corner:full_to_valid": 3.104166400000395,
+    "42:corner:head_to_cal": 2.689687699999922,
+    "42:card:full_to_valid": 1.642254000000321,
+    "42:card:head_to_cal": 1.468442600000344,
+    "2024:goal:full_to_valid": 3.190619000000879,
+    "2024:goal:head_to_cal": 2.8643766999994114,
+    "2024:corner:full_to_valid": 3.0451991999998427,
+    "2024:corner:head_to_cal": 2.7344718000003922,
+    "2024:card:full_to_valid": 1.6649068999995507,
+    "2024:card:head_to_cal": 1.4244042000009358
+  },
+  "peak_rss_mb": 1796.3,
+  "resumed": false
+}

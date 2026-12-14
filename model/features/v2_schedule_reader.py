@@ -1,16 +1,17 @@
 """V2 日推轻量读取器：只构造赛程、收盘回退与阵容球员映射所需状态。"""
 from __future__ import annotations
 
-import csv
 import json
 import sqlite3
 import unicodedata
+from contextlib import redirect_stdout
 from collections import Counter, defaultdict
 from datetime import date, datetime, timezone
+from io import StringIO
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from core.common import BIG5_LEAGUES, DB, open_readonly_db
+from core.common import BIG5_LEAGUES, DB, SEASON_5D, SEASON_LABEL, open_readonly_db
 from core.picks_common import (
     _match_snapshot,
     build_prematch_lines,
@@ -34,22 +35,156 @@ def normalize_player_name(name: str) -> str:
 _HISTORY_STATE_CACHE: dict[tuple, dict] = {}
 
 
-def load_v2_history_state(project_root: Path = PROJECT_ROOT) -> dict:
-    """只读取赛程发现和阵容映射所需列，不计算 V3 特征历史状态（按三表文件指纹进程内复用）。"""
-    output = project_root / "output"
-    paths = (
-        output / "五大联赛" / "01_五大联赛盘口.csv",
-        output / "五大联赛" / "02_五大联赛比赛数据.csv",
-        output / "五大联赛" / "03_五大联赛球员数据.csv",
+def _db_fingerprint(db_path: Path) -> tuple:
+    """用主库与 WAL 文件指纹识别进程内可复用的历史状态。"""
+    paths = (db_path, db_path.with_name(db_path.name + "-wal"))
+    return tuple(
+        (str(path.resolve()), path.stat().st_size, path.stat().st_mtime_ns)
+        if path.exists() else (str(path.resolve()), None, None)
+        for path in paths
     )
-    stat_key = tuple((str(p.resolve()), p.stat().st_size, p.stat().st_mtime_ns) for p in paths)
+
+
+def _csv_values(row: dict) -> dict:
+    """复现 DictWriter 导出文本值的类型转换，避免推理期改变字段口径。"""
+    return {key: "" if value is None else str(value) for key, value in row.items()}
+
+
+def _db_team_names(conn: sqlite3.Connection) -> dict[tuple[str, str], str]:
+    """按导出器规则从 JSON 投票球队名，遍历游标避免同时持有整季原始响应。"""
+    rows = conn.execute(
+        "SELECT m.league, m.duplicate_api_ids, e.payload AS espn_payload, a.payload AS api_payload "
+        "FROM match_links AS m "
+        "JOIN source_raw AS e ON e.source='ESPN' AND e.source_id=m.espn_id AND e.season=? "
+        "JOIN source_raw AS a ON a.source='5Dollar' AND a.source_id=m.api_id AND a.season=? "
+        "WHERE m.season=?",
+        (SEASON_5D, SEASON_5D, SEASON_LABEL),
+    )
+    api_index: dict[tuple, list[tuple]] = defaultdict(list)
+    duplicate_ids = set()
+    espn_matches = []
+    for row in rows:
+        league = row[0]
+        event = json.loads(row[2])["event"]
+        teams = {item["homeAway"]: item for item in event["competitions"][0]["competitors"]}
+        fixture = json.loads(row[3])["data"]
+        goals, api_teams = fixture.get("goals") or {}, fixture["teams"]
+        api = (league, fixture["kickoff_utc"], goals.get("home"), goals.get("away"),
+               api_teams["home"]["id"], api_teams["home"]["name"],
+               api_teams["away"]["id"], api_teams["away"]["name"])
+        api_index[(league, parse_utc(api[1]), str(api[2]), str(api[3]))].append(api)
+        espn_matches.append((league, event["date"], teams["home"]["id"], teams["home"]["score"],
+                             teams["away"]["id"], teams["away"]["score"]))
+        duplicate_ids.update(part.strip() for part in str(row[1] or "").split(",") if part.strip())
+
+    # 合并导出器也把重复 API ID 纳入候选集；仅按具体 ID 的主键回查这些少量额外行。
+    duplicate_ids = sorted(duplicate_ids)
+    if duplicate_ids:
+        placeholders = ",".join("?" for _ in duplicate_ids)
+        duplicates = conn.execute(
+            "SELECT league, json_extract(payload, '$.data.kickoff_utc'), "
+            "json_extract(payload, '$.data.goals.home'), json_extract(payload, '$.data.goals.away'), "
+            "json_extract(payload, '$.data.teams.home.id'), json_extract(payload, '$.data.teams.home.name'), "
+            "json_extract(payload, '$.data.teams.away.id'), json_extract(payload, '$.data.teams.away.name') "
+            "FROM source_raw WHERE source='5Dollar' AND season=? AND source_id IN (" + placeholders + ")",
+            (SEASON_5D, *duplicate_ids),
+        ).fetchall()
+        for row in duplicates:
+            api = (row[0], row[1], row[2], row[3], row[4], row[5], row[6], row[7])
+            api_index[(row[0], parse_utc(row[1]), str(row[2]), str(row[3]))].append(api)
+
+    team_votes: dict[tuple[str, str], Counter] = defaultdict(Counter)
+    for league, kickoff, home_id, home_score, away_id, away_score in espn_matches:
+        candidates = api_index[(league, parse_utc(kickoff), str(home_score), str(away_score))]
+        if len(candidates) != 1:
+            continue
+        candidate = candidates[0]
+        team_votes[(league, str(home_id))][candidate[5]] += 1
+        team_votes[(league, str(away_id))][candidate[7]] += 1
+
+    names = {}
+    for key, votes in team_votes.items():
+        highest = max(votes.values())
+        winners = [name for name, count in votes.items() if count == highest]
+        if len(winners) != 1:
+            raise ValueError(f"5Dollar 和 ESPN 球队名称无法唯一确认：{key} {dict(votes)}")
+        names[key] = winners[0]
+    return names
+
+
+def load_v2_history_state(project_root: Path = PROJECT_ROOT, *, db_path: Path | None = None) -> dict:
+    """从只读主库构造日推历史状态，并按主库/WAL 指纹进程内复用。"""
+    path = Path(db_path) if db_path is not None else Path(project_root) / "data" / "europe_football.sqlite3"
+    stat_key = _db_fingerprint(path)
     cached = _HISTORY_STATE_CACHE.get(stat_key)
     if cached is not None:
         return cached
-    with paths[0].open(encoding="utf-8-sig", newline="") as stream:
-        odds_rows = list(csv.DictReader(stream))
-    with paths[1].open(encoding="utf-8-sig", newline="") as stream:
-        match_rows = list(csv.DictReader(stream))
+
+    # 复用 CSV 导出的原有转换函数，保证赔率、比赛和球员字段仍按同一来源逻辑生成。
+    from core.settlement import market_row
+    from core.team_lookup import load_team_names, resolve_team
+    from core.pitch_data import add_pitch
+    from export.big5_report import build_match_row, build_player_rows, espn_teams
+
+    conn = open_readonly_db(path)
+    try:
+        conn.row_factory = sqlite3.Row
+        # match_links 的赛季索引集很小；按主键回查两种来源，避免扫描整张大型 source_raw。
+        team_names = _db_team_names(conn)
+        team_registry = load_team_names()
+        odds_rows, match_rows = [], []
+        player_name_to_pid: dict[str, dict[str, str]] = defaultdict(dict)
+        player_shirt_to_pid: dict[str, dict[str, str]] = defaultdict(dict)
+        player_stats_hist: set[str] = set()
+        match_cursor = conn.execute(
+            "SELECT m.match_id, m.league, m.espn_id, m.api_id, m.duplicate_api_ids, "
+            "e.payload AS espn_payload, a.payload AS api_payload "
+            "FROM match_links AS m "
+            "JOIN source_raw AS e ON e.source='ESPN' AND e.source_id=m.espn_id AND e.season=? "
+            "JOIN source_raw AS a ON a.source='5Dollar' AND a.source_id=m.api_id AND a.season=? "
+            "WHERE m.season=? "
+            "ORDER BY json_extract(e.payload, '$.event.date'), json_extract(e.payload, '$.event.id')",
+            (SEASON_5D, SEASON_5D, SEASON_LABEL),
+        )
+        for link in match_cursor:
+            data = json.loads(link["espn_payload"])
+            fixture = json.loads(link["api_payload"])["data"]
+            event, summary = data["event"], data["summary"]
+            teams = espn_teams(event)
+            names = [team_names[(link["league"], str(teams[side]["id"]))] for side in ("home", "away")]
+            base = {
+                "比赛ID": link["match_id"], "联赛": link["league"], "赛季": SEASON_LABEL,
+                "开赛UTC": event["date"], "主队": names[0], "客队": names[1],
+                "主队球队ID": resolve_team(team_registry, link["league"], names[0]),
+                "客队球队ID": resolve_team(team_registry, link["league"], names[1]),
+                "对阵": " vs ".join(names), "5Dollar比赛ID": link["api_id"],
+                "ESPN比赛ID": link["espn_id"],
+                "5Dollar重复比赛ID": str(link["duplicate_api_ids"] or ""),
+            }
+            odds_rows.append(_csv_values(market_row(base, fixture.get("odds") or {})))
+            match_rows.append(build_match_row(base, fixture, summary, teams))
+            for row in build_player_rows(base, link["league"], names, link["espn_id"], summary, teams):
+                player_id = "" if row.get("球员ID") is None else str(row["球员ID"])
+                team = str(row.get("球队") or "")
+                name = str(row.get("球员原名") or "")
+                shirt = "" if row.get("球衣号") is None else str(row["球衣号"]).strip()
+                if team and name:
+                    player_name_to_pid[team][normalize_player_name(name)] = player_id
+                if team and shirt:
+                    player_shirt_to_pid[team][shirt] = player_id
+                try:
+                    appeared = float(row.get("出场") or 0)
+                except (TypeError, ValueError):
+                    appeared = 0
+                if appeared > 0:
+                    player_stats_hist.add(player_id)
+        with redirect_stdout(StringIO()):
+            add_pitch(conn, match_rows)
+    finally:
+        conn.close()
+
+    odds_rows = [_csv_values(row) for row in odds_rows]
+    match_rows = [_csv_values(row) for row in match_rows]
     match_by_id = {row["比赛ID"]: row for row in match_rows}
 
     by_league: dict[str, list[dict]] = defaultdict(list)
@@ -68,27 +203,6 @@ def load_v2_history_state(project_root: Path = PROJECT_ROOT) -> dict:
         for row in rows:
             row["_rel_round"] = row["_round"] - (max_round_by_league[league] - 4)
 
-    odds_by_id = {row["比赛ID"]: row for row in odds_rows}
-    player_name_to_pid: dict[str, dict[str, str]] = defaultdict(dict)
-    player_shirt_to_pid: dict[str, dict[str, str]] = defaultdict(dict)
-    player_stats_hist: set[str] = set()
-    with paths[2].open(encoding="utf-8-sig", newline="") as stream:
-        for row in csv.DictReader(stream):
-            if row["比赛ID"] not in odds_by_id:
-                continue
-            player_id, team = str(row["球员ID"]), str(row.get("球队") or "")
-            name = str(row.get("球员原名") or "")
-            shirt = str(row.get("球衣号") or "").strip()
-            if team and name:
-                player_name_to_pid[team][normalize_player_name(name)] = player_id
-            if team and shirt:
-                player_shirt_to_pid[team][shirt] = player_id
-            try:
-                appeared = float(row.get("出场") or 0)
-            except (TypeError, ValueError):
-                appeared = 0
-            if appeared > 0:
-                player_stats_hist.add(player_id)
     state = {
         "odds_rows": odds_rows,
         "match_by_id": match_by_id,

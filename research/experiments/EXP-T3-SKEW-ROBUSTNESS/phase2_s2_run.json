@@ -1,0 +1,14 @@
+{
+  "model": "S2_jit_020_clean",
+  "windows": 36,
+  "source_sha": "d731ab748c45cf02718f93e952160b7f887c3dd07d6cfe70a062db0ba984df95",
+  "processes_effective": 2,
+  "tree_n_jobs": 2,
+  "group_workers": 1,
+  "matrix_cache": false,
+  "thread_param_counts": {
+    "tree2_group1": 36
+  },
+  "omp_openblas_mkl_numexpr_threads": 1,
+  "status": "complete"
+}

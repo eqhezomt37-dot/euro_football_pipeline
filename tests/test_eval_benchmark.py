@@ -17,24 +17,21 @@ SPEC.loader.exec_module(benchmark)
 
 def test_risk_metrics_use_water_pnl_daily_drawdown_and_losing_streak():
     frame = pd.DataFrame({
-        "kickoff_utc": [
-            "2024-08-01T10:00:00Z", "2024-08-01T11:00:00Z",
-            "2024-08-02T10:00:00Z", "2024-08-02T11:00:00Z",
-            "2024-08-02T12:00:00Z",
-        ],
-        "match_id": [1, 2, 3, 4, 5],
-        "sales_day": ["2024-08-01", "2024-08-01", "2024-08-02", "2024-08-02", "2024-08-02"],
-        "unit": [1.0, -1.0, -1.0, 0.0, 1.0],
-        "hk_odds": [0.8, 0.9, 0.95, 1.0, 0.9],
+        "kickoff_utc": [f"2024-08-0{day}T{hour}:00:00Z" for day, hour in ((1, 10), (1, 11), (2, 10), (2, 11), (3, 10), (3, 11))],
+        "match_id": [1, 2, 3, 4, 5, 6],
+        "sales_day": ["2024-08-01", "2024-08-01", "2024-08-02", "2024-08-02", "2024-08-03", "2024-08-03"],
+        "unit": [1.0, -1.0, -1.0, 0.0, 0.5, -0.5],
+        "hk_odds": [0.8, 0.9, 0.95, 1.0, 0.8, 0.8],
+        "mcat": ["goal", "goal", "corner", "card", "goal", "card"],
     })
-    result = benchmark.risk_metrics(frame)
+    result = benchmark.risk_metrics(frame, active_weeks=2)
     assert result == {
-        "picks": 5,
-        "win_rate_no_push": 50.0,
-        "pnl_u": -0.3,
-        "roi_pct": -6.0,
-        "max_dd_u": 0.3,
-        "max_losing_streak": 2,
+        "picks": 6, "weekly_picks": 3.0,
+        "mcat_mix": "球 50.0% / 角 16.7% / 牌 33.3%",
+        "wins": 2, "losses": 3, "pushes": 1, "unbeaten_rate": 50.0,
+        "win_rate_no_push": 40.0, "pure_unit": -1.0, "pure_unit_dd": 1.0,
+        "pnl_u": -1.3, "max_dd_u": 1.3, "roi_pct": -21.67,
+        "max_losing_streak": 2, "max_losing_days": 3,
     }
 
 
@@ -72,6 +69,7 @@ def _candidate(match_id, market, score):
         "score_zpen_030": score,
         "score_zpen_030_no_derived_half": score,
         "score_zpen_015": score,
+        "score_zpen_015_no_derived_half": score,
         "score": score,
     }
 
@@ -94,6 +92,98 @@ def test_zpen_score_switch_changes_the_same_match_pick():
     penalized = benchmark.select_picks(frame, _active(), score_col="score_zpen_030", watchlist=set())
     assert bare.market.tolist() == ["普通盘甲"]
     assert penalized.market.tolist() == ["普通盘乙"]
+
+
+def test_batched_variant_selection_matches_production_selector():
+    first = _candidate(1, "观察盘", 2.2)
+    second = _candidate(1, "普通盘乙", 2.0)
+    third = _candidate(2, "普通盘甲", 2.1)
+    variants = [
+        ("bare", "score_zpen_0", frozenset()),
+        ("watched", "score_zpen_0", frozenset({"观察盘"})),
+        ("penalty", "score_zpen_030", frozenset()),
+    ]
+    frame = pd.DataFrame([first, second, third])
+    actual = benchmark._select_variants(frame, _active(), variants)
+    for label, score_col, watchlist in variants:
+        expected = benchmark.select_picks(frame, _active(), score_col=score_col, watchlist=set(watchlist))
+        assert actual[label].match_id.tolist() == expected.match_id.tolist()
+        assert actual[label].market.tolist() == expected.market.tolist()
+
+
+def test_topk_uses_equal_dev_and_reference_counts_without_score_floor():
+    rows = []
+    for match_id, season, score in ((1, "2023-24", 1.2), (2, "2024-25", 2.4),
+                                    (3, "2025-26", 2.0), (4, "2026-27", 1.4)):
+        item = _candidate(match_id, "普通盘", score)
+        item["season"] = season
+        rows.append(item)
+    frame = pd.DataFrame(rows)
+    frame["sales_week"] = ["2024-W01", "2024-W02", "2025-W03", "2026-W04"]
+    variants = [("candidate", "score_zpen_0", frozenset())]
+    picked = benchmark._select_variants(frame, _active(), variants, score_min=float("-inf"),
+                                        topk={"dev": 2, "ref": 1})["candidate"]
+    assert picked.match_id.tolist() == [2, 3, 4]
+    assert picked.groupby("season").size().to_dict() == {"2024-25": 1, "2025-26": 1, "2026-27": 1}
+
+
+def test_diff_rbp_uses_rounded_line_contract_keys():
+    base = pd.DataFrame([_candidate(1, "普通盘", 2.0)])
+    candidate = base.copy()
+    base["line"] = [2.0004]
+    candidate["line"] = [2.00049]
+    base["unit"] = [-1.0]
+    candidate["unit"] = [1.0]
+    assert benchmark.diff_rbp(base, candidate) == "同单"
+    candidate["line"] = [2.01]
+    assert benchmark.diff_rbp(base, candidate) == "+1红/0黑/0走(100.0%) -0红/1黑/0走(0.0%)"
+
+
+def test_slice_report_contains_observed_and_derived_for_all_categories():
+    frame = pd.DataFrame([_candidate(1, "普通盘", 2.0), _candidate(2, "普通盘", 2.0)])
+    frame["price_origin"] = ["observed", "model_derived"]
+    frame["sales_week"] = ["2024-W01", "2024-W01"]
+    slices = benchmark.slice_report(frame, 2, {"2024-25": 1})
+    assert len(slices) == 9
+    assert {(row["origin"], row["mcat"]) for row in slices} == {
+        (origin, mcat) for origin in ("observed", "derived", "all") for mcat in ("goal", "corner", "card")
+    }
+
+
+def test_gate_scan_reuses_in_memory_scores_for_five_thresholds():
+    frame = pd.DataFrame([_candidate(i, "普通盘", score) for i, score in enumerate((1.55, 1.65, 1.75, 1.85, 1.95, 2.05), 1)])
+    rows = benchmark.plugin_ablation(frame, _active(), gate_scan=True)
+    gates = [row for row in rows if row["status"] == "门槛扫描"]
+    assert [row["variant"] for row in gates] == [f"gate >= {value:.1f}" for value in (1.6, 1.7, 1.8, 1.9, 2.0)]
+    assert [row["picks"] for row in gates] == [5, 4, 3, 2, 1]
+
+
+def test_season_drift_uses_fixed_r5_match_denominators_and_alerts():
+    rows = []
+    for season in (*benchmark.DEV_SEASONS, benchmark.REFERENCE_SEASON):
+        for match_id in range(10):
+            item = _candidate(match_id + len(rows) + 1, "普通盘", 2.0)
+            item["season"] = season
+            item["sales_week"] = f"{season}-W{match_id // 2 + 1:02d}"
+            rows.append(item)
+    pool = pd.DataFrame(rows)
+    picks = pool.loc[pool.season.ne(benchmark.REFERENCE_SEASON)].groupby("season", sort=False).head(2)
+    drift = benchmark.season_drift(pool, picks, {})
+    assert all(item["effective_matches_r5_plus"] == 10 for item in drift["seasons"].values())
+    assert drift["alert"] is True
+    assert drift["reference_drop_pct"] == 100.0
+
+
+def test_j1_track_and_northstar_rank_prefer_guard_then_unbeaten_rate():
+    assert benchmark.J1_NAME == "J1_CLOSING_on_CLOSING"
+    assert benchmark.J1_OOF_DIR.name == "raw_oof_j1"
+    low = {"guard_pass": "false", "pnl_u": "999", "max_dd_u": "0", "max_losing_streak": "0",
+           "northstar_json": json.dumps({"metrics": {"unbeaten_rate": 99, "pure_unit": 999, "pnl_u": 999, "max_dd_u": 0, "max_losing_days": 0}})}
+    high = {"guard_pass": "true", "pnl_u": "-1", "max_dd_u": "8", "max_losing_days": "3",
+            "northstar_json": json.dumps({"metrics": {"unbeaten_rate": 70, "pure_unit": 1, "pnl_u": -1, "max_dd_u": 8, "max_losing_days": 3}})}
+    assert benchmark._rank_key(high) > benchmark._rank_key(low)
+    assert benchmark.J1_DS.name == "big5_v32_dataset.parquet"
+    assert len(benchmark.STD14_HEADERS) == 14
 
 
 def test_derived_half_mask_only_covers_requested_markets():
@@ -122,12 +212,45 @@ def test_leaderboard_csv_and_markdown_updates_are_idempotent(tmp_path, monkeypat
         "reference_26_27_json": json.dumps({"picks": 1, "pnl_u": 1.0, "roi_pct": 100.0, "max_dd_u": 0.0}),
         "delta_pnl_u": "0.000", "delta_roi_pct": "0.00", "delta_dd_u": "0.000",
     }
-    benchmark.update_leaderboard(dict(row), ablations)
+    report = {"metrics": {"picks": 3, "unbeaten_rate": 50.0, "pure_unit": 0.5, "pure_unit_dd": 1.0,
+                           "pnl_u": 0.5, "max_dd_u": 1.0, "roi_pct": 16.67, "max_losing_streak": 1,
+                           "max_losing_days": 1, "guard_pass": False, "weekly_picks": 1.5,
+                           "mcat_mix": "球 100.0% / 角 0.0% / 牌 0.0%", "reference_26_27": {"pure_unit": 1.0}},
+               "ablations": ablations, "topk": [], "slices": [], "drift": {"seasons": {}}}
+    row = benchmark._csv_row("live", "baseline", "test", Path("research/fake"), "fake", {
+        **report["metrics"], "win_rate_no_push": 50.0, "seasons_all_pos": False, "season_pnl_u": {"2023-24": 0.5},
+        "reference_26_27": {"picks": 1, "pnl_u": 1.0, "roi_pct": 100.0, "max_dd_u": 0.0,
+                            "pure_unit": 1.0, "unbeaten_rate": 100.0},
+    }, report)
+    benchmark.update_leaderboard(dict(row), report)
     first_csv, first_md = csv_path.read_bytes(), md_path.read_bytes()
-    benchmark.update_leaderboard(dict(row), ablations)
+    benchmark.update_leaderboard(dict(row), report)
     assert csv_path.read_bytes() == first_csv
     assert md_path.read_bytes() == first_md
     with csv_path.open(encoding="utf-8-sig", newline="") as stream:
         assert [item["run_name"] for item in csv.DictReader(stream)] == ["baseline"]
-    assert "当前冠军锚点" in md_path.read_text(encoding="utf-8")
+    assert "北极星总排序" in md_path.read_text(encoding="utf-8")
     assert "B0_bare" in md_path.read_text(encoding="utf-8")
+
+
+def test_leaderboard_track_key_keeps_live_and_early_rows_separate(tmp_path, monkeypatch):
+    csv_path = tmp_path / "research" / "leaderboard.csv"
+    md_path = tmp_path / "docs" / "模型实验冠军总榜.md"
+    monkeypatch.setattr(benchmark, "LEADERBOARD_CSV", csv_path)
+    monkeypatch.setattr(benchmark, "LEADERBOARD_MD", md_path)
+    metrics = {"picks": 1, "win_rate_no_push": 100.0, "pnl_u": 0.8, "roi_pct": 80.0,
+               "max_dd_u": 0.0, "max_losing_streak": 0, "seasons_all_pos": True,
+               "unbeaten_rate": 100.0, "pure_unit": 1.0, "pure_unit_dd": 0.0,
+               "max_losing_days": 0, "guard_pass": True,
+               "season_pnl_u": {"2023-24": 0.8, "2024-25": 0.0, "2025-26": 0.0},
+               "reference_26_27": {"picks": 0, "pnl_u": 0.0, "roi_pct": 0.0, "max_dd_u": 0.0}}
+    ablations = [{"variant": "B0_bare", **metrics}]
+    for track in ("live", "early", "early"):
+        report = {"metrics": metrics, "ablations": ablations, "topk": [], "slices": [], "drift": {"seasons": {}}}
+        row = benchmark._csv_row(track, "shared_baseline", "test", Path("research/fake"), "fake", metrics, report)
+        benchmark.update_leaderboard(row, report)
+    with csv_path.open(encoding="utf-8-sig", newline="") as stream:
+        rows = list(csv.DictReader(stream))
+    assert [(row["track"], row["run_name"]) for row in rows] == [("live", "shared_baseline"), ("early", "shared_baseline")]
+    assert "临场 T-20" in md_path.read_text(encoding="utf-8")
+    assert "早盘 19:00" in md_path.read_text(encoding="utf-8")

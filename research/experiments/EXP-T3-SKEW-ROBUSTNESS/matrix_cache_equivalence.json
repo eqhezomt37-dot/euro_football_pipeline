@@ -1,0 +1,40 @@
+{
+  "model": "S2_jit_020_clean",
+  "window": "2025-26_2025-10",
+  "matrix_cache_off_vs_serial_raw": [
+    {
+      "frame": "valid_raw",
+      "rows": 6504,
+      "components": 72,
+      "max_abs_error": 0.0,
+      "bitwise_equal": true
+    },
+    {
+      "frame": "cal_tail_raw",
+      "rows": 42508,
+      "components": 72,
+      "max_abs_error": 0.0,
+      "bitwise_equal": true
+    }
+  ],
+  "max_abs_error": 0.0,
+  "bitwise_equal": true,
+  "S3_reused_window_vs_serial": [
+    {
+      "frame": "valid_raw",
+      "rows": 6504,
+      "components": 72,
+      "max_abs_error": 0.0,
+      "bitwise_equal": true
+    },
+    {
+      "frame": "cal_tail_raw",
+      "rows": 42508,
+      "components": 72,
+      "max_abs_error": 2.7755575615628914e-17,
+      "bitwise_equal": false
+    }
+  ],
+  "S3_reused_window_max_abs_error": 2.7755575615628914e-17,
+  "S3_reused_window_bitwise_equal": false
+}
