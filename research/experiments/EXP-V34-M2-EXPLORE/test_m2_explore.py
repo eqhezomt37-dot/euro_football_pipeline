@@ -13,9 +13,17 @@ if str(EXP_DIR) not in sys.path:
 import run_m2_explore as mod
 
 
-def _make_mock_frame(leagues: list[str], start_id: int, kickoffs: list[str], pool_tags: list[str]) -> pd.DataFrame:
+def _make_mock_frame(
+    leagues: list[str],
+    start_id: int,
+    kickoffs: list[str],
+    pool_tags: list[str],
+    price_origins: list[str] | None = None,
+) -> pd.DataFrame:
+    if price_origins is None:
+        price_origins = ["observed" if pt == "Real_Asian" else "model_derived" for pt in pool_tags]
     rows = []
-    for i, (lg, ko, pt) in enumerate(zip(leagues, kickoffs, pool_tags)):
+    for i, (lg, ko, pt, po) in enumerate(zip(leagues, kickoffs, pool_tags, price_origins)):
         mid = np.int64(start_id + i)
         rows.append({
             "match_id": mid,
@@ -26,6 +34,7 @@ def _make_mock_frame(leagues: list[str], start_id: int, kickoffs: list[str], poo
             "label_available_at": ko,
             "team_played_min": 5,
             "pool_tag": pt,
+            "price_origin": po,
             "mcat": "goal",
             "kind": "line",
             "is_half": 0,
@@ -47,10 +56,16 @@ def test_causal_window_no_leakage_and_league_isolation() -> None:
         ["Real_Asian", "Real_Asian", "Real_Asian"],
     )
     m2 = _make_mock_frame(
-        ["荷甲", "英冠", "葡超"],
+        ["荷甲", "英冠", "西乙", "葡超"],
         big_id + 1000,
-        ["2024-10-20T18:00:00+00:00", "2024-10-20T18:00:00+00:00", "2024-11-06T18:00:00+00:00"],
-        ["Derived_Star", "Real_Asian", "Real_Asian"],
+        [
+            "2024-10-20T18:00:00+00:00",
+            "2024-10-20T18:00:00+00:00",
+            "2024-10-20T18:00:00+00:00",
+            "2024-11-06T18:00:00+00:00",
+        ],
+        ["Derived_Star", "Real_Asian", "Real_Asian", "Real_Asian"],
+        ["model_derived", "observed", "model_derived", "observed"],
     )
     b5_ko, b5_rd = pd.to_datetime(b5["kickoff_utc"], utc=True), mod._ready_time(b5)
     m2_ko, m2_rd = pd.to_datetime(m2["kickoff_utc"], utc=True), mod._ready_time(m2)
@@ -70,7 +85,32 @@ def test_causal_window_no_leakage_and_league_isolation() -> None:
     assert set(va_b5_1["league"]) <= mod.BIG5_LEAGUES
     assert va_m2_1.empty
 
-    # A2：全 6 联赛但仅 Real_Asian 进训练前缀，剔除 Derived_Star
-    _, _, tr_m2_2, _ = mod.build_window_splits(b5, b5_ko, b5_rd, m2, m2_ko, m2_rd, "2024-11", "A2")
-    assert set(tr_m2_2["league"]) == {"英冠"}
-    assert set(tr_m2_2["pool_tag"]) == {"Real_Asian"}
+    # A2 & A2_w03：全 6 联赛且仅 Real_Asian & observed 纯真报价进训练前缀，剔除 Derived_Star 及半场主让角*（model_derived）
+    for arm_name in ("A2", "A2_w03"):
+        _, _, tr_m2_2, _ = mod.build_window_splits(b5, b5_ko, b5_rd, m2, m2_ko, m2_rd, "2024-11", arm_name)
+        assert set(tr_m2_2["league"]) == {"英冠"}
+        assert set(tr_m2_2["pool_tag"]) == {"Real_Asian"}
+        assert set(tr_m2_2["price_origin"]) == {"observed"}
+
+
+def test_a2_w03_exact_weight_shift_and_cal_split() -> None:
+    """验证 A2_w03 的 rel_round 左移在 compute_time_weights 下精确等于 ×0.30，且不污染纯五大 20% 校准尾段。"""
+    from model.core.antisym import compute_time_weights
+    from model.core.v2_engine import _ref_scale_split
+
+    shift = mod.m2_rel_round_shift(0.30, 0.991)
+    r_b5 = np.arange(1.0, 21.0)
+    r_m2 = r_b5 - shift
+    ref_r = float(np.max(np.concatenate([r_b5, r_m2]))) + 1.0
+    assert ref_r == 21.0
+    sw = compute_time_weights(np.concatenate([r_b5, r_m2]), ref_round=ref_r, decay=0.991)
+    assert np.allclose(sw[20:] / sw[:20], 0.30, atol=1e-12)
+
+    # 验证纯五大独立 _ref_scale_split 始终留出精确 20% 尾段（4/20 轮）
+    b5_df = pd.DataFrame({
+        "rel_round": r_b5,
+        "kickoff_utc": pd.date_range("2024-01-01", periods=20, freq="7D", tz="UTC").astype(str),
+    })
+    head_b5, tail_b5, rounds_b5, cut_b5 = _ref_scale_split(b5_df)
+    assert len(rounds_b5) == 20 and len(tail_b5) == 4 and len(head_b5) <= 16
+    assert (tail_b5["rel_round"] > cut_b5).all()

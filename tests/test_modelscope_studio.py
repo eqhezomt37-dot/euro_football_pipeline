@@ -2125,7 +2125,7 @@ def test_final_live_wave_finished_before_t15_marks_review_done(tmp_path, monkeyp
 
 
 def test_suppressed_2026_12_14_picks_omitted_from_board_and_history(tmp_path):
-    """2026-12-14 受双确认路径 Bug 影响的 2 场单不展示在看板且不计入早盘统计与历史战绩。"""
+    """2026-12-14 恢复早临双确认的尤文单展示，仅维持西班牙人单下架且不计入历史战绩。"""
     publisher = _publisher()
     day = date(2026, 12, 14)
     snapshots = tmp_path / "snapshots"
@@ -2143,6 +2143,7 @@ def test_suppressed_2026_12_14_picks_omitted_from_board_and_history(tmp_path):
             kickoff_utc="2026-12-14T19:45:00+00:00", matchup="尤文图斯 vs 蒙扎",
             market="全场大小牌", market_key="card_line", side="小", line="3.0",
             score="2.228", decision_type="official_pick",
+            is_vip="True", stake_units="1.5",
         ),
         _source_row(
             match_id="5Dollar-919144402", fixture_id="919144402",
@@ -2156,7 +2157,11 @@ def test_suppressed_2026_12_14_picks_omitted_from_board_and_history(tmp_path):
         picks_dir=tmp_path / "missing", snapshots=snapshots,
         target_day=day, db_path=tmp_path / "missing.sqlite3",
     )
-    assert [p for p in feed["picks"] if p["sales_date"] == "2026-12-14"] == []
-    assert feed["daily_status"]["2026-12-14"]["early_pick_count"] == 0
+    picks_14 = [p for p in feed["picks"] if p["sales_date"] == "2026-12-14"]
+    assert len(picks_14) == 1
+    assert picks_14[0]["matchup"] == "尤文图斯 vs 蒙扎"
+    assert picks_14[0]["is_vip"] is True
+    assert picks_14[0]["stake_units"] == 1.5
+    assert feed["daily_status"]["2026-12-14"]["early_pick_count"] == 1
     assert feed["addons_recap"]["football_settled"] == []
 

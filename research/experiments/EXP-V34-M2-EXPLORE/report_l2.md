@@ -2,6 +2,7 @@
 
 - 口径：现役 `V34_LIVE_CLEAN`（`F0_eq6 + decay=0.991 + J1 σ=0.008 + CanonicalPrefixCenterer + zero_nongoal_luck`），单 seed=`42`，严格因果 36 窗 Dev（`2023-24`~`2025-26`）+ `2026-27` 开放参考。
 - 联训防污染：分域独立 `CanonicalPrefixCenterer`，且联训臂的 `ref_scales` 仅由校准尾段中的纯五大子集重算。
+- 口径更正备注（2026-12-15）：本 L2 报告中的 `A2` 按 `pool_tag == "Real_Asian"` 过滤（`162,268` 行），踢掉了全部 10 项单队 `Derived_Star`（`149,138` 行），但因历史构表把 `半场主让角*`（`corner_asian_half`，`price_origin="model_derived"`）归在 `Real_Asian` 名下，实际含 `14,008` 行（`8.6%`）`半场主让角*` 与 `148,260` 行 9 项真报价。L2 历史 OOF 保持原样不回写；自 L3 起 `run_m2_explore.py` 已收紧为 `pool_tag == "Real_Asian" & price_origin == "observed"`（100% 纯真报价）。
 - 汇报顺序固定：① 准（不败率 / 去走胜率 / 红黑走）→ ② 稳（最长连黑单 / 纯 unit 连亏日 / 日级回撤）→ ③ 收益与实盘港水护栏。
 
 ## 一、方向 A：现役 V3.4 纯五大模型「严格因果」跨打 M2（消除零训练跨时间前瞻）

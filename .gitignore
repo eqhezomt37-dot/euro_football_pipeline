@@ -42,6 +42,8 @@ research/**/raw_oof*/
 research/**/*.pkl
 research/**/*.parquet
 research/**/*.joblib
+research/**/*.log
+research/**/windows_*/
 
 # 本地浏览器侧边栏与换肤扩展不入业务仓库。
 tools/gemini_antigravity_ext/
@@ -51,3 +53,6 @@ research/**/*.npz
 research/experiments/EXP-V31-WAVE2-BASELINE/outputs/audit_tables/settlement_diff.csv
 research/experiments/EXP-P7-05_derived_star_eval/reprice_rows.csv
 research/experiments/EXP-JC-v1/outputs/parlays_ledger.csv
+
+# Gemini Web 异步任务队列目录（本地流转，不入库）
+Gemini-web/

@@ -18,6 +18,7 @@ import argparse
 from concurrent.futures import ProcessPoolExecutor, as_completed
 from dataclasses import replace
 import json
+import math
 from pathlib import Path
 import sys
 import time
@@ -40,7 +41,12 @@ from model.configs import get_spec
 from model.core.canonical_center import CanonicalPrefixCenterer
 from model.core.raw_oof_store import compute_ref_scales_from_duals
 from model.core.resource_scheduler import set_process_priority_windows
-from model.core.v2_engine import fit_v2_spec_bundle, predict_v2_spec_bundle
+from model.core.v2_engine import (
+    _predict_view_family_duals,
+    _ref_scale_split,
+    fit_v2_spec_bundle,
+    predict_v2_spec_bundle,
+)
 
 BIG5_DS = ROOT / "model/artifacts/datasets/big5_v32_dataset.parquet"
 M2_DS = ROOT / "research/experiments/EXP-V33-M2-FULL20/full20_dataset.parquet"
@@ -58,7 +64,15 @@ REF_MONTHS = pd.period_range("2026-08", "2026-12", freq="M").astype(str).tolist(
 ARM_DEFS: dict[str, str] = {
     "A0": "纯五大训练（现役 V3.4 单 seed 基准 + 严格因果裸打 M2）",
     "A1": "五大 + 荷甲/葡超全 20 玩法联训（仅评五大）",
-    "A2": "五大 + M2 全 6 联赛 Real_Asian 真报价联训（仅评五大）",
+    "A2": "五大 + M2 全 6 联赛纯真报价（Real_Asian & observed，w=1.0）联训（仅评五大）",
+    "A2_w03": "五大 + M2 全 6 联赛纯真报价（Real_Asian & observed，w=0.30）联训（仅评五大）",
+}
+
+ARM_M2_WEIGHTS: dict[str, float] = {
+    "A0": 0.0,
+    "A1": 1.0,
+    "A2": 1.0,
+    "A2_w03": 0.30,
 }
 
 KEEP_OOF_COLS = [
@@ -100,9 +114,20 @@ def select_m2_aux(m2_df: pd.DataFrame, arm: str) -> pd.DataFrame:
         return m2_df.iloc[0:0].copy()
     if arm == "A1":
         return m2_df.loc[m2_df["league"].isin(M2_PE_LEAGUES)].copy()
-    if arm == "A2":
-        return m2_df.loc[m2_df["pool_tag"].astype(str).eq("Real_Asian")].copy()
+    if arm in ("A2", "A2_w03"):
+        # 严格只取 M2 纯真报价（排除挂在 Real_Asian 名下的 model_derived 半场主让角*）
+        return m2_df.loc[
+            m2_df["pool_tag"].astype(str).eq("Real_Asian")
+            & m2_df["price_origin"].astype(str).eq("observed")
+        ].copy()
     raise ValueError(f"未知实验臂：{arm}")
+
+
+def m2_rel_round_shift(weight: float, decay: float) -> float:
+    """在指数衰减权重 decay^(age-1) 下，将 M2 行的 rel_round 左移以精确实现样本权重乘数 weight。"""
+    if weight >= 1.0 or weight <= 0.0:
+        return 0.0
+    return math.log(1.0 / float(weight)) / math.log(1.0 / float(decay))
 
 
 def build_window_splits(
@@ -234,25 +259,62 @@ def _run_window(wid: str) -> tuple[str, int, int, int, float]:
     tr_b5_c = b5_center.transform(tr_b5)
     va_b5_c = b5_center.transform(va_b5) if not va_b5.empty else va_b5
 
+    m2_weight = float(ARM_M2_WEIGHTS.get(arm, 1.0))
+    use_shifted_weight = (not tr_m2.empty) and (0.0 < m2_weight < 1.0)
+    shift = m2_rel_round_shift(m2_weight, float(spec.decay)) if use_shifted_weight else 0.0
+
     if not tr_m2.empty:
         m2_center = CanonicalPrefixCenterer().fit(tr_m2)
         tr_m2_c = m2_center.transform(tr_m2)
-        # 对齐列顺序后拼接（仅保留五大底表列，防止额外列干扰）
         common_cols = list(tr_b5_c.columns)
+        if use_shifted_weight:
+            tr_b5_c["rel_round"] = pd.to_numeric(tr_b5_c["rel_round"], errors="raise").astype(np.float64)
+            tr_m2_c["rel_round"] = pd.to_numeric(tr_m2_c["rel_round"], errors="raise").astype(np.float64) - shift
         tr_all = pd.concat([tr_b5_c, tr_m2_c[common_cols]], ignore_index=True)
     else:
+        tr_m2_c = tr_m2
         tr_all = tr_b5_c
 
     use_ref = _WORK.get("level") != "L2"
-    need_recal = use_ref and (not tr_m2.empty)
-    bundle = fit_v2_spec_bundle(
-        tr_all, spec, fit_ref_scales=use_ref,
-        n_jobs=_WORK["inner_threads"], group_workers=1,
-        tree_backend="native", matrix_cache=True, native_bin_cache=False,
-        disk_cache=None, return_cal_artifacts=need_recal,
-    )
-    if need_recal:
-        recalibrate_big5_ref_scales(bundle, spec)
+    if use_ref and use_shifted_weight:
+        # 降权联训臂：主模型直接训；校准尾段严格按纯五大自身 20% 切分（防 M2 唯一 rel_round 翻倍拉宽 tail）
+        bundle = fit_v2_spec_bundle(
+            tr_all, spec, fit_ref_scales=False,
+            n_jobs=_WORK["inner_threads"], group_workers=1,
+            tree_backend="native", matrix_cache=True, native_bin_cache=False,
+            disk_cache=None, return_cal_artifacts=False,
+        )
+        head_b5, tail_b5, rounds_b5, cut_b5 = _ref_scale_split(tr_b5_c)
+        if len(head_b5) >= 20 and len(tail_b5) >= 200:
+            tail_earliest = pd.to_datetime(tail_b5["kickoff_utc"], utc=True, errors="coerce").min()
+            m2_ko_c = pd.to_datetime(tr_m2_c["kickoff_utc"], utc=True, errors="coerce")
+            m2_rd_c = _ready_time(tr_m2_c)
+            head_m2 = tr_m2_c.loc[m2_ko_c.notna() & (m2_rd_c <= tail_earliest)]
+            cal_head = pd.concat([head_b5, head_m2[list(head_b5.columns)]], ignore_index=True)
+            calibrator = fit_v2_spec_bundle(
+                cal_head, spec, fit_ref_scales=False,
+                n_jobs=_WORK["inner_threads"], group_workers=1,
+                tree_backend="native", matrix_cache=True, native_bin_cache=False,
+                disk_cache=None, return_cal_artifacts=False,
+            )
+            cal_rounds = rounds_b5[rounds_b5 > cut_b5]
+            for main_comp, cal_comp in zip(bundle["components"], calibrator["components"], strict=True):
+                tail_prepared, raw_duals = _predict_view_family_duals(cal_comp["bundle"], tail_b5)
+                sub_b = main_comp["bundle"]
+                sub_b["ref_scales"] = compute_ref_scales_from_duals(
+                    tail_prepared, raw_duals, sub_b["views"], sub_b["family_weights"],
+                    cal_rounds=cal_rounds,
+                )
+    else:
+        need_recal = use_ref and (not tr_m2.empty)
+        bundle = fit_v2_spec_bundle(
+            tr_all, spec, fit_ref_scales=use_ref,
+            n_jobs=_WORK["inner_threads"], group_workers=1,
+            tree_backend="native", matrix_cache=True, native_bin_cache=False,
+            disk_cache=None, return_cal_artifacts=need_recal,
+        )
+        if need_recal:
+            recalibrate_big5_ref_scales(bundle, spec)
 
     n_va_b5 = 0
     if not va_b5.empty:
@@ -286,25 +348,25 @@ def _run_window(wid: str) -> tuple[str, int, int, int, float]:
     return wid, len(tr_all), n_va_b5, n_va_m2, time.perf_counter() - t0
 
 
-def run_smoke(arm: str = "A1", wid: str = "2025-11", inner_threads: int = 1, level: str = "L2") -> None:
+def run_smoke(arm: str = "A1", wid: str = "2025-11", inner_threads: int = 1, level: str = "L2", seed: int = 42) -> None:
     """单窗重负载冒烟，验证联训与防污染路径并标定单窗耗时。"""
-    out_dir = EXP / f"windows_smoke_{arm}_{level}"
+    out_dir = EXP / f"windows_smoke_{arm}_{level}_s{seed}"
     out_dir.mkdir(parents=True, exist_ok=True)
-    m2_dir = (EXP / f"windows_smoke_A0_m2_{level}") if arm == "A0" else ""
+    m2_dir = (EXP / f"windows_smoke_A0_m2_{level}_s{seed}") if arm == "A0" else ""
     if m2_dir:
         Path(m2_dir).mkdir(parents=True, exist_ok=True)
-    _init_worker(arm, (42,), inner_threads, str(out_dir), str(m2_dir), level=level)
+    _init_worker(arm, (seed,), inner_threads, str(out_dir), str(m2_dir), level=level)
     wid, ntr, nb5, nm2, dt = _run_window(wid)
-    print(f"[冒烟通过] level={level} arm={arm} wid={wid} 训练={ntr:,} 五大验证={nb5:,} M2验证={nm2:,} 耗时={dt:.2f}s", flush=True)
+    print(f"[冒烟通过] level={level} arm={arm} seed={seed} wid={wid} 训练={ntr:,} 五大验证={nb5:,} M2验证={nm2:,} 耗时={dt:.2f}s", flush=True)
 
 
-def run_arms(arms: list[str], workers: int = 8, inner_threads: int = 1, level: str = "L2") -> None:
+def run_arms(arms: list[str], workers: int = 8, inner_threads: int = 1, level: str = "L2", seed: int = 42) -> None:
     """多进程并行跑指定实验臂的 36 窗 Dev + 5 窗 26/27 开放参考并合并 OOF。"""
     EXP.mkdir(parents=True, exist_ok=True)
     all_wids = DEV_MONTHS + REF_MONTHS
     timings_path = EXP / f"timings_{level}.json"
     timings = json.loads(timings_path.read_text(encoding="utf-8")) if timings_path.is_file() else {}
-    tag = f"{level.lower()}_s42"
+    tag = f"{level.lower()}_s{seed}"
 
     for arm in arms:
         win_dir = EXP / f"windows_{arm}_{tag}"
@@ -319,15 +381,15 @@ def run_arms(arms: list[str], workers: int = 8, inner_threads: int = 1, level: s
             or (m2_dir is not None and not (m2_dir / f"{w}.parquet").is_file())
         ]
         if not todo:
-            print(f"[{level}/{arm}] 全部 {len(all_wids)} 窗命中缓存", flush=True)
+            print(f"[{level}/{arm}/s{seed}] 全部 {len(all_wids)} 窗命中缓存", flush=True)
         else:
             total = len(todo)
             t0 = time.perf_counter()
-            print(f"[{level}/{arm}] 启动 {workers} 进程（每进程 {inner_threads} 线程），待跑 {total}/{len(all_wids)} 窗", flush=True)
+            print(f"[{level}/{arm}/s{seed}] 启动 {workers} 进程（每进程 {inner_threads} 线程），待跑 {total}/{len(all_wids)} 窗", flush=True)
             with ProcessPoolExecutor(
                 max_workers=workers,
                 initializer=_init_worker,
-                initargs=(arm, (42,), inner_threads, str(win_dir), str(m2_dir) if m2_dir else "", level),
+                initargs=(arm, (seed,), inner_threads, str(win_dir), str(m2_dir) if m2_dir else "", level),
             ) as pool:
                 futs = {}
                 for idx_sub, wid in enumerate(reversed(todo)):
@@ -339,11 +401,11 @@ def run_arms(arms: list[str], workers: int = 8, inner_threads: int = 1, level: s
                     el = time.perf_counter() - t0
                     eta = el / done * (total - done)
                     print(
-                        f"[{level}/{arm} {done}/{total}] {wid} 训练={ntr:,} 五大={nb5:,} M2={nm2:,} "
+                        f"[{level}/{arm}/s{seed} {done}/{total}] {wid} 训练={ntr:,} 五大={nb5:,} M2={nm2:,} "
                         f"单窗={dt:.1f}s 累计={el:.1f}s ETA={eta:.0f}s",
                         flush=True,
                     )
-            timings[f"{arm}_sec"] = round(time.perf_counter() - t0, 2)
+            timings[f"{arm}_s{seed}_sec"] = round(time.perf_counter() - t0, 2)
             timings_path.write_text(json.dumps(timings, ensure_ascii=False, indent=2), encoding="utf-8")
 
         parts = [pd.read_parquet(win_dir / f"{w}.parquet") for w in all_wids if (win_dir / f"{w}.parquet").is_file()]
@@ -669,13 +731,15 @@ def main() -> None:
     parser.add_argument("--arms", default="A0,A1,A2", help="逗号分隔实验臂")
     parser.add_argument("--workers", type=int, default=8)
     parser.add_argument("--inner-threads", type=int, default=1)
+    parser.add_argument("--seed", type=int, default=42)
     args = parser.parse_args()
     arms = [x.strip() for x in args.arms.split(",") if x.strip()]
     if args.mode == "smoke":
-        run_smoke(arm=arms[0], inner_threads=args.inner_threads, level=args.level)
+        run_smoke(arm=arms[0], inner_threads=args.inner_threads, level=args.level, seed=args.seed)
     elif args.mode == "run":
-        run_arms(arms, workers=args.workers, inner_threads=args.inner_threads, level=args.level)
-        generate_report(arms, level=args.level)
+        run_arms(arms, workers=args.workers, inner_threads=args.inner_threads, level=args.level, seed=args.seed)
+        if args.seed == 42 and all(a in ("A0", "A1", "A2") for a in arms):
+            generate_report(arms, level=args.level)
     else:
         generate_report(arms, level=args.level)
 
