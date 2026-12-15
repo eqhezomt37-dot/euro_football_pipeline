@@ -50,9 +50,28 @@ tools/gemini_antigravity_ext/
 
 # 超大实验明细表与二进制检查点不入库（本地保留，避免超出 GitHub 100MB 限制及拖慢仓库体积）
 research/**/*.npz
+research/experiments/**/*.manifest.manifest.json
+research/experiments/**/.b0_eval_cache/
 research/experiments/EXP-V31-WAVE2-BASELINE/outputs/audit_tables/settlement_diff.csv
 research/experiments/EXP-P7-05_derived_star_eval/reprice_rows.csv
 research/experiments/EXP-JC-v1/outputs/parlays_ledger.csv
+research/experiments/EXP-JC-v1/outputs/metrics.json
+research/experiments/EXP-JC-v1/outputs/singles_ledger.csv
+research/experiments/EXP-JC-v31/outputs/high_hit_parlay_scan.csv
+research/experiments/EXP-P7-05_derived_star_eval/dual_ledger_by_step.csv
+research/experiments/EXP-T3-ENSEMBLE-WEIGHTS/outputs/correlations.csv
+research/experiments/EXP-T3-ENSEMBLE-WEIGHTS/outputs/weights.csv
+research/experiments/EXP-V31-WAVE2-BASELINE/outputs/audit_tables/selected_pair_diff.csv
+research/experiments/EXP-V31-WAVE2-BASELINE/outputs/pipeline/feature_lineage.csv
+research/experiments/EXP-V31-WAVE3-CARDS/outputs/g_water_gate_trace.csv
+research/experiments/EXP-V33-WATER-GATE/water_gate_scan_v33_picks.csv
+research/experiments/EXP-V34-NORTHSTAR-VERIFY/summary.json
+research/experiments/EXP-V35-M1M2-POLICY-AUDIT/summary.json
+research/experiments/EXP-ZC-V33/outputs/budget_sfc14/sfc14_budget_ledger.csv
+research/experiments/EXP-ZC-v1/outputs/rj9_ledger.csv
+research/experiments/EXP-ZC-v1/outputs/anchor_only/rj9_ledger.csv
+research/experiments/EXP-ZC-v1/outputs/anticold_ab/anticold_grid.csv
+research/experiments/EXP-ZC-v2/outputs/metrics.json
 
 # Gemini Web 异步任务队列目录（本地流转，不入库）
 Gemini-web/
