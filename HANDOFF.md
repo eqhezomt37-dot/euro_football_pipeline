@@ -32,13 +32,25 @@
     - **候选金矿（暂不上生产）**：五大实证赛前让球/让角线正相关 `+0.948` 但赛果负相关 `-0.166`，而赛前模型分跨品类几乎零相关——临场「球让 → 4 球队单边角球 `*`」单玩法等量 Top-K 4/4 全涨（早盘 4/4 季偏 IC 递增 `+0.0149 → +0.0473`），「球大 → 全场大小牌反向」Dev 3/3 季全负；保方差双联动 `CK` 将全池等量 Top-1382 从 `62.81% / +234.5` 拉升至 `63.89% / +261.0`（`+1.08pp / +26.5u`）、策略层不败 `65.35%`、纯/水回撤降至 `6.0 / 6.87u`（砍 31%），单开 `K1` Dev 不败 `65.04%` / 纯 `+291.5` / 连黑 `6 → 5`；因 `25-26` 与 `26/27`（`64.4%~64.7%`）偏弱暂不投产，早盘 `K1` 放大回撤不适用。
     - **同步排雷结案（淘汰）**：同品类主盘代数投影（`总牌−让牌 → 客牌`、`总角−让角 → 客角`，与自身分相关 `0.544 / 0.826` 导致 Dev 等量 Top-K 全线倒退）、上半场大小球反向 → 大小牌（`H1~H3`）、55 列 `WW/JC-V3.4` 7 档净胜球反补五大（`W1/W2/J1`，不败跌 ~1pp / 纯 unit 少 16–18u；且抓出 `ww_margin(19:00) + ah_line(终盘)` 混入 19:00→终盘移盘假象）、其余 9 路跨品类噪声与控球零和。
   - **免费外部数据源覆盖盘点**：`fixtures` 无球场，ESPN `source_raw` 仅 `25/26` 起 1,829/2,359 条含 `venue.fullName`（无经纬度/屋顶）；`lineup_snapshots` 仅近 3 周快照无历史发布时间；**FBref 已于 `2026-01` 遭 Opta 断供下架高级指标（不可用）**；**Understat 无官方 API、无荷甲/葡超且 `robots.txt` 禁爬**；API-Football 免费仅 100 req/天（只够向前增量采集，不够回补历史）。
-- **待办事项（按优先级排序）**：
-  1. **【架构升级与彻底重构准备】`EXP-VERDICT-A01` 与 `EXP-V35-ZERO-RETRAIN-PROBES` 均已落地并归档**（`model/core/selector.py` 唯一纯选单契约 + `scripts/eval_benchmark.py` 收口 + `scripts/exp.py` 精确窗口集合校验、no-clobber 并发原子写盘、五线北极星不可伪造自动裁决器与 1 行摘要，36 窗 `live_j1` A/A 逐键 0 误差、24 passed；六视角 A/B/C、五大总角 H0/H1 Gate-0、诱牌/连角 L1 均已实证收口）：下一阶段拟在保持线上 V3.4 稳跑零回归的前提下推进**彻底重构**（统一 `MatchState` + 分头底座 + 锁硬底线/放开策略层同预算嵌套前向适配 + 五线自动裁决极简输出 + 跨季偏移/掉单/回撤/腐坏系统防线 + 拆分 `predict_addons.py` 与逐线独立 release 指针），待终态方案拍板后单向推进。
-  2. **线上跟踪与例行维护**：`2026-12-15` 凌晨已完成首波 V3.4 临场 ECS 实跑验收，修复两项线上缺陷并同步 ECS/重发魔搭验绿（① `predict_daily.py` `_load_early_consensus_keys` 兼容 `snapshots/refresh_xxx/` 临时子目录向上探测 `output/studio_feed/snapshots/early_DAY.csv` 及 `5Dollar-` 前缀，恢复纯双确认 `1.5u ★ 重点`；② `publish_to_modelscope.py` 对已完整复核的尾波免受 `T-15` 时间窗滞后假挂复核中，并按确认恢复展示早临双确认的尤文单 `1165840335`（补标 `1.5u ★ 重点`）、仅维持未在早盘发布的西班牙人单 `919144402` 下架且排除战绩统计）。后续重点查验 `12-15 06:30/07:00` 尤文单结算、跟踪 `12-15 18:55` V3.4 早盘包与 55 列扩展包首次实战、`2026-12-27` 5Dollar 降级 Pro 复核及 `2027-01-04` 月度例行重训。
-  3. **2026-12-15 零重训实证结案 & 下一轮队列（先跑实验、过关再沉淀）**：
-     - **已结案（现役全部保持不动）**：`EXP-ZC-V34-55F-SWAP`（传足换 55 列 `INCONCLUSIVE`）、`EXP-V34-EARLY-VOLUME`（早盘扩量 `INCONCLUSIVE`）、`EXP-V35-CATBOOST-AUDIT`（CatBoost 历史裸分 0/3 季胜 `REJECT` 永久止损）、`EXP-V34-CROSS-MARKET-L1` L1.5 负控（C 路径 `p=0.194` 淘汰、K 路径 `26/27` 反转 `-0.113` 暂缓）、`EXP-V35-ZERO-RETRAIN-PROBES`（五大总角静态联赛偏置 `H1` 5/5 联赛输给 `H0` 淘汰；`fd_matches` 对手诱牌超额 `p=0.2687` 与 `fixture_events` 11v11 连角超额 `p=0.2985` 均未过置换检验淘汰）。
-     - **唯一正向新发现（待零重训自然出单终验）**：六视角拆解证实去 `L1c` 后临场 Top-900 裸选大涨（`+1.33pp/+19.0u`），早盘按现役 `F1_tree75` 修正后增益收窄至 `+0.22pp/+6.0u` 且自然出单不败微降；因 `L1c` 在临场 `26/27` 起抗漂移正则作用，下一步零重训优先测试临场 **收缩降权 `L1c`（非清零，重算 `zpen` 与标尺）** 并同步按 `tree75` 复核早盘。
-     - **工程与风控待办**：① 拆分 `predict_addons.py` 中 JC/WW 强耦合与逐线独立 release 指针；② 用 `26/27` 成熟顺序只读回放“数据坏 / 市场变 / 模型衰减”分线 CUSUM 漂移检测；③ 待复用主线 `v2_engine` 的短窗引擎就绪后再复测 `EXP-V33-OVERNIGHT`（`E1/E3/E4`）。
+- **当前分支隔离与后台运行状态（截至 2026-12-15 15:50 BJT，新窗口必读）**：
+  - **Git 双分支状态**：`main`（`9287913`）与深圳 ECS / 魔搭线上现役 V3.4 **100% 保持原样零改动**；所有 V3.5 工程重构、老赛季免费补库脚本与新实验归档均隔离在 **`refactor/v35-architecture`** 分支，待全套验证通过并获主理人拍板后再合并上线。
+  - **正在后台运行的 5Dollar Ultra 三季抢救补库（12-27 降级 Pro 前窗口）**：
+    - 进程命令：`python -B -u C:\Users\12626\.gemini\antigravity\brain\11c89a91-967c-4416-b926-08febd9189e2\scratch\run_backfill_1922.py`（Windows `BelowNormal` 优先级，支持断点续传，日志落盘 `output/logs/backfill_1922_ultra.log`）。
+    - 进度快照（15:50 BJT）：Step 1（12 联赛 `21/22, 20/21, 19/20`）阶段 1 赛程已完成（`13,049` 场，含 `19/20` 疫情截断精准切季）；阶段 2 多庄赔率已入库 **`1,750 / 13,049`**（稳定 **38 场/分**），后续自动续跑阶段 3 事件、Step 2 欧战杯赛及 `safe_update_data_catalog()`，预计总耗时 ~12–13 小时（约次日凌晨收工）。**运行期间严禁并发启动第二个 5Dollar API 抓取脚本**；如中途中断，直接重跑同一命令即可自动断点续传。
+  - **老赛季免费数据源已落袋 & 实测边界**：
+    - **`Football-Data 19/20–21/22`**：36/36 联赛-赛季已全量入库（`fd_matches = 32,841` 行）。
+    - **`PitchAPI 2021/2022`**：已全量补齐 12 项有覆盖赛事（新增葡超+欧冠/欧联/欧协联 674 赛程 + 成功入库 **`6,137 / 6,146`** `coach/advanced/stats/referee`；实测 `19/20–20/21` 上游 0 场已跳过），数据目录已刷新；`21/22` 暖机到位，可让 `22/23` 升格为第 4 个完整 Dev 季、彻底封死 `26/27` 盲测。
+    - **`ESPN 19/20–21/22`**：本机代理（`127.0.0.1:7897`）与直连均报 `ReadTimeout`；因免费公开不受 12-27 限制，待后续切欧美节点再补。
+    - **`5Dollar 17/18–21/22` 实测边界**：`card_line/card_asian` 在 `22/23` 之前全为 `None`（球/角 8 盘完整）；实测五大 `opening` vs `19:00` 进球盘 `skew` 相关仅 `+0.012/+0.003`（不可用 `opening` 替代五大早盘 `19:00` 进球切片，仅角球盘高相关 `+0.65~+0.75`）；`/odds/history` 默认只拉 `bet365`（已达最小请求开销）。
+- **待办事项（新窗口按顺序直接接管）**：
+  1. **【P0 数据验收 · 12-27 降级前】验收 5Dollar 三季补库并决定是否加跑逐笔 history**：查看 `output/logs/backfill_1922_ultra.log` 确认 12 联赛 + 杯赛全部收工、校验 `19/20–21/22` 完整度；然后与主理人拍板是否在 **2026-12-27 降级 Pro 前** 加跑一晚五大 `19/20–21/22` `--markets fast` 逐笔 history（~6.5h，专供五大早盘/JC/WW `19:00` 真切片）或回补 `18/19`。
+  2. **【P1 工程收口与训练提速 · `refactor/v35-architecture`】**：
+     - 已完成：S0 冻结（`research/manifests/s0_baseline_freeze.json`）、切 1–4（JC/WW 头与重试彻底解耦、唯一 `selector` 收口、`predict_daily.py` 死路径裁剪、`model/policy/auto_adapt.py` 嵌套适配/探索/安慰剂、`code/app/release/` 五线独立指针与三账本漂移监控），145 项无缓存单测 + `replay-check` 全绿。
+     - 接下来 3 件事：① 把 `model/policy/auto_adapt.py::format_human_verdict_card` 改为**「1 句结论 + 精简对齐 Markdown 表格」**（遵循 `ADR-006` 主理人最新反馈）；② 在 `model/core/v2_engine.py` 落地**窗口级多进程并行（6 进程 × 单线程树）+ 单 `seed=42` 早停**，叠加 4 正交视角把训练压快 6–8 倍；③ 跑 **P2**（`26/27` 只读 3 账本漂移回放 + 尾部校准诊断），再把五线指针与漂移报警接入 `publish_to_modelscope.py`。
+  3. **【P2 四季大重训与重训周期总考】**：等 5Dollar 三季补库到位后，以 `21/22` 暖机 + `22/23–25/26` 四季 Dev（彻底封死 `26/27` 纯盲测），一次性联合评估 **「4 正交视角 `L3c+L7d+Lfh+L1c`（`EXP-V35-VIEW-SLIM` 提速 `1.34x`，早盘不败 `+1.72pp`/回撤 `9→6`，临场持平回撤更稳）+ 双月 vs 月度重训（重估 36 窗）+ 历史窗口长度与 `decay`」**，达标后走 2–4 周实盘影子验证。
+  4. **【2026-12-15 零重训实验已结案清单（禁重复造轮子）】**：
+     - `EXP-ZC-V34-55F-SWAP`（传足换 55 列 `INCONCLUSIVE`）、`EXP-V34-EARLY-VOLUME`（早盘扩量 `INCONCLUSIVE`）、`EXP-V35-CATBOOST-AUDIT`（CatBoost 主线历史裸分 0/3 季胜 `REJECT` 永久止损）、`EXP-V34-CROSS-MARKET-L1` L1.5（C 路径 `p=0.194` 淘汰、K 路径 `26/27` 反转暂缓）、`EXP-V35-ZERO-RETRAIN-PROBES`（总角 `H1` 5/5 联赛败于 `H0` 淘汰；诱牌/连角 L1 均 `p>0.26` 淘汰）、**`EXP-V35-P1-L1C`（`L1c` 收缩降权在真实 `zpen` + 嵌套前向下临场/早盘双线 `REJECT`，维持 `w_L1c=1/6` 不动，[报告](research/experiments/EXP-V35-P1-L1C/report.md)）**、**`EXP-V35-VIEW-SLIM`（`SUPPORTED`：3 视角去 `Lfh` 真掉点不可取，4 正交视角 `L3c+L7d+Lfh+L1c` 提速 `1.34x` 且早盘大涨/临场更稳，[报告](research/experiments/EXP-V35-VIEW-SLIM/report.md)）**。
+  5. **【线上例行跟踪】**：跟踪 V3.4 早盘包与 55 列扩展包实战结算、每周二/五 `tm_absences_snapshot` 同步、`2026-12-27` 5Dollar 降级 Pro 复核及 `2027-01-04` 月度例行重训。
 - A/B 评估与晋级结论统一按 [评估规范](docs/模型评估与实验规范.md) 输出，基准和榜单由 [统一评测入口](scripts/eval_benchmark.py) 与 [模型实验冠军总榜](docs/模型实验冠军总榜.md) 维护。
 
 ## 3. 已拍板核心红线与永久淘汰黑名单
@@ -59,8 +71,9 @@
 ```powershell
 Set-Location "D:\euro_football_pipeline"
 Get-CimInstance Win32_Process -Filter "Name LIKE 'python%'" | Select-Object ProcessId, CommandLine
-git status --short
-Invoke-RestMethod -Uri "https://kenny12334-data-board.ms.show/api/feed?force=1" -TimeoutSec 20 | Select-Object updated_at_bjt, slot, current_sales_date
+Get-Content "output\logs\backfill_1922_ultra.log" -Tail 15
+git branch --show-current; git status --short
+# 线上魔搭验收走网关（脚本直连 ms.show 会 403；需带 .env 的 MODELSCOPE_TOKEN）
 python -B code/app/sync_docs.py --check
 python -B -m pytest -p no:cacheprovider tests/test_doc_contract.py -q
 ```
