@@ -1531,17 +1531,22 @@ def run_daily_v2(
     scored = add_opposite_water(scored)
     print(_format_prematch_diagnostics(playable, scored, track_name), flush=True)
     _notify_prematch_health_alerts(playable, scored, track_name, target_day, record=record)
-    # 2026-12-13 方案 C：早盘/临场统一现算严格因果联赛发牌漂移 delta_log_mkt，并挂载私有自解释留档列。
+    # 牌盘漂移熔断已关闭时直接短路，避免每波次在热路径扫描 540 天历史库；保留输出列显式标记 disabled。
     card_drift_thr_raw = active.get("card_drift_breaker_threshold")
     card_drift_thr = float(card_drift_thr_raw) if card_drift_thr_raw is not None else None
-    league_card_deltas = _load_league_card_drift(db_path, as_of=as_of)
-    if league_card_deltas:
-        drift_summary = " / ".join(f"{lg}={val:+.4f}" for lg, val in league_card_deltas.items())
-        thr_label = f">{card_drift_thr:+.3f}" if card_drift_thr is not None else "已关闭"
-        print(f"[v2_daily] 联赛发牌漂移({track_name}, 熔断{thr_label}): {drift_summary}", flush=True)
-    scored = _annotate_card_drift_columns(
-        scored, league_deltas=league_card_deltas, threshold=card_drift_thr,
-    )
+    league_card_deltas: dict[str, float] = {}
+    if card_drift_thr is not None:
+        league_card_deltas = _load_league_card_drift(db_path, as_of=as_of)
+        if league_card_deltas:
+            drift_summary = " / ".join(f"{lg}={val:+.4f}" for lg, val in league_card_deltas.items())
+            print(f"[v2_daily] 联赛发牌漂移({track_name}, 熔断>{card_drift_thr:+.3f}): {drift_summary}", flush=True)
+        scored = _annotate_card_drift_columns(
+            scored, league_deltas=league_card_deltas, threshold=card_drift_thr,
+        )
+    else:
+        scored["league_card_drift_delta"] = np.nan
+        scored["card_drift_breaker_status"] = "disabled"
+        scored["card_drift_breaker_reason"] = ""
     thresholds = active["thresholds"]
     eligible = scored
     # 保留全量打分明细供 scores.csv 和早临场对照使用，只在正式推荐候选中
@@ -1605,31 +1610,33 @@ def run_daily_v2(
     )
     actionable = actionable.copy()
     actionable["signal_track"] = "main"
-    # 早盘（18:55）与临场（T-20）统一执行联赛发牌强上漂硬熔断（直接跳过小牌，不补位同场次选）。
-    actionable, card_drift_blocked = _apply_card_drift_breaker(
-        actionable, league_deltas=league_card_deltas, active=active, track_name=track_name,
-    )
-    if not card_drift_blocked.empty:
-        for row in card_drift_blocked.to_dict(orient="records"):
-            skipped_matches.append({
-                "kickoff_bj": row.get("kickoff_bj", ""),
-                "league": row.get("league", ""),
-                "matchup": row.get("matchup", str(row.get("match_id", ""))),
-                "skip_reasons": [str(row.get("card_drift_breaker_reason") or "card_drift_breaker")],
-            })
-    if track_name == "live":
-        # 先对主推执行 6 小时逆势避雷针，再按存活主推挑选独立角球并去重，防止 1.81 角球被避雷针误杀后丢失独立角球豁免资格。
-        actionable, vetoed_main = _apply_live_steam_veto(
-            actionable, db_path=db_path, active=active, track_name=track_name, as_of=as_of,
+    # 仅显式开启牌漂移熔断时执行；关闭状态短路跳过热路径。
+    if card_drift_thr is not None:
+        actionable, card_drift_blocked = _apply_card_drift_breaker(
+            actionable, league_deltas=league_card_deltas, active=active, track_name=track_name,
         )
-        if not vetoed_main.empty:
-            for row in vetoed_main.to_dict(orient="records"):
+        if not card_drift_blocked.empty:
+            for row in card_drift_blocked.to_dict(orient="records"):
                 skipped_matches.append({
                     "kickoff_bj": row.get("kickoff_bj", ""),
                     "league": row.get("league", ""),
                     "matchup": row.get("matchup", str(row.get("match_id", ""))),
-                    "skip_reasons": [str(row.get("veto_reason") or "steam_6h_reverse_veto")],
+                    "skip_reasons": [str(row.get("card_drift_breaker_reason") or "card_drift_breaker")],
                 })
+    if track_name == "live":
+        # 仅显式开启 6h 避雷针时执行；关闭状态（None）零热路径查库开销。
+        if active.get("live_steam_veto_threshold") is not None:
+            actionable, vetoed_main = _apply_live_steam_veto(
+                actionable, db_path=db_path, active=active, track_name=track_name, as_of=as_of,
+            )
+            if not vetoed_main.empty:
+                for row in vetoed_main.to_dict(orient="records"):
+                    skipped_matches.append({
+                        "kickoff_bj": row.get("kickoff_bj", ""),
+                        "league": row.get("league", ""),
+                        "matchup": row.get("matchup", str(row.get("match_id", ""))),
+                        "skip_reasons": [str(row.get("veto_reason") or "steam_6h_reverse_veto")],
+                    })
         # 默认关闭独立角球副赛道（C1 路线 B 主推已吸收高分角球）；仅显式配置 enable_corner_solo=True 时启用。
         if bool(active.get("enable_corner_solo", False)):
             corner = _corner_candidates(eligible, actionable)
@@ -1905,6 +1912,7 @@ def run_daily_v2(
                 score_col="score", thresholds=thresholds,
                 watchlist_top_n=int(active.get("daily_watchlist_top_n", 2)),
                 match_cap=int(active.get("max_picks_per_match", 1)),
+                market_regular_thresholds=live_market_floors,
             )
             if not shadow_observed.empty:
                 shadow_watch = pd.concat([shadow_watch, shadow_observed], ignore_index=True)

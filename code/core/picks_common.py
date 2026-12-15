@@ -184,72 +184,18 @@ def split_daily_tiers(
     watchlist_top_n: int = 2, match_cap: int = 1,
     market_regular_thresholds: Mapping[str, float] | None = None,
 ) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
-    """按场限单后拆分精选、参考与观察三档；支持临场指定玩法降档空场补漏。"""
-    # 未显式传入阈值时跟随现役 active.json，避免静默回退到已退役历史门槛。
+    """兼容入口：直接委托唯一选单真源 model.core.selector.split_tiers_by_policy。"""
+    from model.core.selector import split_tiers_by_policy
+
     limits = thresholds or _default_active_thresholds()
-    if score_col not in df:
-        raise ValueError(f"候选表缺少评分列：{score_col}")
-    match_col = "match_id" if "match_id" in df else "fixture_id" if "fixture_id" in df else None
-    if match_col is None:
-        raise ValueError("候选表缺少 match_id 或 fixture_id，无法按场去重")
-    ranked = df.copy()
-    ranked[score_col] = pd.to_numeric(ranked[score_col], errors="coerce")
-    # 同场同分时按稳定次级键排序，避免结果依赖输入行序。
-    tie_cols = [c for c in (match_col, "market_key", "market", "side_tag", "line") if c in ranked.columns]
-    sort_cols = [score_col, *tie_cols]
-    sort_asc = [False, *([True] * len(tie_cols))]
-    ranked = ranked.dropna(subset=[score_col]).sort_values(sort_cols, ascending=sort_asc, kind="mergesort")
-    # 先识别被执行门禁降级的候选，避免观察单先占掉每场唯一名额导致同场可执行正式单漏单。
-    demoted = pd.Series(False, index=ranked.index)
-    if "execution_eligible" in ranked:
-        demoted |= ranked["execution_eligible"].eq(False)
-    if "decision_type" in ranked:
-        demoted |= ranked["decision_type"].astype(str).eq("watchlist_only")
-    if "exec_action" in ranked:
-        demoted |= ranked["exec_action"].astype(str).isin(("watchlist_only", "blocked", "rejected"))
-    cap = max(1, int(match_cap))
-    reg_default = float(limits["regular"])
-    ref_limit = float(limits.get("reference", reg_default))
-    overrides = {str(k): float(v) for k, v in (market_regular_thresholds or {}).items()}
-    if overrides and "market" in ranked.columns:
-        # 先按玩法各自有效门槛筛出达标正式候选，再同场按原分取 Top-1：既不抢占原有 >=regular 正式单，也不被未达标废单遮挡。
-        eff_regular = ranked["market"].astype(str).map(overrides).fillna(reg_default)
-        eligible_pool = ranked.loc[~demoted]
-        passed_pool = eligible_pool.loc[eligible_pool[score_col] >= eff_regular.loc[eligible_pool.index]]
-        core = passed_pool.groupby(match_col, sort=False, group_keys=False).head(cap).copy()
-        core_matches = set(core[match_col].tolist())
-        rem_pool = eligible_pool.loc[~eligible_pool[match_col].isin(core_matches)]
-        rem_ranked = rem_pool.groupby(match_col, sort=False, group_keys=False).head(cap)
-        refs = rem_ranked[rem_ranked[score_col] >= ref_limit].copy()
-        score_watch = rem_ranked[rem_ranked[score_col] < ref_limit].head(max(0, int(watchlist_top_n))).copy()
-    else:
-        eff_regular = pd.Series(reg_default, index=ranked.index, dtype=float)
-        eligible_ranked = ranked.loc[~demoted].groupby(match_col, sort=False, group_keys=False).head(cap)
-        core = eligible_ranked[eligible_ranked[score_col] >= reg_default].copy()
-        refs = eligible_ranked[(eligible_ranked[score_col] >= ref_limit) &
-                               (eligible_ranked[score_col] < reg_default)].copy()
-        score_watch = eligible_ranked[eligible_ranked[score_col] < ref_limit].head(max(0, int(watchlist_top_n))).copy()
-    demoted_watch = ranked.loc[demoted].groupby(match_col, sort=False, group_keys=False).head(cap).copy()
-    watch = pd.concat([demoted_watch, score_watch], ignore_index=True) if not demoted_watch.empty else score_watch
-    # 降档放行进正式池的候选按其有效 regular 门槛映射档位，避免正式单误标为“稳健参考”。
-    if overrides and not core.empty:
-        core_eff = eff_regular.loc[core.index]
-        core["signal_tier"] = [
-            classify_signal_tier(score, {**limits, "regular": float(reg)})
-            for score, reg in zip(core[score_col].tolist(), core_eff.tolist())
-        ]
-    else:
-        core["signal_tier"] = core[score_col].map(lambda score: classify_signal_tier(score, limits))
-    for frame in (refs, watch):
-        frame["signal_tier"] = frame[score_col].map(lambda score: classify_signal_tier(score, limits))
-    core["decision_type"] = "official_pick"
-    core["stake_units"] = 1.0
-    refs["decision_type"] = "reference_pick"
-    refs["stake_units"] = 0.5
-    watch["signal_tier"] = "焦点观察"
-    watch["decision_type"] = "watchlist_only"
-    watch["stake_units"] = 0.0
-    return tuple(frame.reset_index(drop=True) for frame in (core, refs, watch))
+    return split_tiers_by_policy(
+        df,
+        score_col=score_col,
+        thresholds=limits,
+        watchlist_top_n=watchlist_top_n,
+        match_cap=match_cap,
+        market_regular_thresholds=market_regular_thresholds,
+    )
 
 
 def format_shift_072_hint(row: Mapping[str, Any], min_hk: float = 0.72) -> str:

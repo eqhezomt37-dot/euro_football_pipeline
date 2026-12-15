@@ -999,6 +999,65 @@ def _cmd_freeze(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_explore(args: argparse.Namespace) -> int:
+    """在冻结 OOF Parquet 上执行 ADR-006 自由探索模式（仅发现线索，严禁碰 26/27）。"""
+    from model.policy import run_free_explore
+
+    df = pd.read_parquet(Path(args.oof))
+    watchlist = frozenset(m.strip() for m in str(args.watchlist).split(",") if m.strip()) if args.watchlist else frozenset()
+    res = run_free_explore(df, score_col=args.score_col, watchlist_markets=watchlist, top_n=int(args.top_n))
+    print(json.dumps(res, ensure_ascii=False, indent=2))
+    return 0
+
+
+def _cmd_adapt(args: argparse.Namespace) -> int:
+    """执行 A/B 严格等预算嵌套前向策略适配，并仅输出 <=8 行主理人极简裁决单。"""
+    from model.policy.auto_adapt import (
+        PolicyCandidate,
+        default_live_verify_grid,
+        format_human_verdict_card,
+        run_nested_policy_adapt,
+    )
+
+    df = pd.read_parquet(Path(args.oof))
+    watchlist = frozenset(m.strip() for m in str(args.watchlist).split(",") if m.strip()) if args.watchlist else frozenset()
+    p0 = PolicyCandidate("live_r1.82_ac1.55", 1.82, 1.55, 1, True, 0)
+    grid = default_live_verify_grid(p0_regular=1.82, p0_away_floor=1.55)
+    adapt = run_nested_policy_adapt(
+        df,
+        score_a_col=args.score_a_col,
+        score_b_col=args.score_b_col,
+        grid=grid,
+        p0=p0,
+        watchlist_markets=watchlist,
+    )
+    a_s, b_s = adapt["A_star"], adapt["B_star"]
+    verdict = "DEV_ONLY" if (
+        b_s["unbeaten_rate"] - a_s["unbeaten_rate"] >= -0.20
+        and b_s["pure_unit_max_dd"] - a_s["pure_unit_max_dd"] <= 1.0
+        and b_s["pure_unit"] >= a_s["pure_unit"]
+        and b_s["hk_roi"] >= 0.0
+        and (b_s["unbeaten_rate"] - a_s["unbeaten_rate"] >= 0.30 or b_s["pure_unit"] > a_s["pure_unit"])
+    ) else "REJECT_POLICY"
+    action = "进入 2–4 周影子验证" if verdict == "DEV_ONLY" else "保留现役 V3.4，不晋级"
+    out_dir = Path(args.out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    archive_file = out_dir / f"{args.exp_id}_adapt_full.json"
+    archive_file.write_text(json.dumps(adapt, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    card_text = format_human_verdict_card(
+        exp_id=args.exp_id,
+        lane=args.lane,
+        verdict=verdict,
+        next_action=action,
+        base_commit=args.base_commit,
+        adapt_result=adapt,
+        archive_path=str(archive_file),
+    )
+    (out_dir / f"{args.exp_id}_decision_card.txt").write_text(card_text + "\n", encoding="utf-8")
+    print(card_text)
+    return 0
+
+
 def _cmd_validate(args: argparse.Namespace) -> int:
     manifest_path = Path(args.manifest_opt or args.manifest)
     manifest = load_manifest(manifest_path)
@@ -1068,6 +1127,24 @@ def build_parser() -> argparse.ArgumentParser:
     p_frz.add_argument("--out", default=str(ROOT / "research" / "manifests" / "s0_baseline_freeze.json"), help="输出封存 JSON 路径")
     p_frz.add_argument("--overwrite", action="store_true", help="显式允许覆盖既有 S0 封存清单")
     p_frz.set_defaults(func=_cmd_freeze)
+
+    p_exp = sub.add_parser("explore", help="ADR-006 自由探索模式（放开全 20 池与 cap 快速扫盘，不直接晋级）")
+    p_exp.add_argument("--oof", required=True, help="候选 OOF Parquet 路径")
+    p_exp.add_argument("--score-col", default="score", help="评分列名")
+    p_exp.add_argument("--watchlist", default="", help="逗号分隔观察名单玩法名")
+    p_exp.add_argument("--top-n", type=int, default=10, help="展示前 N 组合")
+    p_exp.set_defaults(func=_cmd_explore)
+
+    p_adp = sub.add_parser("adapt", help="A/B 等预算嵌套前向策略适配并输出 <=8 行极简裁决单")
+    p_adp.add_argument("--exp-id", required=True, help="实验编号")
+    p_adp.add_argument("--lane", default="big5_live", choices=ALLOWED_LANES, help="产品线")
+    p_adp.add_argument("--oof", required=True, help="包含 A/B 双评分列的 OOF Parquet 路径")
+    p_adp.add_argument("--score-a-col", default="score_a", help="基准 A 评分列")
+    p_adp.add_argument("--score-b-col", default="score_b", help="候选 B 评分列")
+    p_adp.add_argument("--watchlist", default="", help="逗号分隔观察名单玩法名")
+    p_adp.add_argument("--base-commit", default="HEAD", help="基线提交 SHA")
+    p_adp.add_argument("--out-dir", default=str(ROOT / "research" / "runs"), help="大表静默归档目录")
+    p_adp.set_defaults(func=_cmd_adapt)
 
     return parser
 

@@ -250,6 +250,98 @@ def select_official_variants(
     return result
 
 
+def classify_tier_from_thresholds(score: float, thresholds: Mapping[str, float]) -> str:
+    """纯函数信号分档映射（与 picks_common.classify_signal_tier 口径 100% 一致）。"""
+    if score >= float(thresholds.get("super_signal", 2.2)):
+        return "超级强信号"
+    if score >= float(thresholds.get("high_confidence", 2.0)):
+        return "高强度信号"
+    if score >= float(thresholds.get("regular", 1.8)):
+        return "常规精选"
+    if score >= float(thresholds.get("reference", thresholds.get("regular", 1.8))):
+        return "稳健参考"
+    return "焦点观察"
+
+
+def split_tiers_by_policy(
+    df: pd.DataFrame,
+    *,
+    score_col: str = "score",
+    thresholds: Mapping[str, float],
+    watchlist_top_n: int = 2,
+    match_cap: int = 1,
+    market_regular_thresholds: Mapping[str, float] | None = None,
+) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
+    """唯一生产/离线三档分流纯契约：拆分正式精选、稳健参考与焦点观察。
+
+    规则与现役 split_daily_tiers 逐键等价：
+    - 降级行（execution_eligible=False / watchlist_only / blocked / rejected）先隔离，不占用同场正式名额；
+    - 启用 market_regular_thresholds 时先按玩法各自有效门槛筛出达标正式候选再同场取 Top-cap，
+      确保客角 >= 1.55 仅作空场补漏而不抢占原正式单；
+    - 稳定次级排序键 `(score DESC, match_id, market_key, market, side_tag, line ASC)`。
+    """
+    if score_col not in df:
+        raise ValueError(f"候选表缺少评分列：{score_col}")
+    match_col = "match_id" if "match_id" in df else "fixture_id" if "fixture_id" in df else None
+    if match_col is None:
+        raise ValueError("候选表缺少 match_id 或 fixture_id，无法按场去重")
+
+    ranked = df.copy()
+    ranked[score_col] = pd.to_numeric(ranked[score_col], errors="coerce")
+    tie_cols = [c for c in (match_col, "market_key", "market", "side_tag", "line") if c in ranked.columns]
+    ranked = ranked.dropna(subset=[score_col]).sort_values(
+        [score_col, *tie_cols], ascending=[False, *([True] * len(tie_cols))], kind="mergesort"
+    )
+    demoted = pd.Series(_demoted_mask(ranked), index=ranked.index)
+
+    cap = max(1, int(match_cap))
+    reg_default = float(thresholds["regular"])
+    ref_limit = float(thresholds.get("reference", reg_default))
+    overrides = {str(k): float(v) for k, v in (market_regular_thresholds or {}).items()}
+
+    if overrides and "market" in ranked.columns:
+        eff_regular = ranked["market"].astype(str).map(overrides).fillna(reg_default)
+        eligible_pool = ranked.loc[~demoted]
+        passed_pool = eligible_pool.loc[eligible_pool[score_col] >= eff_regular.loc[eligible_pool.index]]
+        core = passed_pool.groupby(match_col, sort=False, group_keys=False).head(cap).copy()
+        core_matches = set(core[match_col].tolist())
+        rem_pool = eligible_pool.loc[~eligible_pool[match_col].isin(core_matches)]
+        rem_ranked = rem_pool.groupby(match_col, sort=False, group_keys=False).head(cap)
+        refs = rem_ranked[rem_ranked[score_col] >= ref_limit].copy()
+        score_watch = rem_ranked[rem_ranked[score_col] < ref_limit].head(max(0, int(watchlist_top_n))).copy()
+    else:
+        eff_regular = pd.Series(reg_default, index=ranked.index, dtype=float)
+        eligible_ranked = ranked.loc[~demoted].groupby(match_col, sort=False, group_keys=False).head(cap)
+        core = eligible_ranked[eligible_ranked[score_col] >= reg_default].copy()
+        refs = eligible_ranked[
+            (eligible_ranked[score_col] >= ref_limit) & (eligible_ranked[score_col] < reg_default)
+        ].copy()
+        score_watch = eligible_ranked[eligible_ranked[score_col] < ref_limit].head(max(0, int(watchlist_top_n))).copy()
+
+    demoted_watch = ranked.loc[demoted].groupby(match_col, sort=False, group_keys=False).head(cap).copy()
+    watch = pd.concat([demoted_watch, score_watch], ignore_index=True) if not demoted_watch.empty else score_watch
+
+    if overrides and not core.empty:
+        core_eff = eff_regular.loc[core.index]
+        core["signal_tier"] = [
+            classify_tier_from_thresholds(score, {**thresholds, "regular": float(reg)})
+            for score, reg in zip(core[score_col].tolist(), core_eff.tolist())
+        ]
+    else:
+        core["signal_tier"] = core[score_col].map(lambda score: classify_tier_from_thresholds(score, thresholds))
+    for frame in (refs, watch):
+        frame["signal_tier"] = frame[score_col].map(lambda score: classify_tier_from_thresholds(score, thresholds))
+
+    core["decision_type"] = "official_pick"
+    core["stake_units"] = 1.0
+    refs["decision_type"] = "reference_pick"
+    refs["stake_units"] = 0.5
+    watch["signal_tier"] = "焦点观察"
+    watch["decision_type"] = "watchlist_only"
+    watch["stake_units"] = 0.0
+    return tuple(frame.reset_index(drop=True) for frame in (core, refs, watch))
+
+
 def select_official_picks(
     frame: pd.DataFrame,
     *,

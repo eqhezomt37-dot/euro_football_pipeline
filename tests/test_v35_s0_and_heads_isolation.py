@@ -236,24 +236,25 @@ def test_local_auto_refresh_independent_ww_and_jc_retries(tmp_path, monkeypatch)
     def fake_run(cmd, timeout=180):
         lane = cmd[cmd.index("--early-lane") + 1]
         calls.append(lane)
-        if lane == "ww":
+        if lane == "all":
+            # 模拟进程内 WW 成功落盘、JC 独立失败
             (tmp_path / "ww_win_dd_2026-12-15.json").write_text('{"picks": []}\n', encoding="utf-8")
             return
         raise RuntimeError("JC 模拟失败")
 
     monkeypatch.setattr(lar, "run_command", fake_run)
 
-    # 第 1 次：WW 成功落盘，JC 失败
+    # 第 1 次：单进程 --early-lane all，WW 成功落盘，JC 未生成标 failed
     ok1 = lar._run_early_addons_best_effort(date(2026, 12, 15))
     assert ok1 is False
-    assert calls == ["ww", "jc"]
+    assert calls == ["all"]
     assert json.loads((tmp_path / "addons_ww_status_2026-12-15.json").read_text(encoding="utf-8"))["status"] == "computed"
     assert json.loads((tmp_path / "addons_jc_status_2026-12-15.json").read_text(encoding="utf-8"))["status"] == "failed"
 
-    # 第 2 次重试：仅重试 JC，绝不重跑已成功的 WW
+    # 第 2 次重试：仅精确重试 --early-lane jc，绝不重跑已成功的 WW
     ok2 = lar._run_early_addons_best_effort(date(2026, 12, 15))
     assert ok2 is False
-    assert calls == ["ww", "jc", "jc"]
+    assert calls == ["all", "jc"]
 
 
 def test_s0_freeze_verifies_real_bundles_and_rejects_tamper(tmp_path):
