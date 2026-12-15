@@ -27,6 +27,7 @@ if str(ROOT) not in sys.path:
 if str(ROOT / "code") not in sys.path:
     sys.path.insert(0, str(ROOT / "code"))
 
+from model.configs import V34_EARLY_CLEAN, V34_LIVE_CLEAN
 from model.core.raw_oof_store import RawOOFStore
 from model.core.selector import (
     DEV_SEASONS,
@@ -66,10 +67,17 @@ def _load_meta_dataset(ds_path: Path) -> pd.DataFrame:
     return df
 
 
-def _replay_track_views(oof_dir: Path, arm_name: str, ds_path: Path, track_label: str) -> dict[str, Any]:
-    """在指定轨道上零重训重放 A(6视角) / B(去L1c) / C(仅L1c) / L3c，并检验恒等式。"""
+def _replay_track_views(
+    oof_dir: Path,
+    arm_name: str,
+    ds_path: Path,
+    track_label: str,
+    family_weights: dict[str, float],
+    regular_threshold: float,
+) -> dict[str, Any]:
+    """在指定轨道上按真实部署族权重零重训重放 A(6视角) / B(去L1c) / C(仅L1c) / L3c，并检验恒等式。"""
     t0 = time.perf_counter()
-    print(f"[{track_label}] 开始加载 RawOOFStore ({arm_name}) 并重放 4 组视角...", flush=True)
+    print(f"[{track_label}] 开始加载 RawOOFStore ({arm_name}) 并按真实族权重重放 4 组视角...", flush=True)
     store = RawOOFStore(oof_dir)
     view_sets = {
         "A_all6": ALL_VIEWS,
@@ -85,7 +93,7 @@ def _replay_track_views(oof_dir: Path, arm_name: str, ds_path: Path, track_label
         t_v = time.perf_counter()
         oof_df, _ = store.replay_model_oof(
             arm_name,
-            family_weights=eb.FAMILY_WEIGHTS,
+            family_weights=family_weights,
             views=views,
             zpen_gamma=0.0,
             mkt_zcal=False,
@@ -114,8 +122,13 @@ def _replay_track_views(oof_dir: Path, arm_name: str, ds_path: Path, track_label
     for tag, arr in replayed_scores.items():
         merged[f"sc_{tag}"] = arr
 
-    # 筛选标准合法候选池（all_20, R5+, hk >= 0.76）
-    policy = SelectorPolicy(pool="all_20", min_season_round=5, min_hk=0.76, regular_threshold=1.82)
+    # 筛选标准合法候选池（all_20, R5+, hk >= 0.76），自然出单按对应轨道现役主门槛评估
+    policy = SelectorPolicy(
+        pool="all_20",
+        min_season_round=5,
+        min_hk=0.76,
+        regular_threshold=float(regular_threshold),
+    )
     elig = merged.loc[
         merged["pool_tag"].astype(str).isin(("Real_Asian", "Derived_Star"))
         & pd.to_numeric(merged["round_no"], errors="coerce").ge(5)
@@ -176,6 +189,8 @@ def _replay_track_views(oof_dir: Path, arm_name: str, ds_path: Path, track_label
     print(f"[{track_label}] 视角拆解完成，总耗时 {time.perf_counter() - t0:.1f}s", flush=True)
     return {
         "track": track_label,
+        "family_weights": {k: round(float(v), 6) for k, v in family_weights.items()},
+        "regular_threshold": float(regular_threshold),
         "windows": len(windows),
         "identity_max_abs_error": max_identity_err,
         "identity_ok": bool(max_identity_err <= 1e-12),
@@ -298,8 +313,22 @@ def _run_gate0_corner_league_calibration(live_oof: pd.DataFrame) -> dict[str, An
 
 def main() -> int:
     OUT_DIR.mkdir(parents=True, exist_ok=True)
-    live_res = _replay_track_views(eb.J1_OOF_DIR, eb.J1_NAME, eb.J1_DS, "live_j1")
-    early_res = _replay_track_views(eb.EARLY_OOF_DIR, eb.EARLY_NAME, eb.EARLY_DS, "early_1900")
+    live_res = _replay_track_views(
+        eb.J1_OOF_DIR,
+        eb.J1_NAME,
+        eb.J1_DS,
+        "live_j1",
+        family_weights=dict(V34_LIVE_CLEAN.family_weights),
+        regular_threshold=1.82,
+    )
+    early_res = _replay_track_views(
+        eb.EARLY_OOF_DIR,
+        eb.EARLY_NAME,
+        eb.EARLY_DS,
+        "early_1900",
+        family_weights=dict(V34_EARLY_CLEAN.family_weights),
+        regular_threshold=1.85,
+    )
     gate0_res = _run_gate0_corner_league_calibration(live_res.pop("merged_live"))
     early_res.pop("merged_live", None)
 
