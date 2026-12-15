@@ -1,0 +1,82 @@
+{
+  "experiment_id": "BASELINE-BIG5-LIVE-J1",
+  "base_commit": "259743f",
+  "lane": "big5_live",
+  "dataset": {
+    "path": "model/artifacts/datasets/big5_v32_dataset.parquet",
+    "sha256": "c38af59adbc4981ec8240e30e33cdd0683d8fe05fdc92fc374db66841162e84a",
+    "cutoff_protocol": "closing_proxy_j1",
+    "skew_jitter_sigma": 0.008
+  },
+  "feature_contract": {
+    "contract_id": "big5_v34_live_closing_j1_v1",
+    "required_columns": [
+      "match_id",
+      "pair_id",
+      "season",
+      "league",
+      "kickoff_utc",
+      "label_available_at",
+      "team_played_min",
+      "pool_tag",
+      "mcat",
+      "kind",
+      "market",
+      "market_key",
+      "side_tag",
+      "is_half",
+      "is_star",
+      "line",
+      "hk_odds",
+      "unit"
+    ]
+  },
+  "windows_spec": {
+    "cadence": "monthly",
+    "anchors_or_count": 36,
+    "dev_seasons": [
+      "2023-24",
+      "2024-25",
+      "2025-26"
+    ],
+    "reference_season": "2026-27"
+  },
+  "locked_k": {
+    "id": "big5_live_j1_v34_locked_k_v1",
+    "dynamic": false,
+    "quotas": {
+      "2023-24": 320,
+      "2024-25": 320,
+      "2025-26": 320
+    },
+    "tie_break": [
+      "match_id",
+      "market_key",
+      "market",
+      "side_tag",
+      "line"
+    ]
+  },
+  "fit_id": "big5.closing_proxy_live.multi.v34_clean-v3.4.0@j1_sigma0.008",
+  "eval_id": "eval_benchmark.v34.live_j1.36w.15col",
+  "policy_id": "v34_live_zpen015_reg182_awaycorner155_vip15u",
+  "baseline_ref": "prod-v34-live-20261214-j1",
+  "candidate_ref": "prod-v34-live-20261214-j1",
+  "seed": [
+    42,
+    2024
+  ],
+  "resources": {
+    "workers": 6,
+    "inner_threads": 1,
+    "native_bin_cache": false
+  },
+  "scale_mode": "self_calibrated",
+  "open_season_used": false,
+  "replay": {
+    "track": "live_j1",
+    "oof_dir": "research/experiments/EXP-V33-ODDS-SHIFT/raw_oof_j1",
+    "oof_arm": "J1_CLOSING_on_CLOSING",
+    "score_col": "score_zpen_015"
+  }
+}
