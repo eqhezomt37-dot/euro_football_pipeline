@@ -1,0 +1,107 @@
+{
+  "schema_version": "1.0",
+  "freeze_stage": "S0",
+  "frozen_at_utc": "2026-12-15T07:03:37+00:00",
+  "git_commit": "9287913733d37958761480a47ea597ba02ae8cc7",
+  "active_json_sha256": "9fa28881b2d6a3cca3cf278d06808ce19d682d0039589adfcf60977c87bdc2ac",
+  "active_policy_snapshot": {
+    "pool": "all_20",
+    "min_hk": 0.76,
+    "min_season_round": 5,
+    "max_picks_per_match": 1,
+    "watchlist_only_markets": [
+      "全场让角",
+      "半场主让角*",
+      "半场大小角",
+      "全场主队角球*",
+      "半场大小球",
+      "半场让球"
+    ],
+    "track_thresholds": {
+      "early": {
+        "regular": 1.85
+      },
+      "live": {
+        "regular": 1.82
+      }
+    },
+    "live_market_regular_thresholds": {
+      "全场客队角球*": 1.55,
+      "半场客队角球*": 1.55
+    },
+    "early_drop_derived_corner": true,
+    "vip_policy": "early_live_consensus",
+    "vip_consensus_early_min": 1.9,
+    "vip_stake_units": 1.5
+  },
+  "bundles": {
+    "big5_early": {
+      "package_path": "model/artifacts/runs/prod-v34-early-20261214/model_package.joblib",
+      "package_sha256": "f1659685ba3bfd72d034f4ef1dafbb7eb0cd7a92ac3b9d762d3369ddfe62aa8f",
+      "size_bytes": 17222115,
+      "verified": true
+    },
+    "big5_live": {
+      "package_path": "model/artifacts/runs/prod-v34-live-20261214-j1/model_package.joblib",
+      "package_sha256": "e6a79d7687948be81cf970c72dc07cd2c4981317e77615c53231779c9022282b",
+      "size_bytes": 18088497,
+      "verified": true
+    },
+    "big5_rollback_v30": {
+      "package_path": "model/artifacts/runs/prod-v30-early-20261202/model_package.joblib",
+      "package_sha256": "c005c9f6b5f8de40dbd3f6024ed188e400d71b419c1c8a90cec176d7b2a12014",
+      "size_bytes": 17152049,
+      "verified": true
+    },
+    "jc_big5_2x1": {
+      "package_path": "model/artifacts/addons/jc_big5_lin_avg.joblib",
+      "package_sha256": "cc11b1f8c69507d2e28fbf8ba0fa77485ee2d662c136dbb2206524c9046b2ab3",
+      "size_bytes": 5737,
+      "verified": true
+    },
+    "ww_win_dd": {
+      "package_path": "model/artifacts/addons/ww_win_dd_ens.joblib",
+      "package_sha256": "83584de5b9fe49bb7f94db62f6791e2ccbb7d44a57fc317eefd86e7ef766a657",
+      "size_bytes": 226869,
+      "verified": true
+    },
+    "zc_leadgen": {
+      "package_path": "model/artifacts/addons/zc_leadgen_base.joblib",
+      "package_sha256": "2a2a360af64433e6e48262699d56d2a4eebc7f18ea03df69be21819a05f669e6",
+      "size_bytes": 3688,
+      "verified": true
+    }
+  },
+  "datasets": {
+    "big5_live_j1": {
+      "path": "model/artifacts/datasets/big5_v32_dataset.parquet",
+      "sha256": "c38af59adbc4981ec8240e30e33cdd0683d8fe05fdc92fc374db66841162e84a",
+      "size_bytes": 41651982
+    },
+    "big5_early_1900": {
+      "path": "model/artifacts/datasets/big5_v32_early1900_dataset.parquet",
+      "sha256": "1c7a4d2e68be943c74ee920cf367545917e4cdc38bdf233249e6f61cc0a744af",
+      "size_bytes": 45378063
+    }
+  },
+  "databases": {
+    "main_db": {
+      "path": "data/europe_football.sqlite3",
+      "size_bytes": 2975596544,
+      "fixtures_by_season": {
+        "19/20": 3552,
+        "20/21": 4495,
+        "21/22": 4341,
+        "22/23": 5806,
+        "23/24": 6191,
+        "24/25": 6200,
+        "25/26": 5997,
+        "26/27": 2520
+      }
+    },
+    "lottery_db": {
+      "path": "data/jingcai_lottery.sqlite3",
+      "size_bytes": 117157888
+    }
+  }
+}

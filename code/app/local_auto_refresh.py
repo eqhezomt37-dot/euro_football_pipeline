@@ -276,42 +276,69 @@ def _frozen_presnap_time(target_day: date) -> datetime | None:
     return finished if anchor <= finished < deadline else None
 
 
-def _run_early_addons_best_effort(target_day: date) -> bool:
-    """早盘主线完成后按环境变量 CLOUD_RUN_ADDONS=1 容错运行竞彩 2 串 1 与 ww 胜/双平，绝不阻断主线发布。"""
-    if os.getenv("CLOUD_RUN_ADDONS", "0").strip().lower() not in ("1", "true", "yes"):
-        return True
-    marker = SNAPSHOTS / f"addons_status_{target_day}.json"
+def _run_single_early_addon_lane(target_day: date, *, lane_flag: str, lane_label: str, out_path: Path) -> bool:
+    """独立运行单条早盘扩展线（ww 或 jc），各自维护状态与 3 次重试计数，彻底消除跨线连坐。"""
+    marker = SNAPSHOTS / f"addons_{lane_flag}_status_{target_day}.json"
     previous = state_read(marker)
+    if previous.get("status") == "computed" and out_path.is_file():
+        return True
     attempts = int(previous.get("attempts", 0))
     if attempts >= 3:
         if previous.get("status") != "exhausted":
-            send_alert_email(f"[早盘扩展告警] {target_day} 恢复次数已达上限", "早盘主线已完成，扩展模块连续失败 3 次。")
+            send_alert_email(f"[早盘扩展告警] {target_day} {lane_label}恢复次数已达上限", f"早盘主线已完成，{lane_label}连续失败 3 次。")
             state_write(marker, {**previous, "status": "exhausted"})
         return False
     attempts += 1
     state_write(marker, {"status": "running", "attempts": attempts})
     try:
         run_command(
-            [sys.executable, "-B", "-m", "model.pipelines.predict_addons", "--early-date", target_day.isoformat()],
+            [
+                sys.executable, "-B", "-m", "model.pipelines.predict_addons",
+                "--early-date", target_day.isoformat(),
+                "--early-lane", lane_flag,
+            ],
             timeout=180,
         )
-        ww_path = SNAPSHOTS / f"ww_win_dd_{target_day}.json"
-        # 命令成功但明确报 missing_data 属于终态，禁止在晚盘重复读 latest 或无限重试。
-        parlay_path = SNAPSHOTS / f"jc_parlay_{target_day}.json"
-        if not ww_path.is_file() or not parlay_path.is_file():
-            raise RuntimeError("扩展命令返回成功但未生成 ww 或竞彩输出文件")
-        data_status = state_read(parlay_path).get("status")
-        state_write(marker, {"status": "computed", "attempts": attempts,
-                             "data_status": "missing_data" if data_status == "missing_data" else "ok"})
-        if data_status == "missing_data":
-            send_alert_email(f"[早盘扩展告警] {target_day} 竞彩输入缺失", "本期没有合规竞彩批次；已停止竞彩重试，并发布已生成的 ww 文件。")
+        if not out_path.is_file():
+            raise RuntimeError(f"{lane_label}命令返回成功但未生成输出文件：{out_path.name}")
+        data_status = state_read(out_path).get("status") if lane_flag == "jc" else "ok"
+        state_write(marker, {
+            "status": "computed",
+            "attempts": attempts,
+            "data_status": "missing_data" if data_status == "missing_data" else "ok",
+        })
+        if lane_flag == "jc" and data_status == "missing_data":
+            send_alert_email(f"[早盘扩展告警] {target_day} 竞彩输入缺失", "本期没有合规竞彩批次；已停止竞彩重试，不影响 ww 与五大主线。")
         return True
     except Exception as exc:
         failed_status = "exhausted" if attempts >= 3 else "failed"
         state_write(marker, {"status": failed_status, "attempts": attempts, "error": str(exc)})
-        send_alert_email(f"[早盘扩展告警] {target_day} 计算失败", f"{exc}")
-        print(f"[addons-early] 扩展早盘推理告警（不影响主流程）：{type(exc).__name__}: {exc}", file=sys.stderr, flush=True)
+        send_alert_email(f"[早盘扩展告警] {target_day} {lane_label}计算失败", f"{exc}")
+        print(f"[addons-early] {lane_label}推理告警（不影响其他线）：{type(exc).__name__}: {exc}", file=sys.stderr, flush=True)
         return False
+
+
+def _run_early_addons_best_effort(target_day: date) -> bool:
+    """早盘主线完成后按环境变量 CLOUD_RUN_ADDONS=1 独立容错运行 WW 与 JC，互不连坐且绝不阻断主线发布。"""
+    if os.getenv("CLOUD_RUN_ADDONS", "0").strip().lower() not in ("1", "true", "yes"):
+        return True
+    ww_ok = _run_single_early_addon_lane(
+        target_day,
+        lane_flag="ww",
+        lane_label="WW胜/双平",
+        out_path=SNAPSHOTS / f"ww_win_dd_{target_day}.json",
+    )
+    jc_ok = _run_single_early_addon_lane(
+        target_day,
+        lane_flag="jc",
+        lane_label="竞彩2串1",
+        out_path=SNAPSHOTS / f"jc_parlay_{target_day}.json",
+    )
+    # 兼容旧总览标记：记录两线各自结果供诊断，但不阻断单线成功发布。
+    marker = SNAPSHOTS / f"addons_status_{target_day}.json"
+    overall = "computed" if (ww_ok and jc_ok) else ("partial" if (ww_ok or jc_ok) else "failed")
+    state_write(marker, {"status": overall, "ww_ok": ww_ok, "jc_ok": jc_ok})
+    return ww_ok and jc_ok
 
 
 def run_refresh(slot: str, target_day: date, *, draw_num: str | None = None) -> None:

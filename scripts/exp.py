@@ -868,6 +868,137 @@ def run_replay_check(
     }
 
 
+def build_s0_freeze(
+    *,
+    root: Path = ROOT,
+    active_json_path: Path | None = None,
+) -> dict[str, Any]:
+    """构建 S0 五线现役基线不可变封存清单，并严格校验所有现役模型包真实 SHA-256。"""
+    import sqlite3
+    import subprocess
+
+    active_path = active_json_path or (root / "model" / "registry" / "deployments" / "active.json")
+    active = json.loads(active_path.read_text(encoding="utf-8-sig"))
+
+    try:
+        git_sha = subprocess.check_output(
+            ["git", "rev-parse", "HEAD"], cwd=str(root), text=True, stderr=subprocess.DEVNULL
+        ).strip()
+    except Exception:
+        git_sha = "UNKNOWN"
+
+    # 校验全部五线现役包 + 回滚包真实文件摘要与 active.json 声明一致。
+    bundle_checks: dict[str, dict[str, Any]] = {}
+    package_entries = [
+        ("big5_early", active.get("packages", {}).get("prod", {})),
+        ("big5_live", active.get("packages", {}).get("prod_live", {})),
+        ("big5_rollback_v30", active.get("packages", {}).get("rollback_target", {})),
+        ("jc_big5_2x1", active.get("addons", {}).get("jc_big5_2x1", {})),
+        ("ww_win_dd", active.get("addons", {}).get("ww_win_dd", {})),
+        ("zc_leadgen", active.get("addons", {}).get("zc_leadgen", {})),
+    ]
+    for lane_key, meta in package_entries:
+        rel = str(meta.get("package_path") or "")
+        expected = str(meta.get("package_sha256") or "")
+        if not rel or not expected:
+            raise ValueError(f"S0 封存失败：{lane_key} 在 active.json 中缺少 package_path 或 package_sha256")
+        fpath = _resolve_repo_path(rel, root)
+        if not fpath.is_file():
+            raise FileNotFoundError(f"S0 封存失败：{lane_key} 模型包文件缺失：{fpath}")
+        actual = sha256_file(fpath)
+        if actual.lower() != expected.lower():
+            raise ValueError(f"S0 封存失败：{lane_key} SHA-256 不匹配（声明={expected}，实际={actual}）")
+        bundle_checks[lane_key] = {
+            "package_path": rel,
+            "package_sha256": actual,
+            "size_bytes": int(fpath.stat().st_size),
+            "verified": True,
+        }
+
+    # 封存五大双轨现役底表摘要（存在时精确记录 SHA-256）。
+    datasets_info: dict[str, Any] = {}
+    for ds_name, rel in (
+        ("big5_live_j1", "model/artifacts/datasets/big5_v32_dataset.parquet"),
+        ("big5_early_1900", "model/artifacts/datasets/big5_v32_early1900_dataset.parquet"),
+    ):
+        ds_path = root / rel
+        if ds_path.is_file():
+            datasets_info[ds_name] = {
+                "path": rel,
+                "sha256": sha256_file(ds_path),
+                "size_bytes": int(ds_path.stat().st_size),
+            }
+
+    # 只读记录 SQLite 主库与体彩库状态（仅元信息与赛季计数，不修改库）。
+    db_info: dict[str, Any] = {}
+    main_db = root / "data" / "europe_football.sqlite3"
+    if main_db.is_file():
+        con = sqlite3.connect(f"file:{main_db.as_posix()}?mode=ro", uri=True)
+        try:
+            seasons = {
+                str(r[0]): int(r[1])
+                for r in con.execute("SELECT season, COUNT(*) FROM fixtures GROUP BY season ORDER BY season").fetchall()
+            }
+        finally:
+            con.close()
+        db_info["main_db"] = {
+            "path": "data/europe_football.sqlite3",
+            "size_bytes": int(main_db.stat().st_size),
+            "fixtures_by_season": seasons,
+        }
+    lot_db = root / "data" / "jingcai_lottery.sqlite3"
+    if lot_db.is_file():
+        db_info["lottery_db"] = {
+            "path": "data/jingcai_lottery.sqlite3",
+            "size_bytes": int(lot_db.stat().st_size),
+        }
+
+    return {
+        "schema_version": "1.0",
+        "freeze_stage": "S0",
+        "frozen_at_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "git_commit": git_sha,
+        "active_json_sha256": sha256_file(active_path),
+        "active_policy_snapshot": {
+            "pool": active.get("pool"),
+            "min_hk": active.get("min_hk"),
+            "min_season_round": active.get("min_season_round"),
+            "max_picks_per_match": active.get("max_picks_per_match"),
+            "watchlist_only_markets": active.get("watchlist_only_markets"),
+            "track_thresholds": active.get("track_thresholds"),
+            "live_market_regular_thresholds": active.get("live_market_regular_thresholds"),
+            "early_drop_derived_corner": active.get("early_drop_derived_corner"),
+            "vip_policy": active.get("vip_policy"),
+            "vip_consensus_early_min": active.get("vip_consensus_early_min"),
+            "vip_stake_units": active.get("vip_stake_units"),
+        },
+        "bundles": bundle_checks,
+        "datasets": datasets_info,
+        "databases": db_info,
+    }
+
+
+def _cmd_freeze(args: argparse.Namespace) -> int:
+    out_path = Path(args.out)
+    payload = build_s0_freeze(root=ROOT)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    if args.overwrite:
+        tmp = out_path.with_name(f"{out_path.name}.{os.getpid()}.tmp")
+        tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        os.replace(tmp, out_path)
+        written = out_path
+    else:
+        written = write_decision_card(payload, out_path)
+    print(json.dumps({
+        "command": "freeze",
+        "ok": True,
+        "out": str(written),
+        "git_commit": payload["git_commit"],
+        "verified_bundles": sorted(payload["bundles"].keys()),
+    }, ensure_ascii=False, indent=2))
+    return 0
+
+
 def _cmd_validate(args: argparse.Namespace) -> int:
     manifest_path = Path(args.manifest_opt or args.manifest)
     manifest = load_manifest(manifest_path)
@@ -932,6 +1063,11 @@ def build_parser() -> argparse.ArgumentParser:
     p_rep.add_argument("manifest", nargs="?", help="manifest JSON 路径")
     p_rep.add_argument("--manifest", dest="manifest_opt", default=None, help="manifest JSON 路径（可选命名参数形式）")
     p_rep.set_defaults(func=_cmd_replay_check)
+
+    p_frz = sub.add_parser("freeze", help="生成并校验 S0 五线现役基线不可变封存清单")
+    p_frz.add_argument("--out", default=str(ROOT / "research" / "manifests" / "s0_baseline_freeze.json"), help="输出封存 JSON 路径")
+    p_frz.add_argument("--overwrite", action="store_true", help="显式允许覆盖既有 S0 封存清单")
+    p_frz.set_defaults(func=_cmd_freeze)
 
     return parser
 
