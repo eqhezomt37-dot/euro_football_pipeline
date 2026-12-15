@@ -70,6 +70,9 @@
 | `EXP-V34-AWAY-CORNER-FLOOR` | 2026-12-15 | `verified_clean` | `supported` | 1382 | 64.54 | 0.1108 | [摘要](../../research/experiments/EXP-V34-AWAY-CORNER-FLOOR/report.md) |
 | `EXP-V34-M2-EXPLORE` | 2026-12-15 | `verified_clean` | `supported` | 1370 | 63.28 | 0.0912 | [摘要](../../research/experiments/EXP-V34-M2-EXPLORE/report_l2.md) |
 | `EXP-V34-M2-L3` | 2026-12-15 | `verified_clean` | `rejected` | 1221 | 63.39 | 0.0952 | [摘要](../../research/experiments/EXP-V34-M2-EXPLORE/report_l3_w03.md) |
+| `EXP-ZC-V34-55F-SWAP` | 2026-12-15 | `verified_clean` | `inconclusive` | 628 | 57.53 |  | [摘要](../../research/experiments/EXP-ZC-V34-55F-SWAP/report.md) |
+| `EXP-V34-EARLY-VOLUME` | 2026-12-15 | `verified_clean` | `inconclusive` | 714 | 65.55 | 0.1282 | [摘要](../../research/experiments/EXP-V34-EARLY-VOLUME/report.md) |
+| `EXP-V35-CATBOOST-AUDIT` | 2026-12-15 | `verified_clean` | `rejected` | 1300 | 63.38 |  | [摘要](../../research/experiments/EXP-V35-L2-SCREEN/catboost_bare_audit.md) |
 
 ## 发现索引
 

@@ -1,0 +1,107 @@
+{
+  "verdict": "REJECT",
+  "reason": "历史可比裸分最佳 `replace_lgb_cat_inner_tuned` 相对 `baseline_l3c` 严格等量 Top-1300 不败率仅 +0.38pp、纯 unit +3.0u、Rank IC +0.00022（0/3 季胜），当年裸分本身即未显著胜出，直接止损不进批次 3。",
+  "best_arm": "replace_lgb_cat_inner_tuned",
+  "results": {
+    "baseline_l3c": {
+      "rank_ic": 0.06387,
+      "causal_logloss": 0.69019,
+      "causal_brier": 0.24853,
+      "top1300_unbeaten": 63.0,
+      "top1300_win_no_push": 59.38,
+      "top1300_pure_unit": 210.5,
+      "top1300_pnl_u": 95.225,
+      "top1300_dd": 11.0,
+      "season_top400_unbeaten": {
+        "2023-24": 63.25,
+        "2024-25": 67.75,
+        "2025-26": 60.25
+      },
+      "season_top400_unit": {
+        "2023-24": 69.5,
+        "2024-25": 102.5,
+        "2025-26": 45.5
+      }
+    },
+    "add7_catboost_reg": {
+      "rank_ic": 0.06455,
+      "causal_logloss": 0.69015,
+      "causal_brier": 0.2485,
+      "top1300_unbeaten": 63.0,
+      "top1300_win_no_push": 59.13,
+      "top1300_pure_unit": 205.0,
+      "top1300_pnl_u": 93.136,
+      "top1300_dd": 9.5,
+      "season_top400_unbeaten": {
+        "2023-24": 63.5,
+        "2024-25": 67.25,
+        "2025-26": 60.0
+      },
+      "season_top400_unit": {
+        "2023-24": 66.0,
+        "2024-25": 98.0,
+        "2025-26": 41.5
+      }
+    },
+    "add7_cat_inner_tuned": {
+      "rank_ic": 0.06471,
+      "causal_logloss": 0.69013,
+      "causal_brier": 0.24849,
+      "top1300_unbeaten": 63.23,
+      "top1300_win_no_push": 59.42,
+      "top1300_pure_unit": 212.0,
+      "top1300_pnl_u": 99.875,
+      "top1300_dd": 9.5,
+      "season_top400_unbeaten": {
+        "2023-24": 63.5,
+        "2024-25": 67.5,
+        "2025-26": 60.5
+      },
+      "season_top400_unit": {
+        "2023-24": 66.5,
+        "2024-25": 101.0,
+        "2025-26": 47.0
+      }
+    },
+    "replace_lgb_catboost_reg": {
+      "rank_ic": 0.06389,
+      "causal_logloss": 0.69015,
+      "causal_brier": 0.24851,
+      "top1300_unbeaten": 62.77,
+      "top1300_win_no_push": 59.02,
+      "top1300_pure_unit": 198.5,
+      "top1300_pnl_u": 85.462,
+      "top1300_dd": 9.5,
+      "season_top400_unbeaten": {
+        "2023-24": 63.25,
+        "2024-25": 67.75,
+        "2025-26": 58.75
+      },
+      "season_top400_unit": {
+        "2023-24": 64.5,
+        "2024-25": 102.5,
+        "2025-26": 31.5
+      }
+    },
+    "replace_lgb_cat_inner_tuned": {
+      "rank_ic": 0.06409,
+      "causal_logloss": 0.69013,
+      "causal_brier": 0.24849,
+      "top1300_unbeaten": 63.38,
+      "top1300_win_no_push": 59.63,
+      "top1300_pure_unit": 213.5,
+      "top1300_pnl_u": 100.137,
+      "top1300_dd": 9.5,
+      "season_top400_unbeaten": {
+        "2023-24": 63.25,
+        "2024-25": 67.5,
+        "2025-26": 60.0
+      },
+      "season_top400_unit": {
+        "2023-24": 65.5,
+        "2024-25": 100.0,
+        "2025-26": 42.0
+      }
+    }
+  }
+}
