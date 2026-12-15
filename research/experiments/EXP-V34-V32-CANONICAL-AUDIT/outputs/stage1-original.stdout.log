@@ -1,1 +1,0 @@
-[0/35] 启动 sigma=(0.008,) seeds=(42,) workers=6 tree_n_jobs=1 group_workers=1 matrix_cache=False；规范键底表=big5_v32_dataset.parquet；共 35 个待训练任务

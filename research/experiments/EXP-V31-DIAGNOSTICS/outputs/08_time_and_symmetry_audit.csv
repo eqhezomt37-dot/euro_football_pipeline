@@ -1,7 +1,0 @@
-﻿model,pair_id_complete_rate,max_antisym_relative_error,implied_zpen_std_mean,implied_zpen_nonneg_rate,five_state_support_violations,early_timestamp_violations,streak_rule
-B0,1.0,0.5268585254537613,0.07346515052966833,1.0,0,0,全走 abs(unit)<1e-9 不打断连黑且不计数。
-T2,1.0,0.5217920910815911,0.07331082203768963,1.0,0,0,全走 abs(unit)<1e-9 不打断连黑且不计数。
-T3,1.0,0.5216398776447938,0.07343391951444989,1.0,0,0,全走 abs(unit)<1e-9 不打断连黑且不计数。
-T3_T2,1.0,0.517667247510542,0.0732096271777362,1.0,0,0,全走 abs(unit)<1e-9 不打断连黑且不计数。
-T4_drop,1.0,0.526973126898194,0.07351756266413867,1.0,0,0,全走 abs(unit)<1e-9 不打断连黑且不计数。
-T4_sem,1.0,0.5261988057637758,0.07352830478689924,1.0,0,0,全走 abs(unit)<1e-9 不打断连黑且不计数。

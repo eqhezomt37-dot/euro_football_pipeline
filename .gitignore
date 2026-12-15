@@ -56,3 +56,15 @@ research/experiments/EXP-JC-v1/outputs/parlays_ledger.csv
 
 # Gemini Web 异步任务队列目录（本地流转，不入库）
 Gemini-web/
+
+# V4: generated experiment checkpoints and bulk outputs are local assets, not source.
+research/**/.checkpoints/
+research/**/checkpoint/
+research/**/checkpoints/
+research/**/.b0_eval_cache/
+research/**/outputs/**/*.csv
+research/**/outputs/**/*.json
+research/**/outputs/**/*.txt
+research/**/pipeline/**/*.csv
+research/**/pipeline/**/*.json
+research/**/dry_run/

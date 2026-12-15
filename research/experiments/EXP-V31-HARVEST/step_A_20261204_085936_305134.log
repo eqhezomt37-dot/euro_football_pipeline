@@ -1,6 +1,0 @@
-D:\Anaconda\python.exe -B model/features/build_big5_v2.py --kappa-profile v31 --out model/artifacts/datasets/big5_v31_dataset.parquet
-[v2_builder] 1/5 加载比赛脊柱、裁判多周期与跨季状态底座...
-[v2_builder] 阶段耗时：脊柱 17.3s；场次=7,663
-[v2_builder] 阶段耗时：裁判与跨季状态 47.2s
-[v2_builder] 阶段耗时：输入表加载 7.1s；待展开=7,663 场
-[v2_builder] 2/5 原始表加载完毕 (71.6s)，开始零泄露时序展开 7,619 场 × 21 市场...

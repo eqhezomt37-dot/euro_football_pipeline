@@ -1,8 +1,0 @@
-{
-  "model_name": "v24_early_clean",
-  "fit_count": 0,
-  "windows": 5,
-  "replay_fit_count": 0,
-  "cost_interpretation": "仅比较边际效果；所有 replay 零拟合，训练节省成本需以后续训练计时实测。",
-  "protocol": "valid_raw/cal_tail_raw; fresh ref_scales/zpen SD"
-}

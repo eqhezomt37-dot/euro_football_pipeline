@@ -1,0 +1,1581 @@
+{
+  "schema": 1,
+  "archive_commit": "e722333d05def9691d74019e0c254eaf027be471",
+  "source_commit": "a57be4767c11d2be5d8832c20a67e1b2993f505b",
+  "scope": "tracked tree only; historical generated output archival; no local ignored assets removed",
+  "removed_files": 2392,
+  "removed_bytes": 36903280,
+  "subtrees": [
+    {
+      "path": "research/experiments/EXP-T3-HPARAM-FAMILIES/checkpoints",
+      "count": 35,
+      "bytes": 54593,
+      "sha": "33aa47e5f9c82351cc109ce971fbc7b577711d97"
+    },
+    {
+      "path": "research/experiments/EXP-V31-PIPELINE/outputs/.b0_eval_cache/f378d7b7011f04a18869/checkpoints",
+      "count": 18,
+      "bytes": 1764,
+      "sha": "262e99be1e9178b7121d600f4ab8f6ed26565b6a"
+    },
+    {
+      "path": "research/experiments/EXP-V31-PIPELINE/outputs/.checkpoints",
+      "count": 700,
+      "bytes": 68600,
+      "sha": "20688b3590baefdfef9687f5511a656e322e2ad0"
+    },
+    {
+      "path": "research/experiments/EXP-V31-WAVE1/outputs/.checkpoints",
+      "count": 280,
+      "bytes": 27440,
+      "sha": "278d34a3b18de94637d66d8b88e7f0a24e5da901"
+    },
+    {
+      "path": "research/experiments/EXP-V31-WAVE1B/outputs/.checkpoints",
+      "count": 70,
+      "bytes": 6860,
+      "sha": "15c7809e049923f3fcd142da968885bc8f484456"
+    },
+    {
+      "path": "research/experiments/EXP-V31-WAVE2-BASELINE/outputs/pipeline/.b0_eval_cache/d66bedb6e747c4cde08a/checkpoints",
+      "count": 20,
+      "bytes": 1960,
+      "sha": "46d621a3b42affe6443e0befcce0acb7134f6f14"
+    },
+    {
+      "path": "research/experiments/EXP-V31-WAVE2-BASELINE/outputs/pipeline/.checkpoints",
+      "count": 288,
+      "bytes": 28224,
+      "sha": "ed4b0d412173f84f6f1293cba6f0f13f9689f39c"
+    },
+    {
+      "path": "research/experiments/EXP-V31-WAVE2-BASELINE/outputs/pipeline/dry_run/2025-11/.b0_eval_cache/2ae635639a31391ac8a9/checkpoints",
+      "count": 20,
+      "bytes": 1960,
+      "sha": "710a7cc846cc9905923c7006ab2813ad21e97ac6"
+    },
+    {
+      "path": "research/experiments/EXP-V31-WAVE2-BASELINE/outputs/pipeline/dry_run/2025-11/.b0_eval_cache/60f0b491834657cf9be8/checkpoints",
+      "count": 20,
+      "bytes": 1960,
+      "sha": "feca5117a1000fead8fc264ad523062b85bbe4b3"
+    },
+    {
+      "path": "research/experiments/EXP-V31-WAVE2-BASELINE/outputs/pipeline/dry_run/2025-11/.checkpoints",
+      "count": 16,
+      "bytes": 1568,
+      "sha": "48975c647a1ff4a806c5e8da6bf3280a61782e91"
+    },
+    {
+      "path": "research/experiments/EXP-V31-WAVE4-PK/outputs/checkpoints",
+      "count": 288,
+      "bytes": 28224,
+      "sha": "7e5c027c8b39cf7e87a48e1ac41174ccde6f2675"
+    },
+    {
+      "path": "research/experiments/EXP-V31-WAVE4-PK/outputs/dry_run/2025-11/checkpoints",
+      "count": 12,
+      "bytes": 1176,
+      "sha": "a8f32ba08c73529d7f4e97235071fa85d7dfe571"
+    },
+    {
+      "path": "research/experiments/EXP-V32-W1-BASELINE/pipeline/.b0_eval_cache/72c45cf7be7dfd4100a3/checkpoints",
+      "count": 20,
+      "bytes": 1960,
+      "sha": "89114e31fda64f8ba0fc977d324fd40cdcdeba9a"
+    },
+    {
+      "path": "research/experiments/EXP-V32-W1-BASELINE/pipeline/.checkpoints",
+      "count": 144,
+      "bytes": 14112,
+      "sha": "e5e4c6f7e5966540a58118b97f913e2d67db3584"
+    },
+    {
+      "path": "research/experiments/EXP-V32-W1-BASELINE/pipeline/dry_run/2025-11/.b0_eval_cache/e64d577e9d2797bbcc2b/checkpoints",
+      "count": 20,
+      "bytes": 1960,
+      "sha": "5ec09704d0116710b27996169a43d351f5b40e60"
+    },
+    {
+      "path": "research/experiments/EXP-V32-W1-BASELINE/pipeline/dry_run/2025-11/.checkpoints",
+      "count": 4,
+      "bytes": 392,
+      "sha": "5a7bf37c1f03393378053e240d7e7f8954b018f4"
+    },
+    {
+      "path": "research/experiments/EXP-V32-W1-BASELINE/pk/checkpoints",
+      "count": 144,
+      "bytes": 14112,
+      "sha": "c378c03fbf9c15be1ded74fd907e86a20bc8f88d"
+    },
+    {
+      "path": "research/experiments/EXP-V33-M2-FULL20/checkpoint",
+      "count": 1,
+      "bytes": 574,
+      "sha": "f788846d76937473297094935242d23af6185957"
+    }
+  ],
+  "files": [
+    {
+      "path": "research/experiments/ENGINE-001_lossless_speed/runs/engine001-bench-20261129/benchmark_summary.json",
+      "sha": "090926ff3731034ebaec1eac1d61467de3de2150",
+      "bytes": 6220
+    },
+    {
+      "path": "research/experiments/EXP-JC-v1/outputs/metrics.json",
+      "sha": "5e3e4a8455975f0809bede9d0ce72dcce1ed3fe2",
+      "bytes": 1016209
+    },
+    {
+      "path": "research/experiments/EXP-JC-v1/outputs/singles_ledger.csv",
+      "sha": "8bceed2e5ed9647af65fcaf9b8e3752af7142b02",
+      "bytes": 1891356
+    },
+    {
+      "path": "research/experiments/EXP-JC-v31/outputs/high_hit_parlay_scan.csv",
+      "sha": "b3ec54875968bf07d1d0898d396212e7f500bdb6",
+      "bytes": 2279294
+    },
+    {
+      "path": "research/experiments/EXP-JC-v31/outputs/metrics.json",
+      "sha": "2af4327edb0ba1c8f1f2cfb6793a54b3055f6cb6",
+      "bytes": 41170
+    },
+    {
+      "path": "research/experiments/EXP-JC-v31/outputs/model_source_comparison.csv",
+      "sha": "ba178eb1c6c2d69e6601d75d888eef55840985f4",
+      "bytes": 4954
+    },
+    {
+      "path": "research/experiments/EXP-JC-v31/outputs/parlay_threshold_grid.csv",
+      "sha": "7203475cac3fc0c20e3cd35d554d218227357f0c",
+      "bytes": 608593
+    },
+    {
+      "path": "research/experiments/EXP-JC-v31/outputs/seasonal_stability.csv",
+      "sha": "2c7e109eb8e9f4c09349f531fc4198a34efb4ca2",
+      "bytes": 9263
+    },
+    {
+      "path": "research/experiments/EXP-JC-v31/outputs/single_vs_parlay_ab.csv",
+      "sha": "bf8d0c5c7b40695cf3561f536c407d49236037ac",
+      "bytes": 60308
+    },
+    {
+      "path": "research/experiments/EXP-P5-01_strategies/outputs/seasonal_consistency.csv",
+      "sha": "2aeb7c84e7217310132b376c61bb5270897f0a7b",
+      "bytes": 29256
+    },
+    {
+      "path": "research/experiments/EXP-P5-01_strategies/outputs/slice_diagnostics.csv",
+      "sha": "febe54129436c1e2646fcf463b099d13a35a9ca3",
+      "bytes": 402028
+    },
+    {
+      "path": "research/experiments/EXP-P5-01_strategies/outputs/strategy_comparison.csv",
+      "sha": "682fd4890622b2a4bdb39917ee05392899599b81",
+      "bytes": 17085
+    },
+    {
+      "path": "research/experiments/EXP-P5-02_early_vs_live_cadence/runs/formal/cadence_decay_half_season/cadence_decay_metrics.csv",
+      "sha": "2c28933908b5f8154615579b05815d475f4c27f6",
+      "bytes": 11178
+    },
+    {
+      "path": "research/experiments/EXP-P5-02_early_vs_live_cadence/runs/formal/early_vs_live_half_season/early_live_metrics.csv",
+      "sha": "b7ba3412e0609f58e2c209491cf50d634a4cd603",
+      "bytes": 1878
+    },
+    {
+      "path": "research/experiments/EXP-P5-02_early_vs_live_cadence/runs/formal/early_vs_live_half_season/early_live_paired_test.csv",
+      "sha": "83d3d885dda50811ded5b01cc96eccc005429801",
+      "bytes": 1731
+    },
+    {
+      "path": "research/experiments/EXP-P5-03_ablations/runs/formal/half_season/family_ablation.csv",
+      "sha": "5f8b2ddab665eac368b64d8e677a670a7ab0b2c9",
+      "bytes": 1845
+    },
+    {
+      "path": "research/experiments/EXP-P5-03_ablations/runs/formal/half_season/family_ablation_meta.json",
+      "sha": "589f22f535525823212433fb2090e35633e660d7",
+      "bytes": 292
+    },
+    {
+      "path": "research/experiments/EXP-P5-03_ablations/runs/formal/season_frozen/feature_domain_ablation.csv",
+      "sha": "4d363a729a83a89899a4daad4fb7020f5720bde4",
+      "bytes": 16850
+    },
+    {
+      "path": "research/experiments/EXP-P5-04_dist_challenger/outputs/report.json",
+      "sha": "07c0fa4a695207df4a5157485324d89afb0675d0",
+      "bytes": 8084
+    },
+    {
+      "path": "research/experiments/EXP-P6-01_deep_features/runs/formal/season_frozen/deep_eval_metrics.csv",
+      "sha": "ac07d25fdd01866baf38b5566a427e211578ff53",
+      "bytes": 14238
+    },
+    {
+      "path": "research/experiments/EXP-P6-01_deep_features/runs/smoke/season_frozen/deep_eval_metrics.csv",
+      "sha": "177a47604d7e61f18ab04bd6b2ddfb709c3d1c7f",
+      "bytes": 12448
+    },
+    {
+      "path": "research/experiments/EXP-P6-02_v25_monthly_pk/outputs/formal/v25_monthly_comparison.csv",
+      "sha": "db9e5a25c57a193cdac042efece90ed4b56846f7",
+      "bytes": 10536
+    },
+    {
+      "path": "research/experiments/EXP-P6-02_v25_monthly_pk/outputs/formal/v25_paired_bootstrap.csv",
+      "sha": "333688842f42dbeb5a854047534f68d34b9858cd",
+      "bytes": 1623
+    },
+    {
+      "path": "research/experiments/EXP-P6-02_v25_monthly_pk/outputs/smoke/v25_monthly_comparison.csv",
+      "sha": "5c0e783a67681fd40b6d871db902c8cb5c263861",
+      "bytes": 3440
+    },
+    {
+      "path": "research/experiments/EXP-P6-02_v25_monthly_pk/outputs/smoke/v25_paired_bootstrap.csv",
+      "sha": "e461b8834cb4c23de4e60ce81e74b6ff71de539b",
+      "bytes": 573
+    },
+    {
+      "path": "research/experiments/EXP-P6-03_water_skew_ablation/outputs/season_frozen/formal/comparison.csv",
+      "sha": "93b203852436322dc2b2dd6243bfe8c6d02c3110",
+      "bytes": 5836
+    },
+    {
+      "path": "research/experiments/EXP-P6-03_water_skew_ablation/outputs/season_frozen/formal/paired_bootstrap.csv",
+      "sha": "19b85e050f4f9f77c0c2e2a57a28c71b63f6579b",
+      "bytes": 612
+    },
+    {
+      "path": "research/experiments/EXP-P6-03_water_skew_ablation/outputs/season_frozen/formal/water_bucket_diagnostics.csv",
+      "sha": "68f261883294b73bf5aa70deb1a8d94cb67a8a45",
+      "bytes": 734
+    },
+    {
+      "path": "research/experiments/EXP-P6-04_v26_combo_verify/outputs/monthly/formal/seasonal_detail.csv",
+      "sha": "d06765b240a80a8ce4587139e0f63f3ddc335740",
+      "bytes": 122327
+    },
+    {
+      "path": "research/experiments/EXP-P6-04_v26_combo_verify/outputs/monthly/formal/summary_matrix.csv",
+      "sha": "492f35bb3697e10666a12e819973b0b412fda53a",
+      "bytes": 27389
+    },
+    {
+      "path": "research/experiments/EXP-P6-04_v26_combo_verify/outputs/season_frozen/formal/seasonal_detail.csv",
+      "sha": "70b2642867ba411214975e0264ad2182e594fa69",
+      "bytes": 122303
+    },
+    {
+      "path": "research/experiments/EXP-P6-04_v26_combo_verify/outputs/season_frozen/formal/summary_matrix.csv",
+      "sha": "82155570d8f3fa7b5741511e50267f847e2c63f7",
+      "bytes": 27469
+    },
+    {
+      "path": "research/experiments/EXP-STAKE-EXPLORE/outputs/season_breakdown.csv",
+      "sha": "aa2a360169cb60a3a33afd62d9d998aeb5d3e9a6",
+      "bytes": 6616
+    },
+    {
+      "path": "research/experiments/EXP-STAKE-EXPLORE/outputs/stake_comparison.csv",
+      "sha": "fd45a2c7f25bc0de047d2f30142382c7d8e697ee",
+      "bytes": 3391
+    },
+    {
+      "path": "research/experiments/EXP-T2-H0F2-LINEFIX/run.log",
+      "sha": "b6190fd04db4b74f0da483dfd17cad3cbf09382a",
+      "bytes": 3474
+    },
+    {
+      "path": "research/experiments/EXP-T3-ADDONS-AUDIT/outputs/addon_oof_logloss.csv",
+      "sha": "e23161e2749be86e7ec91784f94bb6afed8808cb",
+      "bytes": 437
+    },
+    {
+      "path": "research/experiments/EXP-T3-ADDONS-AUDIT/outputs/feature_scaling.csv",
+      "sha": "f90ea4951a9cf16f626a9a5ba1c50149782e61e8",
+      "bytes": 17640
+    },
+    {
+      "path": "research/experiments/EXP-T3-ADDONS-AUDIT/outputs/package_registry.csv",
+      "sha": "543d7a6a1ffc946a45bd70128968a98c148f57e1",
+      "bytes": 782
+    },
+    {
+      "path": "research/experiments/EXP-T3-ADDONS-AUDIT/outputs/top_weights.csv",
+      "sha": "7e5aad50d12316c8d2bb3c6d5052c2d1f986a733",
+      "bytes": 685
+    },
+    {
+      "path": "research/experiments/EXP-T3-ADDONS-AUDIT/outputs/ww_jc_product_loo.csv",
+      "sha": "0ae5417e06c44136dcaa6744ece769d6a1ae4a8a",
+      "bytes": 3275
+    },
+    {
+      "path": "research/experiments/EXP-T3-ADDONS-AUDIT/outputs/zc_gate_loo.csv",
+      "sha": "da544323ad9508e534b9acdd2faf88d5cb745434",
+      "bytes": 1825
+    },
+    {
+      "path": "research/experiments/EXP-T3-ENSEMBLE-WEIGHTS/outputs/correlations.csv",
+      "sha": "fbdb29b4a167dccd727741d9eeab87d8224d03e7",
+      "bytes": 1357767
+    },
+    {
+      "path": "research/experiments/EXP-T3-ENSEMBLE-WEIGHTS/outputs/metrics.csv",
+      "sha": "9c86f117ba3772e420b5324450c3d85bcbebce8b",
+      "bytes": 539892
+    },
+    {
+      "path": "research/experiments/EXP-T3-ENSEMBLE-WEIGHTS/outputs/summary.csv",
+      "sha": "1c3dbbc94b41755910ba7c3187a8b085bc46cc0d",
+      "bytes": 21952
+    },
+    {
+      "path": "research/experiments/EXP-T3-ENSEMBLE-WEIGHTS/outputs/weight_stability.csv",
+      "sha": "d65c3dc4c299ecf2d245a117fd60013c562ff226",
+      "bytes": 150828
+    },
+    {
+      "path": "research/experiments/EXP-T3-ENSEMBLE-WEIGHTS/outputs/weights.csv",
+      "sha": "ec58fc565e384d89dd1e1dc2a0dec374f34dcfb9",
+      "bytes": 2448039
+    },
+    {
+      "path": "research/experiments/EXP-V30-early-dewater/outputs/dry_run/market_season_matrix.csv",
+      "sha": "15b5b6b7815f78f223ce319a6012811ed780ae27",
+      "bytes": 12016
+    },
+    {
+      "path": "research/experiments/EXP-V30-early-dewater/outputs/dry_run/opening_coverage.csv",
+      "sha": "f40d189843542c4b3ed5fba350b7f03113bacf53",
+      "bytes": 380
+    },
+    {
+      "path": "research/experiments/EXP-V30-early-dewater/outputs/dry_run/season_breakdown.csv",
+      "sha": "a0ecb8470ec6592d36684e5d3c8b17185ed91233",
+      "bytes": 17392
+    },
+    {
+      "path": "research/experiments/EXP-V30-early-dewater/outputs/dry_run/topk_fair_comparison.csv",
+      "sha": "2312d0395b274976dacd48cf2ebfb6086c210cdd",
+      "bytes": 1268
+    },
+    {
+      "path": "research/experiments/EXP-V30-early-dewater/outputs/dry_run/water_buckets.csv",
+      "sha": "968cb1298e0be1f0b15465712b2df0d386d3dc8b",
+      "bytes": 2661
+    },
+    {
+      "path": "research/experiments/EXP-V30-early-dewater/outputs/dry_run/water_threshold_scan.csv",
+      "sha": "06fe882049e4935755a3fb30718554d5187f1a41",
+      "bytes": 148642
+    },
+    {
+      "path": "research/experiments/EXP-V30-early-dewater/outputs/dry_run/window_runtime.csv",
+      "sha": "1a231772b163d6435a3af4581d6c1c455b62a8e6",
+      "bytes": 245
+    },
+    {
+      "path": "research/experiments/EXP-V30-early-dewater/outputs/eval_1900/cutoff_coverage_1900.csv",
+      "sha": "36347c1eb128e3e30f5a1c038ee47b49f1809ce4",
+      "bytes": 395
+    },
+    {
+      "path": "research/experiments/EXP-V30-early-dewater/outputs/eval_1900/market_breakdown_1900.csv",
+      "sha": "cfcc5a65721e072c4282c4865cb746fcd84e9f12",
+      "bytes": 3137
+    },
+    {
+      "path": "research/experiments/EXP-V30-early-dewater/outputs/eval_1900/meta_1900.json",
+      "sha": "daeb5d806d599e9d9d3cd4f8f01ea9b9e9c1d97b",
+      "bytes": 142
+    },
+    {
+      "path": "research/experiments/EXP-V30-early-dewater/outputs/eval_1900/water_threshold_scan_1900.csv",
+      "sha": "2f4840cf58dc34eb9ab1e338d97550c443649383",
+      "bytes": 40485
+    },
+    {
+      "path": "research/experiments/EXP-V30-early-dewater/outputs/formal/market_season_matrix.csv",
+      "sha": "cec0166b19e631ac53095179889596bb558a13d4",
+      "bytes": 24733
+    },
+    {
+      "path": "research/experiments/EXP-V30-early-dewater/outputs/formal/opening_coverage.csv",
+      "sha": "44f70278a70387eec8959cb66d58b4db30540444",
+      "bytes": 11427
+    },
+    {
+      "path": "research/experiments/EXP-V30-early-dewater/outputs/formal/season_breakdown.csv",
+      "sha": "9edd81a591e4ec0c8da9302bd2f18f42bd7828ce",
+      "bytes": 19338
+    },
+    {
+      "path": "research/experiments/EXP-V30-early-dewater/outputs/formal/topk_fair_comparison.csv",
+      "sha": "cd8eaad36e214a5e7f7b6acfb5092d21144e08dd",
+      "bytes": 13898
+    },
+    {
+      "path": "research/experiments/EXP-V30-early-dewater/outputs/formal/water_buckets.csv",
+      "sha": "1b027e7fb5b153383cb9bfbcaf342bd3c1ba5530",
+      "bytes": 3004
+    },
+    {
+      "path": "research/experiments/EXP-V30-early-dewater/outputs/formal/water_threshold_scan.csv",
+      "sha": "43808f547116f2fb9111083d1c5ad8d77fd00f25",
+      "bytes": 160706
+    },
+    {
+      "path": "research/experiments/EXP-V30-live-ab/outputs/dry_run/early_live_synergy.csv",
+      "sha": "9e55808a319984033b62e8432fdc8588298a5573",
+      "bytes": 5952
+    },
+    {
+      "path": "research/experiments/EXP-V30-live-ab/outputs/dry_run/market_season_matrix.csv",
+      "sha": "4a08695fc6847ca59bb142d33c0352c42c352bc1",
+      "bytes": 5360
+    },
+    {
+      "path": "research/experiments/EXP-V30-live-ab/outputs/dry_run/season_breakdown.csv",
+      "sha": "c93ba05fc447f5d223270701ba33475d6169c700",
+      "bytes": 4422
+    },
+    {
+      "path": "research/experiments/EXP-V30-live-ab/outputs/dry_run/water_buckets.csv",
+      "sha": "d9336e885cfc982318c0752e7a4f6b05b38ea5e1",
+      "bytes": 790
+    },
+    {
+      "path": "research/experiments/EXP-V30-live-ab/outputs/dry_run/water_threshold_scan.csv",
+      "sha": "4ec2c8a41e011bdda70c06032545fde08e562790",
+      "bytes": 37992
+    },
+    {
+      "path": "research/experiments/EXP-V30-live-ab/outputs/formal/early_live_synergy.csv",
+      "sha": "2d2fca9c50c85c24efb6e7fa1355c555fb6eb5d7",
+      "bytes": 6643
+    },
+    {
+      "path": "research/experiments/EXP-V30-live-ab/outputs/formal/market_season_matrix.csv",
+      "sha": "ff70f71e025e6822a40a562e2555076627c0cc20",
+      "bytes": 11044
+    },
+    {
+      "path": "research/experiments/EXP-V30-live-ab/outputs/formal/season_breakdown.csv",
+      "sha": "10896b1a00cb684e4d00a23c5624d99b145cea60",
+      "bytes": 4971
+    },
+    {
+      "path": "research/experiments/EXP-V30-live-ab/outputs/formal/water_buckets.csv",
+      "sha": "4fb2c8bbc6f842eb5445c3250997366879dd60db",
+      "bytes": 831
+    },
+    {
+      "path": "research/experiments/EXP-V30-live-ab/outputs/formal/water_threshold_scan.csv",
+      "sha": "1fd7d4bfe2d14b73837945fc5b82c0f88ce690f9",
+      "bytes": 41851
+    },
+    {
+      "path": "research/experiments/EXP-V30-upgrade-verify/outputs/dry_run/v25_all_20_full/best_pool_thresholds.csv",
+      "sha": "bd251fa19b83fae304472cfae0c2ea0951ed68fc",
+      "bytes": 369
+    },
+    {
+      "path": "research/experiments/EXP-V30-upgrade-verify/outputs/dry_run/v25_all_20_full/market_redlines.csv",
+      "sha": "4cebda54cc7eaf8bb0d96498d0d6b1b68becf298",
+      "bytes": 2560
+    },
+    {
+      "path": "research/experiments/EXP-V30-upgrade-verify/outputs/dry_run/v25_all_20_full/pool_threshold_scan.csv",
+      "sha": "0c1ee5455fc85f55a61c7fc261cf0e2d7e717d48",
+      "bytes": 9136
+    },
+    {
+      "path": "research/experiments/EXP-V30-upgrade-verify/outputs/dry_run/v25_all_20_full/reference_market_redlines.csv",
+      "sha": "e02abfc9b0e17c18f0c365f044cc760d3b961f4a",
+      "bytes": 4
+    },
+    {
+      "path": "research/experiments/EXP-V30-upgrade-verify/outputs/dry_run/v25_all_20_full/reference_pool_threshold_scan.csv",
+      "sha": "1bb50acc9e210195faf448b835193304f789fb1a",
+      "bytes": 7881
+    },
+    {
+      "path": "research/experiments/EXP-V30-upgrade-verify/outputs/formal/matrix_best_thresholds.csv",
+      "sha": "c35ec38c934c1ad28039a306f539e6af6538ac54",
+      "bytes": 1586
+    },
+    {
+      "path": "research/experiments/EXP-V30-upgrade-verify/outputs/formal/matrix_comparison.csv",
+      "sha": "6181c76774b88531a801491d36bb71961e301884",
+      "bytes": 3035
+    },
+    {
+      "path": "research/experiments/EXP-V30-upgrade-verify/outputs/formal/matrix_reference_2026_27.csv",
+      "sha": "61a30c2638b174df09c329798030a4dcbc915d6c",
+      "bytes": 966
+    },
+    {
+      "path": "research/experiments/EXP-V30-upgrade-verify/outputs/formal/v24_decay10_all_20_full/best_pool_thresholds.csv",
+      "sha": "957ff2e719bb6836ec693d333272032b5b1ccbb5",
+      "bytes": 390
+    },
+    {
+      "path": "research/experiments/EXP-V30-upgrade-verify/outputs/formal/v24_decay10_all_20_full/market_redlines.csv",
+      "sha": "2f6b0dd5199b4b0ef30689aff1933ab02da278fe",
+      "bytes": 2718
+    },
+    {
+      "path": "research/experiments/EXP-V30-upgrade-verify/outputs/formal/v24_decay10_all_20_full/pool_threshold_scan.csv",
+      "sha": "2380c32ac6c50eef499c7172b0ff46e2f675c624",
+      "bytes": 9707
+    },
+    {
+      "path": "research/experiments/EXP-V30-upgrade-verify/outputs/formal/v24_decay10_all_20_full/reference_market_redlines.csv",
+      "sha": "c9b8ce1da7203a9970ddcc193454e0d3ead63229",
+      "bytes": 2619
+    },
+    {
+      "path": "research/experiments/EXP-V30-upgrade-verify/outputs/formal/v24_decay10_all_20_full/reference_pool_threshold_scan.csv",
+      "sha": "c19a32ea6c85b44993844dd8f161b38326c87fad",
+      "bytes": 9206
+    },
+    {
+      "path": "research/experiments/EXP-V30-upgrade-verify/outputs/formal/v25_all_20_full/best_pool_thresholds.csv",
+      "sha": "1f02481a8283bdd6cced74027f7afde8bc10beb0",
+      "bytes": 390
+    },
+    {
+      "path": "research/experiments/EXP-V30-upgrade-verify/outputs/formal/v25_all_20_full/market_redlines.csv",
+      "sha": "7646549769ee643275e213fd3cd1e782b995e856",
+      "bytes": 2736
+    },
+    {
+      "path": "research/experiments/EXP-V30-upgrade-verify/outputs/formal/v25_all_20_full/pool_threshold_scan.csv",
+      "sha": "1d9cd35b80d5c29362f4e893ab190f1bd9057f49",
+      "bytes": 9757
+    },
+    {
+      "path": "research/experiments/EXP-V30-upgrade-verify/outputs/formal/v25_all_20_full/reference_market_redlines.csv",
+      "sha": "12bad0f824846e0f15f0c9e2f8e70dd14f550487",
+      "bytes": 2628
+    },
+    {
+      "path": "research/experiments/EXP-V30-upgrade-verify/outputs/formal/v25_all_20_full/reference_pool_threshold_scan.csv",
+      "sha": "8535eb8dea5a0eb26431024efe548492f5b490a4",
+      "bytes": 9270
+    },
+    {
+      "path": "research/experiments/EXP-V30-upgrade-verify/outputs/formal/v25_all_20_lag1d/best_pool_thresholds.csv",
+      "sha": "a43be2bbf84db8d335380c9f9848a2eea70ba936",
+      "bytes": 385
+    },
+    {
+      "path": "research/experiments/EXP-V30-upgrade-verify/outputs/formal/v25_all_20_lag1d/market_redlines.csv",
+      "sha": "616b0c4ac53992cd9824796b462cf48dbe8e1a4c",
+      "bytes": 2751
+    },
+    {
+      "path": "research/experiments/EXP-V30-upgrade-verify/outputs/formal/v25_all_20_lag1d/pool_threshold_scan.csv",
+      "sha": "6a2310e90217ceaf3f0481b7873d50059bd46344",
+      "bytes": 9709
+    },
+    {
+      "path": "research/experiments/EXP-V30-upgrade-verify/outputs/formal/v25_all_20_off/best_pool_thresholds.csv",
+      "sha": "b8c9cc3caac8a5f1f87ba9601ee249dd7c386394",
+      "bytes": 381
+    },
+    {
+      "path": "research/experiments/EXP-V30-upgrade-verify/outputs/formal/v25_all_20_off/market_redlines.csv",
+      "sha": "a3a0783a7a0cfff0a7b2ac3cc311b77c583f1a92",
+      "bytes": 2765
+    },
+    {
+      "path": "research/experiments/EXP-V30-upgrade-verify/outputs/formal/v25_all_20_off/pool_threshold_scan.csv",
+      "sha": "d5f1b2d53c906018c007df552368a78f3eee8246",
+      "bytes": 9749
+    },
+    {
+      "path": "research/experiments/EXP-V30-upgrade-verify/outputs/formal/v25_all_20_off/reference_market_redlines.csv",
+      "sha": "3e6884ee3937889c0c322a86e147d2cdb5ad6768",
+      "bytes": 2646
+    },
+    {
+      "path": "research/experiments/EXP-V30-upgrade-verify/outputs/formal/v25_all_20_off/reference_pool_threshold_scan.csv",
+      "sha": "f25e48f326a114e82b299c6882c5fa8c8758e149",
+      "bytes": 9289
+    },
+    {
+      "path": "research/experiments/EXP-V30-upgrade-verify/outputs/formal/v25_real_9_full/best_pool_thresholds.csv",
+      "sha": "7a45337f4c914af44847ef2d4b69b455732b5429",
+      "bytes": 390
+    },
+    {
+      "path": "research/experiments/EXP-V30-upgrade-verify/outputs/formal/v25_real_9_full/market_redlines.csv",
+      "sha": "a291435abcebaf132ece6542e4d2ad39e5ead5cb",
+      "bytes": 2650
+    },
+    {
+      "path": "research/experiments/EXP-V30-upgrade-verify/outputs/formal/v25_real_9_full/pool_threshold_scan.csv",
+      "sha": "55f00af01dd6f2e7a44935bea575c9cc66a60808",
+      "bytes": 9776
+    },
+    {
+      "path": "research/experiments/EXP-V31-DIAGNOSTICS/outputs/01_strategy_overlap.csv",
+      "sha": "515354272f94a48d81edae7fe7e528e3a8c2145c",
+      "bytes": 23246
+    },
+    {
+      "path": "research/experiments/EXP-V31-DIAGNOSTICS/outputs/02_score_calibration.csv",
+      "sha": "6eeb418a426f9f97a4dbc23407a1c7ecaaaa04f5",
+      "bytes": 69532
+    },
+    {
+      "path": "research/experiments/EXP-V31-DIAGNOSTICS/outputs/02b_t6_reconciliation.csv",
+      "sha": "7e90559e2f4191c678c714c75f9c4c3142192324",
+      "bytes": 1087
+    },
+    {
+      "path": "research/experiments/EXP-V31-DIAGNOSTICS/outputs/03_entry_funnel.csv",
+      "sha": "a5e61037a31c6d193361d12ee64e7119a419460d",
+      "bytes": 9421
+    },
+    {
+      "path": "research/experiments/EXP-V31-DIAGNOSTICS/outputs/03b_cap_displacement.csv",
+      "sha": "e61408015c9bceee50c3af88f2ff778d8c9548e5",
+      "bytes": 1752
+    },
+    {
+      "path": "research/experiments/EXP-V31-DIAGNOSTICS/outputs/04_paired_daily.csv",
+      "sha": "2eb153bbff28b1dc6894f84df9bd1d07f4c969d1",
+      "bytes": 131589
+    },
+    {
+      "path": "research/experiments/EXP-V31-DIAGNOSTICS/outputs/04b_paired_bootstrap.csv",
+      "sha": "4aa6a29d799dd6514c59801a1aab876eca9a0b26",
+      "bytes": 1643
+    },
+    {
+      "path": "research/experiments/EXP-V31-DIAGNOSTICS/outputs/05_reliability_slices.csv",
+      "sha": "2a8c2df931448eb64ab131395d9d9449ad1b104c",
+      "bytes": 10453
+    },
+    {
+      "path": "research/experiments/EXP-V31-DIAGNOSTICS/outputs/07_quote_contract_audit.csv",
+      "sha": "080a623d0d6e9c88996d2c8f95000fee8b0fcfa8",
+      "bytes": 921
+    },
+    {
+      "path": "research/experiments/EXP-V31-DIAGNOSTICS/outputs/08_time_and_symmetry_audit.csv",
+      "sha": "6839dac0d829952ab18a007dd7b539014499df53",
+      "bytes": 825
+    },
+    {
+      "path": "research/experiments/EXP-V31-HARVEST/step_A_20261204_070158_131055.log",
+      "sha": "0e2c203b35eb27abd603b458a40496ec3c3f50bd",
+      "bytes": 350
+    },
+    {
+      "path": "research/experiments/EXP-V31-HARVEST/step_A_20261204_085936_305134.log",
+      "sha": "df08458797faab01fe57841efd37f69a12107406",
+      "bytes": 498
+    },
+    {
+      "path": "research/experiments/EXP-V31-PIPELINE/outputs/B0/comparison_3x2.csv",
+      "sha": "2b6614ebd66c59c771e2a99d5fdb9b3c94223cd5",
+      "bytes": 974
+    },
+    {
+      "path": "research/experiments/EXP-V31-PIPELINE/outputs/B0/market_matrix.csv",
+      "sha": "32892eda9a87b604356466c02973026c7f56bffa",
+      "bytes": 10390
+    },
+    {
+      "path": "research/experiments/EXP-V31-PIPELINE/outputs/B0/metrics.json",
+      "sha": "22ef0b45cff418b396448654b8689679e21efe61",
+      "bytes": 198435
+    },
+    {
+      "path": "research/experiments/EXP-V31-PIPELINE/outputs/B0/performance.csv",
+      "sha": "d0adf95543ac84ca3e8184f9959b79994b7ce4c3",
+      "bytes": 258
+    },
+    {
+      "path": "research/experiments/EXP-V31-PIPELINE/outputs/B0/pool_fairness.csv",
+      "sha": "1317fabdd220038cd25c23fd31956f3cabff9dfe",
+      "bytes": 1596
+    },
+    {
+      "path": "research/experiments/EXP-V31-PIPELINE/outputs/B0/season_breakdown.csv",
+      "sha": "75c18efcd4303d3d6f109510b9bb83edc2020018",
+      "bytes": 4807
+    },
+    {
+      "path": "research/experiments/EXP-V31-PIPELINE/outputs/B0/synergy.csv",
+      "sha": "94689efd2f79435e29aba6007d291dc3f8a8a59b",
+      "bytes": 608791
+    },
+    {
+      "path": "research/experiments/EXP-V31-PIPELINE/outputs/B0/synergy_quadrants.csv",
+      "sha": "6b34e430d8090bc3c2a8152307589e17593b9a22",
+      "bytes": 818
+    },
+    {
+      "path": "research/experiments/EXP-V31-PIPELINE/outputs/B0/threshold_scan.csv",
+      "sha": "33cd1f6272f1546ca3756dfdf3d323674e152030",
+      "bytes": 92882
+    },
+    {
+      "path": "research/experiments/EXP-V31-PIPELINE/outputs/B0/water_buckets.csv",
+      "sha": "0c992730f9b7d8e8061578f8b8d7058b17341da6",
+      "bytes": 1392
+    },
+    {
+      "path": "research/experiments/EXP-V31-PIPELINE/outputs/ClubElo/metrics.json",
+      "sha": "4dee5159dacbe2967e126ee392345922223ef0d5",
+      "bytes": 195380
+    },
+    {
+      "path": "research/experiments/EXP-V31-PIPELINE/outputs/T1/metrics.json",
+      "sha": "a2d5c17d30a2e7df928586460d1cc64c22e0075c",
+      "bytes": 195559
+    },
+    {
+      "path": "research/experiments/EXP-V31-PIPELINE/outputs/T2/metrics.json",
+      "sha": "64981bf58cf13ae17a52f0f85ed77ad757637857",
+      "bytes": 195569
+    },
+    {
+      "path": "research/experiments/EXP-V31-PIPELINE/outputs/T3/metrics.json",
+      "sha": "5048024076f9aee7559a4e63592d3d01fc048c06",
+      "bytes": 195683
+    },
+    {
+      "path": "research/experiments/EXP-V31-PIPELINE/outputs/T4/metrics.json",
+      "sha": "f6b0335943c6d87090ad34d625f4af4973054b11",
+      "bytes": 195654
+    },
+    {
+      "path": "research/experiments/EXP-V31-PIPELINE/outputs/T4_slim/metrics.json",
+      "sha": "8ee1cce74e9cb55d687f60d0823349fb00ac11b6",
+      "bytes": 195535
+    },
+    {
+      "path": "research/experiments/EXP-V31-PIPELINE/outputs/T5/metrics.json",
+      "sha": "ea86671b33b47df843475ff621e60f263c549f3b",
+      "bytes": 195332
+    },
+    {
+      "path": "research/experiments/EXP-V31-PIPELINE/outputs/T6/metrics.json",
+      "sha": "e635c9d57f666f40ca9e537843e1dd4a77992e12",
+      "bytes": 2988
+    },
+    {
+      "path": "research/experiments/EXP-V31-PIPELINE/outputs/T6/quote_diagnostics.csv",
+      "sha": "d0f4594090b9dbb4d1e1fd8bb517aaf77ec45806",
+      "bytes": 23784
+    },
+    {
+      "path": "research/experiments/EXP-V31-PIPELINE/outputs/T7/metrics.json",
+      "sha": "972827c41c505fb78a3e0da9e2453501e5bd4bb4",
+      "bytes": 195483
+    },
+    {
+      "path": "research/experiments/EXP-V31-PIPELINE/outputs/ablation_scoreboard.csv",
+      "sha": "bfcc2b9a8a8c0d1f9e8eae5d42c6d882c5a7e8e6",
+      "bytes": 2676
+    },
+    {
+      "path": "research/experiments/EXP-V31-WAVE1/outputs/T3_T2/metrics.json",
+      "sha": "b375f9c9b271d66a80d459fe6328b863a2fe0182",
+      "bytes": 195761
+    },
+    {
+      "path": "research/experiments/EXP-V31-WAVE1/outputs/T3_T2_ClubElo/metrics.json",
+      "sha": "802ee81e49e1444d63c05594378d608e81711a4c",
+      "bytes": 195766
+    },
+    {
+      "path": "research/experiments/EXP-V31-WAVE1/outputs/T4_drop/metrics.json",
+      "sha": "26f44ed3f7a9a672fc6282cf9a1676161790af8b",
+      "bytes": 195371
+    },
+    {
+      "path": "research/experiments/EXP-V31-WAVE1/outputs/T4_sem/metrics.json",
+      "sha": "4510cc79aaa999fe9fab25e0573e1811e38d24f0",
+      "bytes": 195687
+    },
+    {
+      "path": "research/experiments/EXP-V31-WAVE1/outputs/ablation_scoreboard.csv",
+      "sha": "ad3975b7004d57073a50ee5092bc2f4995fa5433",
+      "bytes": 1710
+    },
+    {
+      "path": "research/experiments/EXP-V31-WAVE1B/outputs/T3_T4_drop/metrics.json",
+      "sha": "033b388b0a576d1fd003ea696c5518a6eff2a984",
+      "bytes": 195591
+    },
+    {
+      "path": "research/experiments/EXP-V31-WAVE1B/outputs/ablation_scoreboard.csv",
+      "sha": "45725008e9f2e0ebb162bd6c53cb46c286a7dc29",
+      "bytes": 1041
+    },
+    {
+      "path": "research/experiments/EXP-V31-WAVE2-BASELINE/outputs/audit_tables/a03_changed_matches.csv",
+      "sha": "830c4da8bbe56e5523052af7e928e32c446b5390",
+      "bytes": 8436
+    },
+    {
+      "path": "research/experiments/EXP-V31-WAVE2-BASELINE/outputs/audit_tables/a03_readonly_scan.json",
+      "sha": "4a633a59a4bde8932317bd4be60e9387264c706a",
+      "bytes": 144539
+    },
+    {
+      "path": "research/experiments/EXP-V31-WAVE2-BASELINE/outputs/audit_tables/selected_pair_diff.csv",
+      "sha": "8f89537177ba441e92ab744f4731177b35db3ce8",
+      "bytes": 1470939
+    },
+    {
+      "path": "research/experiments/EXP-V31-WAVE2-BASELINE/outputs/diagnostics/00_pool_split_summary.csv",
+      "sha": "62af8e365d48d76ad751fb7f8dea9104e5b353b9",
+      "bytes": 540
+    },
+    {
+      "path": "research/experiments/EXP-V31-WAVE2-BASELINE/outputs/diagnostics/01_strategy_overlap.csv",
+      "sha": "608bcde8dcaeaa8b793d26dc0173befc65cb8c45",
+      "bytes": 7790
+    },
+    {
+      "path": "research/experiments/EXP-V31-WAVE2-BASELINE/outputs/diagnostics/02_score_calibration.csv",
+      "sha": "f8167c651ade69a6005ee50f0655344d24c33080",
+      "bytes": 37111
+    },
+    {
+      "path": "research/experiments/EXP-V31-WAVE2-BASELINE/outputs/diagnostics/02b_t6_reconciliation.csv",
+      "sha": "fbda89887d38a48ccde623864890a0a6da3fdb9b",
+      "bytes": 1090
+    },
+    {
+      "path": "research/experiments/EXP-V31-WAVE2-BASELINE/outputs/diagnostics/03_entry_funnel.csv",
+      "sha": "3062ebe4d939acc2c1563824a037e97269205637",
+      "bytes": 7193
+    },
+    {
+      "path": "research/experiments/EXP-V31-WAVE2-BASELINE/outputs/diagnostics/03b_cap_displacement.csv",
+      "sha": "a490219a9fe5c80db96619c1b2bd281e68027f8e",
+      "bytes": 1612
+    },
+    {
+      "path": "research/experiments/EXP-V31-WAVE2-BASELINE/outputs/diagnostics/04_paired_daily.csv",
+      "sha": "12cb9122bb1d61a654e462cc7b49dd6d3b702a45",
+      "bytes": 95614
+    },
+    {
+      "path": "research/experiments/EXP-V31-WAVE2-BASELINE/outputs/diagnostics/04b_paired_bootstrap.csv",
+      "sha": "ecfce1cc3c8a4e516a1df09630adcd729d88a0e8",
+      "bytes": 906
+    },
+    {
+      "path": "research/experiments/EXP-V31-WAVE2-BASELINE/outputs/diagnostics/04c_pool_bootstrap.csv",
+      "sha": "182ff3bf97e6af660378ac669cd2ad5ccf6b3f34",
+      "bytes": 2269
+    },
+    {
+      "path": "research/experiments/EXP-V31-WAVE2-BASELINE/outputs/diagnostics/05_reliability_slices.csv",
+      "sha": "b2445d40747610b4eedd208fb3099b274099dd15",
+      "bytes": 7831
+    },
+    {
+      "path": "research/experiments/EXP-V31-WAVE2-BASELINE/outputs/diagnostics/07_quote_contract_audit.csv",
+      "sha": "aa87e9e3c3e2421bcb1c743ecdde0c94b262af9b",
+      "bytes": 923
+    },
+    {
+      "path": "research/experiments/EXP-V31-WAVE2-BASELINE/outputs/diagnostics/08_time_and_symmetry_audit.csv",
+      "sha": "f6562bca7c485d1ee7c94d2109c61ecc31b262e4",
+      "bytes": 1063
+    },
+    {
+      "path": "research/experiments/EXP-V31-WAVE2-BASELINE/outputs/pipeline/B0/comparison_3x2.csv",
+      "sha": "78a7a2a95ccc1ab4b91f2a92611cdb9209a67c98",
+      "bytes": 975
+    },
+    {
+      "path": "research/experiments/EXP-V31-WAVE2-BASELINE/outputs/pipeline/B0/market_matrix.csv",
+      "sha": "e618f86723ae74b7984b49e14343efc2a8424bf5",
+      "bytes": 10775
+    },
+    {
+      "path": "research/experiments/EXP-V31-WAVE2-BASELINE/outputs/pipeline/B0/metrics.json",
+      "sha": "bc3f3d422864c57719a663f16ca1ffe2d58c75fe",
+      "bytes": 393833
+    },
+    {
+      "path": "research/experiments/EXP-V31-WAVE2-BASELINE/outputs/pipeline/B0/performance.csv",
+      "sha": "e11a74636354df6bb690757b41dbdc8b4bcb74b7",
+      "bytes": 259
+    },
+    {
+      "path": "research/experiments/EXP-V31-WAVE2-BASELINE/outputs/pipeline/B0/pool_fairness.csv",
+      "sha": "88eb7e65bfac61b71b418f13badf9986db767dd6",
+      "bytes": 3055
+    },
+    {
+      "path": "research/experiments/EXP-V31-WAVE2-BASELINE/outputs/pipeline/B0/pool_split_summary.csv",
+      "sha": "1bd7bb8077cc74223bb39c04ac3240f378f270cd",
+      "bytes": 800
+    },
+    {
+      "path": "research/experiments/EXP-V31-WAVE2-BASELINE/outputs/pipeline/B0/season_breakdown.csv",
+      "sha": "32e1312135cffbd07293116a86b7ba2f0763f096",
+      "bytes": 4814
+    },
+    {
+      "path": "research/experiments/EXP-V31-WAVE2-BASELINE/outputs/pipeline/B0/synergy.csv",
+      "sha": "e4192d6445050ef4c3b041ebeae899bb272de988",
+      "bytes": 865098
+    },
+    {
+      "path": "research/experiments/EXP-V31-WAVE2-BASELINE/outputs/pipeline/B0/synergy_quadrants.csv",
+      "sha": "3152b15b79d71f48667726cf541de680e3a15ac8",
+      "bytes": 821
+    },
+    {
+      "path": "research/experiments/EXP-V31-WAVE2-BASELINE/outputs/pipeline/B0/threshold_scan.csv",
+      "sha": "5a220c4d6d13608b0af88da92a9d1a7592d1fbc0",
+      "bytes": 186478
+    },
+    {
+      "path": "research/experiments/EXP-V31-WAVE2-BASELINE/outputs/pipeline/B0/water_buckets.csv",
+      "sha": "5dc553df61deb558d456cf616fc226b81fa3a7f2",
+      "bytes": 2693
+    },
+    {
+      "path": "research/experiments/EXP-V31-WAVE2-BASELINE/outputs/pipeline/T2/metrics.json",
+      "sha": "6fbdf9a0882e7a81e5ee0053fb494832d8427f8e",
+      "bytes": 390864
+    },
+    {
+      "path": "research/experiments/EXP-V31-WAVE2-BASELINE/outputs/pipeline/T3/metrics.json",
+      "sha": "25e2e8638ae3b6f4987f1d148b6188fb8d958365",
+      "bytes": 390591
+    },
+    {
+      "path": "research/experiments/EXP-V31-WAVE2-BASELINE/outputs/pipeline/ablation_scoreboard.csv",
+      "sha": "cf732c8bb8cfe4c2269d28efc18f34e65486df19",
+      "bytes": 6227
+    },
+    {
+      "path": "research/experiments/EXP-V31-WAVE2-BASELINE/outputs/pipeline/dry_run/2025-11/B0/comparison_3x2.csv",
+      "sha": "604104a16cbcc506f4e1ebb26e20f33cf208bbd9",
+      "bytes": 900
+    },
+    {
+      "path": "research/experiments/EXP-V31-WAVE2-BASELINE/outputs/pipeline/dry_run/2025-11/B0/market_matrix.csv",
+      "sha": "a2bd12630e244d62fee24a17d2e53c73d2514e12",
+      "bytes": 4468
+    },
+    {
+      "path": "research/experiments/EXP-V31-WAVE2-BASELINE/outputs/pipeline/dry_run/2025-11/B0/metrics.json",
+      "sha": "90cb5abffb976f1a646fefc13b5c3e64e823c2ca",
+      "bytes": 382092
+    },
+    {
+      "path": "research/experiments/EXP-V31-WAVE2-BASELINE/outputs/pipeline/dry_run/2025-11/B0/performance.csv",
+      "sha": "cf12e4c827359e4a05c888447d3ad6c86d63c187",
+      "bytes": 257
+    },
+    {
+      "path": "research/experiments/EXP-V31-WAVE2-BASELINE/outputs/pipeline/dry_run/2025-11/B0/pool_fairness.csv",
+      "sha": "dc42001e70ebd7596fec0f9ac9d8748d61e8e45d",
+      "bytes": 2693
+    },
+    {
+      "path": "research/experiments/EXP-V31-WAVE2-BASELINE/outputs/pipeline/dry_run/2025-11/B0/pool_split_summary.csv",
+      "sha": "ad2edeac741240c6ce9bf57d1f60b30392578c9c",
+      "bytes": 734
+    },
+    {
+      "path": "research/experiments/EXP-V31-WAVE2-BASELINE/outputs/pipeline/dry_run/2025-11/B0/season_breakdown.csv",
+      "sha": "c5bf28bb63efe9eed315e6c8d2e40043703d5c90",
+      "bytes": 4154
+    },
+    {
+      "path": "research/experiments/EXP-V31-WAVE2-BASELINE/outputs/pipeline/dry_run/2025-11/B0/synergy.csv",
+      "sha": "2166915819405364158780520877f492151c4eac",
+      "bytes": 26189
+    },
+    {
+      "path": "research/experiments/EXP-V31-WAVE2-BASELINE/outputs/pipeline/dry_run/2025-11/B0/synergy_quadrants.csv",
+      "sha": "dda89fad03967f136c09e38bb3711880761104c4",
+      "bytes": 721
+    },
+    {
+      "path": "research/experiments/EXP-V31-WAVE2-BASELINE/outputs/pipeline/dry_run/2025-11/B0/threshold_scan.csv",
+      "sha": "975aeb89354fef614d3e5ebdba402463546fcf16",
+      "bytes": 168414
+    },
+    {
+      "path": "research/experiments/EXP-V31-WAVE2-BASELINE/outputs/pipeline/dry_run/2025-11/B0/water_buckets.csv",
+      "sha": "87af31d722cc3e0150a4a74939398bbfd131cfe1",
+      "bytes": 2473
+    },
+    {
+      "path": "research/experiments/EXP-V31-WAVE2-BASELINE/outputs/pipeline/dry_run/2025-11/T2/metrics.json",
+      "sha": "b0e79397dacbee0a8c7d70dd3a1586c7dadd98ce",
+      "bytes": 381401
+    },
+    {
+      "path": "research/experiments/EXP-V31-WAVE2-BASELINE/outputs/pipeline/dry_run/2025-11/T3/metrics.json",
+      "sha": "93304c6b8d30e026a3f470fcbff5fa0990f6c5c8",
+      "bytes": 381504
+    },
+    {
+      "path": "research/experiments/EXP-V31-WAVE2-BASELINE/outputs/pipeline/dry_run/2025-11/ablation_scoreboard.csv",
+      "sha": "68646aa2823838da1f227e3cbe7f94109070ccdf",
+      "bytes": 5851
+    },
+    {
+      "path": "research/experiments/EXP-V31-WAVE2-BASELINE/outputs/pipeline/dry_run/2025-11/feature_lineage.csv",
+      "sha": "90f4c98c899d69522c7d0582db1aff00a5814a5c",
+      "bytes": 81722
+    },
+    {
+      "path": "research/experiments/EXP-V31-WAVE2-BASELINE/outputs/pipeline/feature_lineage.csv",
+      "sha": "a5a97b5a94281138ddc5b0a264bcd035ff535480",
+      "bytes": 2522771
+    },
+    {
+      "path": "research/experiments/EXP-V31-WAVE2-BASELINE/outputs/zero_retrain/ab_calibration_params.csv",
+      "sha": "444c43e48597eaedc18db92859dc703ccbe2b799",
+      "bytes": 9301
+    },
+    {
+      "path": "research/experiments/EXP-V31-WAVE2-BASELINE/outputs/zero_retrain/ab_model_loss_summary.csv",
+      "sha": "3250f2a4d212efcc79fd4d6c7bbecd0a623b45b0",
+      "bytes": 39094
+    },
+    {
+      "path": "research/experiments/EXP-V31-WAVE2-BASELINE/outputs/zero_retrain/ab_paired_bootstrap.csv",
+      "sha": "a8c5c4a38f7e002818668b2f83211f451bd65b40",
+      "bytes": 6071
+    },
+    {
+      "path": "research/experiments/EXP-V31-WAVE2-BASELINE/outputs/zero_retrain/ab_strategy_summary.csv",
+      "sha": "c5c1ef65e36997fe6f7621069f99b283d2cfed73",
+      "bytes": 61142
+    },
+    {
+      "path": "research/experiments/EXP-V31-WAVE2-BASELINE/outputs/zero_retrain/identity_checks.json",
+      "sha": "752aa1216bd6abdfc7bd774e1d0f2bfb0491f668",
+      "bytes": 11953
+    },
+    {
+      "path": "research/experiments/EXP-V31-WAVE3-CARDS/outputs/cards_paired_bootstrap.csv",
+      "sha": "4f29a4d3e4130d8b40be393e5251d41c8c1e1498",
+      "bytes": 2319
+    },
+    {
+      "path": "research/experiments/EXP-V31-WAVE3-CARDS/outputs/cards_strategy_metrics.csv",
+      "sha": "06741d301dc3aefa465a9562a69b4a60c9e3646d",
+      "bytes": 1981
+    },
+    {
+      "path": "research/experiments/EXP-V31-WAVE3-CARDS/outputs/g_water_gate_coverage.csv",
+      "sha": "f428d75fe5e0414aba9c1de5bb88338b8c8efe22",
+      "bytes": 289
+    },
+    {
+      "path": "research/experiments/EXP-V31-WAVE3-CARDS/outputs/g_water_gate_trace.csv",
+      "sha": "b76f946c2dc36e622314758eb5604257d56893f0",
+      "bytes": 1035250
+    },
+    {
+      "path": "research/experiments/EXP-V31-WAVE3-CARDS/outputs/identity_checks.json",
+      "sha": "7905ca9c5d39fa3c878c91a6f6a523b4c437d543",
+      "bytes": 165
+    },
+    {
+      "path": "research/experiments/EXP-V31-WAVE3-CARDS/outputs/q_alt_quote_coverage.csv",
+      "sha": "7528c0e959b6eea63b9f3953d5ff803d61c517ac",
+      "bytes": 650
+    },
+    {
+      "path": "research/experiments/EXP-V31-WAVE3-CARDS/outputs/r1b_conflict_audit.csv",
+      "sha": "58653b351d280cc15656fcf744e8d724f5242286",
+      "bytes": 3457
+    },
+    {
+      "path": "research/experiments/EXP-V31-WAVE3-CARDS/outputs/sales_daily_ledger.csv",
+      "sha": "b8866a56b7c43039dd43b14186d3d0fe77697f43",
+      "bytes": 126212
+    },
+    {
+      "path": "research/experiments/EXP-V31-WAVE4-PK/outputs/dry_run/2025-11/identity_checks.json",
+      "sha": "640466a3903a8fdd96cbc47381abfcb79fb13bf2",
+      "bytes": 210
+    },
+    {
+      "path": "research/experiments/EXP-V31-WAVE4-PK/outputs/dry_run/2025-11/synergy_quadrants.csv",
+      "sha": "4aae7de89ce976e1d7ad1ddc33b3727f97970006",
+      "bytes": 7736
+    },
+    {
+      "path": "research/experiments/EXP-V31-WAVE4-PK/outputs/dry_run/2025-11/synergy_report.csv",
+      "sha": "3ebdcfc111cf898e6fbc59fd29647d3759f3e90d",
+      "bytes": 4984
+    },
+    {
+      "path": "research/experiments/EXP-V31-WAVE4-PK/outputs/dry_run/2025-11/v30_vs_v31_bootstrap.csv",
+      "sha": "77c3a02ea8cc835c53a4f5560e532f93a2d346a2",
+      "bytes": 4371
+    },
+    {
+      "path": "research/experiments/EXP-V31-WAVE4-PK/outputs/dry_run/2025-11/v30_vs_v31_pk.csv",
+      "sha": "29e97f515f248310c4b59c2512792ba9eef7ca2e",
+      "bytes": 11613
+    },
+    {
+      "path": "research/experiments/EXP-V31-WAVE4-PK/outputs/identity_checks.json",
+      "sha": "135a623369ef5455a7a58f5e36b374d90b667fbf",
+      "bytes": 229
+    },
+    {
+      "path": "research/experiments/EXP-V31-WAVE4-PK/outputs/synergy_quadrants.csv",
+      "sha": "4e3f9545d8f50fee6151a384c6d52dacfbb5d283",
+      "bytes": 8147
+    },
+    {
+      "path": "research/experiments/EXP-V31-WAVE4-PK/outputs/synergy_report.csv",
+      "sha": "9717b5a5f01a1f68f8a9793c8ca1eda699507624",
+      "bytes": 5269
+    },
+    {
+      "path": "research/experiments/EXP-V31-WAVE4-PK/outputs/v30_vs_v31_bootstrap.csv",
+      "sha": "a6badaad8661074455977116a1d1d263263a31d1",
+      "bytes": 8313
+    },
+    {
+      "path": "research/experiments/EXP-V31-WAVE4-PK/outputs/v30_vs_v31_pk.csv",
+      "sha": "fe2806c008105c6b19a590b1d2d8bedc594efb96",
+      "bytes": 13737
+    },
+    {
+      "path": "research/experiments/EXP-V31-ZERO-RETRAIN/outputs/ab_calibration_params.csv",
+      "sha": "7f062d9e84064dbe85d97979643ef999ff56a146",
+      "bytes": 9047
+    },
+    {
+      "path": "research/experiments/EXP-V31-ZERO-RETRAIN/outputs/ab_model_loss_summary.csv",
+      "sha": "ff152a9b0a740443c690729c9410e918089d31fa",
+      "bytes": 39073
+    },
+    {
+      "path": "research/experiments/EXP-V31-ZERO-RETRAIN/outputs/ab_paired_bootstrap.csv",
+      "sha": "df629e1011f4de3559917c254fe9498c40da0871",
+      "bytes": 4542
+    },
+    {
+      "path": "research/experiments/EXP-V31-ZERO-RETRAIN/outputs/ab_strategy_summary.csv",
+      "sha": "f52011ca4413204d37103e9e5ef2f90f50bd3150",
+      "bytes": 65617
+    },
+    {
+      "path": "research/experiments/EXP-V31-derived-nb-fix/outputs/derived_calibration_check.csv",
+      "sha": "32abb0e65af351c5c96536d482488ac2e90913ed",
+      "bytes": 2681
+    },
+    {
+      "path": "research/experiments/EXP-V31-derived-nb-fix/outputs/e0_check.json",
+      "sha": "fcd2fa594ebc34e9f442e8a92f87f37d0a5f4adb",
+      "bytes": 473
+    },
+    {
+      "path": "research/experiments/EXP-V32-LUPI-PROBE/outputs/lupi_comparison.csv",
+      "sha": "61858a24e2664e3639f0aef420099a389e404b02",
+      "bytes": 4420
+    },
+    {
+      "path": "research/experiments/EXP-V32-LUPI-PROBE/outputs/season_breakdown.csv",
+      "sha": "e1b2fb4a4cb1dacdba21579227c9652bf5f2cc2c",
+      "bytes": 4644
+    },
+    {
+      "path": "research/experiments/EXP-V32-W1-BASELINE/pipeline/B0/comparison_3x2.csv",
+      "sha": "40f7c218c7c090330427503a8f6b99b4c376ab57",
+      "bytes": 986
+    },
+    {
+      "path": "research/experiments/EXP-V32-W1-BASELINE/pipeline/B0/market_matrix.csv",
+      "sha": "92068a501b7e037b58f5763334bd43294ec4dcfd",
+      "bytes": 10174
+    },
+    {
+      "path": "research/experiments/EXP-V32-W1-BASELINE/pipeline/B0/metrics.json",
+      "sha": "06c9f372ab67c922c401416029daf520933d743e",
+      "bytes": 398440
+    },
+    {
+      "path": "research/experiments/EXP-V32-W1-BASELINE/pipeline/B0/performance.csv",
+      "sha": "ebe7646512254a97ff281141e02a96bc76a6c1f4",
+      "bytes": 252
+    },
+    {
+      "path": "research/experiments/EXP-V32-W1-BASELINE/pipeline/B0/pool_fairness.csv",
+      "sha": "397f27f1dba9b66e1ea6ced3e2b4d92fd0144c77",
+      "bytes": 5373
+    },
+    {
+      "path": "research/experiments/EXP-V32-W1-BASELINE/pipeline/B0/pool_split_summary.csv",
+      "sha": "144c80d570bd2d3c28daa8f059d773d89a4dbd66",
+      "bytes": 806
+    },
+    {
+      "path": "research/experiments/EXP-V32-W1-BASELINE/pipeline/B0/season_breakdown.csv",
+      "sha": "5711ce30d8a4844ea6d29c386ba65fb78d5bbda2",
+      "bytes": 4857
+    },
+    {
+      "path": "research/experiments/EXP-V32-W1-BASELINE/pipeline/B0/synergy.csv",
+      "sha": "b3a88e34386aa6dca9b9d0115f23d8ede227a651",
+      "bytes": 772850
+    },
+    {
+      "path": "research/experiments/EXP-V32-W1-BASELINE/pipeline/B0/synergy_quadrants.csv",
+      "sha": "67c0554622e8c792c2d9d76dd513998994e14538",
+      "bytes": 869
+    },
+    {
+      "path": "research/experiments/EXP-V32-W1-BASELINE/pipeline/B0/threshold_scan.csv",
+      "sha": "b142e1b8728ab1806fdf1aa3dc2970b1d9490914",
+      "bytes": 184978
+    },
+    {
+      "path": "research/experiments/EXP-V32-W1-BASELINE/pipeline/B0/water_buckets.csv",
+      "sha": "7bb18309fe24cadaf249e7a2109eb3d0cbe1d6aa",
+      "bytes": 2640
+    },
+    {
+      "path": "research/experiments/EXP-V32-W1-BASELINE/pipeline/ablation_scoreboard.csv",
+      "sha": "f2c8ca0df0268e2d0d33f69f8db753c0f08e4369",
+      "bytes": 4595
+    },
+    {
+      "path": "research/experiments/EXP-V32-W1-BASELINE/pipeline/dry_run/2025-11/B0/comparison_3x2.csv",
+      "sha": "3f9604fcc94288d978f05b4da1f663393398d6b2",
+      "bytes": 900
+    },
+    {
+      "path": "research/experiments/EXP-V32-W1-BASELINE/pipeline/dry_run/2025-11/B0/market_matrix.csv",
+      "sha": "558c2711e7f01b24326d6462800eeecc8ca18ad0",
+      "bytes": 3602
+    },
+    {
+      "path": "research/experiments/EXP-V32-W1-BASELINE/pipeline/dry_run/2025-11/B0/metrics.json",
+      "sha": "de05b3bab272329e8dfacf061e8f2d5c7c109590",
+      "bytes": 385655
+    },
+    {
+      "path": "research/experiments/EXP-V32-W1-BASELINE/pipeline/dry_run/2025-11/B0/performance.csv",
+      "sha": "e5089101a468a99973c5151136a3ea3915b79542",
+      "bytes": 257
+    },
+    {
+      "path": "research/experiments/EXP-V32-W1-BASELINE/pipeline/dry_run/2025-11/B0/pool_fairness.csv",
+      "sha": "28e258d4a2831173d233730c73fb9e590b84ec25",
+      "bytes": 4812
+    },
+    {
+      "path": "research/experiments/EXP-V32-W1-BASELINE/pipeline/dry_run/2025-11/B0/pool_split_summary.csv",
+      "sha": "79e43208afc1a8d6fdcd0d6348102500e92f3adb",
+      "bytes": 734
+    },
+    {
+      "path": "research/experiments/EXP-V32-W1-BASELINE/pipeline/dry_run/2025-11/B0/season_breakdown.csv",
+      "sha": "e67f20eb20252740523fbb1ddaf434a9f5f4af1b",
+      "bytes": 4154
+    },
+    {
+      "path": "research/experiments/EXP-V32-W1-BASELINE/pipeline/dry_run/2025-11/B0/synergy.csv",
+      "sha": "de95f48e756788a6dad61593e7d6f60276951f60",
+      "bytes": 16790
+    },
+    {
+      "path": "research/experiments/EXP-V32-W1-BASELINE/pipeline/dry_run/2025-11/B0/synergy_quadrants.csv",
+      "sha": "c897e084c7738b278e0111c37bb3407da0bdc5d2",
+      "bytes": 761
+    },
+    {
+      "path": "research/experiments/EXP-V32-W1-BASELINE/pipeline/dry_run/2025-11/B0/threshold_scan.csv",
+      "sha": "5847cd3d9bc7068e07f507179a9f83f929da549e",
+      "bytes": 166090
+    },
+    {
+      "path": "research/experiments/EXP-V32-W1-BASELINE/pipeline/dry_run/2025-11/B0/water_buckets.csv",
+      "sha": "02170d5ede5bee2d32b4e1741435ca48861297b0",
+      "bytes": 2418
+    },
+    {
+      "path": "research/experiments/EXP-V32-W1-BASELINE/pipeline/feature_lineage.csv",
+      "sha": "8068abc978202b2cd44a0f50d2013c9acda0e28d",
+      "bytes": 840999
+    },
+    {
+      "path": "research/experiments/EXP-V34-V32-CANONICAL-AUDIT/outputs/addon-base.stderr.log",
+      "sha": "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391",
+      "bytes": 0
+    },
+    {
+      "path": "research/experiments/EXP-V34-V32-CANONICAL-AUDIT/outputs/addon-base.stdout.log",
+      "sha": "a8d63be272bc73cfc97873d0331b8f06cccf4bf0",
+      "bytes": 311
+    },
+    {
+      "path": "research/experiments/EXP-V34-V32-CANONICAL-AUDIT/outputs/attribute.stderr.log",
+      "sha": "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391",
+      "bytes": 0
+    },
+    {
+      "path": "research/experiments/EXP-V34-V32-CANONICAL-AUDIT/outputs/attribute.stdout.log",
+      "sha": "a3ad1053178e51eff6ef0d9437c5d49d1bc427b3",
+      "bytes": 492
+    },
+    {
+      "path": "research/experiments/EXP-V34-V32-CANONICAL-AUDIT/outputs/eval-benchmark-original.stderr.log",
+      "sha": "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391",
+      "bytes": 0
+    },
+    {
+      "path": "research/experiments/EXP-V34-V32-CANONICAL-AUDIT/outputs/eval-benchmark-original.stdout.log",
+      "sha": "07497095ebea6c72a48101a3f3fa346231a0345b",
+      "bytes": 5466
+    },
+    {
+      "path": "research/experiments/EXP-V34-V32-CANONICAL-AUDIT/outputs/inspect.stderr.log",
+      "sha": "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391",
+      "bytes": 0
+    },
+    {
+      "path": "research/experiments/EXP-V34-V32-CANONICAL-AUDIT/outputs/inspect.stdout.log",
+      "sha": "e6c80706b03aaaed6e6c19c4d291106d1e88168f",
+      "bytes": 1953
+    },
+    {
+      "path": "research/experiments/EXP-V34-V32-CANONICAL-AUDIT/outputs/inspect_diff.stderr.log",
+      "sha": "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391",
+      "bytes": 0
+    },
+    {
+      "path": "research/experiments/EXP-V34-V32-CANONICAL-AUDIT/outputs/inspect_diff.stdout.log",
+      "sha": "68893b84869eb21779aebcf57a9569b9e1188bec",
+      "bytes": 8240
+    },
+    {
+      "path": "research/experiments/EXP-V34-V32-CANONICAL-AUDIT/outputs/light-tests.stderr.log",
+      "sha": "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391",
+      "bytes": 0
+    },
+    {
+      "path": "research/experiments/EXP-V34-V32-CANONICAL-AUDIT/outputs/light-tests.stdout.log",
+      "sha": "2be3b4670029c4c8f8e9461feaed58ac85188d0e",
+      "bytes": 1197
+    },
+    {
+      "path": "research/experiments/EXP-V34-V32-CANONICAL-AUDIT/outputs/live_score.stderr.log",
+      "sha": "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391",
+      "bytes": 0
+    },
+    {
+      "path": "research/experiments/EXP-V34-V32-CANONICAL-AUDIT/outputs/live_score.stdout.log",
+      "sha": "461d92cb7a0b77cd0a26d6e2cd2af8942cc2c332",
+      "bytes": 367
+    },
+    {
+      "path": "research/experiments/EXP-V34-V32-CANONICAL-AUDIT/outputs/rebuild-early.stderr.log",
+      "sha": "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391",
+      "bytes": 0
+    },
+    {
+      "path": "research/experiments/EXP-V34-V32-CANONICAL-AUDIT/outputs/rebuild-early.stdout.log",
+      "sha": "92699e4fd82f7f47592fe17d1c8126e40558794f",
+      "bytes": 344
+    },
+    {
+      "path": "research/experiments/EXP-V34-V32-CANONICAL-AUDIT/outputs/rebuild.stderr.log",
+      "sha": "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391",
+      "bytes": 0
+    },
+    {
+      "path": "research/experiments/EXP-V34-V32-CANONICAL-AUDIT/outputs/rebuild.stdout.log",
+      "sha": "65918a1385b33ecd87140616a8f093774e47f547",
+      "bytes": 571
+    },
+    {
+      "path": "research/experiments/EXP-V34-V32-CANONICAL-AUDIT/outputs/stage1-canonical.stderr.log",
+      "sha": "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391",
+      "bytes": 0
+    },
+    {
+      "path": "research/experiments/EXP-V34-V32-CANONICAL-AUDIT/outputs/stage1-canonical.stdout.log",
+      "sha": "6de091f5b74bf72296a67e66a55e21f2c19b45e3",
+      "bytes": 3414
+    },
+    {
+      "path": "research/experiments/EXP-V34-V32-CANONICAL-AUDIT/outputs/stage1-light.stderr.log",
+      "sha": "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391",
+      "bytes": 0
+    },
+    {
+      "path": "research/experiments/EXP-V34-V32-CANONICAL-AUDIT/outputs/stage1-light.stdout.log",
+      "sha": "7a9d08a769169237c93de364d08ba8b43bcf2c0d",
+      "bytes": 514
+    },
+    {
+      "path": "research/experiments/EXP-V34-V32-CANONICAL-AUDIT/outputs/stage1-original-single.stderr.log",
+      "sha": "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391",
+      "bytes": 0
+    },
+    {
+      "path": "research/experiments/EXP-V34-V32-CANONICAL-AUDIT/outputs/stage1-original-single.stdout.log",
+      "sha": "3f3b54d5984c33a8ca967316bad8a8339242921b",
+      "bytes": 130
+    },
+    {
+      "path": "research/experiments/EXP-V34-V32-CANONICAL-AUDIT/outputs/stage1-original.stderr.log",
+      "sha": "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391",
+      "bytes": 0
+    },
+    {
+      "path": "research/experiments/EXP-V34-V32-CANONICAL-AUDIT/outputs/stage1-original.stdout.log",
+      "sha": "1b5752e5d7eb94b1828930885ae058c11c62077f",
+      "bytes": 171
+    },
+    {
+      "path": "research/experiments/EXP-V34-V32-CANONICAL-AUDIT/outputs/stage1-single-window.stderr.log",
+      "sha": "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391",
+      "bytes": 0
+    },
+    {
+      "path": "research/experiments/EXP-V34-V32-CANONICAL-AUDIT/outputs/stage1-single-window.stdout.log",
+      "sha": "67ed94edca43022d975664346f04f68ba5fc0dd4",
+      "bytes": 133
+    },
+    {
+      "path": "research/experiments/EXP-V34-V32-CANONICAL-AUDIT/outputs/test_p2b.stderr.log",
+      "sha": "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391",
+      "bytes": 0
+    },
+    {
+      "path": "research/experiments/EXP-V34-V32-CANONICAL-AUDIT/outputs/test_p2b.stdout.log",
+      "sha": "feb3c2f7f43f81e7ac0f1da19cfbc85dec193090",
+      "bytes": 2185
+    },
+    {
+      "path": "research/experiments/EXP-V34-V32-CANONICAL-AUDIT/outputs/test_v32_online.stderr.log",
+      "sha": "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391",
+      "bytes": 0
+    },
+    {
+      "path": "research/experiments/EXP-V34-V32-CANONICAL-AUDIT/outputs/test_v32_online.stdout.log",
+      "sha": "b566abadf96efcb650c22437058a239f5dbd7899",
+      "bytes": 911
+    },
+    {
+      "path": "research/experiments/EXP-V34-V32-CANONICAL-AUDIT/outputs/tests-core.stderr.log",
+      "sha": "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391",
+      "bytes": 0
+    },
+    {
+      "path": "research/experiments/EXP-V34-V32-CANONICAL-AUDIT/outputs/tests-core.stdout.log",
+      "sha": "72fa2a179b34636de7d8ad2f720b9dc21f2b00a6",
+      "bytes": 4078
+    },
+    {
+      "path": "research/experiments/EXP-V34-V32-CANONICAL-AUDIT/outputs/tests.stderr.log",
+      "sha": "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391",
+      "bytes": 0
+    },
+    {
+      "path": "research/experiments/EXP-V34-V32-CANONICAL-AUDIT/outputs/tests.stdout.log",
+      "sha": "b2dbbf93a0af42387b5dadb739e1a72b27e2b4d1",
+      "bytes": 691
+    },
+    {
+      "path": "research/experiments/EXP-ZC-v1/outputs/anchor_only/coverage_audit.csv",
+      "sha": "874a4d61b4ae20f5bbf2423027c09b47c5f3bac4",
+      "bytes": 24599
+    },
+    {
+      "path": "research/experiments/EXP-ZC-v1/outputs/anchor_only/metrics.json",
+      "sha": "0aef535c996c532ce2884df21081e5b42d27e43d",
+      "bytes": 8378
+    },
+    {
+      "path": "research/experiments/EXP-ZC-v1/outputs/anchor_only/rj9_ledger.csv",
+      "sha": "7b9a8b45f7b749d82dbac7121d89ad34e3aa1611",
+      "bytes": 1677090
+    },
+    {
+      "path": "research/experiments/EXP-ZC-v1/outputs/anchor_only/sfc14_ledger.csv",
+      "sha": "9c75dff8fd39bb93426b7b061143a722b31478a4",
+      "bytes": 439055
+    },
+    {
+      "path": "research/experiments/EXP-ZC-v1/outputs/anticold_ab/anticold_grid.csv",
+      "sha": "f4380e6ace516d04165d3187b51047a033f22ab4",
+      "bytes": 1314931
+    },
+    {
+      "path": "research/experiments/EXP-ZC-v1/outputs/anticold_ab/b0_dynamic_sizing.csv",
+      "sha": "79d0ffa9b50f423ee9a82bc0635fd9bdc481fc86",
+      "bytes": 853468
+    },
+    {
+      "path": "research/experiments/EXP-ZC-v1/outputs/anticold_ab/metrics.json",
+      "sha": "37aa06d3ea85c2cbf089653cc8d5d8119e94c909",
+      "bytes": 155179
+    },
+    {
+      "path": "research/experiments/EXP-ZC-v1/outputs/coverage_audit.csv",
+      "sha": "db85e579aa6f825359fbf406cca43f59c6e9fae1",
+      "bytes": 24588
+    },
+    {
+      "path": "research/experiments/EXP-ZC-v1/outputs/metrics.json",
+      "sha": "55eba12e4af2e6d3806e1189a78b07fca1cf0f55",
+      "bytes": 8394
+    },
+    {
+      "path": "research/experiments/EXP-ZC-v1/outputs/rj9_ledger.csv",
+      "sha": "bc3d486da25faf94e8ad07e67de72bfa3dd53e04",
+      "bytes": 1676659
+    },
+    {
+      "path": "research/experiments/EXP-ZC-v1/outputs/sfc14_ledger.csv",
+      "sha": "812924c25e9585fea6ea92ca9f239c49f650fae1",
+      "bytes": 438962
+    },
+    {
+      "path": "research/experiments/EXP-ZC-v2/outputs/metrics.json",
+      "sha": "b1320dbc92c34b0b7860884a49bbbc8f314ad826",
+      "bytes": 1825812
+    },
+    {
+      "path": "research/experiments/EXP-ZC-v2/outputs/pool_ab_table.csv",
+      "sha": "e8e8a73ccd5327e53dd7ff27c4c421d38d79eb49",
+      "bytes": 59653
+    },
+    {
+      "path": "research/experiments/EXP-ZC-v2/outputs/rollover_leakage_audit.csv",
+      "sha": "0095f2903b700743c5e28061684dda0181116a6d",
+      "bytes": 24311
+    }
+  ],
+  "restore_note": "Read archived evidence at archive_commit; for a historical experiment use separate git worktree at archive_commit. Do not restore old checkpoints into a running V4 job."
+}

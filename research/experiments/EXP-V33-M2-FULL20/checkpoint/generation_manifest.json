@@ -1,9 +1,0 @@
-{
-  "ckpt_path": "D:\\euro_football_pipeline\\research\\experiments\\EXP-V33-M2-FULL20\\checkpoint\\full20_dataset_state.joblib",
-  "ckpt_sha256": "b2166bfb1877721b986051c639372b879377528b32ff492560e3e774e48210a6",
-  "generation_id": "20261208T081549074081Z-ddb74a",
-  "parquet_path": "D:\\euro_football_pipeline\\research\\experiments\\EXP-V33-M2-FULL20\\full20_dataset.parquet",
-  "parquet_sha256": "2577135a7d8d83a81070ca6d53d4d862d20d3be9843bd89f9129de4694ac90ae",
-  "reference_fp": "e37871532d91c5f69555d4828de93f6b8753058a57295a0ff2f0d4e30a617152",
-  "schema_ver": 1
-}

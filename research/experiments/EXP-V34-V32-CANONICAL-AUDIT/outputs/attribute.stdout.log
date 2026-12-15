@@ -1,7 +1,0 @@
-[0/4] 读取既有 diff 并复算 raw-ID 分组 counterfactual
-[v32_new_features] 主库读取完成 (7,727场历史, 0场多庄, 1.6s)
-[1/4] closing 归因完成；核对 T-20 s_tier 原表
-[v32_new_features] 主库读取完成 (7,727场历史, 0场多庄, 1.6s)
-[2/4] s_tier raw-ID→canonical 影响 504 场 / 19,774 行
-[3/4] 历史 ID 漂移组数=12
-[4/4] 归因结果写入 D:\euro_football_pipeline\research\experiments\EXP-V34-V32-CANONICAL-AUDIT\outputs\event_edge_attribution.json

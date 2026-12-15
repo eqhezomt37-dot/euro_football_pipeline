@@ -1,8 +1,0 @@
-[0/5] 读取现役底表与只读缓存指纹
-[1/5] 目标行=312,772 场次=7,724，缓存命中被 >50 场边界禁用
-[v32_new_features] 主库读取完成 (7,727场历史, 0场多庄, 1.3s)
-[2/5] 主底表隔离重建完成；核对 s_tier 行键
-[v32_new_features] 主库读取完成 (7,727场历史, 0场多庄, 1.1s)
-[3/5] changed_rows=307,598 changed_matches=7,724
-[4/5] s_tier 行数=310744；隔离底表已保存
-[5/5] 结果写入 D:\euro_football_pipeline\research\experiments\EXP-V34-V32-CANONICAL-AUDIT\outputs\event_edge_diff_summary.json，耗时=28.58s
