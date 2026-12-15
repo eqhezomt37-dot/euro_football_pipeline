@@ -1,0 +1,299 @@
+{
+  "generated_at_utc": "2026-12-15T15:30:42.909412+00:00",
+  "total_wall_seconds": 517.61,
+  "big5_early": {
+    "lane": "big5_early",
+    "raw_score_max_abs_err": 0.0,
+    "selector_vs_split_daily_tiers_exact_keys": true,
+    "dev_contract_keys_count": 714,
+    "dev_contract_keys_sha16": "82cc061c62169e18",
+    "dev_metrics_auto_adapt_fixed": {
+      "bets": 714,
+      "unsettled_bets": 0,
+      "missing_hk_bets": 0,
+      "unbeaten_rate": 65.55,
+      "no_push_win_rate": 62.9,
+      "push_rate": 7.14,
+      "pure_unit": 166.0,
+      "pure_unit_max_dd": 9.0,
+      "max_loss_streak": 6,
+      "max_loss_streak_ignore_push": 6,
+      "max_losing_days": 3,
+      "hk_pnl": 91.53,
+      "hk_roi": 12.82,
+      "observed_bets": 409,
+      "observed_pure_unit": 94.0,
+      "derived_bets": 305,
+      "derived_pure_unit": 72.0,
+      "unknown_origin_bets": 0,
+      "unknown_origin_pure_unit": 0.0,
+      "mcat_mix": {
+        "goal": 2,
+        "corner": 10,
+        "card": 89
+      },
+      "season_shares": {
+        "2023-24": 38,
+        "2024-25": 43,
+        "2025-26": 19
+      }
+    },
+    "dev_metrics_eval_benchmark": {
+      "picks": 714,
+      "unbeaten_rate": 65.55,
+      "win_rate_no_push": 62.9,
+      "pure_unit": 166.0,
+      "pure_unit_dd": 9.0,
+      "pnl_u": 91.531,
+      "roi_pct": 12.82,
+      "max_losing_streak": 6,
+      "max_losing_days": 3
+    },
+    "streak_parity_exact": true,
+    "dd_parity_exact": true,
+    "losing_days_parity_exact": true,
+    "streak_diagnostics_bug10": {
+      "time_order_push_breaks_eval_benchmark_authoritative": 6,
+      "time_order_push_ignored": 6,
+      "score_order_push_breaks_old_bug": 5,
+      "score_order_push_ignored_old_auto_adapt_bug": 5
+    },
+    "ref_2627_readonly": {
+      "bets": 36,
+      "unsettled_bets": 0,
+      "missing_hk_bets": 0,
+      "unbeaten_rate": 63.89,
+      "no_push_win_rate": 56.67,
+      "push_rate": 16.67,
+      "pure_unit": 2.5,
+      "pure_unit_max_dd": 5.0,
+      "max_loss_streak": 3,
+      "max_loss_streak_ignore_push": 5,
+      "max_losing_days": 2,
+      "hk_pnl": -0.41,
+      "hk_roi": -1.13,
+      "observed_bets": 10,
+      "observed_pure_unit": 1.0,
+      "derived_bets": 26,
+      "derived_pure_unit": 1.5,
+      "unknown_origin_bets": 0,
+      "unknown_origin_pure_unit": 0.0,
+      "mcat_mix": {
+        "goal": 0,
+        "corner": 6,
+        "card": 94
+      },
+      "season_shares": {
+        "2026-27": 100
+      }
+    },
+    "bug01_early_714_vs_788_audit": {
+      "clean_714_bets": 714,
+      "buggy_788_bets": 788,
+      "net_diff": 74,
+      "common_keys": 694,
+      "buggy_only_keys": 94,
+      "clean_only_keys_rescued_by_dropping_derived_corner": 20,
+      "same_match_swapped_count": 20,
+      "buggy_only_markets_breakdown": {
+        "半场客队角球*": 59,
+        "半场主队角球*": 24,
+        "全场客队角球*": 11
+      },
+      "clean_only_markets_breakdown": {
+        "全场大小角": 11,
+        "全场大小牌": 5,
+        "全场让牌": 2,
+        "全场主队牌数*": 1,
+        "全场客队牌数*": 1
+      },
+      "buggy_only_metrics": {
+        "bets": 94,
+        "unsettled_bets": 0,
+        "missing_hk_bets": 0,
+        "unbeaten_rate": 51.06,
+        "no_push_win_rate": 47.13,
+        "push_rate": 7.45,
+        "pure_unit": -1.5,
+        "pure_unit_max_dd": 8.0,
+        "max_loss_streak": 5,
+        "max_loss_streak_ignore_push": 5,
+        "max_losing_days": 4,
+        "hk_pnl": -9.01,
+        "hk_roi": -9.59,
+        "observed_bets": 0,
+        "observed_pure_unit": 0.0,
+        "derived_bets": 94,
+        "derived_pure_unit": -1.5,
+        "unknown_origin_bets": 0,
+        "unknown_origin_pure_unit": 0.0,
+        "mcat_mix": {
+          "goal": 0,
+          "corner": 100,
+          "card": 0
+        },
+        "season_shares": {
+          "2023-24": 46,
+          "2024-25": 53,
+          "2025-26": 1
+        }
+      },
+      "clean_only_metrics": {
+        "bets": 20,
+        "unsettled_bets": 0,
+        "missing_hk_bets": 0,
+        "unbeaten_rate": 60.0,
+        "no_push_win_rate": 57.89,
+        "push_rate": 5.0,
+        "pure_unit": 3.5,
+        "pure_unit_max_dd": 2.0,
+        "max_loss_streak": 2,
+        "max_loss_streak_ignore_push": 2,
+        "max_losing_days": 2,
+        "hk_pnl": 1.92,
+        "hk_roi": 9.62,
+        "observed_bets": 18,
+        "observed_pure_unit": 4.0,
+        "derived_bets": 2,
+        "derived_pure_unit": -0.5,
+        "unknown_origin_bets": 0,
+        "unknown_origin_pure_unit": 0.0,
+        "mcat_mix": {
+          "goal": 0,
+          "corner": 55,
+          "card": 45
+        },
+        "season_shares": {
+          "2023-24": 55,
+          "2024-25": 40,
+          "2025-26": 5
+        }
+      },
+      "buggy_total_metrics": {
+        "bets": 788,
+        "unsettled_bets": 0,
+        "missing_hk_bets": 0,
+        "unbeaten_rate": 63.96,
+        "no_push_win_rate": 61.15,
+        "push_rate": 7.23,
+        "pure_unit": 161.0,
+        "pure_unit_max_dd": 9.0,
+        "max_loss_streak": 6,
+        "max_loss_streak_ignore_push": 6,
+        "max_losing_days": 5,
+        "hk_pnl": 80.59,
+        "hk_roi": 10.23,
+        "observed_bets": 391,
+        "observed_pure_unit": 90.0,
+        "derived_bets": 397,
+        "derived_pure_unit": 71.0,
+        "unknown_origin_bets": 0,
+        "unknown_origin_pure_unit": 0.0,
+        "mcat_mix": {
+          "goal": 1,
+          "corner": 20,
+          "card": 79
+        },
+        "season_shares": {
+          "2023-24": 38,
+          "2024-25": 44,
+          "2025-26": 17
+        }
+      }
+    }
+  },
+  "big5_live": {
+    "lane": "big5_live",
+    "raw_score_max_abs_err": 0.0,
+    "selector_vs_split_daily_tiers_exact_keys": true,
+    "dev_contract_keys_count": 1382,
+    "dev_contract_keys_sha16": "8061135d94a67df8",
+    "dev_metrics_auto_adapt_fixed": {
+      "bets": 1382,
+      "unsettled_bets": 0,
+      "missing_hk_bets": 0,
+      "unbeaten_rate": 64.54,
+      "no_push_win_rate": 61.87,
+      "push_rate": 7.02,
+      "pure_unit": 287.5,
+      "pure_unit_max_dd": 8.0,
+      "max_loss_streak": 6,
+      "max_loss_streak_ignore_push": 6,
+      "max_losing_days": 4,
+      "hk_pnl": 153.15,
+      "hk_roi": 11.08,
+      "observed_bets": 682,
+      "observed_pure_unit": 126.5,
+      "derived_bets": 700,
+      "derived_pure_unit": 161.0,
+      "unknown_origin_bets": 0,
+      "unknown_origin_pure_unit": 0.0,
+      "mcat_mix": {
+        "goal": 1,
+        "corner": 41,
+        "card": 58
+      },
+      "season_shares": {
+        "2023-24": 33,
+        "2024-25": 42,
+        "2025-26": 25
+      }
+    },
+    "dev_metrics_eval_benchmark": {
+      "picks": 1382,
+      "unbeaten_rate": 64.54,
+      "win_rate_no_push": 61.87,
+      "pure_unit": 287.5,
+      "pure_unit_dd": 8.0,
+      "pnl_u": 153.145,
+      "roi_pct": 11.08,
+      "max_losing_streak": 6,
+      "max_losing_days": 4
+    },
+    "streak_parity_exact": true,
+    "dd_parity_exact": true,
+    "losing_days_parity_exact": true,
+    "streak_diagnostics_bug10": {
+      "time_order_push_breaks_eval_benchmark_authoritative": 6,
+      "time_order_push_ignored": 6,
+      "score_order_push_breaks_old_bug": 8,
+      "score_order_push_ignored_old_auto_adapt_bug": 8
+    },
+    "ref_2627_readonly": {
+      "bets": 52,
+      "unsettled_bets": 0,
+      "missing_hk_bets": 0,
+      "unbeaten_rate": 69.23,
+      "no_push_win_rate": 67.35,
+      "push_rate": 5.77,
+      "pure_unit": 16.5,
+      "pure_unit_max_dd": 3.0,
+      "max_loss_streak": 3,
+      "max_loss_streak_ignore_push": 3,
+      "max_losing_days": 1,
+      "hk_pnl": 10.22,
+      "hk_roi": 19.65,
+      "observed_bets": 16,
+      "observed_pure_unit": 8.0,
+      "derived_bets": 36,
+      "derived_pure_unit": 8.5,
+      "unknown_origin_bets": 0,
+      "unknown_origin_pure_unit": 0.0,
+      "mcat_mix": {
+        "goal": 0,
+        "corner": 52,
+        "card": 48
+      },
+      "season_shares": {
+        "2026-27": 100
+      }
+    }
+  },
+  "addons_ww_jc_zc": {
+    "denoise_oof_rows": 7673,
+    "denoise_unique_match_ids": 7673,
+    "jc_lin_avg_prob_sum_max_err": NaN,
+    "ww_ens_prob_sum_max_err": NaN,
+    "exp_adapt_fail_closed_for_addons": true
+  }
+}

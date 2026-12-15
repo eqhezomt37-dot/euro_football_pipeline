@@ -542,76 +542,117 @@ def evaluate_verdict(
         summary = f"REJECT_MODEL | {lane} | id={exp_id} | windows={win_summary} | 原因: {model_blockers[0]} | 动作: 保留现役"
         return {"result": "REJECT_MODEL", "blockers": model_blockers, "one_line_summary": summary}
 
-    # 3. 分产品线自然出单北极星与硬护栏闸门（fair_adapt vs incumbent）
+    # 3. 分产品线自然出单北极星与硬护栏闸门（fair_adapt vs incumbent；必填风险字段缺失一律 fail-closed）
+    missing_receipts: list[str] = []
     policy_blockers: list[str] = []
     if lane in ("big5_live", "big5_early"):
         inc_unb = _as_float(incumbent, "unbeaten_rate")
         cand_unb = _as_float(fair_adapt, "unbeaten_rate")
-        if inc_unb is None or cand_unb is None:
-            policy_blockers.append("缺少 incumbent/fair_adapt 的 unbeaten_rate 收据")
-        elif (cand_unb - inc_unb) < float(profile["min_unbeaten_delta_pp"]):
-            policy_blockers.append(
-                f"自然出单不败率跌破非劣界（{inc_unb:.2f}% → {cand_unb:.2f}%，禁止靠多出单换纯 unit）"
-            )
-
         inc_dd = _as_float(incumbent, "pure_unit_dd")
         cand_dd = _as_float(fair_adapt, "pure_unit_dd")
-        if inc_dd is not None and cand_dd is not None and (cand_dd - inc_dd) > float(profile["max_dd_delta"]):
-            policy_blockers.append(f"纯 unit 日级回撤超护栏（{inc_dd:.2f} → {cand_dd:.2f}）")
-
         inc_st = _as_float(incumbent, "max_losing_streak")
         cand_st = _as_float(fair_adapt, "max_losing_streak")
-        if inc_st is not None and cand_st is not None and (cand_st - inc_st) > float(profile["max_streak_delta"]):
-            policy_blockers.append(f"最长连黑单超护栏（{int(inc_st)} → {int(cand_st)}）")
-
         inc_pu = _as_float(incumbent, "pure_unit")
         cand_pu = _as_float(fair_adapt, "pure_unit")
-        if profile.get("require_pure_unit_non_worse") and inc_pu is not None and cand_pu is not None and cand_pu < inc_pu:
-            policy_blockers.append(f"累计纯 unit 低于现役（{inc_pu:+.1f} → {cand_pu:+.1f}）")
-
         cand_roi = _as_float(fair_adapt, "roi_pct")
-        if cand_roi is not None and cand_roi < float(profile["min_roi_pct"]):
-            policy_blockers.append(f"实盘港水 ROI 跌破护栏（{cand_roi:+.2f}%）")
 
-        added_unb = _as_float(fair_adapt, "added_unbeaten_rate")
-        if added_unb is not None and added_unb < 55.0:
-            policy_blockers.append(f"自然新增单质量低于底线（{added_unb:.2f}% < 55.0%）")
+        for field_name, val in (
+            ("incumbent.unbeaten_rate", inc_unb),
+            ("fair_adapt.unbeaten_rate", cand_unb),
+            ("incumbent.pure_unit_dd", inc_dd),
+            ("fair_adapt.pure_unit_dd", cand_dd),
+            ("incumbent.max_losing_streak", inc_st),
+            ("fair_adapt.max_losing_streak", cand_st),
+            ("incumbent.pure_unit", inc_pu),
+            ("fair_adapt.pure_unit", cand_pu),
+            ("fair_adapt.roi_pct", cand_roi),
+        ):
+            if val is None:
+                missing_receipts.append(f"缺少必填风控收据字段 {field_name}")
+
+        if not missing_receipts:
+            assert inc_unb is not None and cand_unb is not None and inc_dd is not None and cand_dd is not None
+            assert inc_st is not None and cand_st is not None and inc_pu is not None and cand_pu is not None
+            assert cand_roi is not None
+            if (cand_unb - inc_unb) < float(profile["min_unbeaten_delta_pp"]):
+                policy_blockers.append(
+                    f"自然出单不败率跌破非劣界（{inc_unb:.2f}% → {cand_unb:.2f}%，禁止靠多出单换纯 unit）"
+                )
+            if (cand_dd - inc_dd) > float(profile["max_dd_delta"]):
+                policy_blockers.append(f"纯 unit 日级回撤超护栏（{inc_dd:.2f} → {cand_dd:.2f}）")
+            if (cand_st - inc_st) > float(profile["max_streak_delta"]):
+                policy_blockers.append(f"最长连黑单超护栏（{int(inc_st)} → {int(cand_st)}）")
+            if profile.get("require_pure_unit_non_worse") and cand_pu < inc_pu:
+                policy_blockers.append(f"累计纯 unit 低于现役（{inc_pu:+.1f} → {cand_pu:+.1f}）")
+            if cand_roi < float(profile["min_roi_pct"]):
+                policy_blockers.append(f"实盘港水 ROI 跌破护栏（{cand_roi:+.2f}%）")
+            added_unb = _as_float(fair_adapt, "added_unbeaten_rate")
+            if added_unb is not None and added_unb < 55.0:
+                policy_blockers.append(f"自然新增单质量低于底线（{added_unb:.2f}% < 55.0%）")
 
     elif lane == "ww_win_dd":
         inc_hit = _as_float(incumbent, "hit_rate")
         cand_hit = _as_float(fair_adapt, "hit_rate")
-        if inc_hit is None or cand_hit is None:
-            policy_blockers.append("缺少 ww_win_dd 的 hit_rate 收据")
-        elif (cand_hit - inc_hit) < float(profile["min_hit_delta_pp"]):
-            policy_blockers.append(f"WW 命中率跌破非劣界（{inc_hit:.2f}% → {cand_hit:.2f}%）")
         inc_st = _as_float(incumbent, "max_losing_streak")
         cand_st = _as_float(fair_adapt, "max_losing_streak")
-        if inc_st is not None and cand_st is not None and (cand_st - inc_st) > float(profile["max_streak_delta"]):
-            policy_blockers.append(f"WW 最长连不中超护栏（{int(inc_st)} → {int(cand_st)}）")
+        for field_name, val in (
+            ("incumbent.hit_rate", inc_hit),
+            ("fair_adapt.hit_rate", cand_hit),
+            ("incumbent.max_losing_streak", inc_st),
+            ("fair_adapt.max_losing_streak", cand_st),
+        ):
+            if val is None:
+                missing_receipts.append(f"缺少必填收据字段 {field_name}")
+        if not missing_receipts:
+            assert inc_hit is not None and cand_hit is not None and inc_st is not None and cand_st is not None
+            if (cand_hit - inc_hit) < float(profile["min_hit_delta_pp"]):
+                policy_blockers.append(f"WW 命中率跌破非劣界（{inc_hit:.2f}% → {cand_hit:.2f}%）")
+            if (cand_st - inc_st) > float(profile["max_streak_delta"]):
+                policy_blockers.append(f"WW 最长连不中超护栏（{int(inc_st)} → {int(cand_st)}）")
 
     elif lane == "jc_big5_2x1":
         inc_net = _as_float(incumbent, "net_profit_cny")
         cand_net = _as_float(fair_adapt, "net_profit_cny")
-        if inc_net is None or cand_net is None:
-            policy_blockers.append("缺少 jc_big5_2x1 的 ¥1,000 模拟净收益 net_profit_cny 收据")
-        elif (cand_net - inc_net) < float(profile["min_net_profit_delta_cny"]):
-            policy_blockers.append(f"竞彩 ¥1,000 模拟净收益低于现役（{inc_net:+.0f} → {cand_net:+.0f} 元）")
         inc_dd = _as_float(incumbent, "daily_dd_cny")
         cand_dd = _as_float(fair_adapt, "daily_dd_cny")
-        if inc_dd is not None and cand_dd is not None and (cand_dd - inc_dd) > float(profile["max_dd_delta_cny"]):
-            policy_blockers.append(f"竞彩日级回撤超护栏（{inc_dd:.0f} → {cand_dd:.0f} 元）")
+        for field_name, val in (
+            ("incumbent.net_profit_cny", inc_net),
+            ("fair_adapt.net_profit_cny", cand_net),
+            ("incumbent.daily_dd_cny", inc_dd),
+            ("fair_adapt.daily_dd_cny", cand_dd),
+        ):
+            if val is None:
+                missing_receipts.append(f"缺少必填收据字段 {field_name}")
+        if not missing_receipts:
+            assert inc_net is not None and cand_net is not None and inc_dd is not None and cand_dd is not None
+            if (cand_net - inc_net) < float(profile["min_net_profit_delta_cny"]):
+                policy_blockers.append(f"竞彩 ¥1,000 模拟净收益低于现役（{inc_net:+.0f} → {cand_net:+.0f} 元）")
+            if (cand_dd - inc_dd) > float(profile["max_dd_delta_cny"]):
+                policy_blockers.append(f"竞彩日级回撤超护栏（{inc_dd:.0f} → {cand_dd:.0f} 元）")
 
     elif lane == "zc_leadgen":
         inc_gh = _as_float(incumbent, "golden_hit_rate")
         cand_gh = _as_float(fair_adapt, "golden_hit_rate")
-        if inc_gh is None or cand_gh is None:
-            policy_blockers.append("缺少 zc_leadgen 的 golden_hit_rate 收据")
-        elif (cand_gh - inc_gh) < float(profile["min_golden_hit_delta_pp"]):
-            policy_blockers.append(f"传足黄金期中奖率低于现役（{inc_gh:.2f}% → {cand_gh:.2f}%）")
         inc_miss = _as_float(incumbent, "max_miss_streak")
         cand_miss = _as_float(fair_adapt, "max_miss_streak")
-        if inc_miss is not None and cand_miss is not None and (cand_miss - inc_miss) > float(profile["max_miss_streak_delta"]):
-            policy_blockers.append(f"传足最长连不中超护栏（{int(inc_miss)} → {int(cand_miss)}）")
+        for field_name, val in (
+            ("incumbent.golden_hit_rate", inc_gh),
+            ("fair_adapt.golden_hit_rate", cand_gh),
+            ("incumbent.max_miss_streak", inc_miss),
+            ("fair_adapt.max_miss_streak", cand_miss),
+        ):
+            if val is None:
+                missing_receipts.append(f"缺少必填收据字段 {field_name}")
+        if not missing_receipts:
+            assert inc_gh is not None and cand_gh is not None and inc_miss is not None and cand_miss is not None
+            if (cand_gh - inc_gh) < float(profile["min_golden_hit_delta_pp"]):
+                policy_blockers.append(f"传足黄金期中奖率低于现役（{inc_gh:.2f}% → {cand_gh:.2f}%）")
+            if (cand_miss - inc_miss) > float(profile["max_miss_streak_delta"]):
+                policy_blockers.append(f"传足最长连不中超护栏（{int(inc_miss)} → {int(cand_miss)}）")
+
+    if missing_receipts:
+        summary = f"REJECT_EVIDENCE_INVALID | {lane} | id={exp_id} | windows={win_summary} | 原因: {missing_receipts[0]} | 动作: 保留现役"
+        return {"result": "REJECT_EVIDENCE_INVALID", "blockers": missing_receipts, "one_line_summary": summary}
 
     if policy_blockers:
         summary = f"POLICY_MISMATCH | {lane} | id={exp_id} | windows={win_summary} | 失败: {policy_blockers[0]} | 动作: 保留现役"
@@ -1011,18 +1052,27 @@ def _cmd_explore(args: argparse.Namespace) -> int:
 
 
 def _cmd_adapt(args: argparse.Namespace) -> int:
-    """执行 A/B 严格等预算嵌套前向策略适配，并仅输出 <=8 行主理人极简裁决单。"""
+    """按权威产品线执行 A/B 严格等预算嵌套前向策略适配（不支持 lane 硬阻断，默认隔离 26/27）。"""
     from model.policy.auto_adapt import (
-        PolicyCandidate,
-        default_live_verify_grid,
         format_human_verdict_card,
+        resolve_lane_policy_spec,
         run_nested_policy_adapt,
     )
 
+    active_path = ROOT / "model/registry/deployments/active.json"
+    active_cfg = json.loads(active_path.read_text(encoding="utf-8-sig")) if active_path.is_file() else {}
+    try:
+        p0, grid, default_wl = resolve_lane_policy_spec(args.lane, active_cfg)
+    except ValueError as exc:
+        print(json.dumps({"command": "adapt", "ok": False, "lane": args.lane, "error": str(exc)}, ensure_ascii=False, indent=2))
+        return 1
+
     df = pd.read_parquet(Path(args.oof))
-    watchlist = frozenset(m.strip() for m in str(args.watchlist).split(",") if m.strip()) if args.watchlist else frozenset()
-    p0 = PolicyCandidate("live_r1.82_ac1.55", 1.82, 1.55, 1, True, 0)
-    grid = default_live_verify_grid(p0_regular=1.82, p0_away_floor=1.55)
+    watchlist = (
+        frozenset(m.strip() for m in str(args.watchlist).split(",") if m.strip())
+        if args.watchlist
+        else default_wl
+    )
     adapt = run_nested_policy_adapt(
         df,
         score_a_col=args.score_a_col,
@@ -1030,13 +1080,19 @@ def _cmd_adapt(args: argparse.Namespace) -> int:
         grid=grid,
         p0=p0,
         watchlist_markets=watchlist,
+        lane=args.lane,
+        include_ref_2627=bool(getattr(args, "unlock_ref_2627", False)),
     )
     a_s, b_s = adapt["A_star"], adapt["B_star"]
+    profile = LANE_METRIC_PROFILES[args.lane]
+    roi_ok = b_s["hk_roi"] is not None and b_s["hk_roi"] >= float(profile.get("min_roi_pct", 0.0))
+    pu_ok = (not profile.get("require_pure_unit_non_worse", False)) or (b_s["pure_unit"] >= a_s["pure_unit"])
     verdict = "DEV_ONLY" if (
-        b_s["unbeaten_rate"] - a_s["unbeaten_rate"] >= -0.20
-        and b_s["pure_unit_max_dd"] - a_s["pure_unit_max_dd"] <= 1.0
-        and b_s["pure_unit"] >= a_s["pure_unit"]
-        and b_s["hk_roi"] >= 0.0
+        b_s["unbeaten_rate"] - a_s["unbeaten_rate"] >= float(profile["min_unbeaten_delta_pp"])
+        and b_s["pure_unit_max_dd"] - a_s["pure_unit_max_dd"] <= float(profile["max_dd_delta"])
+        and b_s["max_loss_streak"] - a_s["max_loss_streak"] <= int(profile["max_streak_delta"])
+        and pu_ok
+        and roi_ok
         and (b_s["unbeaten_rate"] - a_s["unbeaten_rate"] >= 0.30 or b_s["pure_unit"] > a_s["pure_unit"])
     ) else "REJECT_POLICY"
     action = "进入 2–4 周影子验证" if verdict == "DEV_ONLY" else "保留现役 V3.4，不晋级"
@@ -1144,6 +1200,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_adp.add_argument("--watchlist", default="", help="逗号分隔观察名单玩法名")
     p_adp.add_argument("--base-commit", default="HEAD", help="基线提交 SHA")
     p_adp.add_argument("--out-dir", default=str(ROOT / "research" / "runs"), help="大表静默归档目录")
+    p_adp.add_argument("--unlock-ref-2627", action="store_true", help="仅在 Dev 决策冻结后显式解锁 26/27 只读压力参考")
     p_adp.set_defaults(func=_cmd_adapt)
 
     return parser

@@ -1,0 +1,30 @@
+{
+  "run_id": "20261215_reset",
+  "executed_at_utc": "2026-12-15T15:35:32+00:00",
+  "branch": "audit/v35-research-reset-20261215",
+  "base_commit": "e722333d05def9691d74019e0c254eaf027be471",
+  "checks": [
+    {
+      "name": "pytest_v35_contracts_and_isolation",
+      "command": "python -B -m pytest -p no:cacheprovider tests/test_v35_research_reset_contracts.py tests/test_v35_core_refactor_suite.py tests/test_v35_s0_and_heads_isolation.py tests/test_exp_contract.py tests/test_doc_contract.py -q",
+      "exit_code": 0,
+      "passed": 38,
+      "failed": 0,
+      "duration_seconds": 28.27
+    },
+    {
+      "name": "sync_docs_check",
+      "command": "python -B code/app/sync_docs.py --check",
+      "exit_code": 0,
+      "output": "机器文档与当前真源一致。"
+    },
+    {
+      "name": "cleanup_runtime_dry_run",
+      "command": "python -B code/app/cleanup_runtime.py --dry-run --keep-days 14",
+      "exit_code": 0,
+      "candidates_files": 186847,
+      "candidates_bytes": 11475329121,
+      "applied": false
+    }
+  ]
+}

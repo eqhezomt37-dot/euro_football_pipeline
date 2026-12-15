@@ -1,0 +1,161 @@
+{
+  "asof_audit_counts_2023_2026": {
+    "not_in_denoise": 5529,
+    "future_leak_1900_after_zc_t3h": 2612,
+    "legal_asof": 1281
+  },
+  "arms": {
+    "ZC_V34_BASE": {
+      "swapped_matches_eval": 0,
+      "legal_common_n": 1281,
+      "legal_common_logloss": 0.95391,
+      "legal_common_brier": 0.56466,
+      "golden_rj9_fixed": {
+        "issues": 189,
+        "hits": 105,
+        "rate_pct": 55.56,
+        "net_hits_vs_base": 0,
+        "longest_miss_streak": 5,
+        "total_stake_yuan": 230856
+      },
+      "golden_rj9_reselected": {
+        "issues": 189,
+        "hits": 105,
+        "rate_pct": 55.56,
+        "net_hits_vs_base": 0,
+        "longest_miss_streak": 5,
+        "total_stake_yuan": 230856
+      },
+      "golden_sfc14_fixed": {
+        "issues": 101,
+        "hits": 41,
+        "rate_pct": 40.59,
+        "net_hits_vs_base": 0,
+        "longest_miss_streak": 6,
+        "total_stake_yuan": 587574
+      },
+      "golden_sfc14_reselected": {
+        "issues": 101,
+        "hits": 41,
+        "rate_pct": 40.59,
+        "net_hits_vs_base": 0,
+        "longest_miss_streak": 6,
+        "total_stake_yuan": 587574
+      }
+    },
+    "ZC_SWAP_JC55_LIN_ASOF_LEGAL": {
+      "swapped_matches_eval": 1281,
+      "legal_common_n": 1281,
+      "legal_common_logloss": 0.95436,
+      "legal_common_brier": 0.5652,
+      "golden_rj9_fixed": {
+        "issues": 189,
+        "hits": 102,
+        "rate_pct": 53.97,
+        "net_hits_vs_base": -3,
+        "longest_miss_streak": 6,
+        "total_stake_yuan": 230748
+      },
+      "golden_rj9_reselected": {
+        "issues": 194,
+        "hits": 105,
+        "rate_pct": 54.12,
+        "net_hits_vs_base": 0,
+        "longest_miss_streak": 6,
+        "total_stake_yuan": 237066
+      },
+      "golden_sfc14_fixed": {
+        "issues": 101,
+        "hits": 41,
+        "rate_pct": 40.59,
+        "net_hits_vs_base": 0,
+        "longest_miss_streak": 6,
+        "total_stake_yuan": 587574
+      },
+      "golden_sfc14_reselected": {
+        "issues": 102,
+        "hits": 40,
+        "rate_pct": 39.22,
+        "net_hits_vs_base": -1,
+        "longest_miss_streak": 11,
+        "total_stake_yuan": 593406
+      }
+    },
+    "ZC_SWAP_WW55_ENS_ASOF_LEGAL": {
+      "swapped_matches_eval": 1281,
+      "legal_common_n": 1281,
+      "legal_common_logloss": 0.95376,
+      "legal_common_brier": 0.56478,
+      "golden_rj9_fixed": {
+        "issues": 189,
+        "hits": 101,
+        "rate_pct": 53.44,
+        "net_hits_vs_base": -4,
+        "longest_miss_streak": 6,
+        "total_stake_yuan": 230640
+      },
+      "golden_rj9_reselected": {
+        "issues": 191,
+        "hits": 102,
+        "rate_pct": 53.4,
+        "net_hits_vs_base": -3,
+        "longest_miss_streak": 6,
+        "total_stake_yuan": 233322
+      },
+      "golden_sfc14_fixed": {
+        "issues": 101,
+        "hits": 41,
+        "rate_pct": 40.59,
+        "net_hits_vs_base": 0,
+        "longest_miss_streak": 6,
+        "total_stake_yuan": 587574
+      },
+      "golden_sfc14_reselected": {
+        "issues": 104,
+        "hits": 41,
+        "rate_pct": 39.42,
+        "net_hits_vs_base": 0,
+        "longest_miss_streak": 12,
+        "total_stake_yuan": 605070
+      }
+    },
+    "ZC_SWAP_JC55_LIN_OLD_NO_ASOF": {
+      "swapped_matches_eval": 3893,
+      "legal_common_n": 1281,
+      "legal_common_logloss": 0.95436,
+      "legal_common_brier": 0.5652,
+      "golden_rj9_fixed": {
+        "issues": 189,
+        "hits": 107,
+        "rate_pct": 56.61,
+        "net_hits_vs_base": 2,
+        "longest_miss_streak": 6,
+        "total_stake_yuan": 230370
+      },
+      "golden_rj9_reselected": {
+        "issues": 199,
+        "hits": 111,
+        "rate_pct": 55.78,
+        "net_hits_vs_base": 6,
+        "longest_miss_streak": 5,
+        "total_stake_yuan": 243114
+      },
+      "golden_sfc14_fixed": {
+        "issues": 101,
+        "hits": 41,
+        "rate_pct": 40.59,
+        "net_hits_vs_base": 0,
+        "longest_miss_streak": 6,
+        "total_stake_yuan": 589032
+      },
+      "golden_sfc14_reselected": {
+        "issues": 103,
+        "hits": 43,
+        "rate_pct": 41.75,
+        "net_hits_vs_base": 2,
+        "longest_miss_streak": 6,
+        "total_stake_yuan": 600696
+      }
+    }
+  }
+}

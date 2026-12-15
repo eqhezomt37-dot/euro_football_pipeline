@@ -1,0 +1,105 @@
+﻿id,lane,original_status,original_evidence_status,data_grade,raw_available,cal_tail_available,mapped_dirs,old_eval_bug,audit_disposition,required_action
+2026-11-29_audit_features,big5_early,inconclusive,legacy_unbound,PARTIAL,False,False,2026-11-29_audit_features,,INCONCLUSIVE_RECORDED,登记证据缺口，不自动晋级
+2026-11-29_cadence_decay,big5_early,invalidated,legacy_unbound,INVALID,False,False,2026-11-29_cadence_decay,,HISTORICAL_INVALIDATED,保留失效证据不复放
+2026-11-29_challenger_pk,big5_early,invalidated,legacy_unbound,INVALID,False,False,2026-11-29_challenger_pk,,HISTORICAL_INVALIDATED,保留失效证据不复放
+2026-11-29_components,big5_early,inconclusive,legacy_unbound,PARTIAL,False,False,2026-11-29_components,,INCONCLUSIVE_RECORDED,登记证据缺口，不自动晋级
+2026-11-29_market_ablation_4groups,big5_early,inconclusive,legacy_unbound,PARTIAL,False,False,2026-11-29_market_ablation_4groups,,INCONCLUSIVE_RECORDED,登记证据缺口，不自动晋级
+2026-11-29_season_scope,big5_early,inconclusive,legacy_unbound,PARTIAL,False,False,2026-11-29_season_scope,,INCONCLUSIVE_RECORDED,登记证据缺口，不自动晋级
+ENGINE-001_lossless_speed,engineering,supported,verified_clean,VALID,False,False,ENGINE-001_lossless_speed,,SUPERSEDED_OR_HISTORICAL,已被 V3.4/V3.5 后续基线取代，保留历史谱系
+EXP-P5-01_strategies,big5_dual_or_multi,inconclusive,verified_clean,VALID,False,False,EXP-P5-01_strategies,,INCONCLUSIVE_RECORDED,登记证据缺口，不自动晋级
+EXP-P5-02_early_vs_live_cadence,big5_live,supported,verified_clean,VALID,True,True,EXP-P5-02_early_vs_live_cadence,,SUPERSEDED_OR_HISTORICAL,已被 V3.4/V3.5 后续基线取代，保留历史谱系
+EXP-P5-03_ablations,big5_early,inconclusive,verified_clean,VALID,False,False,EXP-P5-03_ablations,,INCONCLUSIVE_RECORDED,登记证据缺口，不自动晋级
+EXP-P5-04_dist_challenger,big5_dual_or_multi,rejected,verified_clean,VALID,True,False,EXP-P5-04_dist_challenger,,ADR_CLOSED_VERIFIED,维持 ADR 停研，不重开训练
+EXP-P6-01_deep_features,big5_early,rejected,verified_clean,VALID,False,False,EXP-P6-01_deep_features,,HISTORICAL_REJECTED,保留反证与适用范围，不浪费算力重训
+EXP-P6-02_v25_monthly_pk,big5_early,inconclusive,verified_clean,VALID,True,False,EXP-P6-02_v25_monthly_pk,,INCONCLUSIVE_RECORDED,登记证据缺口，不自动晋级
+EXP-P6-03_water_skew_ablation,big5_dual_or_multi,inconclusive,formal_fast_screen,PARTIAL,True,False,EXP-P6-03_water_skew_ablation,,INCONCLUSIVE_RECORDED,登记证据缺口，不自动晋级
+EXP-P6-04_v26_combo_verify,big5_dual_or_multi,rejected,verified_clean,VALID,True,False,EXP-P6-04_v26_combo_verify,,HISTORICAL_REJECTED,保留反证与适用范围，不浪费算力重训
+EXP-P7-01,big5_dual_or_multi,inconclusive,verified_clean,VALID,False,False,EXP-P7-01_cross_mcat_and_tiers,,INCONCLUSIVE_RECORDED,登记证据缺口，不自动晋级
+EXP-P7-02,big5_early,rejected,fast_screen,PARTIAL,True,False,EXP-P7-02_water_decouple_screen,,HISTORICAL_REJECTED,保留反证与适用范围，不浪费算力重训
+EXP-P7-03,big5_dual_or_multi,rejected,verified_clean,VALID,False,False,EXP-P7-03_prob_calibrator,,HISTORICAL_REJECTED,保留反证与适用范围，不浪费算力重训
+EXP-P7-04,big5_dual_or_multi,descriptive_only,verified_clean,VALID,False,False,EXP-P7-04_cross_line_robustness,,DESCRIPTIVE_ARCHIVE,保留诊断与契约参考
+EXP-P7-05,big5_dual_or_multi,descriptive_only,verified_clean,VALID,False,False,EXP-P7-05_derived_star_eval,LEGACY_DERIVED_STAR_LINE_BIAS,DESCRIPTIVE_ARCHIVE,保留诊断与契约参考
+EXP-V30-upgrade-verify,big5_dual_or_multi,supported,verified_clean,VALID,True,False,EXP-V30-upgrade-verify,LEGACY_DERIVED_STAR_LINE_BIAS,SUPERSEDED_OR_HISTORICAL,已被 V3.4/V3.5 后续基线取代，保留历史谱系
+EXP-V30-live-ab,big5_live,supported,verified_clean,VALID,True,False,EXP-V30-live-ab,LEGACY_DERIVED_STAR_LINE_BIAS,SUPERSEDED_OR_HISTORICAL,已被 V3.4/V3.5 后续基线取代，保留历史谱系
+EXP-V30-early-dewater,big5_early,rejected,verified_clean,VALID,True,False,EXP-V30-early-dewater,LEGACY_DERIVED_STAR_LINE_BIAS,HISTORICAL_REJECTED,保留反证与适用范围，不浪费算力重训
+EXP-JC-v1,ww_win_dd,supported,verified_clean,VALID,True,False,EXP-JC-v1,,SUPERSEDED_OR_HISTORICAL,已被 V3.4/V3.5 后续基线取代，保留历史谱系
+EXP-ZC-v1,zc_leadgen,supported,verified_clean,VALID,False,False,EXP-ZC-v1,,SUPERSEDED_OR_HISTORICAL,已被 V3.4/V3.5 后续基线取代，保留历史谱系
+EXP-ZC-v2,zc_leadgen,supported,verified_clean,VALID,False,False,EXP-ZC-v2,,SUPERSEDED_OR_HISTORICAL,已被 V3.4/V3.5 后续基线取代，保留历史谱系
+EXP-V31-WAVE2-BASELINE,big5_early,supported,verified_clean,VALID,True,False,EXP-V31-WAVE2-BASELINE,,SUPERSEDED_OR_HISTORICAL,已被 V3.4/V3.5 后续基线取代，保留历史谱系
+EXP-V31-WAVE3-CARDS,big5_early,rejected,verified_clean,VALID,False,False,EXP-V31-WAVE3-CARDS,,HISTORICAL_REJECTED,保留反证与适用范围，不浪费算力重训
+EXP-V31-WAVE4-PK,big5_live,inconclusive,verified_clean,VALID,True,False,EXP-V31-WAVE4-PK,,INCONCLUSIVE_RECORDED,登记证据缺口，不自动晋级
+EXP-V32-W1-BASELINE,big5_live,supported,verified_clean,VALID,True,True,EXP-V32-W1-BASELINE,,SUPERSEDED_OR_HISTORICAL,已被 V3.4/V3.5 后续基线取代，保留历史谱系
+EXP-V32-RETRAIN-CADENCE,big5_early,rejected,verified_clean,VALID,True,False,EXP-V32-RETRAIN-CADENCE,,HISTORICAL_REJECTED,保留反证与适用范围，不浪费算力重训
+EXP-V32-FAST-LAB,big5_live,supported,fast_screen,VALID,False,False,EXP-V32-FAST-LAB,,SUPERSEDED_OR_HISTORICAL,已被 V3.4/V3.5 后续基线取代，保留历史谱系
+EXP-V32-L2-COMBO,big5_live,supported,formal_fast_screen,VALID,True,False,EXP-V32-L2-COMBO,,SUPERSEDED_OR_HISTORICAL,已被 V3.4/V3.5 后续基线取代，保留历史谱系
+EXP-V32-L3-PK,big5_live,supported,verified_clean,VALID,True,True,EXP-V32-L3-PK,,SUPERSEDED_OR_HISTORICAL,已被 V3.4/V3.5 后续基线取代，保留历史谱系
+EXP-V32-L3-EARLY-D991,big5_early,rejected,verified_clean,VALID,True,True,EXP-V32-L3-PK,,HISTORICAL_REJECTED,保留反证与适用范围，不浪费算力重训
+EXP-V32-W4-STRATEGY,big5_live,supported,verified_clean,VALID,False,False,EXP-V32-W4-STRATEGY,,SUPERSEDED_OR_HISTORICAL,已被 V3.4/V3.5 后续基线取代，保留历史谱系
+EXP-V32-W05-CALENDAR,big5_live,rejected,verified_clean,VALID,False,False,,,HISTORICAL_REJECTED,保留反证与适用范围，不浪费算力重训
+EXP-V33-OVERNIGHT,big5_live,rejected,verified_clean,VALID,True,False,EXP-V33-OVERNIGHT,,HISTORICAL_REJECTED,保留反证与适用范围，不浪费算力重训
+EXP-V33-STRATEGY-LAB,big5_dual_or_multi,supported,verified_clean,VALID,False,False,EXP-V33-STRATEGY-LAB,,SUPERSEDED_OR_HISTORICAL,已被 V3.4/V3.5 后续基线取代，保留历史谱系
+EXP-V33-FAST-LAB,big5_live,descriptive_only,fast_screen,VALID,True,False,EXP-V33-FAST-LAB;EXP-V33-PROB-HEAD,,DESCRIPTIVE_ARCHIVE,保留诊断与契约参考
+EXP-V33-PROB-HEAD,big5_dual_or_multi,supported,verified_clean,VALID,False,False,EXP-V33-PROB-HEAD,,SUPERSEDED_OR_HISTORICAL,已被 V3.4/V3.5 后续基线取代，保留历史谱系
+EXP-V33-C0-C1,engineering,supported,verified_clean,VALID,True,True,EXP-V33-C0-C1,,SUPERSEDED_OR_HISTORICAL,已被 V3.4/V3.5 后续基线取代，保留历史谱系
+EXP-WW-V33-WIN-DD,ww_win_dd,supported,verified_clean,VALID,True,False,EXP-JC-V33-BIG5,,SUPERSEDED_OR_HISTORICAL,已被 V3.4/V3.5 后续基线取代，保留历史谱系
+EXP-JC-V33-M2-FULLFEAT,jc_big5_2x1,rejected,verified_clean,VALID,True,False,EXP-JC-V33-BIG5,,ADR_CLOSED_VERIFIED,维持 ADR 停研，不重开训练
+EXP-ZC-V33-RJ9,zc_leadgen,rejected,verified_clean,VALID,True,False,EXP-ZC-V33,,HISTORICAL_REJECTED,保留反证与适用范围，不浪费算力重训
+EXP-JC-V33-TTG,ww_win_dd,rejected,verified_clean,VALID,False,False,EXP-JC-V33-TTG,,ADR_CLOSED_VERIFIED,维持 ADR 停研，不重开训练
+EXP-V33-WATER-GATE,big5_dual_or_multi,descriptive_only,legacy_unbound,VALID,False,False,EXP-V33-WATER-GATE,,DESCRIPTIVE_ARCHIVE,保留诊断与契约参考
+EXP-ZC-V33-SFC14-BUDGET,zc_leadgen,descriptive_only,legacy_unbound,VALID,True,False,EXP-ZC-V33,,DESCRIPTIVE_ARCHIVE,保留诊断与契约参考
+EXP-V33-CLEAN-REBASE,big5_early,supported,verified_clean,VALID,True,True,EXP-V33-CLEAN-REBASE;EXP-V33-ODDS-SHIFT,,SUPERSEDED_OR_HISTORICAL,已被 V3.4/V3.5 后续基线取代，保留历史谱系
+EXP-T2-ZPEN-DRIFT-ABLATION,big5_live,supported,verified_clean,VALID,False,False,EXP-T2-ZPEN-DRIFT-ABLATION,,SUPERSEDED_OR_HISTORICAL,已被 V3.4/V3.5 后续基线取代，保留历史谱系
+EXP-T2-H0F2-LINEFIX,big5_live,inconclusive,verified_clean,VALID,True,False,EXP-T2-H0F2-LINEFIX,,INCONCLUSIVE_RECORDED,登记证据缺口，不自动晋级
+EXP-T3-ADDONS-AUDIT,zc_leadgen,descriptive_only,verified_clean,VALID,False,False,EXP-T3-ADDONS-AUDIT,,DESCRIPTIVE_ARCHIVE,保留诊断与契约参考
+EXP-T3-ENSEMBLE-WEIGHTS,big5_live,rejected,verified_clean,VALID,False,False,EXP-T3-ENSEMBLE-WEIGHTS,,HISTORICAL_REJECTED,保留反证与适用范围，不浪费算力重训
+EXP-T3-HPARAM-FAMILIES,big5_live,rejected,verified_clean,VALID,True,True,EXP-T3-HPARAM-FAMILIES,,ADR_CLOSED_VERIFIED,维持 ADR 停研，不重开训练
+EXP-T3-V34-FUSION,big5_live,supported,verified_clean,VALID,True,True,EXP-T3-V34-FUSION,,SUPERSEDED_OR_HISTORICAL,已被 V3.4/V3.5 后续基线取代，保留历史谱系
+EXP-T3-SKEW-ROBUSTNESS,big5_live,inconclusive,verified_clean,VALID,True,True,EXP-T3-SKEW-ROBUSTNESS,LEGACY_SPARSE_T20_RETIRED,INCONCLUSIVE_RECORDED,登记证据缺口，不自动晋级
+EXP-T3-J1-CLOSING-SIGMA,big5_live,rejected,verified_clean,VALID,True,True,EXP-T3-J1-CLOSING-SIGMA,,HISTORICAL_REJECTED,保留反证与适用范围，不浪费算力重训
+EXP-V34-NORTHSTAR-VERIFY,big5_live,supported,verified_clean,VALID,False,False,EXP-V34-NORTHSTAR-VERIFY,,PROTECTED_INCUMBENT,已通过本轮 A/A 锚点校验
+EXP-V34-J1-SIGMA-BRACKET,big5_live,supported,verified_clean,VALID,False,False,EXP-V34-J1-SIGMA-BRACKET,,PROTECTED_INCUMBENT,已通过本轮 A/A 锚点校验
+EXP-V34-V32-CANONICAL-AUDIT,big5_live,supported,verified_clean,VALID,True,True,EXP-V34-V32-CANONICAL-AUDIT,,PROTECTED_INCUMBENT,已通过本轮 A/A 锚点校验
+EXP-V34-CROSS-MARKET-L1,ww_win_dd,inconclusive,verified_clean,VALID,False,False,EXP-V34-CROSS-MARKET-L1,,INCONCLUSIVE_RECORDED,登记证据缺口，不自动晋级
+EXP-V34-OPPORTUNITY-GATE,big5_live,rejected,verified_clean,VALID,False,False,EXP-V34-OPPORTUNITY-GATE,,ADR_CLOSED_VERIFIED,维持 ADR 停研，不重开训练
+EXP-V34-AWAY-CORNER-FLOOR,big5_live,supported,verified_clean,VALID,False,False,EXP-V34-AWAY-CORNER-FLOOR,BUG-09(r5_unit_is_roi_ratio);BUG-10(streak_6_vs_8),PROTECTED_INCUMBENT,已通过本轮 A/A 锚点校验
+EXP-V34-M2-EXPLORE,big5_dual_or_multi,supported,verified_clean,VALID,True,False,EXP-V34-M2-EXPLORE,,SUPERSEDED_OR_HISTORICAL,已被 V3.4/V3.5 后续基线取代，保留历史谱系
+EXP-V34-M2-L3,big5_early,rejected,verified_clean,VALID,True,False,EXP-V34-M2-EXPLORE,,ADR_CLOSED_VERIFIED,维持 ADR 停研，不重开训练
+EXP-ZC-V34-55F-SWAP,zc_leadgen,inconclusive,verified_clean,VALID,False,False,EXP-ZC-V34-55F-SWAP,BUG-08(no_asof_cutoff_check),REPLAYED_IN_RESET,已用修复后统一评估器零重训复验，详见 MASTER_REPORT
+EXP-V34-EARLY-VOLUME,big5_early,inconclusive,verified_clean,VALID,False,False,EXP-V34-EARLY-VOLUME,verify_under_clean_714,REPLAYED_IN_RESET,已用修复后统一评估器零重训复验，详见 MASTER_REPORT
+EXP-V35-CATBOOST-AUDIT,engineering,rejected,verified_clean,VALID,False,False,EXP-V35-L2-SCREEN,,ADR_CLOSED_VERIFIED,维持 ADR 停研，不重开训练
+EXP-V35-ZERO-RETRAIN-PROBES,big5_live,inconclusive,verified_clean,VALID,False,False,EXP-V35-ZERO-RETRAIN-PROBES,,INCONCLUSIVE_RECORDED,登记证据缺口，不自动晋级
+EXP-V35-P1-L1C,big5_live,rejected,verified_clean,VALID,False,False,EXP-V35-P1-L1C,BUG-01(Early_788_vs_714);BUG-06/07(placebo),REPLAYED_IN_RESET,已用修复后统一评估器零重训复验，详见 MASTER_REPORT
+EXP-V35-VIEW-SLIM,big5_live,supported,verified_clean,VALID,False,False,EXP-V35-VIEW-SLIM,BUG-01(Early_788_vs_714);BUG-06/07(placebo),REPLAYED_IN_RESET,已用修复后统一评估器零重训复验，详见 MASTER_REPORT
+EXP-ADDON-ABLATION-TIME-TM,big5_dual_or_multi,UNINDEXED_IN_LEDGER,local_scan,VALID,True,False,EXP-ADDON-ABLATION-TIME-TM,,UNINDEXED_DIR_AUDITED,已纳入目录盘点；保留终报告，缓存进 dry-run 白名单
+EXP-JC-calibration,jc_big5_2x1,UNINDEXED_IN_LEDGER,local_scan,VALID,False,False,EXP-JC-calibration,,UNINDEXED_DIR_AUDITED,已纳入目录盘点；保留终报告，缓存进 dry-run 白名单
+EXP-JC-v31,jc_big5_2x1,UNINDEXED_IN_LEDGER,local_scan,VALID,True,False,EXP-JC-v31,,UNINDEXED_DIR_AUDITED,已纳入目录盘点；保留终报告，缓存进 dry-run 白名单
+EXP-JC-v32-FULL-ECO,jc_big5_2x1,UNINDEXED_IN_LEDGER,local_scan,VALID,True,False,EXP-JC-v32-FULL-ECO,,PROTECTED_SHARED_ASSET,EXP-ZC-V33 / EXP-ZC-V34-55F-SWAP 传足历史基准底表
+EXP-M1-6MINES-SCREEN,big5_dual_or_multi,UNINDEXED_IN_LEDGER,local_scan,VALID,False,False,EXP-M1-6MINES-SCREEN,,UNINDEXED_DIR_AUDITED,已纳入目录盘点；保留终报告，缓存进 dry-run 白名单
+EXP-STAKE-EXPLORE,big5_dual_or_multi,UNINDEXED_IN_LEDGER,local_scan,VALID,False,False,EXP-STAKE-EXPLORE,,UNINDEXED_DIR_AUDITED,已纳入目录盘点；保留终报告，缓存进 dry-run 白名单
+EXP-V31-DIAGNOSTICS,big5_dual_or_multi,UNINDEXED_IN_LEDGER,local_scan,VALID,False,False,EXP-V31-DIAGNOSTICS,,UNINDEXED_DIR_AUDITED,已纳入目录盘点；保留终报告，缓存进 dry-run 白名单
+EXP-V31-HARVEST,big5_dual_or_multi,UNINDEXED_IN_LEDGER,local_scan,VALID,False,False,EXP-V31-HARVEST,,UNINDEXED_DIR_AUDITED,已纳入目录盘点；保留终报告，缓存进 dry-run 白名单
+EXP-V31-PIPELINE,big5_dual_or_multi,UNINDEXED_IN_LEDGER,local_scan,VALID,True,False,EXP-V31-PIPELINE,,UNINDEXED_DIR_AUDITED,已纳入目录盘点；保留终报告，缓存进 dry-run 白名单
+EXP-V31-WAVE1,big5_dual_or_multi,UNINDEXED_IN_LEDGER,local_scan,VALID,True,False,EXP-V31-WAVE1,,UNINDEXED_DIR_AUDITED,已纳入目录盘点；保留终报告，缓存进 dry-run 白名单
+EXP-V31-WAVE1B,big5_dual_or_multi,UNINDEXED_IN_LEDGER,local_scan,VALID,True,False,EXP-V31-WAVE1B,,UNINDEXED_DIR_AUDITED,已纳入目录盘点；保留终报告，缓存进 dry-run 白名单
+EXP-V31-ZERO-RETRAIN,big5_dual_or_multi,UNINDEXED_IN_LEDGER,local_scan,VALID,False,False,EXP-V31-ZERO-RETRAIN,,UNINDEXED_DIR_AUDITED,已纳入目录盘点；保留终报告，缓存进 dry-run 白名单
+EXP-V31-derived-nb-fix,big5_dual_or_multi,UNINDEXED_IN_LEDGER,local_scan,VALID,True,False,EXP-V31-derived-nb-fix,,UNINDEXED_DIR_AUDITED,已纳入目录盘点；保留终报告，缓存进 dry-run 白名单
+EXP-V32-LUPI-PROBE,big5_dual_or_multi,UNINDEXED_IN_LEDGER,local_scan,VALID,False,False,EXP-V32-LUPI-PROBE,,UNINDEXED_DIR_AUDITED,已纳入目录盘点；保留终报告，缓存进 dry-run 白名单
+EXP-V32-P04-CLEAN-VERIFY,big5_dual_or_multi,UNINDEXED_IN_LEDGER,local_scan,VALID,True,False,EXP-V32-P04-CLEAN-VERIFY,,UNINDEXED_DIR_AUDITED,已纳入目录盘点；保留终报告，缓存进 dry-run 白名单
+EXP-V32-W2-SCREEN,big5_dual_or_multi,UNINDEXED_IN_LEDGER,local_scan,VALID,True,False,EXP-V32-W2-SCREEN,,UNINDEXED_DIR_AUDITED,已纳入目录盘点；保留终报告，缓存进 dry-run 白名单
+EXP-V33-AUDIT,engineering,UNINDEXED_IN_LEDGER,local_scan,VALID,False,False,EXP-V33-AUDIT,,UNINDEXED_DIR_AUDITED,已纳入目录盘点；保留终报告，缓存进 dry-run 白名单
+EXP-V33-CAT-DECAY,big5_dual_or_multi,UNINDEXED_IN_LEDGER,local_scan,VALID,True,False,EXP-V33-CAT-DECAY,,UNINDEXED_DIR_AUDITED,已纳入目录盘点；保留终报告，缓存进 dry-run 白名单
+EXP-V33-DIAG,big5_dual_or_multi,UNINDEXED_IN_LEDGER,local_scan,VALID,False,False,EXP-V33-DIAG,,UNINDEXED_DIR_AUDITED,已纳入目录盘点；保留终报告，缓存进 dry-run 白名单
+EXP-V33-F2-F5-L3-PK,big5_dual_or_multi,UNINDEXED_IN_LEDGER,local_scan,VALID,True,True,EXP-V33-F2-F5-L3-PK,,PROTECTED_SHARED_ASSET,eval_benchmark.py 历史默认 OOF 路径引用
+EXP-V33-M2-CLEAN,big5_dual_or_multi,UNINDEXED_IN_LEDGER,local_scan,VALID,True,False,EXP-V33-M2-CLEAN,,UNINDEXED_DIR_AUDITED,已纳入目录盘点；保留终报告，缓存进 dry-run 白名单
+EXP-V33-M2-FULL20,big5_dual_or_multi,UNINDEXED_IN_LEDGER,local_scan,VALID,True,False,EXP-V33-M2-FULL20,,UNINDEXED_DIR_AUDITED,已纳入目录盘点；保留终报告，缓存进 dry-run 白名单
+EXP-V33-MEMBER-BOARD,big5_dual_or_multi,UNINDEXED_IN_LEDGER,local_scan,VALID,False,False,EXP-V33-MEMBER-BOARD,,UNINDEXED_DIR_AUDITED,已纳入目录盘点；保留终报告，缓存进 dry-run 白名单
+EXP-V33-RETRAIN-CADENCE-FINAL,big5_dual_or_multi,UNINDEXED_IN_LEDGER,local_scan,VALID,True,False,EXP-V33-RETRAIN-CADENCE-FINAL,,UNINDEXED_DIR_AUDITED,已纳入目录盘点；保留终报告，缓存进 dry-run 白名单
+EXP-V33-SECONDARY-CORNER,big5_dual_or_multi,UNINDEXED_IN_LEDGER,local_scan,VALID,True,False,EXP-V33-SECONDARY-CORNER,,UNINDEXED_DIR_AUDITED,已纳入目录盘点；保留终报告，缓存进 dry-run 白名单
+EXP-V34-ADDON-DENOISE,big5_dual_or_multi,UNINDEXED_IN_LEDGER,local_scan,VALID,True,False,EXP-V34-ADDON-DENOISE,,PROTECTED_INCUMBENT_UNINDEXED,现役 55f 关键证据与 denoise_oof.parquet，必须保护并补登 ledger_v2
+EXP-V34-DRIFT,big5_dual_or_multi,UNINDEXED_IN_LEDGER,local_scan,VALID,True,False,EXP-V34-DRIFT,,UNINDEXED_DIR_AUDITED,已纳入目录盘点；保留终报告，缓存进 dry-run 白名单
+EXP-V34-E1-CARD-ATTRIB,big5_dual_or_multi,UNINDEXED_IN_LEDGER,local_scan,VALID,True,False,EXP-V34-E1-CARD-ATTRIB,,UNINDEXED_DIR_AUDITED,已纳入目录盘点；保留终报告，缓存进 dry-run 白名单
+EXP-V34-E2-CONTRACT,big5_dual_or_multi,UNINDEXED_IN_LEDGER,local_scan,VALID,True,False,EXP-V34-E2-CONTRACT,,UNINDEXED_DIR_AUDITED,已纳入目录盘点；保留终报告，缓存进 dry-run 白名单
+EXP-V34-HEALTH-AUDIT,engineering,UNINDEXED_IN_LEDGER,local_scan,VALID,False,False,EXP-V34-HEALTH-AUDIT,,UNINDEXED_DIR_AUDITED,已纳入目录盘点；保留终报告，缓存进 dry-run 白名单
+EXP-V35-M1M2-POLICY-AUDIT,engineering,UNINDEXED_IN_LEDGER,local_scan,VALID,False,False,EXP-V35-M1M2-POLICY-AUDIT,,NEW_AUDIT_COMMIT_E722333,刚提交的零重训终审，已核验收据，建议登记 ledger_v2 并把超大 summary.json 移出 Git
+EXP-V35-W12-POLICY-AUDIT,engineering,UNINDEXED_IN_LEDGER,local_scan,VALID,False,False,EXP-V35-W12-POLICY-AUDIT,,NEW_AUDIT_COMMIT_E722333,刚提交的零重训终审，已核验收据，建议登记 ledger_v2 并把超大 summary.json 移出 Git
+EXP-V40-CARD-COUNT,big5_dual_or_multi,UNINDEXED_IN_LEDGER,local_scan,VALID,False,False,EXP-V40-CARD-COUNT,,UNINDEXED_DIR_AUDITED,已纳入目录盘点；保留终报告，缓存进 dry-run 白名单

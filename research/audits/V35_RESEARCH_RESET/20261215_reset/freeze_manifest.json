@@ -1,0 +1,104 @@
+{
+  "run_id": "20261215_reset",
+  "frozen_at_utc": "2026-12-15T15:00:15.105932+00:00",
+  "active_json_sha256": "9fa28881b2d6a3cca3cf278d06808ce19d682d0039589adfcf60977c87bdc2ac",
+  "s0_active_json_sha256": "9fa28881b2d6a3cca3cf278d06808ce19d682d0039589adfcf60977c87bdc2ac",
+  "bundles": {
+    "big5_early": {
+      "path": "model/artifacts/runs/prod-v34-early-20261214/model_package.joblib",
+      "exists": true,
+      "expected_sha256": "f1659685ba3bfd72d034f4ef1dafbb7eb0cd7a92ac3b9d762d3369ddfe62aa8f",
+      "actual_sha256": "f1659685ba3bfd72d034f4ef1dafbb7eb0cd7a92ac3b9d762d3369ddfe62aa8f",
+      "sha_match": true,
+      "size_bytes": 17222115
+    },
+    "big5_live": {
+      "path": "model/artifacts/runs/prod-v34-live-20261214-j1/model_package.joblib",
+      "exists": true,
+      "expected_sha256": "e6a79d7687948be81cf970c72dc07cd2c4981317e77615c53231779c9022282b",
+      "actual_sha256": "e6a79d7687948be81cf970c72dc07cd2c4981317e77615c53231779c9022282b",
+      "sha_match": true,
+      "size_bytes": 18088497
+    },
+    "big5_rollback_v30": {
+      "path": "model/artifacts/runs/prod-v30-early-20261202/model_package.joblib",
+      "exists": true,
+      "expected_sha256": "c005c9f6b5f8de40dbd3f6024ed188e400d71b419c1c8a90cec176d7b2a12014",
+      "actual_sha256": "c005c9f6b5f8de40dbd3f6024ed188e400d71b419c1c8a90cec176d7b2a12014",
+      "sha_match": true,
+      "size_bytes": 17152049
+    },
+    "jc_big5_2x1": {
+      "path": "model/artifacts/addons/jc_big5_lin_avg.joblib",
+      "exists": true,
+      "expected_sha256": "cc11b1f8c69507d2e28fbf8ba0fa77485ee2d662c136dbb2206524c9046b2ab3",
+      "actual_sha256": "cc11b1f8c69507d2e28fbf8ba0fa77485ee2d662c136dbb2206524c9046b2ab3",
+      "sha_match": true,
+      "size_bytes": 5737
+    },
+    "ww_win_dd": {
+      "path": "model/artifacts/addons/ww_win_dd_ens.joblib",
+      "exists": true,
+      "expected_sha256": "83584de5b9fe49bb7f94db62f6791e2ccbb7d44a57fc317eefd86e7ef766a657",
+      "actual_sha256": "83584de5b9fe49bb7f94db62f6791e2ccbb7d44a57fc317eefd86e7ef766a657",
+      "sha_match": true,
+      "size_bytes": 226869
+    },
+    "zc_leadgen": {
+      "path": "model/artifacts/addons/zc_leadgen_base.joblib",
+      "exists": true,
+      "expected_sha256": "2a2a360af64433e6e48262699d56d2a4eebc7f18ea03df69be21819a05f669e6",
+      "actual_sha256": "2a2a360af64433e6e48262699d56d2a4eebc7f18ea03df69be21819a05f669e6",
+      "sha_match": true,
+      "size_bytes": 3688
+    }
+  },
+  "datasets": {
+    "big5_live_j1": {
+      "path": "model/artifacts/datasets/big5_v32_dataset.parquet",
+      "exists": true,
+      "expected_sha256": "c38af59adbc4981ec8240e30e33cdd0683d8fe05fdc92fc374db66841162e84a",
+      "actual_sha256": "c38af59adbc4981ec8240e30e33cdd0683d8fe05fdc92fc374db66841162e84a",
+      "sha_match": true,
+      "size_bytes": 41651982
+    },
+    "big5_early_1900": {
+      "path": "model/artifacts/datasets/big5_v32_early1900_dataset.parquet",
+      "exists": true,
+      "expected_sha256": "1c7a4d2e68be943c74ee920cf367545917e4cdc38bdf233249e6f61cc0a744af",
+      "actual_sha256": "1c7a4d2e68be943c74ee920cf367545917e4cdc38bdf233249e6f61cc0a744af",
+      "sha_match": true,
+      "size_bytes": 45378063
+    }
+  },
+  "key_oof_refs": {
+    "early_v34_raw_oof": {
+      "path": "research/experiments/EXP-V33-CLEAN-REBASE/raw_oof_early",
+      "exists": true,
+      "type": "dir",
+      "parquet_count": 72,
+      "total_bytes": 272016062
+    },
+    "live_j1_raw_oof": {
+      "path": "research/experiments/EXP-V33-ODDS-SHIFT/raw_oof_j1",
+      "exists": true,
+      "type": "dir",
+      "parquet_count": 72,
+      "total_bytes": 309868610
+    },
+    "denoise_oof": {
+      "path": "research/experiments/EXP-V34-ADDON-DENOISE/denoise_oof.parquet",
+      "exists": true,
+      "type": "file",
+      "size_bytes": 7052329,
+      "sha256": "f48dd660ad10235115926de214732e7415ff83694ec43e634522b3505815694d"
+    },
+    "legacy_live_oof": {
+      "path": "research/experiments/EXP-V33-F2-F5-L3-PK/V33_F2_F5_d991/raw_oof",
+      "exists": true,
+      "type": "dir",
+      "parquet_count": 72,
+      "total_bytes": 669425075
+    }
+  }
+}

@@ -1,0 +1,20 @@
+{
+  "generated_at_utc": "2026-12-15T15:10:43.100712+00:00",
+  "ledger_records_count": 71,
+  "experiment_dirs_count": 100,
+  "unmapped_dirs_count": 33,
+  "audit_matrix_total_rows": 104,
+  "total_experiment_files_local": 9953,
+  "total_experiment_bytes_local": 19688554940,
+  "total_experiment_files_git_tracked": 3396,
+  "total_experiment_bytes_git_tracked": 62978229,
+  "cleanup_plan_items": 34,
+  "cleanup_double_manifest_files": 1032,
+  "cleanup_double_manifest_bytes": 98040,
+  "cleanup_ckpt_cache_files": 2267,
+  "cleanup_ckpt_cache_bytes": 340217512,
+  "cleanup_large_tracked_files": 17,
+  "cleanup_large_tracked_bytes": 32056268,
+  "ledger_r5_unit_ambiguous_count": 2,
+  "protected_archive_entries": 17
+}
