@@ -13,7 +13,6 @@ import json
 import os
 from pathlib import Path
 import sys
-import tempfile
 from typing import Any, Mapping, Sequence
 
 # 数值库导入前固定单线程，并禁止 Python 字节码缓存。
@@ -40,9 +39,55 @@ ALLOWED_CUTOFF_PROTOCOLS = (
 )
 ALLOWED_WINDOW_CADENCES = ("monthly", "fixed_monthly_anchors")
 ALLOWED_SCALE_MODES = ("self_calibrated", "proxy")
-ALLOWED_CARD_RESULTS = ("PASS", "REJECT", "INCONCLUSIVE", "POLICY_MISMATCH", "DATA_DRIFT", "INVALID")
+ALLOWED_CARD_RESULTS = (
+    "PASS",
+    "REJECT",
+    "REJECT_EVIDENCE_INVALID",
+    "REJECT_MODEL",
+    "INCONCLUSIVE",
+    "POLICY_MISMATCH",
+    "DATA_DRIFT",
+    "INVALID",
+)
 COMPARISON_SLOTS = ("bare", "incumbent", "legacy_transfer", "fair_adapt", "loo")
 MAX_WORKERS = 6
+
+# 五条运行线各自冻结的北极星与默认硬护栏（按 2026-12-15 源码深审 §7.1；不设全站总分）
+LANE_METRIC_PROFILES: dict[str, dict[str, Any]] = {
+    "big5_live": {
+        "primary_metric": "unbeaten_rate",
+        "min_unbeaten_delta_pp": -0.20,
+        "max_dd_delta": 1.0,
+        "max_streak_delta": 1,
+        "require_pure_unit_non_worse": True,
+        "min_roi_pct": 0.0,
+    },
+    "big5_early": {
+        "primary_metric": "unbeaten_rate",
+        "min_unbeaten_delta_pp": -0.30,
+        "max_dd_delta": 0.5,
+        "max_streak_delta": 0,
+        "require_pure_unit_non_worse": False,
+        "min_roi_pct": 0.0,
+    },
+    "ww_win_dd": {
+        "primary_metric": "hit_rate",
+        "min_hit_delta_pp": -0.30,
+        "max_streak_delta": 1,
+        "min_roi_pct": 0.0,
+    },
+    "jc_big5_2x1": {
+        "primary_metric": "net_profit_cny",
+        "min_net_profit_delta_cny": 0.0,
+        "max_dd_delta_cny": 0.0,
+    },
+    "zc_leadgen": {
+        "primary_metric": "golden_hit_rate",
+        "min_golden_hit_delta_pp": 0.0,
+        "max_miss_streak_delta": 0,
+        "max_cost_per_hit_delta_cny": 0.0,
+    },
+}
 
 _REQUIRED_MANIFEST_FIELDS = (
     "experiment_id",
@@ -325,14 +370,16 @@ def validate_window_ref_origins(
     window_records: Sequence[Mapping[str, Any]],
     *,
     min_valid_n: int = 200,
+    expected_window_ids: Sequence[str] | None = None,
 ) -> dict[str, Any]:
-    """逐窗标尺出处与有效样本量校验；拦截缺字段、跨域混用标尺与样本不足。"""
+    """逐窗标尺出处、有效样本量与精确窗口集合校验；拦截缺月补重复月凑数、跨域混用标尺与样本不足。"""
     if not window_records:
         return {
             "status": "INVALID",
             "ok": False,
             "reasons": ["window_records 为空，缺少逐窗标尺记录"],
             "window_count": 0,
+            "unique_window_count": 0,
             "min_valid_n": int(min_valid_n),
             "ref_origins": [],
         }
@@ -341,13 +388,20 @@ def validate_window_ref_origins(
     invalid_reasons: list[str] = []
     inconclusive_reasons: list[str] = []
     ref_origins: list[str] = []
+    seen_window_ids: set[str] = set()
+    duplicate_window_ids: list[str] = []
 
     for idx, rec in enumerate(window_records):
-        win_label = str(rec.get("window_id") or f"index={idx}")
+        win_label = str(rec.get("window_id") or f"index={idx}").strip()
         missing = [k for k in required_keys if k not in rec or rec[k] is None or rec[k] == ""]
         if missing:
             invalid_reasons.append(f"窗口 {win_label} 缺少必填标尺字段：{missing}")
             continue
+
+        if win_label in seen_window_ids:
+            duplicate_window_ids.append(win_label)
+        else:
+            seen_window_ids.add(win_label)
 
         scale_mode = rec["scale_mode"]
         if scale_mode not in ALLOWED_SCALE_MODES:
@@ -365,6 +419,20 @@ def validate_window_ref_origins(
             inconclusive_reasons.append(
                 f"窗口 {win_label} 有效校准样本不足（valid_n={valid_n} < {int(min_valid_n)}）"
             )
+
+    if duplicate_window_ids:
+        invalid_reasons.append(
+            f"检测到重复 window_id（禁止缺月后复制相邻月凑数）：{sorted(set(duplicate_window_ids))}"
+        )
+
+    if expected_window_ids is not None:
+        expected_set = {str(w).strip() for w in expected_window_ids if str(w).strip()}
+        missing_wins = sorted(expected_set - seen_window_ids)
+        extra_wins = sorted(seen_window_ids - expected_set)
+        if missing_wins:
+            invalid_reasons.append(f"缺少预注册窗口：{missing_wins}")
+        if extra_wins:
+            invalid_reasons.append(f"存在未预注册窗口：{extra_wins}")
 
     unique_origins = sorted(set(ref_origins))
     if len(unique_origins) > 1:
@@ -384,6 +452,7 @@ def validate_window_ref_origins(
         "ok": status == "PASS",
         "reasons": [*invalid_reasons, *inconclusive_reasons],
         "window_count": len(window_records),
+        "unique_window_count": len(seen_window_ids),
         "min_valid_n": int(min_valid_n),
         "ref_origins": unique_origins,
     }
@@ -394,13 +463,172 @@ def _stable_json_hash(payload: Any) -> str:
     return hashlib.sha256(encoded).hexdigest()
 
 
+def _as_float(mapping: Mapping[str, Any], key: str) -> float | None:
+    val = mapping.get(key)
+    if val is None or isinstance(val, bool):
+        return None
+    try:
+        out = float(val)
+    except (TypeError, ValueError):
+        return None
+    return out if np.isfinite(out) else None
+
+
+def evaluate_verdict(
+    manifest: Mapping[str, Any],
+    evidence_receipts: Mapping[str, Any] | None,
+    *,
+    require_l3: bool = True,
+) -> dict[str, Any]:
+    """按五线独立北极星与证据闸门自动推导唯一判词；严禁直接信任外部填入的 PASS。"""
+    lane = str(manifest.get("lane") or "")
+    exp_id = str(manifest.get("experiment_id") or "UNKNOWN")
+    profile = LANE_METRIC_PROFILES.get(lane)
+    receipts = dict(evidence_receipts or {})
+    blockers: list[str] = []
+
+    # 1. 证据完整性与防伪造闸门（优先级最高）
+    if profile is None:
+        blockers.append(f"未知产品线 lane={lane!r}")
+    if manifest.get("open_season_used") is not False:
+        blockers.append("open_season_used 不为 false，违反 26/27 开放季禁用红线")
+    if receipts.get("evidence_valid") is False:
+        blockers.append("收据显式标记 evidence_valid=false")
+
+    evidence = receipts.get("evidence") if isinstance(receipts.get("evidence"), Mapping) else {}
+    if require_l3 and not _is_non_empty_str(evidence.get("l3")):
+        blockers.append("缺少完整 L3 实证收据（evidence.l3 为空），禁止发出 PASS")
+
+    window_records = receipts.get("window_records")
+    expected_wins = receipts.get("expected_window_ids")
+    win_summary = "n/a"
+    if isinstance(window_records, Sequence) and not isinstance(window_records, (str, bytes)):
+        w_check = validate_window_ref_origins(
+            window_records,
+            min_valid_n=int(receipts.get("min_valid_n", 200)),
+            expected_window_ids=expected_wins if isinstance(expected_wins, Sequence) else None,
+        )
+        win_summary = f"{w_check['unique_window_count']}/{len(expected_wins) if isinstance(expected_wins, Sequence) else w_check['window_count']}"
+        if not w_check["ok"]:
+            blockers.extend(w_check["reasons"])
+    else:
+        blockers.append("缺少逐窗标尺收据 window_records")
+
+    comparisons = receipts.get("comparisons") if isinstance(receipts.get("comparisons"), Mapping) else {}
+    bare = comparisons.get("bare") if isinstance(comparisons.get("bare"), Mapping) else None
+    incumbent = comparisons.get("incumbent") if isinstance(comparisons.get("incumbent"), Mapping) else None
+    fair_adapt = comparisons.get("fair_adapt") if isinstance(comparisons.get("fair_adapt"), Mapping) else None
+    if bare is None or incumbent is None or fair_adapt is None:
+        blockers.append("缺少五列对决核心收据（bare / incumbent / fair_adapt 不可为空）")
+
+    if blockers:
+        summary = f"REJECT_EVIDENCE_INVALID | {lane} | id={exp_id} | windows={win_summary} | 原因: {blockers[0]} | 动作: 保留现役"
+        return {"result": "REJECT_EVIDENCE_INVALID", "blockers": blockers, "one_line_summary": summary}
+
+    assert bare is not None and incumbent is not None and fair_adapt is not None and profile is not None
+
+    # 2. 纯模型本体闸门（固定 K 仅作排序诊断，不作配额）
+    model_blockers: list[str] = []
+    if bare.get("passed") is False:
+        model_blockers.append(str(bare.get("reason") or "纯模型裸分未通过预注册门槛"))
+    bare_ll_delta = _as_float(bare, "delta_logloss")
+    if bare_ll_delta is not None and bare_ll_delta > 0.001:
+        model_blockers.append(f"纯模型 LogLoss 恶化（Δ={bare_ll_delta:+.5f}）")
+    bare_unb_delta = _as_float(bare, "delta_unbeaten_pp")
+    if bare_unb_delta is not None and bare_unb_delta < -0.50:
+        model_blockers.append(f"纯模型排序诊断不败率显著下降（Δ={bare_unb_delta:+.2f}pp）")
+
+    if model_blockers:
+        summary = f"REJECT_MODEL | {lane} | id={exp_id} | windows={win_summary} | 原因: {model_blockers[0]} | 动作: 保留现役"
+        return {"result": "REJECT_MODEL", "blockers": model_blockers, "one_line_summary": summary}
+
+    # 3. 分产品线自然出单北极星与硬护栏闸门（fair_adapt vs incumbent）
+    policy_blockers: list[str] = []
+    if lane in ("big5_live", "big5_early"):
+        inc_unb = _as_float(incumbent, "unbeaten_rate")
+        cand_unb = _as_float(fair_adapt, "unbeaten_rate")
+        if inc_unb is None or cand_unb is None:
+            policy_blockers.append("缺少 incumbent/fair_adapt 的 unbeaten_rate 收据")
+        elif (cand_unb - inc_unb) < float(profile["min_unbeaten_delta_pp"]):
+            policy_blockers.append(
+                f"自然出单不败率跌破非劣界（{inc_unb:.2f}% → {cand_unb:.2f}%，禁止靠多出单换纯 unit）"
+            )
+
+        inc_dd = _as_float(incumbent, "pure_unit_dd")
+        cand_dd = _as_float(fair_adapt, "pure_unit_dd")
+        if inc_dd is not None and cand_dd is not None and (cand_dd - inc_dd) > float(profile["max_dd_delta"]):
+            policy_blockers.append(f"纯 unit 日级回撤超护栏（{inc_dd:.2f} → {cand_dd:.2f}）")
+
+        inc_st = _as_float(incumbent, "max_losing_streak")
+        cand_st = _as_float(fair_adapt, "max_losing_streak")
+        if inc_st is not None and cand_st is not None and (cand_st - inc_st) > float(profile["max_streak_delta"]):
+            policy_blockers.append(f"最长连黑单超护栏（{int(inc_st)} → {int(cand_st)}）")
+
+        inc_pu = _as_float(incumbent, "pure_unit")
+        cand_pu = _as_float(fair_adapt, "pure_unit")
+        if profile.get("require_pure_unit_non_worse") and inc_pu is not None and cand_pu is not None and cand_pu < inc_pu:
+            policy_blockers.append(f"累计纯 unit 低于现役（{inc_pu:+.1f} → {cand_pu:+.1f}）")
+
+        cand_roi = _as_float(fair_adapt, "roi_pct")
+        if cand_roi is not None and cand_roi < float(profile["min_roi_pct"]):
+            policy_blockers.append(f"实盘港水 ROI 跌破护栏（{cand_roi:+.2f}%）")
+
+        added_unb = _as_float(fair_adapt, "added_unbeaten_rate")
+        if added_unb is not None and added_unb < 55.0:
+            policy_blockers.append(f"自然新增单质量低于底线（{added_unb:.2f}% < 55.0%）")
+
+    elif lane == "ww_win_dd":
+        inc_hit = _as_float(incumbent, "hit_rate")
+        cand_hit = _as_float(fair_adapt, "hit_rate")
+        if inc_hit is None or cand_hit is None:
+            policy_blockers.append("缺少 ww_win_dd 的 hit_rate 收据")
+        elif (cand_hit - inc_hit) < float(profile["min_hit_delta_pp"]):
+            policy_blockers.append(f"WW 命中率跌破非劣界（{inc_hit:.2f}% → {cand_hit:.2f}%）")
+        inc_st = _as_float(incumbent, "max_losing_streak")
+        cand_st = _as_float(fair_adapt, "max_losing_streak")
+        if inc_st is not None and cand_st is not None and (cand_st - inc_st) > float(profile["max_streak_delta"]):
+            policy_blockers.append(f"WW 最长连不中超护栏（{int(inc_st)} → {int(cand_st)}）")
+
+    elif lane == "jc_big5_2x1":
+        inc_net = _as_float(incumbent, "net_profit_cny")
+        cand_net = _as_float(fair_adapt, "net_profit_cny")
+        if inc_net is None or cand_net is None:
+            policy_blockers.append("缺少 jc_big5_2x1 的 ¥1,000 模拟净收益 net_profit_cny 收据")
+        elif (cand_net - inc_net) < float(profile["min_net_profit_delta_cny"]):
+            policy_blockers.append(f"竞彩 ¥1,000 模拟净收益低于现役（{inc_net:+.0f} → {cand_net:+.0f} 元）")
+        inc_dd = _as_float(incumbent, "daily_dd_cny")
+        cand_dd = _as_float(fair_adapt, "daily_dd_cny")
+        if inc_dd is not None and cand_dd is not None and (cand_dd - inc_dd) > float(profile["max_dd_delta_cny"]):
+            policy_blockers.append(f"竞彩日级回撤超护栏（{inc_dd:.0f} → {cand_dd:.0f} 元）")
+
+    elif lane == "zc_leadgen":
+        inc_gh = _as_float(incumbent, "golden_hit_rate")
+        cand_gh = _as_float(fair_adapt, "golden_hit_rate")
+        if inc_gh is None or cand_gh is None:
+            policy_blockers.append("缺少 zc_leadgen 的 golden_hit_rate 收据")
+        elif (cand_gh - inc_gh) < float(profile["min_golden_hit_delta_pp"]):
+            policy_blockers.append(f"传足黄金期中奖率低于现役（{inc_gh:.2f}% → {cand_gh:.2f}%）")
+        inc_miss = _as_float(incumbent, "max_miss_streak")
+        cand_miss = _as_float(fair_adapt, "max_miss_streak")
+        if inc_miss is not None and cand_miss is not None and (cand_miss - inc_miss) > float(profile["max_miss_streak_delta"]):
+            policy_blockers.append(f"传足最长连不中超护栏（{int(inc_miss)} → {int(cand_miss)}）")
+
+    if policy_blockers:
+        summary = f"POLICY_MISMATCH | {lane} | id={exp_id} | windows={win_summary} | 失败: {policy_blockers[0]} | 动作: 保留现役"
+        return {"result": "POLICY_MISMATCH", "blockers": policy_blockers, "one_line_summary": summary}
+
+    summary = f"PASS | {lane} | id={exp_id} | windows={win_summary} | 主指标={profile['primary_metric']} 通过 | 动作: 进入影子审批"
+    return {"result": "PASS", "blockers": [], "one_line_summary": summary}
+
+
 def build_decision_card(
     manifest: Mapping[str, Any],
     *,
     run_id: str,
     metrics: Mapping[str, Any] | None = None,
+    require_l3: bool = True,
 ) -> dict[str, Any]:
-    """按重构审计 §2.2 生成不可变五列对决决策卡 JSON 结构。"""
+    """按重构审计 §2.2 与源码深审 §2.2 生成不可变五列对决决策卡；判词由真自动裁决器推导，禁外部伪造 PASS。"""
     if not _is_non_empty_str(run_id):
         raise ValueError("run_id 必须为非空字符串")
 
@@ -422,11 +650,11 @@ def build_decision_card(
         "shadow": raw_evidence.get("shadow") if isinstance(raw_evidence, Mapping) else None,
     }
 
-    result = str(metrics_obj.get("result") or "INCONCLUSIVE")
-    if result not in ALLOWED_CARD_RESULTS:
-        raise ValueError(f"决策卡 result 非法：{result!r}，仅允许：{ALLOWED_CARD_RESULTS}")
+    verdict = evaluate_verdict(manifest, metrics_obj, require_l3=require_l3)
+    result = verdict["result"]
+    blockers = list(verdict["blockers"])
+    one_line_summary = verdict["one_line_summary"]
 
-    blockers = list(metrics_obj.get("blockers") or [])
     candidate_budget = int(
         (metrics_obj.get("policy_search") or {}).get("candidate_budget", 8)
         if isinstance(metrics_obj.get("policy_search"), Mapping)
@@ -437,23 +665,23 @@ def build_decision_card(
     windows_spec = manifest.get("windows_spec") or {}
     locked_k = manifest.get("locked_k") or {}
     feature_contract = manifest.get("feature_contract") or {}
+    lane = str(manifest["lane"])
 
     promotion_eligible = bool(result == "PASS" and len(blockers) == 0)
-    if isinstance(metrics_obj.get("promotion"), Mapping) and "eligible" in metrics_obj["promotion"]:
-        promotion_eligible = bool(metrics_obj["promotion"]["eligible"]) and result == "PASS" and len(blockers) == 0
 
     return {
-        "schema_version": "p0.decision_card.v1",
+        "schema_version": "p0.decision_card.v2",
         "generated_at_utc": datetime.now(timezone.utc).isoformat(),
         "experiment": str(manifest["experiment_id"]),
         "run_id": str(run_id),
         "base_commit": str(manifest["base_commit"]),
-        "lane": str(manifest["lane"]),
+        "lane": lane,
+        "lane_metric_profile": dict(LANE_METRIC_PROFILES.get(lane) or {}),
         "data": {
             "snapshot": str(dataset.get("sha256", "")),
             "universe": _stable_json_hash(
                 {
-                    "lane": manifest.get("lane"),
+                    "lane": lane,
                     "cutoff_protocol": dataset.get("cutoff_protocol"),
                     "feature_contract_id": feature_contract.get("contract_id"),
                 }
@@ -475,6 +703,7 @@ def build_decision_card(
         "evidence": evidence,
         "result": result,
         "blockers": blockers,
+        "one_line_summary": one_line_summary,
         "promotion": {
             "eligible": promotion_eligible,
             "approval_required": True,
@@ -483,24 +712,26 @@ def build_decision_card(
 
 
 def write_decision_card(card: Mapping[str, Any], out_path: Path) -> Path:
-    """原子写盘不可变决策卡；目标文件已存在时拒绝覆写，防止多窗口互相踩踏。"""
+    """真正 no-clobber 原子创建不可变决策卡；并发写入同一路径时仅一方成功、赢家字节永不被覆写。"""
     target = Path(out_path)
-    if target.exists():
-        raise FileExistsError(f"决策卡目标已存在，拒绝覆写：{target}")
     target.parent.mkdir(parents=True, exist_ok=True)
-    payload = json.dumps(card, ensure_ascii=False, indent=2) + "\n"
-    fd, temp_name = tempfile.mkstemp(prefix=f".{target.name}.", suffix=".tmp", dir=target.parent)
+    payload = (json.dumps(card, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
+    flags = os.O_CREAT | os.O_EXCL | os.O_WRONLY
+    if hasattr(os, "O_BINARY"):
+        flags |= os.O_BINARY
     try:
-        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as stream:
+        fd = os.open(str(target), flags, 0o644)
+    except FileExistsError as exc:
+        raise FileExistsError(f"决策卡目标已存在，拒绝覆写：{target}") from exc
+    try:
+        with os.fdopen(fd, "wb") as stream:
             stream.write(payload)
             stream.flush()
             os.fsync(stream.fileno())
+    except BaseException:
         if target.exists():
-            raise FileExistsError(f"决策卡并发写冲突，目标已存在：{target}")
-        os.replace(temp_name, target)
-    finally:
-        if os.path.exists(temp_name):
-            os.unlink(temp_name)
+            target.unlink(missing_ok=True)
+        raise
     return target
 
 
@@ -534,7 +765,11 @@ def run_replay_check(
             "reason": f"本机缺少现役基准 OOF 目录，优雅跳过只读回放：{arm_dir}",
         }
 
-    active = json.loads((root / "model/registry/deployments/active.json").read_text(encoding="utf-8"))
+    # 优先使用 manifest 内冻结策略快照，未提供时才只读现役 active.json 作基线对比。
+    if isinstance(manifest.get("policy"), Mapping):
+        active = dict(manifest["policy"])
+    else:
+        active = json.loads((root / "model/registry/deployments/active.json").read_text(encoding="utf-8"))
     track = str(replay_cfg.get("track") or "live_j1")
     score_col = str(replay_cfg.get("score_col") or "score_zpen_015")
     watchlist = set(active.get("watchlist_only_markets") or [])
@@ -545,22 +780,28 @@ def run_replay_check(
     eligible = eb._eligible_pool(oof, active)
     active_weeks, season_weeks, _ = eb._week_context(eligible)
 
-    # 2. 路径 A：经 eval_benchmark.select_picks（split_daily_tiers 现役生产选单入口）
-    picks_prod_path = eb.select_picks(
+    # 2. 路径 A：经生产 split_daily_tiers 原始入口
+    from core.picks_common import split_daily_tiers
+
+    prod_in = eligible.copy()
+    prod_in["score"] = pd.to_numeric(prod_in[score_col], errors="coerce")
+    if watchlist:
+        prod_in = prod_in.loc[~prod_in.get("market", pd.Series("", index=prod_in.index)).isin(watchlist)].copy()
+    picks_prod_path, _, _ = split_daily_tiers(
+        prod_in,
+        thresholds=active.get("thresholds"),
+        watchlist_top_n=int(active.get("daily_watchlist_top_n", 2)),
+        match_cap=int(active.get("max_picks_per_match", 1)),
+        market_regular_thresholds=market_thresholds,
+    )
+    # 3. 路径 B：经唯一纯 selector 契约（eval_benchmark.select_picks）做逐键 A/A 比对
+    picks_fast_path = eb.select_picks(
         oof,
         active,
         score_col=score_col,
         watchlist=watchlist,
         market_regular_thresholds=market_thresholds,
     )
-    # 3. 路径 B：经 eval_benchmark._select_variants（向量化批量评估入口）做 A/A 逐键比对
-    picks_fast_path = eb._select_variants(
-        eligible,
-        active,
-        [("aa_check", score_col, frozenset(watchlist))],
-        prepared=True,
-        market_regular_thresholds=market_thresholds,
-    )["aa_check"]
 
     keys_prod = sorted(eb._bet_keys(picks_prod_path).tolist())
     keys_fast = sorted(eb._bet_keys(picks_fast_path).tolist())

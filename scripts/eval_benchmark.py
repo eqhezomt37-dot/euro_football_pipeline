@@ -47,6 +47,13 @@ from model.core.raw_oof_store import (  # noqa: E402
     combine_view_family_duals,
     compute_ref_scales_from_duals,
 )
+from model.core.selector import (  # noqa: E402
+    SelectorPolicy,
+    bet_keys as _selector_bet_keys,
+    filter_eligible_candidates,
+    select_official_picks,
+    select_official_variants,
+)
 from model.pipelines.train import _DEFAULT_J1_ARM_NAME, _J1_CLOSING_RAW_OOF  # noqa: E402
 
 J1_OOF_DIR = _J1_CLOSING_RAW_OOF
@@ -160,25 +167,13 @@ def replay_oof(oof_dir: Path, name: str, dataset_path: Path, track: str) -> pd.D
 def select_picks(frame: pd.DataFrame, active: dict[str, Any], *, score_col: str,
                  watchlist: set[str],
                  market_regular_thresholds: dict[str, float] | None = None) -> pd.DataFrame:
-    """按现役 R5+、all_20、水门、分数门槛、观察名单和同场单选重放正式池。"""
-    eligible = frame.loc[pd.to_numeric(frame["round_no"], errors="coerce").ge(int(active.get("min_season_round", 5)))].copy()
-    pool = POOL_ALIASES.get(str(active.get("pool", "all_20")), str(active.get("pool", "all_20")))
-    eligible = filter_pool(eligible, pool)
-    eligible = eligible.loc[pd.to_numeric(eligible["hk_odds"], errors="coerce").ge(float(active.get("min_hk", 0.76)))].copy()
-    eligible["score"] = pd.to_numeric(eligible[score_col], errors="coerce")
-    if watchlist:
-        market = eligible.get("market", pd.Series("", index=eligible.index))
-        eligible = eligible.loc[~market.isin(watchlist)].copy()
-    # active.json 当前关闭发牌熔断；没有因果状态快照时不重建历史阈值状态。
-    if active.get("card_drift_breaker_threshold") is not None:
-        raise ValueError("active.json 启用了牌类熔断，但该 OOF 未包含可复算的因果漂移快照")
-    actionable, _, _ = split_daily_tiers(
-        eligible, thresholds=active.get("thresholds"),
-        watchlist_top_n=int(active.get("daily_watchlist_top_n", 2)),
-        match_cap=int(active.get("max_picks_per_match", 1)),
+    """按唯一纯 selector 契约重放正式池（与生产 split_daily_tiers 逐键等价）。"""
+    policy = SelectorPolicy.from_config(
+        active,
+        watchlist=watchlist,
         market_regular_thresholds=market_regular_thresholds,
     )
-    return actionable
+    return select_official_picks(frame, score_col=score_col, policy=policy, prepared=False)
 
 
 def _pnl_values(frame: pd.DataFrame) -> tuple[np.ndarray, np.ndarray]:
@@ -236,11 +231,7 @@ def risk_metrics(frame: pd.DataFrame, active_weeks: int = 0) -> dict[str, Any]:
 
 
 def _bet_keys(frame: pd.DataFrame) -> pd.Series:
-    line_values = pd.to_numeric(frame.get("line", pd.Series(np.nan, index=frame.index)), errors="coerce").round(3).to_numpy(dtype=float)
-    line = pd.Series(np.char.mod("%.3f", line_values), index=frame.index)
-    market_key = frame.get("market_key", pd.Series("", index=frame.index)).astype(str)
-    side = frame.get("side_tag", pd.Series("", index=frame.index)).astype(str)
-    return frame["match_id"].astype(str) + "|" + market_key + "|" + side + "|" + line
+    return _selector_bet_keys(frame)
 
 
 def _rbp(frame: pd.DataFrame) -> tuple[int, int, int]:
@@ -294,16 +285,12 @@ def evaluate(picks: pd.DataFrame, active_weeks: int = 0,
 
 def _eligible_pool(oof: pd.DataFrame, active: dict[str, Any]) -> pd.DataFrame:
     """固定池、水门、R5+ 只筛一次，后续各项评测共享这份内存候选。"""
-    pool = POOL_ALIASES.get(str(active.get("pool", "all_20")), str(active.get("pool", "all_20")))
-    frame = filter_pool(oof, pool)
-    mask = pd.to_numeric(frame["round_no"], errors="coerce").ge(int(active.get("min_season_round", 5)))
-    mask &= pd.to_numeric(frame["hk_odds"], errors="coerce").ge(float(active.get("min_hk", 0.76)))
-    frame = frame.loc[mask].copy()
-    if "sales_week" not in frame:
-        sale_day = pd.to_datetime(frame["sales_day"], errors="coerce")
-        iso = sale_day.dt.isocalendar()
-        frame["sales_week"] = iso["year"].astype(str) + "-W" + iso["week"].astype(str).str.zfill(2)
-    return frame
+    return filter_eligible_candidates(
+        oof,
+        pool=str(active.get("pool", "all_20")),
+        min_season_round=int(active.get("min_season_round", 5)),
+        min_hk=float(active.get("min_hk", 0.76)),
+    )
 
 
 def _r5_pool(oof: pd.DataFrame, active: dict[str, Any]) -> pd.DataFrame:
@@ -354,57 +341,22 @@ def _select_variants(oof: pd.DataFrame, active: dict[str, Any],
                      score_min: float | None = None, topk: dict[str, int] | None = None,
                      prepared: bool = False,
                      market_regular_thresholds: dict[str, float] | None = None) -> dict[str, pd.DataFrame]:
-    """共享候选行并用 NumPy 稳定排序，按分数为各方案执行同场单选。"""
-    if active.get("card_drift_breaker_threshold") is not None:
-        raise ValueError("active.json 启用了牌类熔断，但该 OOF 未包含可复算的因果漂移快照")
-    base = oof if prepared else _eligible_pool(oof, active)
-    match_col = "match_id" if "match_id" in base else "fixture_id"
-    markets = base.get("market", pd.Series("", index=base.index)).fillna("").astype(str).to_numpy()
-    match_ids = pd.to_numeric(base[match_col], errors="raise").to_numpy(dtype=np.int64)
-    tie_cols = ([col for col in (match_col, "pair_id") if col in base] if topk is not None
-                else [col for col in (match_col, "market_key", "market", "side_tag", "line") if col in base])
-    tie_arrays = [
-        pd.to_numeric(base[col], errors="coerce").fillna(-np.inf).to_numpy(dtype=float)
-        if col == "line" else base[col].fillna("").astype(str).to_numpy() if col != match_col else match_ids
-        for col in tie_cols
-    ]
-    result: dict[str, pd.DataFrame] = {}
-    regular = float((active.get("thresholds") or {}).get("regular", 1.8)) if score_min is None else score_min
-    overrides = {str(k): float(v) for k, v in (market_regular_thresholds or {}).items()}
-    if overrides and topk is None:
-        eff_regular = np.array([overrides.get(m, regular) for m in markets], dtype=float)
-    else:
-        eff_regular = None
-    for label, score_col, excluded in variants:
-        allowed = ~np.isin(markets, np.asarray(sorted(excluded), dtype=object)) if excluded else np.ones(len(base), dtype=bool)
-        scores = pd.to_numeric(base[score_col], errors="coerce").to_numpy(dtype=float)
-        valid = allowed & np.isfinite(scores)
-        if eff_regular is not None:
-            # 与 split_daily_tiers 保持逐键一致：先按各玩法有效门槛筛达标候选，再同场按原分取 Top-1。
-            valid = valid & (scores >= eff_regular)
-        candidate_idx = np.flatnonzero(valid)
-        if not len(candidate_idx):
-            result[label] = base.iloc[:0].copy()
-            continue
-        keys = [values[candidate_idx] for values in tie_arrays]
-        order = candidate_idx[np.lexsort(tuple(reversed(keys)) + (-scores[candidate_idx],))]
-        _, first = np.unique(match_ids[order], return_index=True)
-        selected = order[np.sort(first)]
-        picks = base.iloc[selected].copy()
-        picks["score"] = scores[selected]
-        if topk is None:
-            if eff_regular is None:
-                picks = picks.loc[picks["score"].ge(regular)]
-        else:
-            parts = []
-            for key, season_mask in (("dev", picks["season"].astype(str).isin(DEV_SEASONS)),
-                                     ("ref", picks["season"].astype(str).eq(REFERENCE_SEASON))):
-                group = picks.loc[season_mask]
-                tie = "pair_id" if "pair_id" in group else match_col
-                parts.append(group.sort_values(["score", tie], ascending=[False, True], kind="mergesort").head(max(0, int(topk.get(key, 0)))))
-            picks = pd.concat(parts, ignore_index=True)
-        result[label] = picks
-    return result
+    """共享候选行并用唯一纯 selector 契约按分数为各方案执行同场单选。"""
+    policy = SelectorPolicy.from_config(
+        active,
+        watchlist=(),
+        market_regular_thresholds=market_regular_thresholds,
+        regular_threshold=score_min,
+    )
+    return select_official_variants(
+        oof,
+        variants,
+        policy=policy,
+        prepared=prepared,
+        topk_dev_ref=topk,
+        dev_seasons=DEV_SEASONS,
+        reference_season=REFERENCE_SEASON,
+    )
 
 
 def _track_market_regular_thresholds(track: str, active: dict[str, Any]) -> dict[str, float] | None:
