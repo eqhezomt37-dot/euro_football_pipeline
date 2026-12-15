@@ -23,7 +23,7 @@ from zoneinfo import ZoneInfo
 
 import requests
 
-from core.common import DB, SEASON_LABEL, connect, thread_session_get, write_csv
+from core.common import DB, SEASON_LABEL, connect, thread_session_get, write_csv, write_with_retry
 from core.settlement import to_hk_odds
 
 # 12 个目标联赛对应的 football-data.co.uk 代码（永久排除荷乙）
@@ -34,6 +34,9 @@ LEAGUES = {
 }
 # 跨赛季基座范围：(赛季标准名, Football-Data 目录代码)
 SEASONS = (
+    ('2019-20', '1920'),
+    ('2020-21', '2021'),
+    ('2021-22', '2122'),
     ('2022-23', '2223'),
     ('2023-24', '2324'),
     ('2024-25', '2425'),
@@ -227,11 +230,14 @@ def main(current_only=False, cache_max_age=600, export_only=False, full=False):
                     to_float(row.get('PC>2.5')), to_float(row.get('PC<2.5')),
                     json.dumps(clean_raw, ensure_ascii=False), now,
                 ))
-            # 逐联赛短事务提交，避免长连接锁库
+            # 逐联赛短事务 + 写锁重试，避免与后台 5Dollar 补库并发冲突
             with connect(db_path=DB) as conn:
-                conn.executemany(
-                    f'INSERT OR REPLACE INTO fd_matches VALUES ({",".join("?" * 55)})',
-                    records,
+                write_with_retry(
+                    conn,
+                    lambda recs=records: conn.executemany(
+                        f'INSERT OR REPLACE INTO fd_matches VALUES ({",".join("?" * 55)})',
+                        recs,
+                    ),
                 )
             print(f'[{season_label}] {league}({code}): 写入 {len(records)} 场 ({status})', flush=True)
 
