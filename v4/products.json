@@ -1,0 +1,42 @@
+{
+  "schema": 1,
+  "mode": "offline_only",
+  "products": {
+    "big5_early": {
+      "clock": "early_1900",
+      "predictor": "big5_early",
+      "objective": "precision_then_stability",
+      "policy_source": "frozen_v34",
+      "status": "legacy_replay_bridge"
+    },
+    "big5_live": {
+      "clock": "live_t20",
+      "historical_evidence": "closing_J1_proxy_not_true_T20",
+      "predictor": "big5_live",
+      "objective": "precision_then_stability",
+      "policy_source": "frozen_v34",
+      "status": "legacy_replay_bridge"
+    },
+    "ww_win_dd": {
+      "clock": "early_1900",
+      "predictor": "ww_ensemble_55f",
+      "objective": "hit_rate_then_daily_stability",
+      "policy_source": "frozen_v34",
+      "status": "legacy_only"
+    },
+    "jc_big5_2x1": {
+      "clock": "early_1900",
+      "predictor": "jc_linear_55f",
+      "objective": "fixed_budget_ticket_result",
+      "policy_source": "frozen_v34",
+      "status": "legacy_only"
+    },
+    "zc_leadgen": {
+      "clock": "sale_end_minus_180m",
+      "predictor": "zc_linear_5f",
+      "objective": "same_budget_ticket_hit_and_cost",
+      "policy_source": "frozen_v34",
+      "status": "legacy_only"
+    }
+  }
+}

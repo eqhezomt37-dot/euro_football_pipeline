@@ -1,0 +1,86 @@
+{
+  "schema": 1,
+  "experiment_id": "V4-R2-OOF-SCREEN",
+  "mode": "screen_only",
+  "base_commit": "e722333d05def9691d74019e0c254eaf027be471",
+  "dev_seasons": [
+    "2023-24",
+    "2024-25",
+    "2025-26"
+  ],
+  "reference_season": "2026-27",
+  "expected_windows": 36,
+  "active_sha256": "9fa28881b2d6a3cca3cf278d06808ce19d682d0039589adfcf60977c87bdc2ac",
+  "arms": [
+    {
+      "id": "champion",
+      "views": null,
+      "families": null
+    },
+    {
+      "id": "slim4",
+      "views": [
+        "L3c",
+        "L7d",
+        "Lfh",
+        "L1c"
+      ],
+      "families": null
+    },
+    {
+      "id": "slim3",
+      "views": [
+        "L3c",
+        "L7d",
+        "L1c"
+      ],
+      "families": null
+    },
+    {
+      "id": "single_category",
+      "views": [
+        "L3c"
+      ],
+      "families": null
+    },
+    {
+      "id": "slim4_linear_tree",
+      "views": [
+        "L3c",
+        "L7d",
+        "Lfh",
+        "L1c"
+      ],
+      "families": [
+        "lin_reg",
+        "lgb_reg",
+        "lgb_cls"
+      ]
+    }
+  ],
+  "anchors": {
+    "early": {
+      "picks": 714,
+      "unbeaten_rate": 65.55,
+      "pure_unit": 166,
+      "pure_unit_dd": 9
+    },
+    "live_j1": {
+      "picks": 1382,
+      "unbeaten_rate": 64.54,
+      "pure_unit": 287.5,
+      "pure_unit_dd": 8
+    }
+  },
+  "future_trials": {
+    "status": "not_run",
+    "cadence_months": [
+      1,
+      2,
+      3
+    ],
+    "history_and_decay": "preregister_after_backfill",
+    "seed_2024": "evaluate_separately",
+    "m1_m2": "blocked_pending_owner_decision_and_dual_domain_protocol"
+  }
+}
