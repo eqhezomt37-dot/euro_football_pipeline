@@ -73,6 +73,7 @@
 | `EXP-ZC-V34-55F-SWAP` | 2026-12-15 | `verified_clean` | `inconclusive` | 628 | 57.53 |  | [摘要](../../research/experiments/EXP-ZC-V34-55F-SWAP/report.md) |
 | `EXP-V34-EARLY-VOLUME` | 2026-12-15 | `verified_clean` | `inconclusive` | 714 | 65.55 | 0.1282 | [摘要](../../research/experiments/EXP-V34-EARLY-VOLUME/report.md) |
 | `EXP-V35-CATBOOST-AUDIT` | 2026-12-15 | `verified_clean` | `rejected` | 1300 | 63.38 |  | [摘要](../../research/experiments/EXP-V35-L2-SCREEN/catboost_bare_audit.md) |
+| `EXP-V35-ZERO-RETRAIN-PROBES` | 2026-12-15 | `verified_clean` | `inconclusive` | 5001 | 64.22 |  | [摘要](../../research/experiments/EXP-V35-ZERO-RETRAIN-PROBES/report.md) |
 
 ## 发现索引
 

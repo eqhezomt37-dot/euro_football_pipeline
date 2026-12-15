@@ -35,11 +35,10 @@
 - **待办事项（按优先级排序）**：
   1. **【架构升级进度】`EXP-VERDICT-A01` 已落地（`model/core/selector.py` 唯一纯选单契约 + `scripts/eval_benchmark.py` 收口 + `scripts/exp.py` 精确窗口集合校验、no-clobber 并发原子写盘、五线北极星不可伪造自动裁决器与 1 行摘要；36 窗 `live_j1` A/A 逐键 0 误差、24 passed）**：下一步按 [V3.4 源码深审](research/audits/2026-12-15_V3.4源码深审_共享状态自动裁决与漂移.md) 与 [12 联赛共享底座方案](research/audits/2026-12-15_十二联赛共享底座与分层专头_实施方案.md) 推进零重训高价值原型（六视角 A/B/C + 五大总角 H0/H1 Gate-0 + 诱牌/连角 L1）并拆分 `predict_addons.py` 中 JC/WW 耦合与逐线独立 release 指针。
   2. **线上跟踪与例行维护**：`2026-12-15` 凌晨已完成首波 V3.4 临场 ECS 实跑验收，修复两项线上缺陷并同步 ECS/重发魔搭验绿（① `predict_daily.py` `_load_early_consensus_keys` 兼容 `snapshots/refresh_xxx/` 临时子目录向上探测 `output/studio_feed/snapshots/early_DAY.csv` 及 `5Dollar-` 前缀，恢复纯双确认 `1.5u ★ 重点`；② `publish_to_modelscope.py` 对已完整复核的尾波免受 `T-15` 时间窗滞后假挂复核中，并按确认恢复展示早临双确认的尤文单 `1165840335`（补标 `1.5u ★ 重点`）、仅维持未在早盘发布的西班牙人单 `919144402` 下架且排除战绩统计）。后续重点查验 `12-15 06:30/07:00` 尤文单结算、跟踪 `12-15 18:55` V3.4 早盘包与 55 列扩展包首次实战、`2026-12-27` 5Dollar 降级 Pro 复核及 `2027-01-04` 月度例行重训。
-  3. **2026-12-15 批次 1 零重训结案 & 下一轮待实证队列（先跑实验、过关再沉淀）**：
-     - **已结案（现役全部保持不动）**：`EXP-ZC-V34-55F-SWAP`（传足换 55 列 `INCONCLUSIVE`）、`EXP-V34-EARLY-VOLUME`（早盘扩量 `INCONCLUSIVE`）、`EXP-V35-CATBOOST-AUDIT`（CatBoost 历史裸分 0/3 季胜 `REJECT` 永久止损）、`EXP-V34-CROSS-MARKET-L1` L1.5 负控（C 路径 `p=0.194` 淘汰、K 路径 `26/27` 反转 `-0.113` 暂缓）。
-     - **待实证 ① · 零重训视角与联赛校准原型**：复用现役 `RawOOFStore` 跑六视角拆解 A/B/C，以及五大总角 `Gate-0`（H0 全局 / H1 联赛偏置收缩校准）。
-     - **待实证 ② · 库内字段差集高价值特征 L1**：先核对真实可得时点与覆盖，再做同层置换 L1——① **对手诱牌超额**（`fd_matches`）；② **同比分 11v11 连角超额**（`fixture_events`，也是角球 H2 唯一首选 `z`）；③ **上场少人负荷**（`fixture_events`）。
-     - **待实证 ③ · 分线漂移 CUSUM 只读回放 & `E1/E3/E4` 主线复用复测**：用 `26/27` 成熟顺序只读回放“数据坏 / 市场变 / 模型衰减”三账分线检测；待复用主线 `v2_engine` 的真 6 族短窗引擎就绪后，再复测 `EXP-V33-OVERNIGHT`（`E1/E3/E4`）。
+  3. **2026-12-15 零重训实证结案 & 下一轮队列（先跑实验、过关再沉淀）**：
+     - **已结案（现役全部保持不动）**：`EXP-ZC-V34-55F-SWAP`（传足换 55 列 `INCONCLUSIVE`）、`EXP-V34-EARLY-VOLUME`（早盘扩量 `INCONCLUSIVE`）、`EXP-V35-CATBOOST-AUDIT`（CatBoost 历史裸分 0/3 季胜 `REJECT` 永久止损）、`EXP-V34-CROSS-MARKET-L1` L1.5 负控（C 路径 `p=0.194` 淘汰、K 路径 `26/27` 反转 `-0.113` 暂缓）、`EXP-V35-ZERO-RETRAIN-PROBES`（五大总角静态联赛偏置 `H1` 5/5 联赛输给 `H0` 淘汰；`fd_matches` 对手诱牌超额 `p=0.2687` 与 `fixture_events` 11v11 连角超额 `p=0.2985` 均未过置换检验淘汰）。
+     - **唯一正向新发现（待零重训自然出单终验）**：六视角拆解证实去 `L1c` 后临场/早盘 Top-900 裸选双双大涨（`+1.33pp/+19.0u` 与 `+1.44pp/+22.0u`），但 `L1c` 在 `26/27` 起抗漂移正则作用；下一步零重训测试 **按品类收缩降权 `L1c`（非清零）** 的完整自然出单 15 列与 `26/27` 压力测试。
+     - **工程与风控待办**：① 拆分 `predict_addons.py` 中 JC/WW 强耦合与逐线独立 release 指针；② 用 `26/27` 成熟顺序只读回放“数据坏 / 市场变 / 模型衰减”分线 CUSUM 漂移检测；③ 待复用主线 `v2_engine` 的短窗引擎就绪后再复测 `EXP-V33-OVERNIGHT`（`E1/E3/E4`）。
 - A/B 评估与晋级结论统一按 [评估规范](docs/模型评估与实验规范.md) 输出，基准和榜单由 [统一评测入口](scripts/eval_benchmark.py) 与 [模型实验冠军总榜](docs/模型实验冠军总榜.md) 维护。
 
 ## 3. 已拍板核心红线与永久淘汰黑名单

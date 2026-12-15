@@ -1,0 +1,356 @@
+{
+  "live_views": {
+    "track": "live_j1",
+    "windows": 36,
+    "identity_max_abs_error": 8.881784197001252e-16,
+    "identity_ok": true,
+    "variants": {
+      "A_all6": {
+        "dev_ic": 0.0583,
+        "ref_2627_ic": 0.04519,
+        "mcat_dev_ic": {
+          "goal": 0.03556,
+          "corner": 0.06062,
+          "card": 0.09109
+        },
+        "topk_900_picks": 900,
+        "topk_900_unbeaten": 62.89,
+        "topk_900_pure_unit": 166.5,
+        "nat_182_picks": 1385,
+        "nat_182_unbeaten": 61.81,
+        "nat_182_pure_unit": 224.5
+      },
+      "B_no_L1c": {
+        "dev_ic": 0.05786,
+        "ref_2627_ic": 0.04013,
+        "mcat_dev_ic": {
+          "goal": 0.03421,
+          "corner": 0.06036,
+          "card": 0.091
+        },
+        "topk_900_picks": 900,
+        "topk_900_unbeaten": 64.22,
+        "topk_900_pure_unit": 185.5,
+        "nat_182_picks": 1636,
+        "nat_182_unbeaten": 61.31,
+        "nat_182_pure_unit": 236.5
+      },
+      "C_only_L1c": {
+        "dev_ic": 0.04848,
+        "ref_2627_ic": 0.05667,
+        "mcat_dev_ic": {
+          "goal": 0.03232,
+          "corner": 0.05245,
+          "card": 0.07039
+        },
+        "topk_900_picks": 900,
+        "topk_900_unbeaten": 59.22,
+        "topk_900_pure_unit": 100.5,
+        "nat_182_picks": 1407,
+        "nat_182_unbeaten": 58.14,
+        "nat_182_pure_unit": 128.0
+      },
+      "D_only_L3c": {
+        "dev_ic": 0.05775,
+        "ref_2627_ic": 0.03507,
+        "mcat_dev_ic": {
+          "goal": 0.03401,
+          "corner": 0.05993,
+          "card": 0.09003
+        },
+        "topk_900_picks": 900,
+        "topk_900_unbeaten": 63.67,
+        "topk_900_pure_unit": 170.5,
+        "nat_182_picks": 1845,
+        "nat_182_unbeaten": 61.84,
+        "nat_182_pure_unit": 286.0
+      }
+    }
+  },
+  "early_views": {
+    "track": "early_1900",
+    "windows": 36,
+    "identity_max_abs_error": 8.881784197001252e-16,
+    "identity_ok": true,
+    "variants": {
+      "A_all6": {
+        "dev_ic": 0.06025,
+        "ref_2627_ic": 0.05946,
+        "mcat_dev_ic": {
+          "goal": 0.0466,
+          "corner": 0.05874,
+          "card": 0.08601
+        },
+        "topk_900_picks": 900,
+        "topk_900_unbeaten": 61.78,
+        "topk_900_pure_unit": 155.5,
+        "nat_182_picks": 883,
+        "nat_182_unbeaten": 60.7,
+        "nat_182_pure_unit": 133.0
+      },
+      "B_no_L1c": {
+        "dev_ic": 0.06101,
+        "ref_2627_ic": 0.05899,
+        "mcat_dev_ic": {
+          "goal": 0.04569,
+          "corner": 0.05965,
+          "card": 0.08817
+        },
+        "topk_900_picks": 900,
+        "topk_900_unbeaten": 63.22,
+        "topk_900_pure_unit": 177.5,
+        "nat_182_picks": 1206,
+        "nat_182_unbeaten": 60.61,
+        "nat_182_pure_unit": 176.0
+      },
+      "C_only_L1c": {
+        "dev_ic": 0.04501,
+        "ref_2627_ic": 0.04847,
+        "mcat_dev_ic": {
+          "goal": 0.04416,
+          "corner": 0.04396,
+          "card": 0.04984
+        },
+        "topk_900_picks": 900,
+        "topk_900_unbeaten": 57.56,
+        "topk_900_pure_unit": 38.0,
+        "nat_182_picks": 490,
+        "nat_182_unbeaten": 57.35,
+        "nat_182_pure_unit": 23.5
+      },
+      "D_only_L3c": {
+        "dev_ic": 0.06162,
+        "ref_2627_ic": 0.05386,
+        "mcat_dev_ic": {
+          "goal": 0.04557,
+          "corner": 0.06292,
+          "card": 0.08495
+        },
+        "topk_900_picks": 900,
+        "topk_900_unbeaten": 63.0,
+        "topk_900_pure_unit": 166.5,
+        "nat_182_picks": 1390,
+        "nat_182_unbeaten": 62.01,
+        "nat_182_pure_unit": 229.5
+      }
+    }
+  },
+  "gate0_corner_h0_h1": {
+    "total_canonical_matches": 5001,
+    "within_league_rank_max_drift": 2.220446049250313e-16,
+    "dev": {
+      "n_matches": 4314,
+      "models": {
+        "p_h0": {
+          "micro_logloss": 0.69205,
+          "micro_brier": 0.24945,
+          "macro_logloss": 0.69225,
+          "macro_brier": 0.24955,
+          "worst_league": "法甲",
+          "per_league": {
+            "英超": {
+              "n": 950,
+              "logloss": 0.68662,
+              "brier": 0.24678
+            },
+            "西甲": {
+              "n": 940,
+              "logloss": 0.69428,
+              "brier": 0.25056
+            },
+            "德甲": {
+              "n": 758,
+              "logloss": 0.69424,
+              "brier": 0.25053
+            },
+            "意甲": {
+              "n": 917,
+              "logloss": 0.69158,
+              "brier": 0.2492
+            },
+            "法甲": {
+              "n": 749,
+              "logloss": 0.69451,
+              "brier": 0.25066
+            }
+          }
+        },
+        "p_h1_c10": {
+          "micro_logloss": 0.69318,
+          "micro_brier": 0.25002,
+          "macro_logloss": 0.69341,
+          "macro_brier": 0.25013,
+          "worst_league": "法甲",
+          "per_league": {
+            "英超": {
+              "n": 950,
+              "logloss": 0.68835,
+              "brier": 0.24767
+            },
+            "西甲": {
+              "n": 940,
+              "logloss": 0.69465,
+              "brier": 0.25075
+            },
+            "德甲": {
+              "n": 758,
+              "logloss": 0.69521,
+              "brier": 0.25101
+            },
+            "意甲": {
+              "n": 917,
+              "logloss": 0.69197,
+              "brier": 0.24939
+            },
+            "法甲": {
+              "n": 749,
+              "logloss": 0.69689,
+              "brier": 0.25185
+            }
+          }
+        },
+        "p_h1_c02": {
+          "micro_logloss": 0.69297,
+          "micro_brier": 0.24991,
+          "macro_logloss": 0.69319,
+          "macro_brier": 0.25002,
+          "worst_league": "法甲",
+          "per_league": {
+            "英超": {
+              "n": 950,
+              "logloss": 0.68821,
+              "brier": 0.24759
+            },
+            "西甲": {
+              "n": 940,
+              "logloss": 0.69455,
+              "brier": 0.2507
+            },
+            "德甲": {
+              "n": 758,
+              "logloss": 0.6948,
+              "brier": 0.25081
+            },
+            "意甲": {
+              "n": 917,
+              "logloss": 0.69196,
+              "brier": 0.24938
+            },
+            "法甲": {
+              "n": 749,
+              "logloss": 0.69643,
+              "brier": 0.25162
+            }
+          }
+        }
+      }
+    },
+    "ref_2627": {
+      "n_matches": 412,
+      "models": {
+        "p_h0": {
+          "micro_logloss": 0.68737,
+          "micro_brier": 0.24711,
+          "macro_logloss": 0.68774,
+          "macro_brier": 0.2473,
+          "worst_league": "法甲",
+          "per_league": {
+            "英超": {
+              "n": 90,
+              "logloss": 0.6872,
+              "brier": 0.24703
+            },
+            "西甲": {
+              "n": 100,
+              "logloss": 0.68519,
+              "brier": 0.24604
+            },
+            "德甲": {
+              "n": 63,
+              "logloss": 0.68377,
+              "brier": 0.24532
+            },
+            "意甲": {
+              "n": 87,
+              "logloss": 0.68069,
+              "brier": 0.24377
+            },
+            "法甲": {
+              "n": 72,
+              "logloss": 0.70183,
+              "brier": 0.25432
+            }
+          }
+        },
+        "p_h1_c10": {
+          "micro_logloss": 0.68941,
+          "micro_brier": 0.24814,
+          "macro_logloss": 0.68969,
+          "macro_brier": 0.24827,
+          "worst_league": "法甲",
+          "per_league": {
+            "英超": {
+              "n": 90,
+              "logloss": 0.68737,
+              "brier": 0.24713
+            },
+            "西甲": {
+              "n": 100,
+              "logloss": 0.68569,
+              "brier": 0.24629
+            },
+            "德甲": {
+              "n": 63,
+              "logloss": 0.68442,
+              "brier": 0.24564
+            },
+            "意甲": {
+              "n": 87,
+              "logloss": 0.68922,
+              "brier": 0.24803
+            },
+            "法甲": {
+              "n": 72,
+              "logloss": 0.70173,
+              "brier": 0.25427
+            }
+          }
+        },
+        "p_h1_c02": {
+          "micro_logloss": 0.68939,
+          "micro_brier": 0.24813,
+          "macro_logloss": 0.68967,
+          "macro_brier": 0.24826,
+          "worst_league": "法甲",
+          "per_league": {
+            "英超": {
+              "n": 90,
+              "logloss": 0.68737,
+              "brier": 0.24713
+            },
+            "西甲": {
+              "n": 100,
+              "logloss": 0.68572,
+              "brier": 0.2463
+            },
+            "德甲": {
+              "n": 63,
+              "logloss": 0.68445,
+              "brier": 0.24566
+            },
+            "意甲": {
+              "n": 87,
+              "logloss": 0.68912,
+              "brier": 0.24798
+            },
+            "法甲": {
+              "n": 72,
+              "logloss": 0.70168,
+              "brier": 0.25424
+            }
+          }
+        }
+      }
+    }
+  }
+}
