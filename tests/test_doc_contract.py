@@ -153,19 +153,34 @@ def test_operations_and_readme_referenced_entrypoints_exist():
 
 
 def test_research_ledger_csv_schema_and_enums():
-    """机械校验真实 research/ledger.csv 的列数完整性与 conclusion_status 合法枚举，杜绝手工编辑写坏逗号。"""
+    """机械校验真实 research/ledger.csv 的 v2 列完整性、枚举合法性与单位无歧义不变量。"""
     ledger_path = ROOT / 'research' / 'ledger.csv'
     assert ledger_path.is_file(), '缺少 research/ledger.csv'
     allowed_conclusions = {'supported', 'rejected', 'inconclusive', 'invalidated', 'descriptive_only'}
+    required_v2_cols = {
+        'conclusion_status', 'r5_unit', 'lane', 'data_status',
+        'model_verdict', 'policy_verdict', 'production_status',
+        'evidence_grade', 'hk_roi_pct', 'reviewed_at',
+    }
     with ledger_path.open(encoding='utf-8-sig', newline='') as stream:
         rows = list(csv.reader(stream))
     assert len(rows) >= 2, 'research/ledger.csv 不应为空'
     header = rows[0]
+    missing_cols = sorted(required_v2_cols - set(header))
+    assert not missing_cols, f'research/ledger.csv 缺少 v2 必填列：{missing_cols}'
     c_idx = header.index('conclusion_status')
+    u_idx = header.index('r5_unit')
     bad_widths = [(i, len(row)) for i, row in enumerate(rows[1:], 2) if len(row) != len(header)]
     bad_enums = [(i, row[c_idx]) for i, row in enumerate(rows[1:], 2) if len(row) == len(header) and row[c_idx] not in allowed_conclusions]
+    # 防止 r5_unit（小数比例）被误填为百分比数值（BUG-09 防回归）
+    bad_units = [
+        (i, row[0], row[u_idx])
+        for i, row in enumerate(rows[1:], 2)
+        if len(row) == len(header) and row[u_idx].strip() and abs(float(row[u_idx])) >= 1.5
+    ]
     assert not bad_widths, f'research/ledger.csv 存在列数不匹配的脏行：{bad_widths}'
     assert not bad_enums, f'research/ledger.csv 存在非法 conclusion_status：{bad_enums}'
+    assert not bad_units, f'research/ledger.csv 存在疑似百分比误填进 r5_unit 的行：{bad_units}'
 
 
 def test_generated_docs_match_current_sources():

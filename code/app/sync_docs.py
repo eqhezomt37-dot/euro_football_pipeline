@@ -61,7 +61,15 @@ def _render_research(root: Path) -> str:
     if ledger_path.is_file():
         with ledger_path.open(encoding="utf-8-sig", newline="") as stream:
             rows = list(csv.DictReader(stream))
-    lines = [NOTICE, "# 研究实验总账机器视图", "", "状态按 `research/ledger.csv` 原样呈现；`legacy_unbound` 表示旧记录未绑定数据指纹，`invalidated` 与 `inconclusive` 不代表正向验证。", "", "| 实验 | 日期 | 证据状态 | 结论状态 | 样本数 | R@5 不败率 | R@5 单位收益 | 摘要 |", "| --- | --- | --- | --- | ---: | ---: | ---: | --- |"]
+    lines = [
+        NOTICE,
+        "# 研究实验总账机器视图",
+        "",
+        "状态按 `research/ledger.csv`（v2 结构化账本）原样呈现；`legacy_unbound` 表示旧记录未绑定数据指纹，`invalidated` 与 `inconclusive` 不代表正向验证；`模型 / 策略 / 生产` 列区分裸模型、策略适配与现役生产状态。",
+        "",
+        "| 实验 | 日期 | 赛道 | 证据状态 / 等级 | 结论状态 | 模型 / 策略 / 生产 | 样本数 | 不败率 | 港水 ROI% | 摘要 |",
+        "| --- | --- | --- | --- | --- | --- | ---: | ---: | ---: | --- |",
+    ]
     for row in rows:
         exp_id = row.get("experiment_id", "")
         raw_summary = row.get("summary_path") or f"research/experiments/{exp_id}/summary.md"
@@ -73,10 +81,23 @@ def _render_research(root: Path) -> str:
             if target.is_relative_to(root) and target.is_file():
                 summary_link = Path(os.path.relpath(target, root / "docs" / "generated")).as_posix()
         summary = f"[摘要]({summary_link})" if summary_link else "摘要缺失"
+        ev_status = row.get("evidence_status", "")
+        ev_grade = row.get("evidence_grade", "")
+        ev_cell = f"`{_cell(ev_status)}` / `{_cell(ev_grade)}`" if ev_grade else f"`{_cell(ev_status)}`"
+        verdict_parts = [p for p in (row.get("model_verdict", ""), row.get("policy_verdict", ""), row.get("production_status", "")) if p]
+        verdict_cell = " / ".join(f"`{_cell(p)}`" for p in verdict_parts) if verdict_parts else "—"
+        roi_cell = _cell(row.get("hk_roi_pct") or row.get("r5_unit", ""))
         lines.append("| " + " | ".join((
-            f"`{_cell(exp_id)}`", _cell(row.get("date", "")), f"`{_cell(row.get('evidence_status', ''))}`",
-            f"`{_cell(row.get('conclusion_status', ''))}`", _cell(row.get("sample_count", "")),
-            _cell(row.get("r5_unb", "")), _cell(row.get("r5_unit", "")), summary,
+            f"`{_cell(exp_id)}`",
+            _cell(row.get("date", "")),
+            f"`{_cell(row.get('lane', ''))}`" if row.get("lane") else "—",
+            ev_cell,
+            f"`{_cell(row.get('conclusion_status', ''))}`",
+            verdict_cell,
+            _cell(row.get("sample_count", "")),
+            _cell(row.get("r5_unb", "")),
+            roi_cell,
+            summary,
         )) + " |")
     findings_root = root / "research" / "findings"
     findings = sorted(findings_root.glob("*.md")) if findings_root.is_dir() else []
