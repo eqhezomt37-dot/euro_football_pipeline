@@ -1,6 +1,7 @@
 """V3.5 重构核心套件验收：唯一 selector、死路径短路、公平适配与安慰剂、五线指针与三账漂移。"""
 from __future__ import annotations
 
+from dataclasses import dataclass
 import hashlib
 import json
 from pathlib import Path
@@ -129,7 +130,10 @@ def test_free_explore_nested_adapt_placebo_and_8line_card():
     assert adapt["equal_budget_k"] == len(grid) == 9
     assert adapt["B_star"]["observed_bets"] + adapt["B_star"]["derived_bets"] == adapt["B_star"]["bets"]
 
-    # 3) <=8 行极简裁决单格式
+    # 3) ADR-006 极简裁决单：1 句拍板结论 + 精简对齐 10 列 Markdown 表格（含球/角/牌、逐季整数占比与 26/27 盲测单列）
+    assert adapt["ref_2627"] is not None
+    assert set(adapt["B_star"]["mcat_mix"].keys()) == {"goal", "corner", "card"}
+    assert list(adapt["B_star"]["season_shares"].keys()) == adapt["outer_seasons"]
     card = format_human_verdict_card(
         exp_id="EXP-TEST-001",
         lane="big5_live",
@@ -140,8 +144,12 @@ def test_free_explore_nested_adapt_placebo_and_8line_card():
         archive_path="research/runs/EXP-TEST-001_adapt_full.json",
     )
     lines = card.strip().splitlines()
-    assert len(lines) == 8
     assert "EXP-TEST-001 | big5_live | REJECT_POLICY" in lines[0]
+    assert "| 方案 | 注数 | 不败率 | 纯 unit | 日回撤 | 连黑 | 港水 ROI | 球/角/牌 | 季占比 | 26/27 盲测 |" in lines
+    assert "| :--- | ---: | ---: | ---: | ---: | ---: | ---: | :---: | :---: | :---: |" in lines
+    b_line = next(line for line in lines if line.startswith("| B* 候选适配 |"))
+    assert "%" in b_line and "u |" in b_line
+    assert any("真报价 / 星盘（B*）：" in line and "EXP-TEST-001_adapt_full.json" in line for line in lines)
 
     # 4) 纯噪声信号块置换安慰剂检验：假通过率应受控
     placebo = run_block_placebo_test(
@@ -230,3 +238,149 @@ def test_three_ledgers_drift_monitor_separates_data_market_scale_and_decay():
     )
     assert "MODEL_DECAY" in r_decay.factor_flags
     assert r_decay.shadow_scale_lambda == 1.0
+
+
+@dataclass(frozen=True)
+class _MiniV35Spec:
+    """顶层可 pickle 的极简 V3.5 配方，专供多进程窗口并行等价性单测。"""
+
+    name: str = "mini_v35"
+    feature_set: str = "V3_2_LIVE_CLEAN"
+    views: tuple[str, ...] = ("L3c",)
+    family_weights: dict[str, float] | None = None
+    decay: float = 0.99
+    si_pow: float = 0.50
+    use_tanh: bool = True
+    zpen_gamma: float = 0.15
+    seeds: tuple[int, ...] = (42, 2024)
+    components: tuple[tuple[str, float], ...] = ()
+    skew_jitter_sigma: float = 0.0
+
+
+def test_v2_engine_window_parallel_equivalence_and_single_seed_early_stop(tmp_path):
+    """验证窗口级多进程并行（workers=2）与单进程数值等价，以及多 seed 下首 seed=42 早停生效。"""
+    from model.core.feature_sets import get_feature_set
+    from model.core.v2_engine import run_windows_parallel_v2
+
+    core_cols, dom_dict = get_feature_set("V3_2_LIVE_CLEAN")
+    all_feat_cols = list(dict.fromkeys([*core_cols, *(c for cols in dom_dict.values() for c in cols)]))
+
+    rng = np.random.default_rng(7)
+    rows = []
+    # 构造 40 场对称双边样本（每场 2 行），确保含完整特征列
+    for m_idx in range(40):
+        mid = np.int64(3_500_000_000 + m_idx)
+        rr = float(1 + m_idx // 4)
+        latent = float(rng.normal(0.0, 1.0))
+        y_over = 1.0 if latent > 0 else -1.0
+        base_feats = {col: float(rng.normal(0.0, 0.2)) for col in all_feat_cols}
+        base_feats["margin_mean"] = 0.4 * latent + float(rng.normal(0.0, 0.1))
+        for side_idx, side in enumerate(("over", "under")):
+            sign = 1.0 if side_idx == 0 else -1.0
+            row = {
+                "match_id": mid,
+                "pair_id": f"{mid}_goal_line",
+                "side_tag": side,
+                "mcat": "goal",
+                "kind": "total",
+                "is_half": 0,
+                "is_star": 0,
+                "market_key": "goal_line",
+                "market": "全场大小球",
+                "target_team": "total",
+                "season": "2024-25",
+                "rel_round": rr,
+                "kickoff_utc": f"2024-09-{(m_idx % 25) + 1:02d}T15:00:00Z",
+                "unit": sign * y_over,
+                "y_signed": sign * y_over,
+                "y_win": 1.0 if (sign * y_over) > 0 else 0.0,
+                "y_unb": 1.0 if (sign * y_over) >= 0 else 0.0,
+                "y_push": 0,
+                "y_net": sign * y_over,
+                "y_margin": sign * y_over,
+                "hk_odds": 0.90,
+                "water_skew": sign * (0.05 * latent + float(rng.normal(0.0, 0.02))),
+                "line": 2.5,
+            }
+            for col, val in base_feats.items():
+                row[col] = sign * val
+            rows.append(row)
+    df = pd.DataFrame(rows)
+    ds_path = tmp_path / "mini_v35.parquet"
+    df.to_parquet(ds_path, index=False)
+
+    # 2 个独立验证窗口，训练行与验证行严格分离
+    w1_tr = np.where(df["rel_round"].to_numpy() <= 6)[0]
+    w1_va = np.where((df["rel_round"].to_numpy() > 6) & (df["rel_round"].to_numpy() <= 8))[0]
+    w2_tr = np.where(df["rel_round"].to_numpy() <= 8)[0]
+    w2_va = np.where(df["rel_round"].to_numpy() > 8)[0]
+    windows = [
+        {"window_id": "w1", "tr_idx": w1_tr, "va_idx": w1_va},
+        {"window_id": "w2", "tr_idx": w2_tr, "va_idx": w2_va},
+    ]
+    spec = _MiniV35Spec(family_weights={"lin_reg": 1.0})
+
+    # 1) 单进程 vs 2 进程池（仅跑 lin_reg 快速验证进程池与 initializer 数值逐位等价）
+    res_seq = run_windows_parallel_v2(
+        windows=windows, spec=spec, dataset_path=ds_path, workers=1, fit_ref_scales=False
+    )
+    res_par = run_windows_parallel_v2(
+        windows=windows, spec=spec, dataset_path=ds_path, workers=2, fit_ref_scales=False
+    )
+    assert res_seq["seeds_executed"] == (42, 2024)
+    assert res_par["seeds_executed"] == (42, 2024)
+    assert res_par["stopped_after_first_seed"] is False
+    assert np.array_equal(res_seq["va_idx"], res_par["va_idx"])
+    assert np.allclose(res_seq["scores"], res_par["scores"], atol=1e-12)
+
+    # 2) 首 seed=42 早停门禁拦截：不执行第二个 seed 2024
+    res_stop = run_windows_parallel_v2(
+        windows=windows,
+        spec=spec,
+        dataset_path=ds_path,
+        workers=2,
+        fit_ref_scales=False,
+        early_stop_gate=lambda _first_map: False,
+    )
+    assert res_stop["seeds_executed"] == (42,)
+    assert res_stop["stopped_after_first_seed"] is True
+
+
+def test_publish_sync_lane_pointers_isolates_single_lane_failure(tmp_path):
+    """验证 publish_to_modelscope 接入五线指针后单线故障仅标 STALE，不连坐其余四线且保留漂移只读提示。"""
+    from app.publish_to_modelscope import sync_lane_pointers_from_feed
+
+    feed_ok = {
+        "current_sales_date": "2026-12-15",
+        "daily_status": {"2026-12-15": {"early_state": "done", "live_review_state": "done", "last_error": None}},
+        "picks": [
+            {"slot": "early", "voided": False, "pick_id": "e1"},
+            {"slot": "live", "voided": False, "pick_id": "l1"},
+        ],
+        "addons_today": {
+            "ww_win_dd": {"picks": [{"id": 1}]},
+            "jc_big5_2x1": {"parlays": [{"id": 1}]},
+            "zc_leadgen": {"issues": [{"id": 1}]},
+        },
+    }
+    s1 = sync_lane_pointers_from_feed(
+        feed_ok, store_dir=tmp_path, slot="live", drift_alerts={"big5_live": "HEALTHY"}
+    )
+    assert s1["policy"] == "ADR-006-3A-ALERT-ONLY"
+    assert all(s1["lanes"][ln]["status"] == "READY" for ln in ALL_LANES)
+    assert s1["lanes"]["big5_live"]["drift_alert"] == "HEALTHY"
+    jc_good_id = s1["lanes"]["jc_big5_2x1"]["active_release_id"]
+
+    # 仅 jc_big5_2x1 故障：保留旧有效 release 并标 STALE，其余四线全部保持 READY 且 rev 不误递增
+    feed_jc_err = {
+        **feed_ok,
+        "addons_today": {
+            **feed_ok["addons_today"],
+            "jc_big5_2x1": {"error": "体彩接口超时"},
+        },
+    }
+    s2 = sync_lane_pointers_from_feed(feed_jc_err, store_dir=tmp_path, slot="live")
+    assert s2["lanes"]["jc_big5_2x1"]["status"] == "STALE"
+    assert s2["lanes"]["jc_big5_2x1"]["active_release_id"] == jc_good_id
+    for healthy_lane in ("big5_live", "big5_early", "ww_win_dd", "zc_leadgen"):
+        assert s2["lanes"][healthy_lane]["status"] == "READY"

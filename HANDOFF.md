@@ -1,6 +1,6 @@
 # 项目交接手册（HANDOFF）
 
-本手册供新窗口快速接管：现役配置以 [部署视图](docs/generated/current_deployment.md) 和 [active.json](model/registry/deployments/active.json) 为准，主理人历次拍板查 [决策总索引](docs/decisions/README.md)（最新 [ADR-006](docs/decisions/ADR-006_V3.5终态重构与主理人拍板契约.md)），研究结论查 [模型全景](docs/研究发现与模型全景.md)，晋级规则查 [评估规范](docs/模型评估与实验规范.md)，历史过程见[交接归档](docs/archive/交接历史日志_2026-12-08至12-14.md)。
+本手册供新窗口快速接管：现役配置以 [部署视图](docs/generated/current_deployment.md) 和 [active.json](model/registry/deployments/active.json) 为准，主理人历次拍板查 [决策总索引](docs/decisions/README.md)（最新 [ADR-007](docs/decisions/ADR-007_V3.5两套统一底座与早盘瘦身拍板.md)），研究结论查 [模型全景](docs/研究发现与模型全景.md)，晋级规则查 [评估规范](docs/模型评估与实验规范.md)，历史过程见[交接归档](docs/archive/交接历史日志_2026-12-08至12-14.md)。
 
 ## 1. 当前线上现役快照（截至 2026-12-14 V3.4 全线投产）
 
@@ -44,11 +44,11 @@
     - **`ESPN 19/20–21/22`**：本机代理（`127.0.0.1:7897`）与直连均报 `ReadTimeout`；因免费公开不受 12-27 限制，待后续切欧美节点再补。
     - **`5Dollar 17/18–21/22` 实测边界**：`card_line/card_asian` 在 `22/23` 之前全为 `None`（球/角 8 盘完整）；实测五大 `opening` vs `19:00` 进球盘 `skew` 相关仅 `+0.012/+0.003`（不可用 `opening` 替代五大早盘 `19:00` 进球切片，仅角球盘高相关 `+0.65~+0.75`）；`/odds/history` 默认只拉 `bet365`（已达最小请求开销）。
 - **待办事项（新窗口按顺序直接接管）**：
-  1. **【P0 数据验收 · 12-27 降级前】验收 5Dollar 三季补库并决定是否加跑逐笔 history**：查看 `output/logs/backfill_1922_ultra.log` 确认 12 联赛 + 杯赛全部收工、校验 `19/20–21/22` 完整度；然后与主理人拍板是否在 **2026-12-27 降级 Pro 前** 加跑一晚五大 `19/20–21/22` `--markets fast` 逐笔 history（~6.5h，专供五大早盘/JC/WW `19:00` 真切片）或回补 `18/19`。
-  2. **【P1 工程收口与训练提速 · `refactor/v35-architecture`】**：
-     - 已完成：S0 冻结（`research/manifests/s0_baseline_freeze.json`）、切 1–4（JC/WW 头与重试彻底解耦、唯一 `selector` 收口、`predict_daily.py` 死路径裁剪、`model/policy/auto_adapt.py` 嵌套适配/探索/安慰剂、`code/app/release/` 五线独立指针与三账本漂移监控），145 项无缓存单测 + `replay-check` 全绿。
-     - 接下来 3 件事：① 把 `model/policy/auto_adapt.py::format_human_verdict_card` 改为**「1 句结论 + 精简对齐 Markdown 表格」**（遵循 `ADR-006` 主理人最新反馈）；② 在 `model/core/v2_engine.py` 落地**窗口级多进程并行（6 进程 × 单线程树）+ 单 `seed=42` 早停**，叠加 4 正交视角把训练压快 6–8 倍；③ 跑 **P2**（`26/27` 只读 3 账本漂移回放 + 尾部校准诊断），再把五线指针与漂移报警接入 `publish_to_modelscope.py`。
-  3. **【P2 四季大重训与重训周期总考】**：等 5Dollar 三季补库到位后，以 `21/22` 暖机 + `22/23–25/26` 四季 Dev（彻底封死 `26/27` 纯盲测），一次性联合评估 **「4 正交视角 `L3c+L7d+Lfh+L1c`（`EXP-V35-VIEW-SLIM` 提速 `1.34x`，早盘不败 `+1.72pp`/回撤 `9→6`，临场持平回撤更稳）+ 双月 vs 月度重训（重估 36 窗）+ 历史窗口长度与 `decay`」**，达标后走 2–4 周实盘影子验证。
+  1. **【P0 数据验收 · 12-27 降级前】验收 5Dollar 三季补库并加跑逐笔 history**：查看 `output/logs/backfill_1922_ultra.log` 确认 12 联赛 + 杯赛全部收工、校验 `19/20–21/22` 完整度；**主理人已拍板确认**在 **2026-12-27 降级 Pro 前** 加跑一晚五大 `19/20–21/22` `--markets fast` 逐笔 history（~6.5h，专供五大早盘/JC/WW `19:00` 真切片）。
+  2. **【P1 工程收口与训练提速 · `refactor/v35-architecture`（已全部收口）】**：
+     - 已完成：S0 冻结（`research/manifests/s0_baseline_freeze.json`）、切 1–4（JC/WW 头与重试彻底解耦、唯一 `selector` 收口、`predict_daily.py` 死路径裁剪、`model/policy/auto_adapt.py` 嵌套适配/探索/安慰剂、`code/app/release/` 五线独立指针与三账本漂移监控）。
+     - 2026-12-15 下午收口 3 项已全部落位验绿：① `model/policy/auto_adapt.py::format_human_verdict_card` 已改为「1 句结论 + 精简对齐 Markdown 表格」；② `model/core/v2_engine.py::run_windows_parallel_v2` 已落地窗口级多进程并行（硬限 `workers<=6, inner_threads=1, BelowNormal, native_bin_cache=False`）与单 `seed=42` 早停并通过多进程逐位等价单测；③ 已完成 `26/27` 只读三账本漂移回放与尾部校准诊断（归档 `research/runs/p2_2627_readonly_drift_audit.json`：`big5_early` IC 无衰减 `0.0606→0.0604` 仅纯标尺微收窄 `λ_shadow=1.0674`；`big5_live` IC `0.0582→0.0444` 仅报警不调参），并将 `LanePointerStore` 五线独立指针与 `ADR-006 3A` 故障隔离接入 `code/app/publish_to_modelscope.py`。
+  3. **【P2 四季大重训、重训周期总考与 `S1-A` 早盘瘦身】**：等 5Dollar 三季补库到位后，以 `21/22` 暖机 + `22/23–25/26` 四季 Dev（彻底封死 `26/27` 纯盲测），一次性联合评估 **「4 正交视角 `L3c+L7d+Lfh+L1c`（`EXP-V35-VIEW-SLIM` 提速 `1.34x`，早盘不败 `+1.72pp`/回撤 `9→6`，临场持平回撤更稳）+ 双月 vs 月度重训（重估 36 窗）+ 历史窗口长度与 `decay`」**，并按 [ADR-007](docs/decisions/ADR-007_V3.5两套统一底座与早盘瘦身拍板.md) 落地 **`S1-A`** 早盘共享特征管线与双入口收拢（保留 `WW` CatBoost 保每周 `2.6` 单、`JC` 纯线性头与 `ZC` 独立超轻插件），达标后走 2–4 周实盘影子验证。
   4. **【2026-12-15 零重训实验已结案清单（禁重复造轮子）】**：
      - `EXP-ZC-V34-55F-SWAP`（传足换 55 列 `INCONCLUSIVE`）、`EXP-V34-EARLY-VOLUME`（早盘扩量 `INCONCLUSIVE`）、`EXP-V35-CATBOOST-AUDIT`（CatBoost 主线历史裸分 0/3 季胜 `REJECT` 永久止损）、`EXP-V34-CROSS-MARKET-L1` L1.5（C 路径 `p=0.194` 淘汰、K 路径 `26/27` 反转暂缓）、`EXP-V35-ZERO-RETRAIN-PROBES`（总角 `H1` 5/5 联赛败于 `H0` 淘汰；诱牌/连角 L1 均 `p>0.26` 淘汰）、**`EXP-V35-P1-L1C`（`L1c` 收缩降权在真实 `zpen` + 嵌套前向下临场/早盘双线 `REJECT`，维持 `w_L1c=1/6` 不动，[报告](research/experiments/EXP-V35-P1-L1C/report.md)）**、**`EXP-V35-VIEW-SLIM`（`SUPPORTED`：3 视角去 `Lfh` 真掉点不可取，4 正交视角 `L3c+L7d+Lfh+L1c` 提速 `1.34x` 且早盘大涨/临场更稳，[报告](research/experiments/EXP-V35-VIEW-SLIM/report.md)）**。
   5. **【线上例行跟踪】**：跟踪 V3.4 早盘包与 55 列扩展包实战结算、每周二/五 `tm_absences_snapshot` 同步、`2026-12-27` 5Dollar 降级 Pro 复核及 `2027-01-04` 月度例行重训。
@@ -64,7 +64,7 @@
 - `L5b` 旧 `+147u` 等无抖动旧账已被 2026-12-14 干净双轨北极星复核替代；`A8-30` 已弃用，禁止作为候选或安排前向影子。
 - 永久止损的产品与策略：M2 次级联赛外盘干净池、M2 主任模型/迁移/救腿/细粒度挑池与进球线；竞彩 `TTG/HAFU`、传足盈利化；纯赔率不带基本面、`cap>1`、单平腿、低于规则 B 的总赔门槛、`1X/X2`；传足不加欧战剔除开关或 S 级人工标签。
 - 永久止损的插件与模型方向：`A8-30`、牌盘强上漂熔断、临盘 6h 避雷针、角球跨庄/独立副赛道、同场 `top1-top2` 门控、6 族分歧/共识门控、球角盘口漂移熔断、V4.0 参数头替换高分选单、角球独立拆训及角球专项特征注入、**同盘口跨庄择优执行（`X1`，用户拍板永久不做）**、**五大临场真报价分位漏斗扩量（`A1_fixed / A1_roll84`）与同场角球替换牌单（`A2`）**、**同品类主盘代数投影（`总牌−让牌→客牌`、`总角−让角→客角`）、上半场大小球反牌（`H1~H3`）、55 列 `WW/JC-V3.4` 反补五大角球/牌盘（`W1/W2/J1`）与其余 9 路跨品类噪声**（另严禁把 `ww_margin(19:00) + ah_line(终盘)` 跨时刻移盘差误当纯强弱信号；纯五大裸打 M2 仅「真报价-牌」待 L3 复核，全 M2 / 荷甲葡超推算角不可全线上）。
-- 已证伪的特征与训练路线不得静默复活：`C1_early(decay=0.991)`、`F2+F5` 重训、分品类衰减、半月/开季加速重训、`Over` 放宽、`bm_goal_disp`、跨庄反对踢单或跨庄强挺救单、M2 进球玩法、**M2 联赛联合训练补充五大临盘（`EXP-V34-M2-L3`：`A1/A2_w10/A3_NL_PT_w03/A2_w03` 及 `J1+A2` 线性/分品类融合全线判否结案，不再重提；且确认季度代理快筛不可替代月度重训口径）**；以及 `F15_role` / `F08_pin` / `F09_tm` / `HK_move` / `Move_T20` / `v25_h1_pace` / `v25_ha_prior` / `deep_features` / **五大主线 `CatBoost/HPO`（`EXP-V35-CATBOOST-AUDIT` 已剥离旧阈值复核历史原始裸分 0/3 季胜，永久止损；注意 WW 扩展线现役仍合法使用 CatBoost 组件，不可误删）**（注：`EXP-V33-OVERNIGHT` 的 `E1/E3/E4` 仍保留待复用主线 `v2_engine` 的真 6 族短窗引擎复测）。
+- 已证伪的特征与训练路线不得静默复活：`C1_early(decay=0.991)`、`F2+F5` 重训、分品类衰减、半月/开季加速重训、`Over` 放宽、`bm_goal_disp`、跨庄反对踢单或跨庄强挺救单、M2 进球玩法、**M2 联赛联合训练补充五大临盘（`EXP-V34-M2-L3`：`A1/A2_w10/A3_NL_PT_w03/A2_w03` 及 `J1+A2` 线性/分品类融合全线判否结案，不再重提；且确认季度代理快筛不可替代月度重训口径）**；**跨任务硬共享与神经网络底座（[ADR-007](docs/decisions/ADR-007_V3.5两套统一底座与早盘瘦身拍板.md)：`S2` 压缩表征共享、`S3` 单底座 7 档硬共享、`U2/U3` Embedding MLP / Shared Bottom 神经网络均已实测证伪，不再投入 PyTorch / MMoE / PLE，且严禁拿 `WW_ens` 喂 `JC`）**；以及 `F15_role` / `F08_pin` / `F09_tm` / `HK_move` / `Move_T20` / `v25_h1_pace` / `v25_ha_prior` / `deep_features` / **五大主线 `CatBoost/HPO`（`EXP-V35-CATBOOST-AUDIT` 已剥离旧阈值复核历史原始裸分 0/3 季胜，永久止损；注意 WW 扩展线现役仍合法使用 CatBoost 组件，不可误删）**（注：`EXP-V33-OVERNIGHT` 的 `E1/E3/E4` 仍保留待复用主线 `v2_engine` 的真 6 族短窗引擎复测）。
 - 保留已评估资产：V3.0 回滚包不可删；研究工具和历史数据修复脚本不得仅因暂未在线调用而清理。上游缺盘、延期、取消和队名漂移按入口去重、唯一匹配及缺失门禁处理，不补造数据。
 
 ## 4. 新窗口第一步自检命令与文档导航

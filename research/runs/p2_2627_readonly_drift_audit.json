@@ -1,0 +1,126 @@
+{
+  "mode": "READONLY_AUDIT_NO_TUNING",
+  "tracks": {
+    "big5_live": {
+      "lane": "big5_live",
+      "score_col": "score_zpen_015",
+      "threshold": 1.82,
+      "dev_rows": 169123,
+      "ref2627_rows": 15130,
+      "ref2627_matches": 412,
+      "supply_ratio": 1.0051,
+      "raw_mad_ratio": 0.8864,
+      "pass_rate_ratio": 0.327,
+      "rank_ic_dev": 0.05824,
+      "rank_ic_2627": 0.04437,
+      "delta_rank_ic": -0.01387,
+      "tail_uplift_dev": 0.1664,
+      "tail_uplift_2627": 0.1441,
+      "factor_flags": [
+        "MODEL_DECAY",
+        "SCALE_SHIFT"
+      ],
+      "action": "ALERT_MODEL_REVIEW（仅报警安排本地同配方复核，不自动停单或改门槛）",
+      "shadow_scale_lambda": 1.0,
+      "cusum_pos_max": 1.6958,
+      "cusum_neg_max": 2.5273,
+      "tail_calibration_bins": [
+        {
+          "bin": "[1.55, 1.70)",
+          "dev_n": 1381,
+          "dev_unbeaten": 59.16,
+          "ref2627_n": 80,
+          "ref2627_unbeaten": 63.75
+        },
+        {
+          "bin": "[1.70, 1.82)",
+          "dev_n": 953,
+          "dev_unbeaten": 58.03,
+          "ref2627_n": 42,
+          "ref2627_unbeaten": 59.52
+        },
+        {
+          "bin": "[1.82, 1.95)",
+          "dev_n": 674,
+          "dev_unbeaten": 58.46,
+          "ref2627_n": 23,
+          "ref2627_unbeaten": 65.22
+        },
+        {
+          "bin": "[1.95, 2.15)",
+          "dev_n": 633,
+          "dev_unbeaten": 64.3,
+          "ref2627_n": 20,
+          "ref2627_unbeaten": 60.0
+        },
+        {
+          "bin": "[2.15, 99.00)",
+          "dev_n": 710,
+          "dev_unbeaten": 63.24,
+          "ref2627_n": 16,
+          "ref2627_unbeaten": 56.25
+        }
+      ]
+    },
+    "big5_early": {
+      "lane": "big5_early",
+      "score_col": "score_zpen_030",
+      "threshold": 1.85,
+      "dev_rows": 148760,
+      "ref2627_rows": 15214,
+      "ref2627_matches": 412,
+      "supply_ratio": 1.1491,
+      "raw_mad_ratio": 0.9369,
+      "pass_rate_ratio": 0.5324,
+      "rank_ic_dev": 0.06057,
+      "rank_ic_2627": 0.06044,
+      "delta_rank_ic": -0.00013,
+      "tail_uplift_dev": 0.1783,
+      "tail_uplift_2627": 0.1228,
+      "factor_flags": [
+        "SCALE_SHIFT"
+      ],
+      "action": "SHADOW_SCALE_ONLY（仅影子评估 λ=1.0674，现役主线保持不动）",
+      "shadow_scale_lambda": 1.0674,
+      "cusum_pos_max": 1.6569,
+      "cusum_neg_max": 1.1716,
+      "tail_calibration_bins": [
+        {
+          "bin": "[1.55, 1.70)",
+          "dev_n": 892,
+          "dev_unbeaten": 58.74,
+          "ref2627_n": 70,
+          "ref2627_unbeaten": 65.71
+        },
+        {
+          "bin": "[1.70, 1.82)",
+          "dev_n": 500,
+          "dev_unbeaten": 61.4,
+          "ref2627_n": 30,
+          "ref2627_unbeaten": 70.0
+        },
+        {
+          "bin": "[1.82, 1.95)",
+          "dev_n": 399,
+          "dev_unbeaten": 56.89,
+          "ref2627_n": 27,
+          "ref2627_unbeaten": 48.15
+        },
+        {
+          "bin": "[1.95, 2.15)",
+          "dev_n": 356,
+          "dev_unbeaten": 65.17,
+          "ref2627_n": 23,
+          "ref2627_unbeaten": 65.22
+        },
+        {
+          "bin": "[2.15, 99.00)",
+          "dev_n": 306,
+          "dev_unbeaten": 62.75,
+          "ref2627_n": 9,
+          "ref2627_unbeaten": 88.89
+        }
+      ]
+    }
+  }
+}

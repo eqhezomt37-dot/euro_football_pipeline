@@ -29,6 +29,12 @@ from app.feed_state import (
     resolve_track_status,
     summarize_wave_progress,
 )
+from app.release import (
+    ALL_LANES,
+    LanePointerStore,
+    compute_two_sided_cusum,
+    evaluate_three_ledgers,
+)
 from core.common import load_env_vars, normalize_fixture_id, open_readonly_db
 from core.settlement import (
     BOARD_OUTCOMES,
@@ -42,6 +48,7 @@ from core.settlement import (
 PICKS_DIR = ROOT / "output" / "每日推荐"
 LOCAL_OUT = ROOT / "output" / "studio_feed" / "latest_picks.json"
 SNAPSHOTS = LOCAL_OUT.parent / "snapshots"
+LANE_STORE_DIR = LOCAL_OUT.parent / "lane_releases"
 ACTIVE_PATH = ROOT / "model" / "registry" / "deployments" / "active.json"
 ENV_KEYS = {
     "MODELSCOPE_TOKEN", "FEED_REPO_ID", "STUDIO_REPO_ID", "VIEWER_PASSWORD", "VIEWER_USERNAME",
@@ -1850,6 +1857,92 @@ def report_failure(message: str, *, alert: bool = True) -> None:
         print("无法写入本机刷新日志。", file=sys.stderr)
 
 
+def sync_lane_pointers_from_feed(
+    feed: dict[str, Any],
+    *,
+    store_dir: Path = LANE_STORE_DIR,
+    slot: str = "manual",
+    drift_alerts: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """按 ADR-006 3A 同步五线独立指针与只读漂移报警（单线故障保留旧有效展示并标 STALE，绝不连坐）。"""
+    store = LanePointerStore(store_dir)
+    targets = store.load_targets()
+    sales_day_key = str(feed.get("current_sales_date") or "")
+    today_status = (feed.get("daily_status") or {}).get(sales_day_key) or {}
+    picks = feed.get("picks") or []
+    early_picks = [p for p in picks if p.get("slot") == "early" and not p.get("voided")]
+    live_picks = [p for p in picks if p.get("slot") == "live" and not p.get("voided")]
+    addons_today = feed.get("addons_today") or {}
+
+    # 按五条运行线分别提取当前载荷与错误状态，互不干扰。
+    lane_inputs: dict[str, tuple[dict[str, Any], str | None]] = {
+        "big5_early": (
+            {"sales_date": sales_day_key, "count": len(early_picks), "state": today_status.get("early_state")},
+            str(today_status.get("last_error")) if (slot == "early" and today_status.get("last_error")) else None,
+        ),
+        "big5_live": (
+            {"sales_date": sales_day_key, "count": len(live_picks), "state": today_status.get("live_review_state")},
+            str(today_status.get("last_error")) if (slot == "live" and today_status.get("last_error")) else None,
+        ),
+        "ww_win_dd": (
+            {"sales_date": sales_day_key, "payload": addons_today.get("ww_win_dd")},
+            str((addons_today.get("ww_win_dd") or {}).get("error"))
+            if isinstance(addons_today.get("ww_win_dd"), dict) and (addons_today.get("ww_win_dd") or {}).get("error")
+            else None,
+        ),
+        "jc_big5_2x1": (
+            {"sales_date": sales_day_key, "payload": addons_today.get("jc_big5_2x1")},
+            str((addons_today.get("jc_big5_2x1") or {}).get("error"))
+            if isinstance(addons_today.get("jc_big5_2x1"), dict) and (addons_today.get("jc_big5_2x1") or {}).get("error")
+            else None,
+        ),
+        "zc_leadgen": (
+            {"sales_date": sales_day_key, "payload": addons_today.get("zc_leadgen")},
+            str((addons_today.get("zc_leadgen") or {}).get("error"))
+            if isinstance(addons_today.get("zc_leadgen"), dict) and (addons_today.get("zc_leadgen") or {}).get("error")
+            else None,
+        ),
+    }
+
+    lane_snapshot: dict[str, Any] = {}
+    for lane in ALL_LANES:
+        cur = targets["lanes"][lane]
+        payload, err_msg = lane_inputs[lane]
+        digest = hashlib.sha256(
+            json.dumps(payload, ensure_ascii=False, sort_keys=True, default=str).encode("utf-8")
+        ).hexdigest()
+        if err_msg:
+            updated = store.mark_lane_failed(lane, error=err_msg, expected_rev=int(cur["rev"]))
+        elif cur.get("artifact_sha256") == digest and cur.get("status") in ("READY", "EMPTY"):
+            # 内容指纹未变时幂等跳过重复落盘，保持原 release_id 不可变。
+            updated = cur
+        else:
+            rel_id = f"{lane}_{sales_day_key.replace('-', '')}_{digest[:10]}_r{int(cur['rev']) + 1}"
+            has_items = bool(payload.get("count") or payload.get("payload"))
+            updated = store.commit_lane(
+                lane,
+                release_id=rel_id,
+                artifact_sha256=digest,
+                payload=payload,
+                expected_rev=int(cur["rev"]),
+                status="READY" if has_items else "EMPTY",
+            )
+        lane_snapshot[lane] = {
+            "rev": updated["rev"],
+            "status": updated["status"],
+            "active_release_id": updated.get("active_release_id"),
+            "last_good_at_utc": updated.get("last_good_at_utc"),
+            "error": updated.get("error"),
+            "drift_alert": (drift_alerts or {}).get(lane),
+        }
+
+    return {
+        "schema_version": "1.0",
+        "policy": "ADR-006-3A-ALERT-ONLY",
+        "lanes": lane_snapshot,
+    }
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--slot", choices=("early", "live", "manual"), default="manual")
@@ -1876,6 +1969,8 @@ def main(argv: list[str] | None = None) -> int:
             if not acquired:
                 raise RuntimeError("已有打包任务正在执行")
             feed = build_feed(args.slot, target_day=args.date)
+            if not args.dry_run:
+                feed["lane_release_status"] = sync_lane_pointers_from_feed(feed, slot=args.slot)
             json.dumps(feed, allow_nan=False)
             state_write(args.local_out, feed)
             _record_wave_timing(args.date or sales_date(datetime.now(BJT)), args.slot, "feed_built_at_utc")

@@ -1247,3 +1247,156 @@ def fit_and_score_v2(
         valid_cols = list(dict.fromkeys([*model_cols, *(c for c in ("match_id", "pair_id", "side_tag", "mcat", "kind", "is_half", "is_star", "market_key", "market", "target_team") if c in va_df.columns)]))
         va_ctx = ExecutionContext("valid", frame_slice_identity(va_df, valid_cols, role="valid"))
     return predict_v2_bundle(v2_bundle, va_df, ctx_cache=va_ctx)
+
+
+# ---- V3.5 窗口级多进程并行（workers<=6, inner_threads=1）与单 seed 早停 ----
+_WINDOW_WORKER_STATE: dict[str, Any] = {}
+
+
+def _init_window_worker(dataset_path: str | None) -> None:
+    """多进程 worker 初始化：锁单线程防线程爆炸、设 Windows BelowNormal、按需加载一次底表。"""
+    for env_key in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS", "NUMEXPR_NUM_THREADS"):
+        os.environ[env_key] = "1"
+    os.environ["PYTHONDONTWRITEBYTECODE"] = "1"
+    set_process_priority_windows(True)
+    _WINDOW_WORKER_STATE.clear()
+    if dataset_path:
+        _WINDOW_WORKER_STATE["df"] = pd.read_parquet(dataset_path)
+
+
+def _run_single_window_task(task: dict[str, Any]) -> dict[str, Any]:
+    """在单进程内按 inner_threads=1 执行单个窗口×单个 seed 的训练与验证打分。"""
+    df = task.get("df")
+    if df is None:
+        df = _WINDOW_WORKER_STATE["df"]
+    tr_idx = np.asarray(task["tr_idx"], dtype=np.int64)
+    va_idx = np.asarray(task["va_idx"], dtype=np.int64)
+    tr_df = df.iloc[tr_idx].copy()
+    va_df = df.iloc[va_idx].copy()
+    spec = task["spec"]
+    fit_ref_scales = bool(task.get("fit_ref_scales", True))
+    bundle = fit_v2_spec_bundle(
+        tr_df,
+        spec=spec,
+        fit_ref_scales=fit_ref_scales,
+        n_jobs=1,
+        group_workers=1,
+        native_bin_cache=False,
+    )
+    scores = np.asarray(predict_v2_spec_bundle(bundle, va_df), dtype=float)
+    return {
+        "window_id": str(task["window_id"]),
+        "va_idx": va_idx,
+        "scores": scores,
+    }
+
+
+def _clone_spec_for_seed(spec: Any, seed: int) -> Any:
+    """派生单 seed 子配方，用于单 seed=42 早停与多 seed 独立窗口并行。"""
+    from dataclasses import is_dataclass, replace
+
+    if is_dataclass(spec):
+        kwargs: dict[str, Any] = {"seeds": (int(seed),)}
+        if getattr(spec, "components", None):
+            # 多组件规格下保留首个对应 seed 的组件或全量组件对齐单 seed
+            orig_seeds = tuple(getattr(spec, "seeds", (seed,)))
+            if int(seed) in orig_seeds and len(spec.components) == len(orig_seeds):
+                idx = orig_seeds.index(int(seed))
+                name, _ = spec.components[idx]
+                kwargs["components"] = ((name, 1.0),)
+            else:
+                kwargs["seeds"] = tuple(int(seed) for _ in spec.components)
+        return replace(spec, **kwargs)
+    return spec
+
+
+def run_windows_parallel_v2(
+    *,
+    windows: Sequence[Mapping[str, Any]],
+    spec: Any,
+    df: pd.DataFrame | None = None,
+    dataset_path: str | Path | None = None,
+    workers: int = 6,
+    fit_ref_scales: bool = True,
+    early_stop_gate: Any | None = None,
+) -> dict[str, Any]:
+    """窗口级多进程并行评估（硬限 workers<=6, inner_threads=1, native_bin_cache=False）并支持首 seed 早停。
+
+    每个窗口条目需含 ``window_id``、``tr_idx``（训练行号）、``va_idx``（验证行号）。
+    当传入 ``dataset_path`` 时由 worker ``initializer`` 按需只读加载，避免跨进程重复序列化大表。
+    当 ``spec.seeds`` 含多个 seed 且提供 ``early_stop_gate(first_seed_scores_by_idx)`` 时，
+    先跑首 seed（默认 42）；若门禁返回 False 则直接早停不再跑其余 seed。
+    """
+    from concurrent.futures import ProcessPoolExecutor
+
+    if df is None and dataset_path is None:
+        raise ValueError("df 与 dataset_path 至少提供一个")
+    n_workers = min(max(1, int(workers)), 6)
+    seeds = tuple(int(s) for s in (getattr(spec, "seeds", (42,)) or (42,)))
+    ds_str = str(dataset_path) if dataset_path is not None else None
+
+    def _exec_seed(seed_val: int) -> dict[np.int64, float]:
+        seed_spec = _clone_spec_for_seed(spec, seed_val)
+        tasks = [
+            {
+                "window_id": str(w["window_id"]),
+                "tr_idx": np.asarray(w["tr_idx"], dtype=np.int64),
+                "va_idx": np.asarray(w["va_idx"], dtype=np.int64),
+                "spec": seed_spec,
+                "fit_ref_scales": fit_ref_scales,
+                "df": None if ds_str else df,
+            }
+            for w in windows
+        ]
+        if n_workers == 1 or len(tasks) <= 1:
+            for env_key in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS", "NUMEXPR_NUM_THREADS"):
+                os.environ[env_key] = "1"
+            if ds_str and df is None:
+                loaded_df = pd.read_parquet(ds_str)
+                for t in tasks:
+                    t["df"] = loaded_df
+            results = [_run_single_window_task(t) for t in tasks]
+        else:
+            with ProcessPoolExecutor(
+                max_workers=min(n_workers, len(tasks)),
+                initializer=_init_window_worker,
+                initargs=(ds_str,),
+            ) as pool:
+                results = list(pool.map(_run_single_window_task, tasks))
+
+        score_map: dict[np.int64, float] = {}
+        for item in results:
+            for idx_val, sc in zip(item["va_idx"], item["scores"]):
+                score_map[np.int64(idx_val)] = float(sc)
+        return score_map
+
+    per_seed_maps: dict[int, dict[np.int64, float]] = {}
+    executed_seeds: list[int] = []
+    stopped_early = False
+
+    first_seed = seeds[0]
+    first_map = _exec_seed(first_seed)
+    per_seed_maps[first_seed] = first_map
+    executed_seeds.append(first_seed)
+
+    if len(seeds) > 1 and early_stop_gate is not None:
+        if not bool(early_stop_gate(first_map)):
+            stopped_early = True
+
+    if not stopped_early:
+        for extra_seed in seeds[1:]:
+            per_seed_maps[extra_seed] = _exec_seed(extra_seed)
+            executed_seeds.append(extra_seed)
+
+    ordered_idx = sorted(first_map.keys())
+    fused_scores = np.array(
+        [float(np.mean([per_seed_maps[s][i] for s in executed_seeds])) for i in ordered_idx],
+        dtype=float,
+    )
+    return {
+        "va_idx": np.asarray(ordered_idx, dtype=np.int64),
+        "scores": fused_scores,
+        "seeds_executed": tuple(executed_seeds),
+        "stopped_after_first_seed": stopped_early,
+        "workers_used": n_workers,
+    }

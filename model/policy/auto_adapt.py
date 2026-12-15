@@ -58,8 +58,13 @@ def default_live_verify_grid(
     return grid
 
 
-def summarize_picks_dual_ledger(picks: pd.DataFrame) -> dict[str, Any]:
-    """按北极星顺序计算核心指标，并自动分账真报价 observed 与模型推算盘 derived。"""
+def summarize_picks_dual_ledger(
+    picks: pd.DataFrame,
+    *,
+    season_order: Sequence[str] | None = None,
+) -> dict[str, Any]:
+    """按北极星顺序计算核心指标，并自动分账真报价 observed、星盘 derived、球/角/牌与逐季占比。"""
+    ordered_seasons = [str(s) for s in season_order] if season_order else []
     if picks.empty:
         return {
             "bets": 0,
@@ -75,6 +80,8 @@ def summarize_picks_dual_ledger(picks: pd.DataFrame) -> dict[str, Any]:
             "observed_pure_unit": 0.0,
             "derived_bets": 0,
             "derived_pure_unit": 0.0,
+            "mcat_mix": {"goal": 0, "corner": 0, "card": 0},
+            "season_shares": {s: 0 for s in ordered_seasons},
         }
 
     u = pd.to_numeric(picks["unit"], errors="coerce").fillna(0.0).to_numpy(dtype=float)
@@ -117,6 +124,20 @@ def summarize_picks_dual_ledger(picks: pd.DataFrame) -> dict[str, Any]:
     obs_mask = origin.eq("observed").to_numpy(dtype=bool)
     der_mask = ~obs_mask
 
+    # 球/角/牌整数百分比（无 mcat 列时全 0）
+    mcat_s = picks.get("mcat", pd.Series("", index=picks.index)).astype(str).str.lower()
+    mcat_mix = {
+        k: int(round(float(mcat_s.eq(k).sum()) / max(n, 1) * 100.0))
+        for k in ("goal", "corner", "card")
+    }
+    # 逐季整数百分比（按指定赛季顺序；未指定时按出现赛季升序）
+    ssn_s = picks.get("season", pd.Series("", index=picks.index)).astype(str)
+    seasons_to_use = ordered_seasons or sorted(s for s in ssn_s.unique().tolist() if s)
+    season_shares = {
+        s: int(round(float(ssn_s.eq(s).sum()) / max(n, 1) * 100.0))
+        for s in seasons_to_use
+    }
+
     return {
         "bets": n,
         "unbeaten_rate": round(unb, 2),
@@ -131,6 +152,8 @@ def summarize_picks_dual_ledger(picks: pd.DataFrame) -> dict[str, Any]:
         "observed_pure_unit": round(float(u[obs_mask].sum()), 2),
         "derived_bets": int(der_mask.sum()),
         "derived_pure_unit": round(float(u[der_mask].sum()), 2),
+        "mcat_mix": mcat_mix,
+        "season_shares": season_shares,
     }
 
 
@@ -302,19 +325,32 @@ def run_nested_policy_adapt(
     removed_keys = keys_a - keys_b
     added_df = b_star_picks.loc[bet_keys(b_star_picks).isin(added_keys)] if added_keys else b_star_picks.iloc[:0]
 
+    # 4) 26/27 开放季纯只读压测汇总（仅用严格 Dev 末折策略向前评估，绝不参与任何调参）
+    ref_df = elig.loc[elig["season"].astype(str).eq("2026-27")].copy()
+    ref_2627: dict[str, Any] | None = None
+    if not ref_df.empty:
+        pa_final = _choose_inner_policy(dev, score_col=score_a_col, grid=grid, p0=p0, watchlist_markets=watchlist_markets)
+        pb_final = _choose_inner_policy(dev, score_col=score_b_col, grid=grid, p0=p0, watchlist_markets=watchlist_markets)
+        ref_2627 = {
+            "A_P0": summarize_picks_dual_ledger(_select_with_candidate(ref_df, score_col=score_a_col, cand=p0, watchlist_markets=watchlist_markets)),
+            "A_star": summarize_picks_dual_ledger(_select_with_candidate(ref_df, score_col=score_a_col, cand=pa_final, watchlist_markets=watchlist_markets)),
+            "B_star": summarize_picks_dual_ledger(_select_with_candidate(ref_df, score_col=score_b_col, cand=pb_final, watchlist_markets=watchlist_markets)),
+        }
+
     return {
         "outer_seasons": outer_seasons,
         "equal_budget_k": len(grid),
         "fold_choices": fold_choices,
-        "A_P0": summarize_picks_dual_ledger(a_p0_picks),
-        "B_P0": summarize_picks_dual_ledger(b_p0_picks),
-        "A_star": summarize_picks_dual_ledger(a_star_picks),
-        "B_star": summarize_picks_dual_ledger(b_star_picks),
+        "A_P0": summarize_picks_dual_ledger(a_p0_picks, season_order=outer_seasons),
+        "B_P0": summarize_picks_dual_ledger(b_p0_picks, season_order=outer_seasons),
+        "A_star": summarize_picks_dual_ledger(a_star_picks, season_order=outer_seasons),
+        "B_star": summarize_picks_dual_ledger(b_star_picks, season_order=outer_seasons),
+        "ref_2627": ref_2627,
         "cnr_b_vs_a_star": {
             "common": len(common_keys),
             "added": len(added_keys),
             "removed": len(removed_keys),
-            "added_summary": summarize_picks_dual_ledger(added_df),
+            "added_summary": summarize_picks_dual_ledger(added_df, season_order=outer_seasons),
         },
     }
 
@@ -397,24 +433,67 @@ def format_human_verdict_card(
     archive_path: str,
     stress_note: str = "26/27 只读压测未参与调参",
 ) -> str:
-    """生成端给主理人的唯一极简裁决单（严格 <= 8 行，底层大表全静默归档）。"""
+    """生成端给主理人的极简裁决单（ADR-006：1 句拍板结论 + 精简对齐 10 列 Markdown 表格）。"""
     a0 = adapt_result["A_P0"]
     a_s = adapt_result["A_star"]
     b_s = adapt_result["B_star"]
     cnr = adapt_result["cnr_b_vs_a_star"]
+    add_s = cnr["added_summary"]
+    ref = adapt_result.get("ref_2627") or {}
+    outer_seasons = [str(s) for s in adapt_result["outer_seasons"]]
     k = adapt_result["equal_budget_k"]
+
     d_unb = b_s["unbeaten_rate"] - a_s["unbeaten_rate"]
     d_dd = b_s["pure_unit_max_dd"] - a_s["pure_unit_max_dd"]
     d_pu = b_s["pure_unit"] - a_s["pure_unit"]
+    d_roi = b_s["hk_roi"] - a_s["hk_roi"]
+    d_streak = int(b_s["max_loss_streak"]) - int(a_s["max_loss_streak"])
+    outer = ", ".join(outer_seasons)
+
+    def _mcat_col(m: Mapping[str, Any]) -> str:
+        mix = m.get("mcat_mix") or {}
+        if not m.get("bets"):
+            return "—"
+        return f"{int(mix.get('goal', 0))}/{int(mix.get('corner', 0))}/{int(mix.get('card', 0))}%"
+
+    def _mcat_delta(mb: Mapping[str, Any], ma: Mapping[str, Any]) -> str:
+        xb, xa = mb.get("mcat_mix") or {}, ma.get("mcat_mix") or {}
+        dg = int(xb.get("goal", 0)) - int(xa.get("goal", 0))
+        dc = int(xb.get("corner", 0)) - int(xa.get("corner", 0))
+        dk = int(xb.get("card", 0)) - int(xa.get("card", 0))
+        return f"{dg:+d}/{dc:+d}/{dk:+d}pp"
+
+    def _season_col(m: Mapping[str, Any]) -> str:
+        shares = m.get("season_shares") or {}
+        if not m.get("bets") or not outer_seasons:
+            return "—"
+        return "/".join(str(int(shares.get(s, 0))) for s in outer_seasons) + "%"
+
+    def _ref_col(key: str) -> str:
+        rm = ref.get(key)
+        if not rm or not rm.get("bets"):
+            return "—"
+        return f"{rm['unbeaten_rate']:.1f}% / {rm['pure_unit']:+.1f}u"
+
+    def _ref_delta() -> str:
+        ra, rb = ref.get("A_star"), ref.get("B_star")
+        if not ra or not rb or not ra.get("bets") or not rb.get("bets"):
+            return "—"
+        return f"{rb['unbeaten_rate'] - ra['unbeaten_rate']:+.1f}pp / {rb['pure_unit'] - ra['pure_unit']:+.1f}u"
+
+    split_b = f"{b_s['observed_bets']}单({b_s['observed_pure_unit']:+.1f}u) / {b_s['derived_bets']}单({b_s['derived_pure_unit']:+.1f}u)"
 
     lines = [
-        f"1 [{exp_id} | {lane} | {verdict}] 唯一动作：{next_action}",
-        f"2 证据：基线 {base_commit}｜外层评估季 {','.join(adapt_result['outer_seasons'])}｜等预算 K={k}/{k}",
-        f"3 主尺(不败/纯u)：A/P0 {a0['unbeaten_rate']:.2f}%/{a0['pure_unit']:+.1f} → A* {a_s['unbeaten_rate']:.2f}%/{a_s['pure_unit']:+.1f} → B* {b_s['unbeaten_rate']:.2f}%/{b_s['pure_unit']:+.1f}（Δ不败 {d_unb:+.2f}pp, Δ纯u {d_pu:+.1f}）",
-        f"4 风险护栏：日回撤 {a_s['pure_unit_max_dd']:.1f}→{b_s['pure_unit_max_dd']:.1f}（Δ{d_dd:+.1f}）｜最长连黑 {b_s['max_loss_streak']}｜港水 ROI {b_s['hk_roi']:+.2f}%",
-        f"5 自然量与分账：共 {cnr['common']} / 增 {cnr['added']} / 删 {cnr['removed']}｜真报价 {b_s['observed_bets']}单({b_s['observed_pure_unit']:+.1f}u)｜星盘 {b_s['derived_bets']}单({b_s['derived_pure_unit']:+.1f}u)",
-        f"6 新增单边际：N={cnr['added_summary']['bets']} 单，不败 {cnr['added_summary']['unbeaten_rate']:.2f}%，纯 {cnr['added_summary']['pure_unit']:+.1f}u",
-        f"7 压力季：{stress_note}",
-        f"8 详细大表归档：{archive_path}",
+        f"**[{exp_id} | {lane} | {verdict}]** {next_action}（基线 `{base_commit}`，外层评估季 `{outer}`，等预算 `K={k}/{k}`）。",
+        "",
+        "| 方案 | 注数 | 不败率 | 纯 unit | 日回撤 | 连黑 | 港水 ROI | 球/角/牌 | 季占比 | 26/27 盲测 |",
+        "| :--- | ---: | ---: | ---: | ---: | ---: | ---: | :---: | :---: | :---: |",
+        f"| A/P0 现役基准 | {a0['bets']} | {a0['unbeaten_rate']:.2f}% | {a0['pure_unit']:+.1f} | {a0['pure_unit_max_dd']:.1f} | {a0['max_loss_streak']} | {a0['hk_roi']:+.2f}% | {_mcat_col(a0)} | {_season_col(a0)} | {_ref_col('A_P0')} |",
+        f"| A* 基准适配 | {a_s['bets']} | {a_s['unbeaten_rate']:.2f}% | {a_s['pure_unit']:+.1f} | {a_s['pure_unit_max_dd']:.1f} | {a_s['max_loss_streak']} | {a_s['hk_roi']:+.2f}% | {_mcat_col(a_s)} | {_season_col(a_s)} | {_ref_col('A_star')} |",
+        f"| B* 候选适配 | {b_s['bets']} | {b_s['unbeaten_rate']:.2f}% | {b_s['pure_unit']:+.1f} | {b_s['pure_unit_max_dd']:.1f} | {b_s['max_loss_streak']} | {b_s['hk_roi']:+.2f}% | {_mcat_col(b_s)} | {_season_col(b_s)} | {_ref_col('B_star')} |",
+        f"| Δ(B* - A*) | {int(b_s['bets']) - int(a_s['bets']):+d} | {d_unb:+.2f}pp | {d_pu:+.1f} | {d_dd:+.1f} | {d_streak:+d} | {d_roi:+.2f}pp | {_mcat_delta(b_s, a_s)} | 共 {cnr['common']} / 增 {cnr['added']} / 删 {cnr['removed']} | {_ref_delta()} |",
+        f"| 新增单边际 | {add_s['bets']} | {add_s['unbeaten_rate']:.2f}% | {add_s['pure_unit']:+.1f} | {add_s['pure_unit_max_dd']:.1f} | {add_s['max_loss_streak']} | {add_s['hk_roi']:+.2f}% | {_mcat_col(add_s)} | {_season_col(add_s)} | — |",
+        "",
+        f"真报价 / 星盘（B*）：`{split_b}`｜压力季：{stress_note}｜详细 15 列大表归档：`{archive_path}`",
     ]
     return "\n".join(lines)
