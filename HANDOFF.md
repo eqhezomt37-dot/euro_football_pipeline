@@ -34,10 +34,11 @@
   - **免费外部数据源覆盖盘点**：`fixtures` 无球场，ESPN `source_raw` 仅 `25/26` 起 1,829/2,359 条含 `venue.fullName`（无经纬度/屋顶）；`lineup_snapshots` 仅近 3 周快照无历史发布时间；**FBref 已于 `2026-01` 遭 Opta 断供下架高级指标（不可用）**；**Understat 无官方 API、无荷甲/葡超且 `robots.txt` 禁爬**；API-Football 免费仅 100 req/天（只够向前增量采集，不够回补历史）。
 - **当前分支隔离与后台运行状态（截至 2026-12-15 15:50 BJT，新窗口必读）**：
   - **Git 双分支状态**：`main`（`9287913`）与深圳 ECS / 魔搭线上现役 V3.4 **100% 保持原样零改动**；所有 V3.5 工程重构、老赛季免费补库脚本与新实验归档均隔离在 **`refactor/v35-architecture`** 分支，待全套验证通过并获主理人拍板后再合并上线。
-  - **正在后台运行的 5Dollar Ultra 三季抢救补库（12-27 降级 Pro 前窗口）**：
-    - 进程命令：`python -B -u C:\Users\12626\.gemini\antigravity\brain\11c89a91-967c-4416-b926-08febd9189e2\scratch\run_backfill_1922.py`（Windows `BelowNormal` 优先级，支持断点续传，日志落盘 `output/logs/backfill_1922_ultra.log`）。
-    - 进度快照（15:50 BJT）：Step 1（12 联赛 `21/22, 20/21, 19/20`）阶段 1 赛程已完成（`13,049` 场，含 `19/20` 疫情截断精准切季）；阶段 2 多庄赔率已入库 **`1,750 / 13,049`**（稳定 **38 场/分**），后续自动续跑阶段 3 事件、Step 2 欧战杯赛及 `safe_update_data_catalog()`，预计总耗时 ~12–13 小时（约次日凌晨收工）。**运行期间严禁并发启动第二个 5Dollar API 抓取脚本**；如中途中断，直接重跑同一命令即可自动断点续传。
+  - **正在后台运行的两个断点续传补库任务（均写不同表、零锁冲突）**：
+    - **5Dollar Ultra 三季赔率/事件（12-27 降级 Pro 前核心抢救）**：`python -B -u C:\Users\12626\.gemini\antigravity\brain\11c89a91-967c-4416-b926-08febd9189e2\scratch\run_backfill_1922.py`（日志 [backfill_1922_ultra.log](output/logs/backfill_1922_ultra.log)）。Step 1 12 联赛赛程已完成（`13,049` 场），阶段 2 赔率正以 **38 场/分** 持续入库，随后自动续跑阶段 3 事件、Step 2 杯赛及目录刷新（总 ~12–13 小时）。**运行期间严禁并发启动第二个 5Dollar 脚本**；中断直接重跑同命令续传。
+    - **Transfermarkt 五大 `19/20–21/22` 名单身价 + 历史伤停**：`python -B -u C:\Users\12626\.gemini\antigravity\brain\11c89a91-967c-4416-b926-08febd9189e2\scratch\backfill_tm_1922.py`（日志 [backfill_tm_1922.log](output/logs/backfill_tm_1922.log)）。单线程 `1.4s` 礼貌抓取（遇反爬自动安全停止不硬闯），阶段 1 先补 294 队 `tm_player_roster`（~10 分钟），阶段 2 按身价降序补 `tm_player_absences_history`（支持断点续传）。
   - **老赛季免费数据源已落袋 & 实测边界**：
+    - **`ClubElo`**：已补齐 `2017-07-01 ~ 2026-12-15` 共 `122,890` 条（230 个半月/实时快照）。
     - **`Football-Data 19/20–21/22`**：36/36 联赛-赛季已全量入库（`fd_matches = 32,841` 行）。
     - **`PitchAPI 2021/2022`**：已全量补齐 12 项有覆盖赛事（新增葡超+欧冠/欧联/欧协联 674 赛程 + 成功入库 **`6,137 / 6,146`** `coach/advanced/stats/referee`；实测 `19/20–20/21` 上游 0 场已跳过），数据目录已刷新；`21/22` 暖机到位，可让 `22/23` 升格为第 4 个完整 Dev 季、彻底封死 `26/27` 盲测。
     - **`ESPN 19/20–21/22`**：本机代理（`127.0.0.1:7897`）与直连均报 `ReadTimeout`；因免费公开不受 12-27 限制，待后续切欧美节点再补。
