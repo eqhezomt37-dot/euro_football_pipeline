@@ -17,12 +17,13 @@
 | 事项 | 状态 | 证据与范围 |
 | --- | --- | --- |
 | V4 五产品语义目录 | 已实现 | [products.json](products.json)，早盘和临场为 legacy replay bridge，WW/JC/ZC 目前仍走 legacy |
-| 实验契约与入口 | 已实现 | [contracts.py](contracts.py)、[__main__.py](__main__.py)，doctor 与 screen |
+| 实验契约与入口 | 已实现 | [contracts.py](contracts.py)、[__main__.py](__main__.py)，doctor、assets 与 screen |
 | R2 零训练筛选桥 | 已实现、待真实资产验证 | [replay.py](replay.py) 复用原 RawOOFStore / selector / 评估器，同窗重算 ablation 标尺 |
 | 五臂筛选计划 | 已声明 | [architecture_screen.json](plans/architecture_screen.json)，冠军、四视角、三视角、单视角、四视角三族 |
 | 历史资产第一轮归档 | 已提交 | 2,392 个已跟踪文件、36,903,280 字节（18 棵 checkpoint 子树及旧生成明细）；归档提交 fffe4a9 的树统计 1,307 个文件、约 34.75 MB。详见 [归档说明](../research/archive/README.md) 及索引 |
-| 独立纯契约测试 | 已通过 | 2026-12-16 Linux/Python 3.12 的隔离源码副本，R0 配置前置修复后 `test_v4_contracts.py` 10/10 通过，无数据库 |
+| 独立纯契约测试 | 已通过 | 2026-12-16 Linux/Python 3.12 的隔离源码副本，配置与资产预检共 17/17 通过，无数据库 |
 | doctor 配置检查 | 已通过 | schema 2 配置语义身份跨 LF/CRLF/BOM，拒绝真实改动，原始字节单独留痕；CONFIG_OK_ONLY |
+| assets 只读资产预检 | 已实现、合成测试通过 | [assets.py](assets.py)，两轨底表、36 窗血缘、6 份冻结锁包（五线及回滚）；缺实际资产的云端返回 BLOCKED/exit 2 |
 | 原有全仓测试、归档依赖扫描、完整 OOF 回放 | 未执行 | 需要完整仓库、真实本地资产及资源状态 |
 | R0/R1/R3/R4/R5、独立实单 A/A、真实训练、五产品迁移与上线 | 未完成 | 尚无 V4 新冠军、无收益提升承诺、无生产发布结论 |
 
@@ -46,8 +47,9 @@ Get-Content output/logs/backfill_tm_1922.log -Tail 20
 确认工作树状态与后台任务后，可用独立 worktree 获取 V4 代码，例如未存在该目录时运行 `git worktree add --detach ../football-v4-review origin/refactor/v4-clean-architecture`。独立工作树通常没有未跟踪资产，先只跑无资产测试。别复制大数据库或模型包来凑测试；对接本机资产时先核对身份、权限和路径，保留原工作树。
 
 ```powershell
-python -B -m unittest discover -s tests -p test_v4_contracts.py -v
+python -B -m unittest discover -s tests -p 'test_v4*.py' -v
 python -B -m v4 doctor
+python -B -m v4 assets --track both
 python -B -m pytest -p no:cacheprovider tests/test_doc_contract.py tests/test_eval_benchmark.py tests/test_registry_and_cleanup.py tests/test_v35_core_refactor_suite.py -q
 ```
 
@@ -73,7 +75,7 @@ python -B -m pytest -p no:cacheprovider tests/test_doc_contract.py tests/test_ev
 | Early | `research/experiments/EXP-V33-CLEAN-REBASE/raw_oof_early` / `CLEAN_EARLY_1900` | `model/artifacts/datasets/big5_v32_early1900_dataset.parquet` |
 | Live J1 | `research/experiments/EXP-V33-ODDS-SHIFT/raw_oof_j1` / `J1_CLOSING_on_CLOSING` | `model/artifacts/datasets/big5_v32_dataset.parquet` |
 
-以上读路径来自当前 `scripts/eval_benchmark.py`、`model/pipelines/train.py`。先确认两轨每窗 valid_raw、cal_tail_raw、metadata、data_snapshot_sha、protocol_sha 和训练截止可读取，校验数据文件哈希并保留回执。主库只读，缺资产明确登记并重建相同协议。重型任务不在 2C2G ECS 运行，本机先单窗冒烟、遵循项目资源上限（workers ≤ 6、inner_threads=1、native_bin_cache=False、Windows BelowNormal）。先确认补库未占用重型资源。
+以上读路径统一由 `model/pipelines/paths.py` 提供，原评估与训练辅助头引用值不变。先运行 `python -B -m v4 assets --track both`，仅检查文件存在、大小、正式 metadata、锁定包路径与窗内及跨窗身份。补库结束、冻结资产静止后再运行 `python -B -m v4 assets --track both --verify-hashes` 流式校验两轨 valid/cal 和五线+回滚包 SHA-256，记录底表原始哈希（底表未绑定预期哈希，不能据此证明快照相符）。默认不读大文件字节；有错误返回 BLOCKED/exit 2；通过仅返回 PRESENCE_PRECHECK_ONLY 或 HASH_PRECHECK_ONLY。预检不读 Parquet 行、不加载 joblib、不碰数据库、不写文件、不证明实际选单与时间因果，也不检查未锁定的辅助产物、票池历史证据或部署机。真正读取和数值验证须继续 R0。主库只读，缺资产明确登记并重建相同协议。重型任务不在 2C2G ECS 运行，本机先单窗冒烟、遵循项目资源上限（workers ≤ 6、inner_threads=1、native_bin_cache=False、Windows BelowNormal）。先确认补库未占用重型资源。
 
 ## 5. 阶段路线与退出标准
 
@@ -122,5 +124,12 @@ python -B -u -m v4 screen --track live_j1 --run-id r2-live-first
 - 变更：schema 2、配置签名与字节回执、纯契约测试、V4 文档分区、ADR-008。计划语义 SHA-256 `df1938a24ba883bfa7fb7162f7ace0b777ef888e29b559ccb1c04d4bff7c23fc`。
 - Linux/Python 3.12 独立副本执行 `python -B -m unittest discover -s tests -p test_v4_contracts.py -v` 10/10，`python -B -m v4 doctor` CONFIG_OK_ONLY；独立临时副本 CLI 验证 LF/CRLF 均通过、真实阈值变化 BLOCKED、4 个 Python 文件 AST 通过；基于完整 Git tree 的 27 份文档局部链接静态核验与顶层 8 文档目录检查通过。无本地资产，未运行真实 OOF、训练、全仓 pytest 或 sync_docs.py；当前云端缺 pytest 与训练依赖，完整测试待完整工作树环境执行。
 - 下一步：不依赖本地数据的资产路径/身份预验收及实际依赖扫描。用户补库结束后再对接冻结真实资产，完成 R0 原生分数、逐键实单与结算 A/A；不要将合约测试等同于模型效果复现。
+
+### 2026-12-16 · R0 只读资产预检
+
+- 父提交 `b5552a937c2c9a891f0a854bfe4f70b38d38acca`（配置前置修复已验证远端）；本阶段提交主题 `feat(v4): preflight frozen assets without loading models`，当前提交 SHA 以 Git 记录为准。
+- 两轨既有评估与辅助头 RawOOF 路径集中到 paths.py，保留原值和兼容变量；新增 assets CLI，读取冻结 active 与 RawOOF metadata，默认仅存在性预检，可选 SHA-256；不复制资产、不训练、不产生新配置。六份模型包以现有 active 锁为准。
+- 独立副本执行 `python -B -m unittest discover -s tests -p 'test_v4*.py' -v` 17/17（配置 10、资产 7）；验证路径原值、缺资产、未提交窗口、校准为空、跨窗身份混用、损坏字节、非法锁和只读性，测试中的占位文件不是 Parquet。六个修改/新增 Python 文件 AST 通过；doctor CONFIG_OK_ONLY。实际云端缺两轨底表、36+36 窗及六个包，assets 返回 BLOCKED/exit 2；这不代表用户本机缺失。未执行原完整训练/评估测试或真实资产哈希校验。
+- 计划与冻结 active 语义 SHA 维持前一阶段，未改生产参数和 R0 锚点；无新实验、无 ledger 成绩、未执行 sync_docs.py。下一步：归档依赖检查、现有纯决策路径验证；等真实资产共享后验收 R0 完整 A/A 与独立生产轨迹。
 
 接手时先做 §3 和 §4，再进入 R0；无数据依赖事项可并行推进。不要重复已归档文件的清理，不要将本机未知状态当作成功或失败，不要未经验证合并上线。

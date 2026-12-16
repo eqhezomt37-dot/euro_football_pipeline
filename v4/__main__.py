@@ -1,4 +1,4 @@
-"""python -B -m v4 doctor | screen --track early|live_j1|both --run-id NAME"""
+"""python -B -m v4 doctor | assets [--verify-hashes] | screen --track early|live_j1|both --run-id NAME"""
 from __future__ import annotations
 
 import argparse
@@ -19,11 +19,14 @@ ACTIVE = ROOT / "model/registry/deployments/active.json"
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=("doctor", "screen"))
+    parser.add_argument("command", choices=("doctor", "assets", "screen"))
     parser.add_argument("--track", choices=("early", "live_j1", "both"), default="both")
     parser.add_argument("--run-id", default=None)
     parser.add_argument("--plan", type=Path, default=PLAN)
+    parser.add_argument("--verify-hashes", action="store_true", help="assets: 读取资产字节校验 SHA-256")
     args = parser.parse_args()
+    if args.verify_hashes and args.command != "assets":
+        parser.error("--verify-hashes is only valid for assets")
     plan = read_json(args.plan)
     arms = validate_plan(plan)
     # 只允许排版、换行和编码 BOM 不同；实际配置内容仍须严格匹配冻结基线。
@@ -42,10 +45,20 @@ def main():
                           "note": "Does not check local model data or execute tests."},
                          indent=2, ensure_ascii=False))
         return
+    tracks = ("early", "live_j1") if args.track == "both" else (args.track,)
+    if args.command == "assets":
+        from v4.assets import inspect_assets
+        report = inspect_assets(ROOT, active, tracks, plan["expected_windows"], verify_hashes=args.verify_hashes)
+        report["active_semantic_sha256"] = plan["active_semantic_sha256"]
+        report["active_raw_sha256"] = active_raw_sha
+        report["plan_sha256"] = digest_json(plan)
+        print(json.dumps(report, ensure_ascii=False, indent=2))
+        if report["status"] == "BLOCKED":
+            raise SystemExit(2)
+        return
     if not args.run_id or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}", args.run_id):
         parser.error("screen requires a unique --run-id")
     from v4.replay import screen
-    tracks = ("early", "live_j1") if args.track == "both" else (args.track,)
     results = [screen(track, arms, plan, active) for track in tracks]
     try:
         _, active_raw_sha_end = read_frozen_active(ACTIVE, plan["active_semantic_sha256"])

@@ -23,6 +23,7 @@ from model.core.feature_sets import get_feature_set
 from model.core.pools import filter_pool
 from model.core.serving import get_environment_lock_sha, save_v2_model_package
 from model.pipelines.paths import ARTIFACTS_DIR, WEIGHTS_DIR, dataset_path
+from model.pipelines.paths import J1_NAME as _DEFAULT_J1_ARM_NAME, J1_OOF_DIR as _J1_CLOSING_RAW_OOF
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
@@ -39,8 +40,6 @@ def _training_rows(df: pd.DataFrame, default_pool: str) -> pd.DataFrame:
 
 _F2_SIDECAR_KEY = ("match_id", "market_key", "side_tag", "line")
 _DEFAULT_CLOSING_F2_SIDECAR = PROJECT_ROOT / "research/experiments/EXP-V33-ODDS-SHIFT/v33_micro_sidecar_closing.parquet"
-_J1_CLOSING_RAW_OOF = PROJECT_ROOT / "research/experiments/EXP-V33-ODDS-SHIFT/raw_oof_j1"
-_DEFAULT_J1_ARM_NAME = "J1_CLOSING_on_CLOSING"
 _MIN_OOF_WINDOWS = 30
 
 

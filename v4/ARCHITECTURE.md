@@ -16,10 +16,11 @@
 - `v4/replay.py`：同窗只读加载现役 OOF + cal-tail，复用 V3.5 标尺、zpen、selector 和评估器；不同视角/族的标尺重新估计；不训练。
 - `v4/plans/architecture_screen.json`：冠军、4视角、3视角、单视角、4视角三族。仅快筛，不挑生产赢家。
 - `python -B -m v4 doctor`：纯配置校验。
+- `python -B -m v4 assets --track both [--verify-hashes]`：只读冻结资产前置清点；统一两轨路径，检查 36 窗元数据与现役五线及回滚包，默认不读大文件，可选哈希校验。只返回预检结论，不代替 OOF 解码、模型验真或实单 A/A。
 - `python -B -m v4 screen --track both --run-id r2-first`：本机执行，需已有冻结数据及36窗原始资产；输出 output/v4/r2-first/。唯一 run-id，不覆盖旧结果。
-- `python -B -m unittest discover -s tests -p test_v4_contracts.py`：无资产纯契约单测。
+- `python -B -m unittest discover -s tests -p 'test_v4*.py'`：无资产纯契约与只读预检单测。
 
-先检查补库/资源状态再执行。R0 配置前置已修复 LF/CRLF 身份差异，schema 2 绑定冻结配置语义 SHA-256，并在 doctor 与回放中保留原始字节哈希回执；未改生产 active.json。纯契约测试 10/10 通过，doctor 返回 CONFIG_OK_ONLY。仍不得将接口实现当作真实 OOF 数值验证通过。
+先检查补库/资源状态再执行。R0 配置前置已修复 LF/CRLF 身份差异，schema 2 绑定冻结配置语义 SHA-256，并在 doctor 与回放中保留原始字节哈希回执；未改生产 active.json。纯契约与预检测试 17/17 通过，doctor 返回 CONFIG_OK_ONLY；当前云端无真实冻结资产，assets 返回 BLOCKED。仍不得将接口实现当作真实 OOF 数值验证通过。
 
 ## 硬门禁与证据边界
 

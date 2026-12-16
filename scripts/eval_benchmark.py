@@ -23,13 +23,9 @@ DEFAULT_OOF_DIR = ROOT / "research/experiments/EXP-V33-F2-F5-L3-PK/V33_F2_F5_d99
 DEFAULT_NAME = "V33_F2_F5_d991_live"
 DEFAULT_RUN_NAME = "V3.3_live_prod_baseline"
 J1_RUN_NAME = "V3.3_live_j1_prod_baseline"
-EARLY_OOF_DIR = ROOT / "research/experiments/EXP-V33-CLEAN-REBASE/raw_oof_early"
-EARLY_NAME = "CLEAN_EARLY_1900"
 EARLY_RUN_NAME = "V3.3_early_prod_baseline"
 ACTIVE_PATH = ROOT / "model/registry/deployments/active.json"
 LIVE_DS = ROOT / "model/artifacts/datasets/big5_v32_live_t20_train_clean.parquet"
-EARLY_DS = ROOT / "model/artifacts/datasets/big5_v32_early1900_dataset.parquet"
-J1_DS = ROOT / "model/artifacts/datasets/big5_v32_dataset.parquet"
 LEADERBOARD_CSV = ROOT / "research/leaderboard.csv"
 LEADERBOARD_MD = ROOT / "docs/模型实验冠军总榜.md"
 FAMILY_WEIGHTS = {name: 1.0 for name in ("lin_reg", "cls_bt", "krr_nys", "lgb_reg", "xgb_reg", "lgb_cls")}
@@ -54,10 +50,7 @@ from model.core.selector import (  # noqa: E402
     select_official_picks,
     select_official_variants,
 )
-from model.pipelines.train import _DEFAULT_J1_ARM_NAME, _J1_CLOSING_RAW_OOF  # noqa: E402
-
-J1_OOF_DIR = _J1_CLOSING_RAW_OOF
-J1_NAME = _DEFAULT_J1_ARM_NAME
+from model.pipelines.paths import EARLY_DS, EARLY_NAME, EARLY_OOF_DIR, J1_DS, J1_NAME, J1_OOF_DIR  # noqa: E402
 
 
 def _zpen_parts(valid: pd.DataFrame, cal: pd.DataFrame, metadata: dict[str, Any], track: str) -> tuple[np.ndarray, np.ndarray]:
