@@ -1,5 +1,7 @@
 # 项目交接手册（HANDOFF）
 
+**V4 离线重构接手入口（2026-12-16）**：[V4 重构接手手册](v4/HANDOFF.md)。V4 分支的最新进度、已验证与待办事项、补库验收及执行命令以该手册为准；下文保留 V3.4/V3.5 现役及研究背景。
+
 本手册供新窗口快速接管：现役配置以 [部署视图](docs/generated/current_deployment.md) 和 [active.json](model/registry/deployments/active.json) 为准，主理人历次拍板查 [决策总索引](docs/decisions/README.md)（最新 [ADR-007](docs/decisions/ADR-007_V3.5两套统一底座与早盘瘦身拍板.md)），研究结论查 [模型全景](docs/研究发现与模型全景.md)，晋级规则查 [评估规范](docs/模型评估与实验规范.md)，历史过程见[交接归档](docs/archive/交接历史日志_2026-12-08至12-14.md)。
 
 ## 1. 当前线上现役快照（截至 2026-12-14 V3.4 全线投产）
