@@ -130,7 +130,7 @@ def test_free_explore_nested_adapt_placebo_and_8line_card():
     assert adapt["equal_budget_k"] == len(grid) == 9
     assert adapt["B_star"]["observed_bets"] + adapt["B_star"]["derived_bets"] == adapt["B_star"]["bets"]
 
-    # 3) ADR-006 极简裁决单：1 句拍板结论 + 精简对齐 10 列 Markdown 表格（含球/角/牌、逐季整数占比与 26/27 盲测单列）
+    # 3) ADR-006 极简裁决单：1 句拍板结论 + 精简对齐 10 列 Markdown 表格（含球/角/牌、逐季整数占比与 26/27 压测单列）
     assert adapt["ref_2627"] is not None
     assert set(adapt["B_star"]["mcat_mix"].keys()) == {"goal", "corner", "card"}
     assert list(adapt["B_star"]["season_shares"].keys()) == adapt["outer_seasons"]
@@ -145,7 +145,7 @@ def test_free_explore_nested_adapt_placebo_and_8line_card():
     )
     lines = card.strip().splitlines()
     assert "EXP-TEST-001 | big5_live | REJECT_POLICY" in lines[0]
-    assert "| 方案 | 注数 | 不败率 | 纯 unit | 日回撤 | 连黑 | 港水 ROI | 球/角/牌 | 季占比 | 26/27 盲测 |" in lines
+    assert "| 方案 | 注数 | 不败率 | 纯 unit | 日回撤 | 连黑 | 港水 ROI | 球/角/牌 | 季占比 | 26/27 压测 |" in lines
     assert "| :--- | ---: | ---: | ---: | ---: | ---: | ---: | :---: | :---: | :---: |" in lines
     b_line = next(line for line in lines if line.startswith("| B* 候选适配 |"))
     assert "%" in b_line and "u |" in b_line

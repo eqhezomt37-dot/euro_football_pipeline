@@ -15,6 +15,7 @@ import pandas as pd
 
 from model.core.selector import (
     DEV_SEASONS,
+    REFERENCE_SEASON,
     SelectorPolicy,
     bet_keys,
     filter_eligible_candidates,
@@ -267,6 +268,14 @@ def _choose_inner_policy(
     return best_cand
 
 
+def _validate_dev_seasons(dev_seasons: Sequence[str]) -> tuple[str, ...]:
+    """冻结老协议只能按真实时间顺序选用 Dev 季；开放参考季不得进入选策。"""
+    seasons = tuple(dev_seasons)
+    if not seasons or seasons != tuple(s for s in DEV_SEASONS if s in seasons):
+        raise ValueError("Dev seasons must be unique, chronological, and within the frozen Dev protocol")
+    return seasons
+
+
 def run_nested_policy_adapt(
     frame: pd.DataFrame,
     *,
@@ -282,6 +291,9 @@ def run_nested_policy_adapt(
 
     输出完整四策略臂：A/P0、B/P0、A/P_A*、B/P_B* 及 B* 相对 A* 的 C/N/R 逐键差异。
     """
+    dev_seasons = _validate_dev_seasons(dev_seasons)
+    if warmup_seasons < 1:
+        raise ValueError("at least one prior Dev season is required for policy adaptation")
     elig = filter_eligible_candidates(frame, pool="all_20", min_season_round=5, min_hk=0.76)
     dev = elig.loc[elig["season"].astype(str).isin(dev_seasons)].copy()
     ordered_seasons = [str(s) for s in dev_seasons if (dev["season"].astype(str) == str(s)).any()]
@@ -326,7 +338,7 @@ def run_nested_policy_adapt(
     added_df = b_star_picks.loc[bet_keys(b_star_picks).isin(added_keys)] if added_keys else b_star_picks.iloc[:0]
 
     # 4) 26/27 开放季纯只读压测汇总（仅用严格 Dev 末折策略向前评估，绝不参与任何调参）
-    ref_df = elig.loc[elig["season"].astype(str).eq("2026-27")].copy()
+    ref_df = elig.loc[elig["season"].astype(str).eq(REFERENCE_SEASON)].copy()
     ref_2627: dict[str, Any] | None = None
     if not ref_df.empty:
         pa_final = _choose_inner_policy(dev, score_col=score_a_col, grid=grid, p0=p0, watchlist_markets=watchlist_markets)
@@ -368,6 +380,7 @@ def run_block_placebo_test(
     dev_seasons: Sequence[str] = DEV_SEASONS,
 ) -> dict[str, Any]:
     """按比赛块在同 season×market_key 内置换 B 相对 A 的增量信号，检验自动适配防作弊误报率。"""
+    dev_seasons = _validate_dev_seasons(dev_seasons)
     rng = np.random.default_rng(int(seed))
     base = frame.copy()
     delta = pd.to_numeric(base[score_b_col], errors="coerce") - pd.to_numeric(base[score_a_col], errors="coerce")
@@ -486,7 +499,7 @@ def format_human_verdict_card(
     lines = [
         f"**[{exp_id} | {lane} | {verdict}]** {next_action}（基线 `{base_commit}`，外层评估季 `{outer}`，等预算 `K={k}/{k}`）。",
         "",
-        "| 方案 | 注数 | 不败率 | 纯 unit | 日回撤 | 连黑 | 港水 ROI | 球/角/牌 | 季占比 | 26/27 盲测 |",
+        "| 方案 | 注数 | 不败率 | 纯 unit | 日回撤 | 连黑 | 港水 ROI | 球/角/牌 | 季占比 | 26/27 压测 |",
         "| :--- | ---: | ---: | ---: | ---: | ---: | ---: | :---: | :---: | :---: |",
         f"| A/P0 现役基准 | {a0['bets']} | {a0['unbeaten_rate']:.2f}% | {a0['pure_unit']:+.1f} | {a0['pure_unit_max_dd']:.1f} | {a0['max_loss_streak']} | {a0['hk_roi']:+.2f}% | {_mcat_col(a0)} | {_season_col(a0)} | {_ref_col('A_P0')} |",
         f"| A* 基准适配 | {a_s['bets']} | {a_s['unbeaten_rate']:.2f}% | {a_s['pure_unit']:+.1f} | {a_s['pure_unit_max_dd']:.1f} | {a_s['max_loss_streak']} | {a_s['hk_roi']:+.2f}% | {_mcat_col(a_s)} | {_season_col(a_s)} | {_ref_col('A_star')} |",
@@ -494,6 +507,6 @@ def format_human_verdict_card(
         f"| Δ(B* - A*) | {int(b_s['bets']) - int(a_s['bets']):+d} | {d_unb:+.2f}pp | {d_pu:+.1f} | {d_dd:+.1f} | {d_streak:+d} | {d_roi:+.2f}pp | {_mcat_delta(b_s, a_s)} | 共 {cnr['common']} / 增 {cnr['added']} / 删 {cnr['removed']} | {_ref_delta()} |",
         f"| 新增单边际 | {add_s['bets']} | {add_s['unbeaten_rate']:.2f}% | {add_s['pure_unit']:+.1f} | {add_s['pure_unit_max_dd']:.1f} | {add_s['max_loss_streak']} | {add_s['hk_roi']:+.2f}% | {_mcat_col(add_s)} | {_season_col(add_s)} | — |",
         "",
-        f"真报价 / 星盘（B*）：`{split_b}`｜压力季：{stress_note}｜详细 15 列大表归档：`{archive_path}`",
+        f"真报价 / 星盘（B*）：`{split_b}`｜压力季：{stress_note}｜适配明细归档：`{archive_path}`",
     ]
     return "\n".join(lines)

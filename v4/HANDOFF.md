@@ -24,7 +24,9 @@
 | 独立纯契约测试 | 已通过 | 2026-12-16 Linux/Python 3.12 的隔离源码副本，配置与资产预检共 17/17 通过，无数据库 |
 | doctor 配置检查 | 已通过 | schema 2 配置语义身份跨 LF/CRLF/BOM，拒绝真实改动，原始字节单独留痕；CONFIG_OK_ONLY |
 | assets 只读资产预检 | 已实现、合成测试通过 | [assets.py](assets.py)，两轨底表、36 窗血缘、6 份冻结锁包（五线及回滚）；缺实际资产的云端返回 BLOCKED/exit 2 |
-| 原有全仓测试、归档依赖扫描、完整 OOF 回放 | 未执行 | 需要完整仓库、真实本地资产及资源状态 |
+| 归档依赖静态复核 | 已完成静态范围 | 354 份 Python 源码，71 条 ledger 摘要全部存在，已知旧汇总脚本读取两个归档 CSV；见 [归档说明](../research/archive/README.md) |
+| 现有公平适配器隔离 | 已加固、合成测试通过 | 复用 `model/policy/auto_adapt.py`，只允许按顺序使用冻结 Dev 季，拒绝开放参考季、重复/乱序季与零 warmup；临场诊断卡不再将 26/27 叫盲测，也不冒称标准 15 列报告 |
+| 原有全仓测试、动态归档依赖、完整 OOF 回放 | 未执行 | 需要完整仓库、真实本地资产及资源状态 |
 | R0/R1/R3/R4/R5、独立实单 A/A、真实训练、五产品迁移与上线 | 未完成 | 尚无 V4 新冠军、无收益提升承诺、无生产发布结论 |
 
 归档保留原 Git 历史和核心研究证据，只移除当前 Git 树生成资产；未操作用户本机 SQLite、模型包、未跟踪 RawOOF、运行日志或缓存。旧脚本重放可能需历史 worktree 恢复对应证据。Git 历史体积不会自动缩小。勿将旧 checkpoint 恢复进新训练。
@@ -60,7 +62,7 @@ python -B -m pytest -p no:cacheprovider tests/test_doc_contract.py tests/test_ev
 
 **仍待完成**：
 
-- 审计归档后现役与回滚读路径、实验总账摘要、文档链接、研究脚本是否依赖已归档文件，按实际依赖修复。必要时仅在独立 V3.5 历史 worktree 查证，不复活旧 checkpoint。
+- 静态归档路径和 ledger 摘要已复核，仍须在完整工作树执行原有测试与动态读路径验证。必要时仅在独立 V3.5 历史 worktree 查证，不复活旧 checkpoint。
 
 ## 4. 数据与资产前置
 
@@ -105,7 +107,7 @@ python -B -u -m v4 screen --track live_j1 --run-id r2-live-first
 | Early | 714 | 65.55% | +166.0 | 9 |
 | Live J1 | 1,382 | 64.54% | +287.5 | 8 |
 
-早盘禁正式推算角。临场原生 J1 σ=0.008、现役客角补漏、VIP 双确认维持现役对照。五条线具体参数以冻结 active、既有 registry 和决策文档为准。WW CatBoost 组件、JC 线性头、ZC 独立轻量头不能因五大主线简化而误删。
+早盘禁正式推算角。临场原生 J1 σ=0.008、现役客角补漏、VIP 双确认维持现役对照。五条线具体参数以冻结 active、既有 registry 和决策文档为准。WW CatBoost 组件、JC 线性头、ZC 独立轻量头不能因五大主线简化而误删。除六份 SHA 锁包外，`active.prob_head_path` 也由旧 registry 保护（其路径未绑定 package SHA）；旧训练辅助头 sidecar、加成产品票池输入仍须独立核验，不把 assets 预检当完整资产验收。
 
 ## 6. 已知研究结论与待决策项
 
@@ -131,5 +133,14 @@ python -B -u -m v4 screen --track live_j1 --run-id r2-live-first
 - 两轨既有评估与辅助头 RawOOF 路径集中到 paths.py，保留原值和兼容变量；新增 assets CLI，读取冻结 active 与 RawOOF metadata，默认仅存在性预检，可选 SHA-256；不复制资产、不训练、不产生新配置。六份模型包以现有 active 锁为准。
 - 独立副本执行 `python -B -m unittest discover -s tests -p 'test_v4*.py' -v` 17/17（配置 10、资产 7）；验证路径原值、缺资产、未提交窗口、校准为空、跨窗身份混用、损坏字节、非法锁和只读性，测试中的占位文件不是 Parquet。六个修改/新增 Python 文件 AST 通过；doctor CONFIG_OK_ONLY。实际云端缺两轨底表、36+36 窗及六个包，assets 返回 BLOCKED/exit 2；这不代表用户本机缺失。未执行原完整训练/评估测试或真实资产哈希校验。
 - 计划与冻结 active 语义 SHA 维持前一阶段，未改生产参数和 R0 锚点；无新实验、无 ledger 成绩、未执行 sync_docs.py。下一步：归档依赖检查、现有纯决策路径验证；等真实资产共享后验收 R0 完整 A/A 与独立生产轨迹。
+
+### 2026-12-16 · 归档依赖与公平适配前置
+
+- 父提交 `22064d03bb694fc7a9d25c20c9a6e82b48461a5d`；本阶段提交主题 `fix(v4): guard forward policy adaptation and audit archive`，当前提交 SHA 以 Git 记录为准。
+- 基于完整 Git tree 与 archive_index 检查 354 份 Python 源码路径文本，71/71 ledger 摘要保留；确认旧 T3 ensemble 汇总依赖两个历史生成 CSV，独立 V3.5 worktree 查阅。原现役与回滚锁路径、两轨 OOF、辅助头与 add-on 输入未在归档索引中被删除。静态检查不穷尽动态路径；无真实包、无完整原仓测试。
+- 已有 `model/policy/auto_adapt.py` 实现临场 A/P0、B/P0、独立等预算 A*/B*、按季前向、双账与安慰剂；不另建策略搜索器。修复自定义季列表可绕开开放季禁调参的问题；已有旧协议只允许按序选择 23/24–25/26，未来新增 Dev 协议需显式重新登记。将极简卡列名改为 26/27 压测、归档标注为适配明细。无生产选择逻辑/门槛变化。
+- `python -B -u -m unittest discover -s tests -p 'test_v4_adapt.py' -v` 3/3；在合成面板上改变参考季全部分数/结算标签，Dev 策略选择、指标、逐键拆账保持一致，参考季报告变化；恶意季列表被拒绝。直接提取并执行原 `test_free_explore_nested_adapt_placebo_and_8line_card` 测试函数（保留原测试逻辑，更新压测列名）通过，非 pytest 全模块运行。
+- 现有适配器固定临场 pool/R5/水门与客角补漏网格、内层旧北极星目标；其旧 `scripts/exp.py adapt` 仅作临场诊断，不能替代 R4 五产品公平适配、早盘资格限制、按产品非劣效/覆盖/季漂移护栏、完整 15 列及 LOO，不能凭卡晋级。待 R0 基线复现后，扩展现有适配器和评估入口，不并行另造。
+- R0 冻结语义 SHA 与计划 SHA 不变，无新实验或发布、全仓 pytest/sync_docs 尚待完整工作树。下一步：共享资产后按 §4 预检、逐窗真实原生分数及独立实单/结算 A/A，再进入真实 R1/R2。继续保留 V4 离线边界。
 
 接手时先做 §3 和 §4，再进入 R0；无数据依赖事项可并行推进。不要重复已归档文件的清理，不要将本机未知状态当作成功或失败，不要未经验证合并上线。

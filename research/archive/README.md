@@ -9,6 +9,8 @@
 - 本次是从 V4 当前 Git 树归档移除，不是对本机数据库、缓存、模型包、未跟踪 RawOOF 的清理。旧实验脚本可能需要从归档恢复历史明细后才能重放；不是全仓依赖测试通过的证明。
 - 不允许把已归档的旧 checkpoint 重新混入新协议训练。后续实验明细进入 output/v4 或受控资产存储。
 
+2026-12-16 依赖静态复核（V4 `22064d0`）：检查 354 份 Python 源码文本（生产、模型、脚本、V4、研究和测试）及归档索引，未找到现役读取归档的完整路径字符串；71 条实验总账的摘要路径均仍在 Git 树，无归档摘要。已确认旧 `EXP-T3-ENSEMBLE-WEIGHTS/summarize_results.py` 会读取已归档的 `outputs/metrics.csv` 和 `outputs/weights.csv`。只查旧证据时用下述独立历史工作树，不要在 V4 恢复旧 checkpoint 或重算覆盖报告。此为静态路径及同目录读文件检查，不能证明动态路径和全仓测试全部通过。
+
 ## 查阅与恢复
 
 历史证据：[V3.5 固定归档](https://github.com/eqhezomt37-dot/euro_football_pipeline/tree/e722333d05def9691d74019e0c254eaf027be471/research/experiments)。

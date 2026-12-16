@@ -17,6 +17,7 @@
 - `v4/plans/architecture_screen.json`：冠军、4视角、3视角、单视角、4视角三族。仅快筛，不挑生产赢家。
 - `python -B -m v4 doctor`：纯配置校验。
 - `python -B -m v4 assets --track both [--verify-hashes]`：只读冻结资产前置清点；统一两轨路径，检查 36 窗元数据与现役五线及回滚包，默认不读大文件，可选哈希校验。只返回预检结论，不代替 OOF 解码、模型验真或实单 A/A。
+- `model/policy/auto_adapt.py`：复用已有临场嵌套前向适配器；锁定冻结 Dev 季，26/27 仅压测。现有临场网格不直接泛化到早盘与三附加产品，也不充当完整晋级报告；R4 扩展此实现而非另写搜索流程。
 - `python -B -m v4 screen --track both --run-id r2-first`：本机执行，需已有冻结数据及36窗原始资产；输出 output/v4/r2-first/。唯一 run-id，不覆盖旧结果。
 - `python -B -m unittest discover -s tests -p 'test_v4*.py'`：无资产纯契约与只读预检单测。
 
