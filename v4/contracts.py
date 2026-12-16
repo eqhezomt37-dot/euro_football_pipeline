@@ -27,7 +27,7 @@ def digest_json(value) -> str:
                              separators=(",", ":"), allow_nan=False).encode("utf-8")).hexdigest()
 
 
-def read_json(path: Path) -> dict:
+def _parse_json(raw: bytes) -> dict:
     def unique(pairs):
         out = {}
         for k, v in pairs:
@@ -37,11 +37,24 @@ def read_json(path: Path) -> dict:
         return out
     def reject_constant(value):
         raise ValueError(f"non-finite JSON number: {value}")
-    result = json.loads(path.read_text(encoding="utf-8-sig"),
+    result = json.loads(raw.decode("utf-8-sig"),
                         object_pairs_hook=unique, parse_constant=reject_constant)
     if not isinstance(result, dict):
         raise ValueError("JSON root must be an object")
     return result
+
+
+def read_json(path: Path) -> dict:
+    return _parse_json(path.read_bytes())
+
+
+def read_frozen_active(path: Path, expected_sha: str) -> tuple[dict, str]:
+    """同一份字节快照解析与验签；语义身份跨平台，原始字节身份用于回执。"""
+    raw = path.read_bytes()
+    active = _parse_json(raw)
+    if digest_json(active) != expected_sha:
+        raise ValueError("active configuration differs from the frozen baseline; never silently rebase")
+    return active, sha256(raw).hexdigest()
 
 
 @dataclass(frozen=True)
@@ -62,14 +75,16 @@ def _subset(value, allowed, name):
 
 
 def validate_plan(plan: dict) -> tuple[Arm, ...]:
-    if plan.get("schema") != 1 or plan.get("mode") != "screen_only":
-        raise ValueError("only schema 1 offline screen plans are supported")
+    if plan.get("schema") != 2 or plan.get("mode") != "screen_only":
+        raise ValueError("only schema 2 offline screen plans are supported")
     if tuple(plan.get("dev_seasons", ())) != DEV or plan.get("reference_season") != REFERENCE:
         raise ValueError("this frozen baseline protocol has fixed seasons")
     if plan.get("expected_windows") != 36:
         raise ValueError("frozen V3.4 baseline requires 36 windows")
-    if not re.fullmatch(r"[0-9a-f]{64}", plan.get("active_sha256", "")):
-        raise ValueError("active SHA256 is required")
+    active_sha = plan.get("active_semantic_sha256")
+    if ("active_sha256" in plan or not isinstance(active_sha, str)
+            or not re.fullmatch(r"[0-9a-f]{64}", active_sha)):
+        raise ValueError("active semantic SHA256 is required; raw SHA256 is not a plan identity")
     if not re.fullmatch(r"[0-9a-f]{40}", plan.get("base_commit", "")):
         raise ValueError("base commit SHA is required")
     if set(plan.get("anchors", {})) != {"early", "live_j1"}:

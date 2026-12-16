@@ -1,5 +1,5 @@
 {
-  "schema": 1,
+  "schema": 2,
   "experiment_id": "V4-R2-OOF-SCREEN",
   "mode": "screen_only",
   "base_commit": "e722333d05def9691d74019e0c254eaf027be471",
@@ -10,7 +10,7 @@
   ],
   "reference_season": "2026-27",
   "expected_windows": 36,
-  "active_sha256": "9fa28881b2d6a3cca3cf278d06808ce19d682d0039589adfcf60977c87bdc2ac",
+  "active_semantic_sha256": "11e12034dd847dd601f98f7a5e8abab725623cd572c452d51185f3d4a0580e5f",
   "arms": [
     {
       "id": "champion",

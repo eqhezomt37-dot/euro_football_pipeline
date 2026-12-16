@@ -1,6 +1,6 @@
 # 项目交接手册（HANDOFF）
 
-**V4 离线重构接手入口（2026-12-16）**：[V4 重构接手手册](v4/HANDOFF.md)。V4 分支的最新进度、已验证与待办事项、补库验收及执行命令以该手册为准；下文保留 V3.4/V3.5 现役及研究背景。
+**V4 离线重构接手入口（2026-12-16）**：[V4 重构接手手册](v4/HANDOFF.md) · [ADR-008](docs/decisions/ADR-008_V4双轨五线与公平策略适配.md)。V4 分支的最新进度、已验证与待办事项、补库验收及执行命令以该手册为准；下文保留 V3.4/V3.5 现役及研究背景。
 
 本手册供新窗口快速接管：现役配置以 [部署视图](docs/generated/current_deployment.md) 和 [active.json](model/registry/deployments/active.json) 为准，主理人历次拍板查 [决策总索引](docs/decisions/README.md)（最新 [ADR-007](docs/decisions/ADR-007_V3.5两套统一底座与早盘瘦身拍板.md)），研究结论查 [模型全景](docs/研究发现与模型全景.md)，晋级规则查 [评估规范](docs/模型评估与实验规范.md)，历史过程见[交接归档](docs/archive/交接历史日志_2026-12-08至12-14.md)。
 
@@ -37,8 +37,8 @@
 - **当前分支隔离与后台运行状态（截至 2026-12-15 15:50 BJT，新窗口必读）**：
   - **Git 双分支状态**：`main`（`9287913`）与深圳 ECS / 魔搭线上现役 V3.4 **100% 保持原样零改动**；所有 V3.5 工程重构、老赛季免费补库脚本与新实验归档均隔离在 **`refactor/v35-architecture`** 分支，待全套验证通过并获主理人拍板后再合并上线。
   - **正在后台运行的两个断点续传补库任务（均写不同表、零锁冲突）**：
-    - **5Dollar Ultra 三季赔率/事件（12-27 降级 Pro 前核心抢救）**：`python -B -u C:\Users\12626\.gemini\antigravity\brain\11c89a91-967c-4416-b926-08febd9189e2\scratch\run_backfill_1922.py`（日志 [backfill_1922_ultra.log](output/logs/backfill_1922_ultra.log)）。Step 1 12 联赛赛程已完成（`13,049` 场），阶段 2 赔率正以 **38 场/分** 持续入库，随后自动续跑阶段 3 事件、Step 2 杯赛及目录刷新（总 ~12–13 小时）。**运行期间严禁并发启动第二个 5Dollar 脚本**；中断直接重跑同命令续传。
-    - **Transfermarkt 五大 `19/20–21/22` 名单身价 + 历史伤停**：`python -B -u C:\Users\12626\.gemini\antigravity\brain\11c89a91-967c-4416-b926-08febd9189e2\scratch\backfill_tm_1922.py`（日志 [backfill_tm_1922.log](output/logs/backfill_tm_1922.log)）。单线程 `1.4s` 礼貌抓取（遇反爬自动安全停止不硬闯），阶段 1 先补 294 队 `tm_player_roster`（~10 分钟），阶段 2 按身价降序补 `tm_player_absences_history`（支持断点续传）。
+    - **5Dollar Ultra 三季赔率/事件（12-27 降级 Pro 前核心抢救）**：`python -B -u C:\Users\12626\.gemini\antigravity\brain\11c89a91-967c-4416-b926-08febd9189e2\scratch\run_backfill_1922.py`（日志 `output/logs/backfill_1922_ultra.log`（本机日志））。Step 1 12 联赛赛程已完成（`13,049` 场），阶段 2 赔率正以 **38 场/分** 持续入库，随后自动续跑阶段 3 事件、Step 2 杯赛及目录刷新（总 ~12–13 小时）。**运行期间严禁并发启动第二个 5Dollar 脚本**；中断直接重跑同命令续传。
+    - **Transfermarkt 五大 `19/20–21/22` 名单身价 + 历史伤停**：`python -B -u C:\Users\12626\.gemini\antigravity\brain\11c89a91-967c-4416-b926-08febd9189e2\scratch\backfill_tm_1922.py`（日志 `output/logs/backfill_tm_1922.log`（本机日志））。单线程 `1.4s` 礼貌抓取（遇反爬自动安全停止不硬闯），阶段 1 先补 294 队 `tm_player_roster`（~10 分钟），阶段 2 按身价降序补 `tm_player_absences_history`（支持断点续传）。
   - **老赛季免费数据源已落袋 & 实测边界**：
     - **`ClubElo`**：已补齐 `2017-07-01 ~ 2026-12-15` 共 `122,890` 条（230 个半月/实时快照）。
     - **`Football-Data 19/20–21/22`**：36/36 联赛-赛季已全量入库（`fd_matches = 32,841` 行）。

@@ -84,6 +84,8 @@ def test_no_stale_english_doc_references_in_docs_or_code():
 def test_markdown_local_links_resolve():
     md_files = [
         ROOT / 'README.md',
+        ROOT / 'v4' / 'HANDOFF.md',
+        ROOT / 'v4' / 'ARCHITECTURE.md',
         *(ROOT / 'docs').glob('*.md'),
         *((ROOT / 'docs' / 'generated').glob('*.md') if (ROOT / 'docs' / 'generated').exists() else ()),
         *((ROOT / 'docs' / 'archive').glob('*.md') if (ROOT / 'docs' / 'archive').exists() else ()),

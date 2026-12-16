@@ -10,7 +10,7 @@ import re
 for key in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS", "NUMEXPR_NUM_THREADS"):
     os.environ[key] = "1"
 
-from v4.contracts import digest_file, digest_json, read_json, validate_plan
+from v4.contracts import digest_json, read_frozen_active, read_json, validate_plan
 
 ROOT = Path(__file__).resolve().parents[1]
 PLAN = ROOT / "v4/plans/architecture_screen.json"
@@ -26,15 +26,18 @@ def main():
     args = parser.parse_args()
     plan = read_json(args.plan)
     arms = validate_plan(plan)
-    if digest_file(ACTIVE) != plan["active_sha256"]:
-        raise SystemExit("BLOCKED: active configuration differs from the frozen baseline; never silently rebase")
-    active = read_json(ACTIVE)
+    # 只允许排版、换行和编码 BOM 不同；实际配置内容仍须严格匹配冻结基线。
+    try:
+        active, active_raw_sha = read_frozen_active(ACTIVE, plan["active_semantic_sha256"])
+    except ValueError as exc:
+        raise SystemExit(f"BLOCKED: {exc}") from exc
     products = read_json(ROOT / "v4/products.json")
     if products.get("mode") != "offline_only" or len(products.get("products", {})) != 5:
         raise SystemExit("BLOCKED: unexpected product catalog")
     if args.command == "doctor":
         print(json.dumps({"status": "CONFIG_OK_ONLY", "plan_sha256": digest_json(plan),
-                          "active_sha256": digest_file(ACTIVE), "arms": [a.id for a in arms],
+                          "active_semantic_sha256": plan["active_semantic_sha256"],
+                          "active_raw_sha256": active_raw_sha, "arms": [a.id for a in arms],
                           "products": products["products"],
                           "note": "Does not check local model data or execute tests."},
                          indent=2, ensure_ascii=False))
@@ -44,15 +47,21 @@ def main():
     from v4.replay import screen
     tracks = ("early", "live_j1") if args.track == "both" else (args.track,)
     results = [screen(track, arms, plan, active) for track in tracks]
-    if digest_file(ACTIVE) != plan["active_sha256"]:
-        raise SystemExit("BLOCKED: active configuration changed during replay")
+    try:
+        _, active_raw_sha_end = read_frozen_active(ACTIVE, plan["active_semantic_sha256"])
+    except ValueError as exc:
+        raise SystemExit(f"BLOCKED: active configuration changed during replay: {exc}") from exc
     root = ROOT / "output" / "v4"
     target = root / args.run_id
     if not target.resolve().is_relative_to(root.resolve()):
         raise SystemExit("invalid output path")
     target.mkdir(parents=True, exist_ok=False)
     report = {"status": "SCREEN_ONLY_NOT_PROMOTABLE", "plan": plan,
-              "plan_sha256": digest_json(plan), "tracks": results}
+              "plan_sha256": digest_json(plan),
+              "active_identity": {"semantic_sha256": plan["active_semantic_sha256"],
+                                  "raw_sha256_at_start": active_raw_sha,
+                                  "raw_sha256_at_end": active_raw_sha_end},
+              "tracks": results}
     (target / "summary.json").write_text(json.dumps(report, ensure_ascii=False, indent=2, allow_nan=False),
                                          encoding="utf-8")
     lines = ["# V4 Architecture Screen", "", "**SCREEN_ONLY — not a release verdict.**",

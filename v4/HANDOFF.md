@@ -1,6 +1,6 @@
 # V4 重构接手手册
 
-更新日期：2026-12-16（北京时间）。本文件是 `refactor/v4-clean-architecture` 分支的接手入口。先读根目录 [AGENTS.md](../AGENTS.md)，再读本文件与 [V4 架构迁移契约](../docs/V4_CLEAN_ARCHITECTURE.md)。线上现役、历史决策、已否决实验与补库原始记录见 [根交接手册](../HANDOFF.md) 和 [评估规范](../docs/模型评估与实验规范.md)。本文件只维护 V4 增量任务。
+更新日期：2026-12-16（北京时间）。本文件是 `refactor/v4-clean-architecture` 分支的接手入口。先读根目录 [AGENTS.md](../AGENTS.md)，再读本文件与 [V4 架构迁移契约](ARCHITECTURE.md) 及 [ADR-008](../docs/decisions/ADR-008_V4双轨五线与公平策略适配.md)。线上现役、历史决策、已否决实验与补库原始记录见 [根交接手册](../HANDOFF.md) 和 [评估规范](../docs/模型评估与实验规范.md)。本文件只维护 V4 增量任务。
 
 ## 1. 接手目标和分支边界
 
@@ -10,7 +10,7 @@
 - V3.5 冻结基线与历史资产恢复点：`e722333d05def9691d74019e0c254eaf027be471`。
 - V4 初始骨架提交：[a57be47](https://github.com/eqhezomt37-dot/euro_football_pipeline/commit/a57be4767c11d2be5d8832c20a67e1b2993f505b)。
 - 第一轮归档提交：[fffe4a9](https://github.com/eqhezomt37-dot/euro_football_pipeline/commit/fffe4a9b30bcccef270eb0b00690d70289bbcc9d)。
-- V4 是离线研究分支。现役 V3.4、V3.5 分支、main、ECS、ModelScope、生产指针与回滚资产维持原有状态。本轮交接只改文档。历史实验结果不得直接视为新 V4 验收结果。
+- V4 是离线研究分支。现役 V3.4、V3.5 分支、main、ECS、ModelScope、生产指针与回滚资产维持原有状态。主理人已确认先推进无本地数据依赖的实施事项，补库完成后共享资产。历史实验结果不得直接视为新 V4 验收结果。
 
 ## 2. 当前进度（已实现和已验证分别记账）
 
@@ -21,8 +21,8 @@
 | R2 零训练筛选桥 | 已实现、待真实资产验证 | [replay.py](replay.py) 复用原 RawOOFStore / selector / 评估器，同窗重算 ablation 标尺 |
 | 五臂筛选计划 | 已声明 | [architecture_screen.json](plans/architecture_screen.json)，冠军、四视角、三视角、单视角、四视角三族 |
 | 历史资产第一轮归档 | 已提交 | 2,392 个已跟踪文件、36,903,280 字节（18 棵 checkpoint 子树及旧生成明细）；归档提交 fffe4a9 的树统计 1,307 个文件、约 34.75 MB。详见 [归档说明](../research/archive/README.md) 及索引 |
-| 独立纯契约测试 | 已通过 | 2026-12-16 在 Linux/Python 3.12 的临时目录，用 fffe4a9 原始文件跑 `test_v4_contracts.py`，6/6 通过，无数据库 |
-| doctor 配置检查 | LF 字节阻塞；CRLF 临时副本通过 | 已定位为换行格式造成的原始字节哈希差异（见 §3）；配置通过仅意味着 CONFIG_OK_ONLY |
+| 独立纯契约测试 | 已通过 | 2026-12-16 Linux/Python 3.12 的隔离源码副本，R0 配置前置修复后 `test_v4_contracts.py` 10/10 通过，无数据库 |
+| doctor 配置检查 | 已通过 | schema 2 配置语义身份跨 LF/CRLF/BOM，拒绝真实改动，原始字节单独留痕；CONFIG_OK_ONLY |
 | 原有全仓测试、归档依赖扫描、完整 OOF 回放 | 未执行 | 需要完整仓库、真实本地资产及资源状态 |
 | R0/R1/R3/R4/R5、独立实单 A/A、真实训练、五产品迁移与上线 | 未完成 | 尚无 V4 新冠军、无收益提升承诺、无生产发布结论 |
 
@@ -51,10 +51,13 @@ python -B -m v4 doctor
 python -B -m pytest -p no:cacheprovider tests/test_doc_contract.py tests/test_eval_benchmark.py tests/test_registry_and_cleanup.py tests/test_v35_core_refactor_suite.py -q
 ```
 
-**已知待修问题**（这次仅记录，不擅自改代码、配置或测试）：
+**已修复的 R0 配置前置问题**：
 
-- GitHub 上 `active.json` 原始 LF blob 为 `c52927012029b40b265e5cb980991f61d9e0c93c`，SHA-256 为 `206bc8b4cc952caca7540be6f0d1431c44b55f2431609a6317cdf3f9e7011133`。计划当前固定 `9fa28881b2d6a3cca3cf278d06808ce19d682d0039589adfcf60977c87bdc2ac`，恰好等于相同内容 CRLF 字节的 SHA-256。临时副本转 CRLF 后 doctor 返回 CONFIG_OK_ONLY。须核对本机实际 SHA、Git 换行设置及冻结资产合同，再显式修正跨平台身份契约并补 LF/CRLF/真实语义改动测试。不能通过随意覆盖哈希、改生产配置、放宽 A/A 来绕过失败。
-- `tests/test_doc_contract.py` 原本要求 docs/ 顶层精确为 8 份中文主文档，初始 V4 提交新增了 `docs/V4_CLEAN_ARCHITECTURE.md`，静态检查已可预见文档目录断言冲突。应按项目文档分区规则收口 V4 专属文档位置和所有链接，或确立明确目录例外后修改对应测试；不要删除整类测试。此问题尚未跑全仓确认。
+- 核对冻结基线与接手提交 `de2ac1f` 的 active.json Git blob 完全一致（`c52927012029b40b265e5cb980991f61d9e0c93c`）。原始 LF SHA-256 为 `206bc8b4cc952caca7540be6f0d1431c44b55f2431609a6317cdf3f9e7011133`，原 schema 1 绑定的是 CRLF 字节哈希。schema 2 固定规范 JSON 语义 SHA-256 `11e12034dd847dd601f98f7a5e8abab725623cd572c452d51185f3d4a0580e5f`，doctor 与 replay 读取同一字节快照并记录原始 SHA-256。拒绝旧 schema、重复键、非有限数及真实内容变化；生产 active、数据/协议合同与 A/A 锚点均未修改。
+- V4 专属架构文档迁至 [v4/ARCHITECTURE.md](ARCHITECTURE.md)，保持 docs 顶层精确 8 份中文主文档，文档链接测试增加 V4 两份文档。根手册与历史归档内四处指向未跟踪运行日志/生成 CSV 的链接改为本机路径文字，保留原历史结论。
+
+**仍待完成**：
+
 - 审计归档后现役与回滚读路径、实验总账摘要、文档链接、研究脚本是否依赖已归档文件，按实际依赖修复。必要时仅在独立 V3.5 历史 worktree 查证，不复活旧 checkpoint。
 
 ## 4. 数据与资产前置
@@ -106,11 +109,18 @@ python -B -u -m v4 screen --track live_j1 --run-id r2-live-first
 
 - 以前的 4 视角研究有支持证据，3 视角去 Lfh 掉点；本轮需按一致协议重新核验，不能认定四视角已经是 V4 终态。
 - 根交接手册 §3 及 ADR-006/007 记录永久止损项。保留 M2 联合训练、跨任务硬共享、五大主线 CatBoost/HPO、旧概率头加注等历史否决结论。涉及 M1/M2 的新分域协议须遵循现有用户拍板与补库验收，不能无新证据复活旧方案。
-- 非劣效阈值、最低覆盖、计算成本目标、扩大 Dev 的确切协议、最终训练周期和各产品迁移顺序中的取舍尚待预注册/评审。当前配置保持冻结，影子时间安排以真实新鲜样本和现行发布规则为准。
+- 主理人确认准度优先、覆盖约束、等预算策略适配、原则上不降质、自动裁决但人工上线审批、分阶段提交。总量 90% 与单季 80% 为相对现役覆盖的初始观察线，非强制配额；精确非劣效阈值、各线覆盖护栏、计算成本目标与四季 Dev 协议在基线验收后预注册。当前生产配置保持冻结。
 - 历史架构归档只完成第一轮。下一轮先列实际依赖、保留/归档候选和测试结果，按用户授权清理，尤其不能删除回滚包、活跃数据修复工具和原始证据。
 
 ## 7. 每次交接须更新的记录
 
 后续 AI 每完成一个阶段，在本文件追加日期、分支及提交 SHA、修改范围、执行命令、测试结果、数据与协议哈希、实验报告路径、下一项任务及明确阻塞。真实实验登记 `research/ledger.csv`，按项目规范运行 `python -B code/app/sync_docs.py --check`，必要时使用生成入口同步受影响文档。纯快筛只写诊断，不写生产冠军。没有新运行证据的阶段保留未验证标记。
 
-接手时先做 §3 和 §4，再进入 R0；其他独立工作可并行推进，以实际资源状态为准。不要重复已归档文件的清理，不要将本机未知状态当作成功或失败，不要未经验证合并上线。
+### 2026-12-16 · R0 配置前置
+
+- 接手提交 `de2ac1ffde4f5ba13ddef6efb7e94f71cc2c85d6`；本阶段提交主题 `fix(v4): freeze semantic config identity and restore doc contract`，当前提交 SHA 以 Git 记录为准。
+- 变更：schema 2、配置签名与字节回执、纯契约测试、V4 文档分区、ADR-008。计划语义 SHA-256 `df1938a24ba883bfa7fb7162f7ace0b777ef888e29b559ccb1c04d4bff7c23fc`。
+- Linux/Python 3.12 独立副本执行 `python -B -m unittest discover -s tests -p test_v4_contracts.py -v` 10/10，`python -B -m v4 doctor` CONFIG_OK_ONLY；独立临时副本 CLI 验证 LF/CRLF 均通过、真实阈值变化 BLOCKED、4 个 Python 文件 AST 通过；基于完整 Git tree 的 27 份文档局部链接静态核验与顶层 8 文档目录检查通过。无本地资产，未运行真实 OOF、训练、全仓 pytest 或 sync_docs.py；当前云端缺 pytest 与训练依赖，完整测试待完整工作树环境执行。
+- 下一步：不依赖本地数据的资产路径/身份预验收及实际依赖扫描。用户补库结束后再对接冻结真实资产，完成 R0 原生分数、逐键实单与结算 A/A；不要将合约测试等同于模型效果复现。
+
+接手时先做 §3 和 §4，再进入 R0；无数据依赖事项可并行推进。不要重复已归档文件的清理，不要将本机未知状态当作成功或失败，不要未经验证合并上线。

@@ -1,6 +1,6 @@
 # V4.0 Clean Architecture — 阶段 0/1 迁移契约
 
-最新增量进展、接手命令与已知问题见 [V4 重构接手手册](../v4/HANDOFF.md)。
+最新增量进展、接手命令与已知问题见 [V4 重构接手手册](HANDOFF.md)；用户已确认的长期边界见 [ADR-008](../docs/decisions/ADR-008_V4双轨五线与公平策略适配.md)。
 
 状态：独立离线分支；第一轮历史资产已归档；真实本机资产、全仓测试及 OOF 验证待完成。
 基线：V3.5 `e722333d05def9691d74019e0c254eaf027be471`。main / V3.5 / active.json 不改。
@@ -19,7 +19,7 @@
 - `python -B -m v4 screen --track both --run-id r2-first`：本机执行，需已有冻结数据及36窗原始资产；输出 output/v4/r2-first/。唯一 run-id，不覆盖旧结果。
 - `python -B -m unittest discover -s tests -p test_v4_contracts.py`：无资产纯契约单测。
 
-先检查补库/资源状态再执行。初始代码提交未在用户本机执行测试或训练；其后独立纯契约测试 6/6 通过，doctor 的换行哈希问题及临时副本验证详见交接手册。仍不得将接口实现当作真实 OOF 数值验证通过。
+先检查补库/资源状态再执行。R0 配置前置已修复 LF/CRLF 身份差异，schema 2 绑定冻结配置语义 SHA-256，并在 doctor 与回放中保留原始字节哈希回执；未改生产 active.json。纯契约测试 10/10 通过，doctor 返回 CONFIG_OK_ONLY。仍不得将接口实现当作真实 OOF 数值验证通过。
 
 ## 硬门禁与证据边界
 
