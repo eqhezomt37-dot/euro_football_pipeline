@@ -124,13 +124,18 @@ def test_free_explore_nested_adapt_placebo_and_8line_card():
     assert exp_res["scanned_combinations"] > 0
     assert len(exp_res["top_candidates"]) == 5
 
-    # 2) 等预算嵌套前向适配 + 真报价/星盘分账 + 严禁 26/27 混入 outer_seasons
-    adapt = run_nested_policy_adapt(panel, score_a_col="score_a", score_b_col="score_b", grid=grid, p0=p0)
-    assert "2026-27" not in adapt["outer_seasons"]
-    assert adapt["equal_budget_k"] == len(grid) == 9
-    assert adapt["B_star"]["observed_bets"] + adapt["B_star"]["derived_bets"] == adapt["B_star"]["bets"]
+    # 2) 等预算嵌套前向适配 + 真报价/星盘分账 + 默认完全隔离 26/27
+    adapt_dev = run_nested_policy_adapt(panel, score_a_col="score_a", score_b_col="score_b", grid=grid, p0=p0)
+    assert "2026-27" not in adapt_dev["outer_seasons"]
+    assert adapt_dev["ref_2627"] is None
+    assert adapt_dev["equal_budget_k"] == len(grid) == 9
+    assert adapt_dev["B_star"]["observed_bets"] + adapt_dev["B_star"]["derived_bets"] == adapt_dev["B_star"]["bets"]
 
-    # 3) ADR-006 极简裁决单：1 句拍板结论 + 精简对齐 10 列 Markdown 表格（含球/角/牌、逐季整数占比与 26/27 压测单列）
+    # 3) 冻结后显式解锁 26/27 只读压测，Dev 决策指纹必须完全不变
+    adapt = run_nested_policy_adapt(
+        panel, score_a_col="score_a", score_b_col="score_b", grid=grid, p0=p0, include_ref_2627=True
+    )
+    assert adapt["dev_decision_hash"] == adapt_dev["dev_decision_hash"]
     assert adapt["ref_2627"] is not None
     assert set(adapt["B_star"]["mcat_mix"].keys()) == {"goal", "corner", "card"}
     assert list(adapt["B_star"]["season_shares"].keys()) == adapt["outer_seasons"]

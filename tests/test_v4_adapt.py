@@ -40,12 +40,15 @@ class V4AdaptTest(unittest.TestCase):
             run_nested_policy_adapt(pd.DataFrame(), warmup_seasons=0, **self.kwargs)
 
     def test_reference_scores_and_labels_do_not_change_dev(self):
-        baseline = run_nested_policy_adapt(self.panel, **self.kwargs)
+        dev_only = run_nested_policy_adapt(self.panel, **self.kwargs)
+        self.assertIsNone(dev_only["ref_2627"])
+        baseline = run_nested_policy_adapt(self.panel, include_ref_2627=True, **self.kwargs)
+        self.assertEqual(dev_only["dev_decision_hash"], baseline["dev_decision_hash"])
         changed = self.panel.copy()
         ref = changed["season"].eq(REFERENCE_SEASON)
         changed.loc[ref, ["score_a", "score_b"]] = 3.0
         changed.loc[ref, "unit"] = -1.0
-        stress = run_nested_policy_adapt(changed, **self.kwargs)
+        stress = run_nested_policy_adapt(changed, include_ref_2627=True, **self.kwargs)
         self.assertEqual(baseline["outer_seasons"], list(DEV_SEASONS[1:]))
         self.assertEqual(baseline["equal_budget_k"], 9)
         self.assertNotEqual(baseline["ref_2627"], stress["ref_2627"])

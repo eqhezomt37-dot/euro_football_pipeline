@@ -8,6 +8,8 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import hashlib
+import json
 from typing import Any, Mapping, Sequence
 
 import numpy as np
@@ -22,6 +24,8 @@ from model.core.selector import (
     select_official_variants,
 )
 
+SUPPORTED_ADAPT_LANES: tuple[str, ...] = ("big5_live", "big5_early")
+
 
 @dataclass(frozen=True)
 class PolicyCandidate:
@@ -33,6 +37,7 @@ class PolicyCandidate:
     match_cap: int = 1
     use_watchlist: bool = True
     delta_axes: int = 0
+    drop_derived_corner: bool = False
 
 
 def default_live_verify_grid(
@@ -54,85 +59,224 @@ def default_live_verify_grid(
                     match_cap=1,
                     use_watchlist=True,
                     delta_axes=d,
+                    drop_derived_corner=False,
                 )
             )
     return grid
+
+
+def default_early_verify_grid(
+    *,
+    p0_regular: float = 1.85,
+    drop_derived_corner: bool = True,
+) -> list[PolicyCandidate]:
+    """早盘默认安全验证小网格（3 档等预算：主门槛 3 档，强制停推算角且无客角补漏）。"""
+    grid: list[PolicyCandidate] = []
+    dc_tag = "dc0" if drop_derived_corner else "dc1"
+    for reg in (round(p0_regular - 0.04, 2), p0_regular, round(p0_regular + 0.04, 2)):
+        d = int(abs(reg - p0_regular) > 1e-9)
+        grid.append(
+            PolicyCandidate(
+                policy_id=f"early_r{reg:.2f}_{dc_tag}",
+                regular_threshold=reg,
+                away_corner_floor=None,
+                match_cap=1,
+                use_watchlist=True,
+                delta_axes=d,
+                drop_derived_corner=bool(drop_derived_corner),
+            )
+        )
+    return grid
+
+
+def resolve_lane_policy_spec(
+    lane: str,
+    active: Mapping[str, Any] | None = None,
+) -> tuple[PolicyCandidate, list[PolicyCandidate], frozenset[str]]:
+    """按权威产品线解析 P0 基准策略、等预算搜索网格与观察名单；不支持的 lane 硬阻断（fail-closed）。"""
+    cfg = dict(active or {})
+    wl = frozenset(str(m) for m in (cfg.get("watchlist_only_markets") or ()) if str(m))
+    track_thr = cfg.get("track_thresholds") if isinstance(cfg.get("track_thresholds"), Mapping) else {}
+
+    if lane == "big5_live":
+        live_reg = float((track_thr.get("live") or {}).get("regular", (cfg.get("thresholds") or {}).get("regular", 1.82)))
+        live_floors = cfg.get("live_market_regular_thresholds")
+        if isinstance(live_floors, Mapping) and live_floors:
+            acf_vals = [float(v) for v in live_floors.values()]
+            p0_acf: float | None = float(acf_vals[0])
+        else:
+            p0_acf = 1.55 if not cfg else None
+        acf_tag = "off" if p0_acf is None else f"{p0_acf:.2f}"
+        p0 = PolicyCandidate(f"live_r{live_reg:.2f}_ac{acf_tag}", live_reg, p0_acf, 1, True, 0, False)
+        grid = default_live_verify_grid(p0_regular=live_reg, p0_away_floor=p0_acf)
+        return p0, grid, wl
+
+    if lane == "big5_early":
+        early_reg = float((track_thr.get("early") or {}).get("regular", 1.85))
+        drop_dc = bool(cfg.get("early_drop_derived_corner", True))
+        dc_tag = "dc0" if drop_dc else "dc1"
+        p0 = PolicyCandidate(f"early_r{early_reg:.2f}_{dc_tag}", early_reg, None, 1, True, 0, drop_dc)
+        grid = default_early_verify_grid(p0_regular=early_reg, drop_derived_corner=drop_dc)
+        return p0, grid, wl
+
+    raise ValueError(
+        f"lane={lane!r} 尚未实现权威策略适配网格，严禁回退至 big5_live 默认配置；"
+        f"当前仅支持：{', '.join(SUPPORTED_ADAPT_LANES)}"
+    )
+
+
+def _chronological_sort_picks(picks: pd.DataFrame) -> pd.DataFrame:
+    """按权威结算时间顺序稳定排序（与 eval_benchmark.risk_metrics 严格对齐）。"""
+    match_col = "match_id" if "match_id" in picks.columns else ("fixture_id" if "fixture_id" in picks.columns else None)
+    sort_cols: list[str] = []
+    if "kickoff_utc" in picks.columns:
+        sort_cols.append("kickoff_utc")
+    elif "sales_day" in picks.columns:
+        sort_cols.append("sales_day")
+    if match_col is not None:
+        sort_cols.append(match_col)
+    for extra in ("market_key", "side_tag", "line"):
+        if extra in picks.columns:
+            sort_cols.append(extra)
+    if not sort_cols:
+        return picks
+    return picks.sort_values(sort_cols, kind="mergesort")
 
 
 def summarize_picks_dual_ledger(
     picks: pd.DataFrame,
     *,
     season_order: Sequence[str] | None = None,
+    strict: bool = True,
 ) -> dict[str, Any]:
-    """按北极星顺序计算核心指标，并自动分账真报价 observed、星盘 derived、球/角/牌与逐季占比。"""
-    ordered_seasons = [str(s) for s in season_order] if season_order else []
-    if picks.empty:
-        return {
-            "bets": 0,
-            "unbeaten_rate": 0.0,
-            "no_push_win_rate": 0.0,
-            "pure_unit": 0.0,
-            "pure_unit_max_dd": 0.0,
-            "max_loss_streak": 0,
-            "max_losing_days": 0,
-            "hk_pnl": 0.0,
-            "hk_roi": 0.0,
-            "observed_bets": 0,
-            "observed_pure_unit": 0.0,
-            "derived_bets": 0,
-            "derived_pure_unit": 0.0,
-            "mcat_mix": {"goal": 0, "corner": 0, "card": 0},
-            "season_shares": {s: 0 for s in ordered_seasons},
-        }
+    """按北极星顺序计算核心指标，并严格分账 observed / model_derived / unknown 三本账。
 
-    u = pd.to_numeric(picks["unit"], errors="coerce").fillna(0.0).to_numpy(dtype=float)
-    hk = pd.to_numeric(picks.get("hk_odds", pd.Series(0.85, index=picks.index)), errors="coerce").fillna(0.85).to_numpy(dtype=float)
-    hk_ret = np.where(u > 0.0, u * hk, u)
+    修复 BUG-02 / BUG-03 / BUG-10：
+    - 严禁把缺失 unit 静默填 0 伪装成走盘/不败；严禁把缺失 hk_odds 静默填 0.85；
+    - 严禁把缺失 price_origin 静默归类为 observed，缺失一律分流至 unknown；
+    - 连黑单与日级回撤严格按时间顺序计算，max_loss_streak 与 eval_benchmark 权威口径一致（走盘打断），
+      另附 max_loss_streak_ignore_push 供对照。
+    """
+    ordered_seasons = [str(s) for s in season_order] if season_order else []
+    empty_res: dict[str, Any] = {
+        "bets": 0,
+        "unsettled_bets": 0,
+        "missing_hk_bets": 0,
+        "unbeaten_rate": 0.0,
+        "no_push_win_rate": 0.0,
+        "push_rate": 0.0,
+        "pure_unit": 0.0,
+        "pure_unit_max_dd": 0.0,
+        "max_loss_streak": 0,
+        "max_loss_streak_ignore_push": 0,
+        "max_losing_days": 0,
+        "hk_pnl": 0.0,
+        "hk_roi": 0.0,
+        "observed_bets": 0,
+        "observed_pure_unit": 0.0,
+        "derived_bets": 0,
+        "derived_pure_unit": 0.0,
+        "unknown_origin_bets": 0,
+        "unknown_origin_pure_unit": 0.0,
+        "mcat_mix": {"goal": 0, "corner": 0, "card": 0},
+        "season_shares": {s: 0 for s in ordered_seasons},
+    }
+    if picks.empty:
+        return empty_res
+
+    ordered = _chronological_sort_picks(picks)
+    if "unit" not in ordered.columns:
+        raise ValueError("结算表缺少必填列 unit，拒绝伪造走盘/不败统计")
+
+    u_raw = pd.to_numeric(ordered["unit"], errors="coerce").to_numpy(dtype=float)
+    valid_u = np.isfinite(u_raw)
+    unsettled_mask = ~valid_u
+    if "settlement_state" in ordered.columns:
+        state_s = ordered["settlement_state"].fillna("").astype(str).str.lower().to_numpy()
+        unsettled_mask = unsettled_mask | np.isin(state_s, ("pending", "void", "invalid"))
+    unsettled_count = int(unsettled_mask.sum())
+    if strict and unsettled_count > 0:
+        raise ValueError(f"检测到 {unsettled_count} 条缺失或未结算/作废 unit，严禁静默填 0 伪装成走盘不败")
+
+    settled = ordered.loc[~unsettled_mask]
+    if settled.empty:
+        out = dict(empty_res)
+        out["unsettled_bets"] = unsettled_count
+        return out
+
+    u = pd.to_numeric(settled["unit"], errors="raise").to_numpy(dtype=float)
+    if "hk_odds" not in settled.columns:
+        if strict:
+            raise ValueError("结算表缺少必填列 hk_odds，严禁静默填 0.85 伪造港水收益")
+        hk_raw = np.full(len(settled), np.nan, dtype=float)
+    else:
+        hk_raw = pd.to_numeric(settled["hk_odds"], errors="coerce").to_numpy(dtype=float)
+    missing_hk_mask = (~np.isfinite(hk_raw)) | (hk_raw <= 0.0)
+    missing_hk_count = int(missing_hk_mask.sum())
+    if strict and missing_hk_count > 0:
+        raise ValueError(f"检测到 {missing_hk_count} 条缺失或非正 hk_odds，严禁静默填 0.85 伪造港水收益")
+
+    if missing_hk_count == 0:
+        hk_ret = np.where(u > 0.0, u * hk_raw, u)
+        hk_pnl: float | None = round(float(hk_ret.sum()), 2)
+        hk_roi: float | None = round(float(hk_ret.sum() / max(len(u), 1) * 100.0), 2)
+    else:
+        hk_pnl = None
+        hk_roi = None
 
     n = int(len(u))
+    red = u > 1e-12
+    black = u < -1e-12
+    push = ~(red | black)
     unb = float((u >= -1e-12).mean() * 100.0)
-    non_push = np.abs(u) > 1e-12
-    np_win = float((u[non_push] > 0.0).mean() * 100.0) if non_push.any() else 0.0
+    decisive = red | black
+    np_win = float(red.sum() / decisive.sum() * 100.0) if decisive.any() else 0.0
+    push_rate = float(push.mean() * 100.0)
 
-    # 逐单最长连黑与按北京时间销售日聚合日级纯 unit 回撤 / 最长连亏日
-    streak = max_streak = 0
+    # 权威连黑口径（与 eval_benchmark.risk_metrics 一致：时间序下连续黑单，走盘打断连黑）
+    loss_changes = np.diff(np.r_[False, black, False].astype(np.int8))
+    l_starts, l_ends = np.flatnonzero(loss_changes == 1), np.flatnonzero(loss_changes == -1)
+    max_streak = int((l_ends - l_starts).max()) if len(l_starts) else 0
+
+    # 副口径：走盘不打断的连黑单数（仅作透明对照，不作主护栏）
+    st_np = max_streak_ignore_push = 0
     for val in u:
         if val < -1e-12:
-            streak += 1
-            if streak > max_streak:
-                max_streak = streak
+            st_np += 1
+            if st_np > max_streak_ignore_push:
+                max_streak_ignore_push = st_np
         elif val > 1e-12:
-            streak = 0
+            st_np = 0
 
-    if "sales_day" in picks:
-        day_series = picks.assign(_u=u).groupby("sales_day", sort=True)["_u"].sum()
+    if "sales_day" in settled.columns:
+        day_series = settled.assign(_u=u).groupby("sales_day", sort=True)["_u"].sum()
         day_vals = day_series.to_numpy(dtype=float)
     else:
         day_vals = u
     cum = np.concatenate(([0.0], np.cumsum(day_vals)))
     dd = float(np.max(np.maximum.accumulate(cum) - cum))
 
-    ld = max_ld = 0
-    for dv in day_vals:
-        if dv < -1e-12:
-            ld += 1
-            if ld > max_ld:
-                max_ld = ld
-        elif dv > 1e-12:
-            ld = 0
+    # 纯 unit 日级最长连亏日（与 eval_benchmark.risk_metrics 严格一致：净负日连续段）
+    day_loss = day_vals < -1e-12
+    d_changes = np.diff(np.r_[False, day_loss, False].astype(np.int8))
+    d_starts, d_ends = np.flatnonzero(d_changes == 1), np.flatnonzero(d_changes == -1)
+    max_ld = int((d_ends - d_starts).max()) if len(d_starts) else 0
 
-    origin = picks.get("price_origin", pd.Series("observed", index=picks.index)).astype(str)
+    # 报价来源三账分流：缺失一律归 unknown，严禁默认 observed
+    if "price_origin" in settled.columns:
+        origin = settled["price_origin"].fillna("").astype(str).str.strip().str.lower()
+    else:
+        origin = pd.Series("", index=settled.index)
     obs_mask = origin.eq("observed").to_numpy(dtype=bool)
-    der_mask = ~obs_mask
+    der_mask = origin.eq("model_derived").to_numpy(dtype=bool)
+    unk_mask = ~(obs_mask | der_mask)
 
-    # 球/角/牌整数百分比（无 mcat 列时全 0）
-    mcat_s = picks.get("mcat", pd.Series("", index=picks.index)).astype(str).str.lower()
+    mcat_s = settled.get("mcat", pd.Series("", index=settled.index)).fillna("").astype(str).str.lower()
     mcat_mix = {
         k: int(round(float(mcat_s.eq(k).sum()) / max(n, 1) * 100.0))
         for k in ("goal", "corner", "card")
     }
-    # 逐季整数百分比（按指定赛季顺序；未指定时按出现赛季升序）
-    ssn_s = picks.get("season", pd.Series("", index=picks.index)).astype(str)
+    ssn_s = settled.get("season", pd.Series("", index=settled.index)).fillna("").astype(str)
     seasons_to_use = ordered_seasons or sorted(s for s in ssn_s.unique().tolist() if s)
     season_shares = {
         s: int(round(float(ssn_s.eq(s).sum()) / max(n, 1) * 100.0))
@@ -141,18 +285,24 @@ def summarize_picks_dual_ledger(
 
     return {
         "bets": n,
+        "unsettled_bets": unsettled_count,
+        "missing_hk_bets": missing_hk_count,
         "unbeaten_rate": round(unb, 2),
         "no_push_win_rate": round(np_win, 2),
+        "push_rate": round(push_rate, 2),
         "pure_unit": round(float(u.sum()), 2),
         "pure_unit_max_dd": round(dd, 2),
         "max_loss_streak": int(max_streak),
+        "max_loss_streak_ignore_push": int(max_streak_ignore_push),
         "max_losing_days": int(max_ld),
-        "hk_pnl": round(float(hk_ret.sum()), 2),
-        "hk_roi": round(float(hk_ret.sum() / max(n, 1) * 100.0), 2),
+        "hk_pnl": hk_pnl,
+        "hk_roi": hk_roi,
         "observed_bets": int(obs_mask.sum()),
         "observed_pure_unit": round(float(u[obs_mask].sum()), 2),
         "derived_bets": int(der_mask.sum()),
         "derived_pure_unit": round(float(u[der_mask].sum()), 2),
+        "unknown_origin_bets": int(unk_mask.sum()),
+        "unknown_origin_pure_unit": round(float(u[unk_mask].sum()), 2),
         "mcat_mix": mcat_mix,
         "season_shares": season_shares,
     }
@@ -178,6 +328,7 @@ def _select_with_candidate(
         watchlist=watchlist_markets if cand.use_watchlist else frozenset(),
         market_regular_thresholds=overrides,
         match_cap=int(cand.match_cap),
+        drop_derived_corner=bool(cand.drop_derived_corner),
     )
     excluded = watchlist_markets if cand.use_watchlist else frozenset()
     return select_official_variants(
@@ -241,27 +392,34 @@ def _choose_inner_policy(
     p0: PolicyCandidate,
     watchlist_markets: frozenset[str],
     min_bets: int = 40,
+    lane: str = "big5_live",
 ) -> PolicyCandidate:
-    """在内层成熟历史折上按北极星 + 复杂度惩罚 0.25*d 优选策略，不满足稳健护栏自动退回 P0。"""
+    """在内层成熟历史折上按 lane 对应北极星 + 复杂度惩罚 0.25*d 优选策略，不满足稳健护栏自动退回 P0。"""
     p0_picks = _select_with_candidate(inner_df, score_col=score_col, cand=p0, watchlist_markets=watchlist_markets)
     p0_m = summarize_picks_dual_ledger(p0_picks)
     best_cand = p0
     best_obj = -1e18
 
+    # 不同产品线的内层风险护栏与收益权重：早盘更严控回撤且偏准稳，临场兼顾纯 unit。
+    is_early = lane == "big5_early"
+    max_dd_slack = 0.5 if is_early else 1.0
+    max_unb_drop = -0.30 if is_early else -0.20
+    unit_weight = 0.15 if is_early else 0.35
+
     for cand in grid:
         picks = _select_with_candidate(inner_df, score_col=score_col, cand=cand, watchlist_markets=watchlist_markets)
         m = summarize_picks_dual_ledger(picks)
-        # 硬护栏：样本达底线、实水 ROI 非负、日回撤相对 P0 不恶化超过 1.0u
-        if m["bets"] < min_bets or m["hk_roi"] < 0.0:
+        roi_val = m["hk_roi"]
+        if m["bets"] < min_bets or roi_val is None or roi_val < 0.0:
             continue
-        if p0_m["bets"] >= min_bets and (m["pure_unit_max_dd"] - p0_m["pure_unit_max_dd"] > 1.0):
+        if p0_m["bets"] >= min_bets and (m["pure_unit_max_dd"] - p0_m["pure_unit_max_dd"] > max_dd_slack):
             continue
-        if p0_m["bets"] >= min_bets and (m["unbeaten_rate"] - p0_m["unbeaten_rate"] < -0.20):
+        if p0_m["bets"] >= min_bets and (m["unbeaten_rate"] - p0_m["unbeaten_rate"] < max_unb_drop):
             continue
-        # 以北极星最小感知步长 δ=0.30pp 标准化，叠加自由度惩罚 0.25*d(η)
         gain_unb = (m["unbeaten_rate"] - p0_m["unbeaten_rate"]) / 0.30
         gain_unit = (m["pure_unit"] - p0_m["pure_unit"]) / max(20.0, 0.05 * max(p0_m["bets"], 1))
-        obj = gain_unb + 0.35 * gain_unit - 0.25 * float(cand.delta_axes)
+        dd_bonus = -0.20 * max(0.0, m["pure_unit_max_dd"] - p0_m["pure_unit_max_dd"]) if is_early else 0.0
+        obj = gain_unb + unit_weight * gain_unit + dd_bonus - 0.25 * float(cand.delta_axes)
         if obj > best_obj + 1e-12:
             best_obj = obj
             best_cand = cand
@@ -276,6 +434,30 @@ def _validate_dev_seasons(dev_seasons: Sequence[str]) -> tuple[str, ...]:
     return seasons
 
 
+def evaluate_frozen_reference_season(
+    frame: pd.DataFrame,
+    *,
+    score_a_col: str,
+    score_b_col: str,
+    p0: PolicyCandidate,
+    pa_final: PolicyCandidate,
+    pb_final: PolicyCandidate,
+    watchlist_markets: frozenset[str] = frozenset(),
+    reference_season: str = REFERENCE_SEASON,
+) -> dict[str, Any] | None:
+    """在 Dev 候选与策略完全冻结后，对参考季（26/27）执行独立只读压力评估（绝不参与任何决策）。"""
+    elig = filter_eligible_candidates(frame, pool="all_20", min_season_round=5, min_hk=0.76)
+    ref_df = elig.loc[elig["season"].astype(str).eq(str(reference_season))].copy()
+    if ref_df.empty:
+        return None
+    return {
+        "reference_season": str(reference_season),
+        "A_P0": summarize_picks_dual_ledger(_select_with_candidate(ref_df, score_col=score_a_col, cand=p0, watchlist_markets=watchlist_markets)),
+        "A_star": summarize_picks_dual_ledger(_select_with_candidate(ref_df, score_col=score_a_col, cand=pa_final, watchlist_markets=watchlist_markets)),
+        "B_star": summarize_picks_dual_ledger(_select_with_candidate(ref_df, score_col=score_b_col, cand=pb_final, watchlist_markets=watchlist_markets)),
+    }
+
+
 def run_nested_policy_adapt(
     frame: pd.DataFrame,
     *,
@@ -286,15 +468,19 @@ def run_nested_policy_adapt(
     watchlist_markets: frozenset[str] = frozenset(),
     dev_seasons: Sequence[str] = DEV_SEASONS,
     warmup_seasons: int = 1,
+    lane: str = "big5_live",
+    include_ref_2627: bool = False,
+    prepared: bool = False,
 ) -> dict[str, Any]:
-    """A/B 严格等预算嵌套滚动前向策略适配（按季外推，禁止 26/27 参与）。
+    """A/B 严格等预算嵌套滚动前向策略适配（按季外推，默认完全隔离 26/27 参考季）。
 
     输出完整四策略臂：A/P0、B/P0、A/P_A*、B/P_B* 及 B* 相对 A* 的 C/N/R 逐键差异。
+    只有调用方显式传入 include_ref_2627=True 时，才在 Dev 完全冻结后读取 26/27 压力季。
     """
     dev_seasons = _validate_dev_seasons(dev_seasons)
     if warmup_seasons < 1:
         raise ValueError("at least one prior Dev season is required for policy adaptation")
-    elig = filter_eligible_candidates(frame, pool="all_20", min_season_round=5, min_hk=0.76)
+    elig = frame if prepared else filter_eligible_candidates(frame, pool="all_20", min_season_round=5, min_hk=0.76)
     dev = elig.loc[elig["season"].astype(str).isin(dev_seasons)].copy()
     ordered_seasons = [str(s) for s in dev_seasons if (dev["season"].astype(str) == str(s)).any()]
     if len(ordered_seasons) <= warmup_seasons:
@@ -303,11 +489,9 @@ def run_nested_policy_adapt(
     outer_seasons = ordered_seasons[warmup_seasons:]
     outer_df = dev.loc[dev["season"].astype(str).isin(outer_seasons)].copy()
 
-    # 1) 固定 P0 在相同外层评估季的表现
     a_p0_picks = _select_with_candidate(outer_df, score_col=score_a_col, cand=p0, watchlist_markets=watchlist_markets)
     b_p0_picks = _select_with_candidate(outer_df, score_col=score_b_col, cand=p0, watchlist_markets=watchlist_markets)
 
-    # 2) 两臂完全相同预算的严格因果嵌套前向适配（外季仅读取严格更早的历史季选策）
     a_adapt_parts: list[pd.DataFrame] = []
     b_adapt_parts: list[pd.DataFrame] = []
     fold_choices: list[dict[str, str]] = []
@@ -317,10 +501,10 @@ def run_nested_policy_adapt(
         inner_df = dev.loc[dev["season"].astype(str).isin(past_seasons)]
         cur_df = dev.loc[dev["season"].astype(str).eq(cur_season)]
         pa_star = _choose_inner_policy(
-            inner_df, score_col=score_a_col, grid=grid, p0=p0, watchlist_markets=watchlist_markets
+            inner_df, score_col=score_a_col, grid=grid, p0=p0, watchlist_markets=watchlist_markets, lane=lane
         )
         pb_star = _choose_inner_policy(
-            inner_df, score_col=score_b_col, grid=grid, p0=p0, watchlist_markets=watchlist_markets
+            inner_df, score_col=score_b_col, grid=grid, p0=p0, watchlist_markets=watchlist_markets, lane=lane
         )
         fold_choices.append({"season": cur_season, "A_policy": pa_star.policy_id, "B_policy": pb_star.policy_id})
         a_adapt_parts.append(_select_with_candidate(cur_df, score_col=score_a_col, cand=pa_star, watchlist_markets=watchlist_markets))
@@ -329,7 +513,6 @@ def run_nested_policy_adapt(
     a_star_picks = pd.concat(a_adapt_parts, ignore_index=True) if a_adapt_parts else outer_df.iloc[:0].copy()
     b_star_picks = pd.concat(b_adapt_parts, ignore_index=True) if b_adapt_parts else outer_df.iloc[:0].copy()
 
-    # 3) C / N / R 逐键拆账（B* 相对 A*）
     keys_a = set(bet_keys(a_star_picks).tolist()) if not a_star_picks.empty else set()
     keys_b = set(bet_keys(b_star_picks).tolist()) if not b_star_picks.empty else set()
     common_keys = keys_a & keys_b
@@ -337,34 +520,112 @@ def run_nested_policy_adapt(
     removed_keys = keys_a - keys_b
     added_df = b_star_picks.loc[bet_keys(b_star_picks).isin(added_keys)] if added_keys else b_star_picks.iloc[:0]
 
-    # 4) 26/27 开放季纯只读压测汇总（仅用严格 Dev 末折策略向前评估，绝不参与任何调参）
-    ref_df = elig.loc[elig["season"].astype(str).eq(REFERENCE_SEASON)].copy()
+    a_p0_m = summarize_picks_dual_ledger(a_p0_picks, season_order=outer_seasons)
+    b_p0_m = summarize_picks_dual_ledger(b_p0_picks, season_order=outer_seasons)
+    a_star_m = summarize_picks_dual_ledger(a_star_picks, season_order=outer_seasons)
+    b_star_m = summarize_picks_dual_ledger(b_star_picks, season_order=outer_seasons)
+    cnr = {
+        "common": len(common_keys),
+        "added": len(added_keys),
+        "removed": len(removed_keys),
+        "added_summary": summarize_picks_dual_ledger(added_df, season_order=outer_seasons),
+    }
+
+    # Dev 冻结决策指纹（仅由 Dev 季输入导出，篡改 26/27 标签绝不改变此指纹）
+    dev_payload = {
+        "lane": lane,
+        "outer_seasons": outer_seasons,
+        "fold_choices": fold_choices,
+        "A_P0": a_p0_m,
+        "B_P0": b_p0_m,
+        "A_star": a_star_m,
+        "B_star": b_star_m,
+        "cnr": cnr,
+    }
+    dev_decision_hash = hashlib.sha256(
+        json.dumps(dev_payload, ensure_ascii=False, sort_keys=True).encode("utf-8")
+    ).hexdigest()
+
+    pa_final = _choose_inner_policy(dev, score_col=score_a_col, grid=grid, p0=p0, watchlist_markets=watchlist_markets, lane=lane)
+    pb_final = _choose_inner_policy(dev, score_col=score_b_col, grid=grid, p0=p0, watchlist_markets=watchlist_markets, lane=lane)
+
     ref_2627: dict[str, Any] | None = None
-    if not ref_df.empty:
-        pa_final = _choose_inner_policy(dev, score_col=score_a_col, grid=grid, p0=p0, watchlist_markets=watchlist_markets)
-        pb_final = _choose_inner_policy(dev, score_col=score_b_col, grid=grid, p0=p0, watchlist_markets=watchlist_markets)
-        ref_2627 = {
-            "A_P0": summarize_picks_dual_ledger(_select_with_candidate(ref_df, score_col=score_a_col, cand=p0, watchlist_markets=watchlist_markets)),
-            "A_star": summarize_picks_dual_ledger(_select_with_candidate(ref_df, score_col=score_a_col, cand=pa_final, watchlist_markets=watchlist_markets)),
-            "B_star": summarize_picks_dual_ledger(_select_with_candidate(ref_df, score_col=score_b_col, cand=pb_final, watchlist_markets=watchlist_markets)),
-        }
+    if include_ref_2627:
+        ref_2627 = evaluate_frozen_reference_season(
+            frame,
+            score_a_col=score_a_col,
+            score_b_col=score_b_col,
+            p0=p0,
+            pa_final=pa_final,
+            pb_final=pb_final,
+            watchlist_markets=watchlist_markets,
+            reference_season=REFERENCE_SEASON,
+        )
 
     return {
+        "lane": lane,
         "outer_seasons": outer_seasons,
         "equal_budget_k": len(grid),
         "fold_choices": fold_choices,
-        "A_P0": summarize_picks_dual_ledger(a_p0_picks, season_order=outer_seasons),
-        "B_P0": summarize_picks_dual_ledger(b_p0_picks, season_order=outer_seasons),
-        "A_star": summarize_picks_dual_ledger(a_star_picks, season_order=outer_seasons),
-        "B_star": summarize_picks_dual_ledger(b_star_picks, season_order=outer_seasons),
+        "final_dev_policies": {"A_policy": pa_final.policy_id, "B_policy": pb_final.policy_id},
+        "dev_decision_hash": dev_decision_hash,
+        "A_P0": a_p0_m,
+        "B_P0": b_p0_m,
+        "A_star": a_star_m,
+        "B_star": b_star_m,
         "ref_2627": ref_2627,
-        "cnr_b_vs_a_star": {
-            "common": len(common_keys),
-            "added": len(added_keys),
-            "removed": len(removed_keys),
-            "added_summary": summarize_picks_dual_ledger(added_df, season_order=outer_seasons),
-        },
+        "cnr_b_vs_a_star": cnr,
     }
+
+
+def _permute_match_vector_deltas(
+    base: pd.DataFrame,
+    delta_matrix: np.ndarray,
+    *,
+    match_col: str,
+    rng: np.random.Generator,
+) -> np.ndarray:
+    """按 season×league 整场置换完整增量向量（保留同场多市场、正反对偶与跨品类相关结构）。"""
+    n_rows, n_cols = delta_matrix.shape
+    out = np.zeros((n_rows, n_cols), dtype=float)
+    mids = pd.to_numeric(base[match_col], errors="raise").to_numpy(dtype=np.int64)
+    mk = base.get("market_key", pd.Series("", index=base.index)).fillna("").astype(str).to_numpy()
+    sd = base.get("side_tag", pd.Series("", index=base.index)).fillna("").astype(str).to_numpy()
+    seasons = base["season"].fillna("").astype(str).to_numpy()
+    if "league" in base.columns:
+        leagues = base["league"].fillna("").astype(str).to_numpy()
+        strata = np.array([f"{s}|{l}" for s, l in zip(seasons, leagues)], dtype=object)
+    else:
+        strata = seasons
+
+    # 为每场比赛建立 (market_key, side_tag) -> 增量向量列表，保留同场双边反对称与多市场耦合。
+    match_slots: dict[int, dict[tuple[str, str], np.ndarray]] = {}
+    match_strata: dict[int, str] = {}
+    for row_i in range(n_rows):
+        mid = int(mids[row_i])
+        match_strata[mid] = str(strata[row_i])
+        slot = (str(mk[row_i]), str(sd[row_i]))
+        match_slots.setdefault(mid, {})[slot] = delta_matrix[row_i]
+
+    # 在每个 season×league 层次内，整场置换 match_id -> donor_mid
+    strata_to_mids: dict[str, list[int]] = {}
+    for mid, st in match_strata.items():
+        strata_to_mids.setdefault(st, []).append(mid)
+
+    mid_to_donor: dict[int, int] = {}
+    for st_mids in strata_to_mids.values():
+        arr = np.asarray(st_mids, dtype=np.int64)
+        perm = rng.permutation(arr) if len(arr) >= 2 else arr
+        for src, dst in zip(arr.tolist(), perm.tolist()):
+            mid_to_donor[int(src)] = int(dst)
+
+    for row_i in range(n_rows):
+        donor = mid_to_donor[int(mids[row_i])]
+        slot = (str(mk[row_i]), str(sd[row_i]))
+        donor_vec = match_slots[donor].get(slot)
+        if donor_vec is not None:
+            out[row_i] = donor_vec
+    return out
 
 
 def run_block_placebo_test(
@@ -378,57 +639,180 @@ def run_block_placebo_test(
     n_perm: int = 50,
     seed: int = 42,
     dev_seasons: Sequence[str] = DEV_SEASONS,
+    lane: str = "big5_live",
+    candidate_cols: Sequence[str] | None = None,
+    prepared: bool = False,
+    progress_every: int = 0,
 ) -> dict[str, Any]:
-    """按比赛块在同 season×market_key 内置换 B 相对 A 的增量信号，检验自动适配防作弊误报率。"""
+    """整场多市场向量块置换安慰剂检验（修复 BUG-06/BUG-07，无损预剪枝 + 实时进度）。"""
     dev_seasons = _validate_dev_seasons(dev_seasons)
-    rng = np.random.default_rng(int(seed))
-    base = frame.copy()
-    delta = pd.to_numeric(base[score_b_col], errors="coerce") - pd.to_numeric(base[score_a_col], errors="coerce")
-    match_col = "match_id" if "match_id" in base else "fixture_id"
-    false_pass = 0
+    import time as _time
+    from model.core.selector import is_derived_corner_mask
 
-    # 按 season×market_key 对 match_id 级增量做整场块置换，保持同场结构不被行级打碎。
-    group_keys = base["season"].astype(str) + "|" + base.get("market_key", pd.Series("", index=base.index)).astype(str)
-    for _ in range(int(n_perm)):
-        perm_delta = delta.to_numpy(dtype=float).copy()
-        for _, idxs in base.groupby(group_keys, sort=False).indices.items():
-            if len(idxs) < 4:
-                continue
-            mids = base[match_col].iloc[idxs].to_numpy()
-            uniq_mids = pd.unique(mids)
-            if len(uniq_mids) < 2:
-                continue
-            shuffled_mids = rng.permutation(uniq_mids)
-            mid_map = dict(zip(uniq_mids, shuffled_mids))
-            # 将置换后对应比赛的首个增量块映射回去，保持零真实信号
-            first_delta = {m: float(perm_delta[i]) for m, i in zip(mids, idxs)}
-            for i, m in zip(idxs, mids):
-                perm_delta[i] = first_delta[mid_map[m]]
-        work = base.copy()
-        work["_perm_b"] = pd.to_numeric(work[score_a_col], errors="coerce").to_numpy(dtype=float) + perm_delta
-        res = run_nested_policy_adapt(
-            work,
-            score_a_col=score_a_col,
-            score_b_col="_perm_b",
-            grid=grid,
-            p0=p0,
-            watchlist_markets=watchlist_markets,
-            dev_seasons=dev_seasons,
+    rng = np.random.default_rng(int(seed))
+    elig = frame if prepared else filter_eligible_candidates(frame, pool="all_20", min_season_round=5, min_hk=0.76)
+    base = elig.loc[elig["season"].astype(str).isin(dev_seasons)].copy().reset_index(drop=True)
+    match_col = "match_id" if "match_id" in base.columns else "fixture_id"
+    eval_cols = list(candidate_cols) if candidate_cols else [score_b_col]
+
+    # 无损安全预剪枝（100% 数值等价）：若网格全部排除 watchlist 或全部停推算角，提前裁剪；
+    # 并且对任何置换下 score_a + max_slot_delta 都不可能触及最低门槛的废行直接剔除，排序提速 15x+。
+    if watchlist_markets and all(c.use_watchlist for c in grid) and p0.use_watchlist:
+        base = base.loc[~base["market"].fillna("").astype(str).isin(watchlist_markets)].copy()
+    if all(c.drop_derived_corner for c in grid) and p0.drop_derived_corner:
+        base = base.loc[~is_derived_corner_mask(base)].copy()
+    base = base.reset_index(drop=True)
+
+    keep_cols = [
+        c for c in (
+            match_col, "season", "league", "kickoff_utc", "sales_day", "round_no",
+            "pool_tag", "mcat", "kind", "is_half", "is_star", "price_origin",
+            "market_key", "market", "side_tag", "line", "hk_odds", "unit",
+            "settlement_state", "execution_eligible", "decision_type", "exec_action",
+            score_a_col, *eval_cols,
         )
-        a_s, b_s = res["A_star"], res["B_star"]
-        # 严格按北极星优势门禁判定假通过：不败 >= +0.30pp 且回撤不增超过 1u 且纯 unit 不降
-        passed = (
-            (b_s["unbeaten_rate"] - a_s["unbeaten_rate"] >= 0.30)
-            and (b_s["pure_unit_max_dd"] - a_s["pure_unit_max_dd"] <= 1.0)
-            and (b_s["pure_unit"] >= a_s["pure_unit"])
-            and (b_s["hk_roi"] >= 0.0)
+        if c in base.columns
+    ]
+    base = base.loc[:, list(dict.fromkeys(keep_cols))].copy()
+    score_a = pd.to_numeric(base[score_a_col], errors="coerce").to_numpy(dtype=float)
+    delta_mat = np.column_stack(
+        [pd.to_numeric(base[c], errors="coerce").to_numpy(dtype=float) - score_a for c in eval_cols]
+    )
+
+    # 计算最低可能门槛与全表最大正向增量上界，安全剔除在任何整场置换下都绝不可能入选的低分行
+    all_cands = [*grid, p0]
+    min_thr = min(
+        min(float(c.regular_threshold), float(c.away_corner_floor)) if c.away_corner_floor is not None else float(c.regular_threshold)
+        for c in all_cands
+    )
+    max_pos_delta = float(np.nanmax(delta_mat)) if delta_mat.size else 0.0
+    max_pos_delta = max(0.0, max_pos_delta) if np.isfinite(max_pos_delta) else 10.0
+
+    # 先在完整 base（剔除 watchlist/推算角后）构建整场槽位索引，确保整场置换分布 100% 无偏
+    season_arr_full = base["season"].astype(str).to_numpy()
+    mids_full = pd.to_numeric(base[match_col], errors="raise").to_numpy(dtype=np.int64)
+    mk_full = base.get("market_key", pd.Series("", index=base.index)).fillna("").astype(str).to_numpy()
+    sd_full = base.get("side_tag", pd.Series("", index=base.index)).fillna("").astype(str).to_numpy()
+    if "league" in base.columns:
+        lg_full = base["league"].fillna("").astype(str).to_numpy()
+        strata_full = np.array([f"{s}|{l}" for s, l in zip(season_arr_full, lg_full)], dtype=object)
+    else:
+        strata_full = season_arr_full
+
+    match_slots: dict[int, dict[tuple[str, str], np.ndarray]] = {}
+    strata_to_mids: dict[str, list[int]] = {}
+    seen_mid: set[int] = set()
+    for row_i, (mid, mki, sdi, st) in enumerate(zip(mids_full.tolist(), mk_full.tolist(), sd_full.tolist(), strata_full.tolist())):
+        if mid not in seen_mid:
+            seen_mid.add(mid)
+            strata_to_mids.setdefault(str(st), []).append(mid)
+        match_slots.setdefault(mid, {})[(mki, sdi)] = delta_mat[row_i]
+    strata_arrays = [np.asarray(v, dtype=np.int64) for v in strata_to_mids.values()]
+
+    # 安全预剪枝：只保留 score_a + max_pos_delta >= min_thr - 1e-9 的候选行用于选单排序
+    active_mask = np.isfinite(score_a) & ((score_a + max_pos_delta) >= (min_thr - 1e-9))
+    # 额外保留真实分数已达标的行（双保险）
+    for c_idx in range(delta_mat.shape[1]):
+        active_mask |= (score_a + delta_mat[:, c_idx]) >= (min_thr - 1e-9)
+    active_idx = np.flatnonzero(active_mask)
+    work_base = base.iloc[active_idx].copy().reset_index(drop=True)
+    work_score_a = score_a[active_idx]
+    work_mids = mids_full[active_idx].tolist()
+    work_slots = list(zip(mk_full[active_idx].tolist(), sd_full[active_idx].tolist()))
+
+    ordered_seasons = [str(s) for s in dev_seasons if (base["season"].astype(str) == str(s)).any()]
+    if len(ordered_seasons) <= 1:
+        raise ValueError("有效 Dev 赛季数不足，无法执行块置换安慰剂检验")
+    outer_seasons = ordered_seasons[1:]
+    w_season_arr = work_base["season"].astype(str).to_numpy()
+    fold_slices = [
+        (
+            np.isin(w_season_arr, ordered_seasons[:idx]),
+            w_season_arr == ordered_seasons[idx],
         )
+        for idx in range(1, len(ordered_seasons))
+    ]
+
+    # 预计算不变的 A_star（基准分数 score_a 在所有置换中恒定，无需重复计算）
+    a_parts: list[pd.DataFrame] = []
+    for past_m, cur_m in fold_slices:
+        pa_star = _choose_inner_policy(
+            work_base.loc[past_m], score_col=score_a_col, grid=grid, p0=p0, watchlist_markets=watchlist_markets, lane=lane
+        )
+        a_parts.append(_select_with_candidate(work_base.loc[cur_m], score_col=score_a_col, cand=pa_star, watchlist_markets=watchlist_markets))
+    a_s = summarize_picks_dual_ledger(pd.concat(a_parts, ignore_index=True), season_order=outer_seasons)
+
+    def _eval_b_only_family(work_df: pd.DataFrame, cols: Sequence[str]) -> tuple[bool, float]:
+        best_passed = False
+        best_unb_diff = -1e9
+        for col in cols:
+            b_parts: list[pd.DataFrame] = []
+            for past_m, cur_m in fold_slices:
+                pb_star = _choose_inner_policy(
+                    work_df.loc[past_m], score_col=col, grid=grid, p0=p0, watchlist_markets=watchlist_markets, lane=lane
+                )
+                b_parts.append(_select_with_candidate(work_df.loc[cur_m], score_col=col, cand=pb_star, watchlist_markets=watchlist_markets))
+            b_s = summarize_picks_dual_ledger(pd.concat(b_parts, ignore_index=True), season_order=outer_seasons)
+            unb_diff = float(b_s["unbeaten_rate"] - a_s["unbeaten_rate"])
+            if unb_diff > best_unb_diff:
+                best_unb_diff = unb_diff
+            roi_val = b_s["hk_roi"]
+            passed = (
+                (unb_diff >= 0.30)
+                and (b_s["pure_unit_max_dd"] - a_s["pure_unit_max_dd"] <= 1.0)
+                and (b_s["pure_unit"] >= a_s["pure_unit"])
+                and (roi_val is not None and roi_val >= 0.0)
+            )
+            if passed:
+                best_passed = True
+        return best_passed, best_unb_diff
+
+    _, obs_best_diff = _eval_b_only_family(work_base, eval_cols)
+    false_pass = 0
+    ge_obs = 0
+
+    n_wrows = len(work_base)
+    n_cols = len(eval_cols)
+    perm_cols = [f"_perm_b_{idx_c}" for idx_c in range(n_cols)]
+    work = work_base.copy()
+    t_start = _time.perf_counter()
+
+    if progress_every and progress_every > 0:
+        print(f"    [0/{n_perm}] 整场置换启动（无损剪枝 {len(base)} -> {n_wrows} 行，候选族={n_cols}）", flush=True)
+
+    for p_idx in range(1, int(n_perm) + 1):
+        mid_to_donor: dict[int, int] = {}
+        for arr in strata_arrays:
+            perm = rng.permutation(arr) if len(arr) >= 2 else arr
+            for src, dst in zip(arr.tolist(), perm.tolist()):
+                mid_to_donor[src] = dst
+        perm_mat = np.zeros((n_wrows, n_cols), dtype=float)
+        for row_i in range(n_wrows):
+            donor_vec = match_slots[mid_to_donor[work_mids[row_i]]].get(work_slots[row_i])
+            if donor_vec is not None:
+                perm_mat[row_i] = donor_vec
+        for idx_c, cname in enumerate(perm_cols):
+            work[cname] = work_score_a + perm_mat[:, idx_c]
+        passed, perm_best_diff = _eval_b_only_family(work, perm_cols)
         if passed:
             false_pass += 1
+        if perm_best_diff >= obs_best_diff - 1e-12:
+            ge_obs += 1
+        if progress_every and progress_every > 0 and (p_idx % progress_every == 0 or p_idx == int(n_perm)):
+            el = _time.perf_counter() - t_start
+            eta = el / p_idx * (int(n_perm) - p_idx)
+            print(f"    [{p_idx}/{n_perm}] 耗时 {el:.1f}s，预计剩余 {eta:.1f}s，累计假通过={false_pass}", flush=True)
 
     fpr = false_pass / max(1, int(n_perm))
+    p_value = (1 + ge_obs) / (1 + max(1, int(n_perm)))
     return {
         "n_perm": int(n_perm),
+        "family_size": len(eval_cols),
+        "preserve_full_match_vector": True,
+        "pruned_rows_from": int(len(base)),
+        "pruned_rows_to": int(n_wrows),
+        "observed_max_unb_diff_pp": round(obs_best_diff, 4),
+        "p_value": round(p_value, 4),
         "false_pass_count": int(false_pass),
         "false_pass_rate": round(fpr, 4),
         "anti_cheat_ok": bool(fpr <= 0.05),

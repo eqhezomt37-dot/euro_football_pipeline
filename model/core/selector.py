@@ -29,6 +29,7 @@ class SelectorPolicy:
     market_regular_thresholds: Mapping[str, float] | None = None
     match_cap: int = 1
     card_drift_breaker_threshold: float | None = None
+    drop_derived_corner: bool = False
 
     @classmethod
     def from_config(
@@ -38,17 +39,38 @@ class SelectorPolicy:
         watchlist: Sequence[str] | set[str] | frozenset[str] | None = None,
         market_regular_thresholds: Mapping[str, float] | None = None,
         regular_threshold: float | None = None,
+        track: str | None = None,
+        drop_derived_corner: bool | None = None,
     ) -> "SelectorPolicy":
         """从冻结配置字典构造选单策略；未传覆盖项时使用配置内声明字段。"""
         thresholds = cfg.get("thresholds") if isinstance(cfg.get("thresholds"), Mapping) else {}
-        reg = float(thresholds.get("regular", 1.80)) if regular_threshold is None else float(regular_threshold)
+        track_thresholds = cfg.get("track_thresholds") if isinstance(cfg.get("track_thresholds"), Mapping) else {}
+        track_key = str(track).strip().lower() if track else None
+        if regular_threshold is not None:
+            reg = float(regular_threshold)
+        elif track_key and isinstance(track_thresholds.get(track_key), Mapping) and "regular" in track_thresholds[track_key]:
+            reg = float(track_thresholds[track_key]["regular"])
+        else:
+            reg = float(thresholds.get("regular", 1.80))
         watch_raw = cfg.get("watchlist_only_markets") or () if watchlist is None else watchlist
         watch = frozenset(str(m) for m in watch_raw if str(m))
-        overrides = (
-            {str(k): float(v) for k, v in market_regular_thresholds.items()}
-            if market_regular_thresholds
-            else None
-        )
+        if market_regular_thresholds is not None:
+            overrides = (
+                {str(k): float(v) for k, v in market_regular_thresholds.items()}
+                if market_regular_thresholds
+                else None
+            )
+        elif track_key == "live" and isinstance(cfg.get("live_market_regular_thresholds"), Mapping):
+            raw_ov = cfg.get("live_market_regular_thresholds") or {}
+            overrides = {str(k): float(v) for k, v in raw_ov.items()} if raw_ov else None
+        else:
+            overrides = None
+        if drop_derived_corner is not None:
+            drop_dc = bool(drop_derived_corner)
+        elif track_key == "early":
+            drop_dc = bool(cfg.get("early_drop_derived_corner", False))
+        else:
+            drop_dc = False
         raw_pool = str(cfg.get("pool", "all_20"))
         pool = POOL_ALIASES.get(raw_pool, raw_pool)
         breaker = cfg.get("card_drift_breaker_threshold")
@@ -61,6 +83,7 @@ class SelectorPolicy:
             market_regular_thresholds=overrides,
             match_cap=max(1, int(cfg.get("max_picks_per_match", 1))),
             card_drift_breaker_threshold=None if breaker is None else float(breaker),
+            drop_derived_corner=drop_dc,
         )
 
 
@@ -95,6 +118,27 @@ def filter_eligible_candidates(
         iso = sale_day.dt.isocalendar()
         out["sales_week"] = iso["year"].astype(str) + "-W" + iso["week"].astype(str).str.zfill(2)
     return out
+
+
+def is_derived_mask(frame: pd.DataFrame) -> np.ndarray:
+    """识别模型派生/星标盘口行，与 predict_daily._derived_mask 严格同口径。"""
+    mask = frame.get("price_origin", pd.Series("", index=frame.index)).astype(str).eq("model_derived")
+    if "is_star" in frame:
+        mask = mask | pd.to_numeric(frame["is_star"], errors="coerce").eq(1)
+    return mask.to_numpy(dtype=bool)
+
+
+def is_derived_corner_mask(frame: pd.DataFrame) -> np.ndarray:
+    """识别模型推算角球行（早盘 A 档停推算角，在同场正式竞争前分流至研究观察）。"""
+    mcat = frame.get("mcat", pd.Series("", index=frame.index)).fillna("").astype(str).str.casefold()
+    market_key = frame.get("market_key", pd.Series("", index=frame.index)).fillna("").astype(str).str.casefold()
+    market_cn = frame.get("market", pd.Series("", index=frame.index)).fillna("").astype(str)
+    is_corner = (
+        mcat.eq("corner")
+        | market_key.str.contains("corner", regex=False)
+        | market_cn.str.contains("角", regex=False)
+    ).to_numpy(dtype=bool)
+    return is_derived_mask(frame) & is_corner
 
 
 def _demoted_mask(frame: pd.DataFrame) -> np.ndarray:
@@ -151,6 +195,9 @@ def select_official_variants(
     markets = base.get("market", pd.Series("", index=base.index)).fillna("").astype(str).to_numpy()
     match_ids = pd.to_numeric(base[match_col], errors="raise").to_numpy(dtype=np.int64)
     not_demoted = ~_demoted_mask(base)
+    if policy.drop_derived_corner:
+        # 早盘 A 档现役口径：推算角球在同场正式竞争前剔除（研究观察池保留，不占用正式名额）。
+        not_demoted = not_demoted & (~is_derived_corner_mask(base))
 
     # 与 split_daily_tiers 保持完全一致的稳定次级排序键。
     tie_cols = (
