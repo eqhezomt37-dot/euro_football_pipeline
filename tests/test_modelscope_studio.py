@@ -2165,3 +2165,13 @@ def test_suppressed_2026_12_14_picks_omitted_from_board_and_history(tmp_path):
     assert feed["daily_status"]["2026-12-14"]["early_pick_count"] == 1
     assert feed["addons_recap"]["football_settled"] == []
 
+
+
+def test_mobile_navigation_stays_visible():
+    from pathlib import Path
+
+    html = (Path(__file__).resolve().parents[1] / "web_studio/index.html").read_text(encoding="utf8")
+    assert "nav-hidden" not in html
+    assert "position:fixed;left:0;right:0;bottom:0" in html
+    assert 'after(document.querySelector(".mobile-nav"))' in html
+    assert "待补赛程" in html and "开球后 150 分钟首查" in html
