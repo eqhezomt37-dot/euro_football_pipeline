@@ -411,7 +411,7 @@ tbody tr:last-child td{border-bottom:0}
   .top-promo-left{width:100%;flex-wrap:nowrap;align-items:center;gap:8px}
   .social-pills{flex:1;min-width:0}
   .social-pill{padding:3.5px 9px 3.5px 7px;font-size:11.5px;justify-content:flex-start}
-  .wrap{padding:8px 10px 76px}
+  .wrap{padding:8px 10px calc(76px + env(safe-area-inset-bottom))}
   .panel-bar{margin:0 0 6px}
   /* 图二：吸顶冻结 + 极简两行不臃肿 */
   .controls{padding:6px 8px;gap:5px;border-radius:11px;margin-bottom:7px}
@@ -522,8 +522,7 @@ tbody tr:last-child td{border-bottom:0}
   .kpi-metrics{grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
   .kpi-metrics.cols-3{grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
   .kpi-metric{padding:8px 9px}.kpi-metric-val{font-size:15.5px}
-  .mobile-nav{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:2px;position:fixed;left:0;right:0;bottom:0;z-index:30;background:rgba(255,255,255,.97);backdrop-filter:blur(8px);border-top:1px solid #dbe5df;box-shadow:0 -4px 16px rgba(7,26,19,.09);padding:5px 6px calc(5px + env(safe-area-inset-bottom));transition:transform .22s ease}
-  .mobile-nav.nav-hidden{transform:translateY(115%)}
+  .mobile-nav{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:2px;position:fixed;left:0;right:0;bottom:0;z-index:30;background:rgba(255,255,255,.97);backdrop-filter:blur(8px);border-top:1px solid #dbe5df;box-shadow:0 -4px 16px rgba(7,26,19,.09);padding:5px 6px calc(5px + env(safe-area-inset-bottom));}
   body.tall-iframe .mobile-nav{position:sticky;top:50px;bottom:auto;transform:none!important;border-top:0;border-bottom:1px solid #dbe5df;box-shadow:none;padding:5px 6px 4px}
   body.tall-iframe .wrap{padding-bottom:24px}
   body.tall-iframe .controls.sticky-bar{top:102px}
@@ -647,7 +646,7 @@ body{background:#f3f5f5;color:#162821;font-variant-numeric:tabular-nums}
 @media(max-width:760px){
   .brand-text h1{font-size:17px}.update-line{font-size:12px}
   .btn{min-height:34px;font-size:14px}
-  .wrap{padding:4px 10px 92px}
+  .wrap{padding:4px 10px calc(92px + env(safe-area-inset-bottom))}
   .windd-embed-box,.asian-box{padding:14px 12px}
   .m-tab{font-size:13px;gap:3px;font-weight:550;transition:none}
   .m-tab.active,.m-tab.fixed-mtab.active{color:#07684c;background:transparent}
@@ -770,7 +769,7 @@ body{background:#f3f5f5;color:#162821;font-variant-numeric:tabular-nums}
     </div>
 
     <div class="model-badge-row"><span class="model-pill"><i class="model-dot"></i><b>现役模型</b><code>zc_leadgen_v34_5feat_oof / Top50%</code></span></div>
-    <div class="guide" id="guide-lottery" hidden>欧洲主流 14 场模型评估，截售前 3 小时定稿（夏窗休赛）；未达门槛或资料不足时轮空。任9 显示整套至少一票全中的模型估计，任14 只估计一等奖。各票显示定稿时的全中概率，整套按覆盖结果去重。进度条按当前票排列，空心格为未选场次，点按可定位比赛。场次号旁的金线表示各票选号不同。开球约 110 分钟后开始查比分，未确认的场次每 10 分钟补查至开球后 4 小时。奖金以官方开奖为准。</div>
+    <div class="guide" id="guide-lottery" hidden>欧洲主流 14 场模型评估，截售前 3 小时定稿（夏窗休赛）；未达门槛或资料不足时轮空。任9 显示整套至少一票全中的模型估计，任14 只估计一等奖。各票显示定稿时的全中概率，整套按覆盖结果去重。进度条按当前票排列，空心格为未选场次，点按可定位比赛。场次号旁的金线表示各票选号不同。开球后 150 分钟首查，未完赛每 30 分钟补查至开球后 4 小时，次日 08:00 兜底。奖金以官方开奖为准。</div>
     <div class="controls sticky-bar"><div class="zc-issues-scroll" id="zcIssueTabs"></div></div>
     <div id="lotteryBody"></div>
   </section>
@@ -816,7 +815,7 @@ body{background:#f3f5f5;color:#162821;font-variant-numeric:tabular-nums}
   </section>
   <footer class="site-footer">本站仅作赛事数据统计，不构成任何决策建议。</footer>
 </main>
-<!-- 手机端底部固定导航栏（支持上划隐藏、下划立刻弹回） -->
+<!-- 手机导航常驻，超高嵌入页将导航置于顶栏之后 -->
 <nav class="mobile-nav" aria-label="手机导航">
   <button class="m-tab fixed-mtab active" data-tab="parlay"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="M9 5v14M15 9h3M15 13h2"/></svg><span>主任2串1</span><i class="m-sub fixed">19:00 定</i><span class="m-badge" id="mBadgeParlay" hidden></span></button>
   <button class="m-tab fixed-mtab" data-tab="lottery"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="4" width="16" height="16" rx="2.5"/><path d="M9 4v16M15 4v16M4 10h16M4 15h16"/></svg><span>任9/14</span><i class="m-sub fixed" id="mSubLottery">截售前3小时</i><span class="m-badge" id="mBadgeLottery" hidden></span></button>
@@ -1479,10 +1478,10 @@ function zcResult(m,selected,hit){
   const now=Date.parse(state.serverNow||state.feed?.server_now_bjt)||Date.now();
   const ko=Date.parse(m.kickoff_bjt);
   const special={postponed:"已延期",cancelled:"已取消",canceled:"已取消",abandoned:"已中断",suspended:"已暂停"};
-  let text=special[m.match_status]||"待更新";
+  let text=special[m.match_status]||"待补赛程";
   if(!special[m.match_status]&&Number.isFinite(ko)){
     if(now<ko)text=`${timeText(m.kickoff_bjt).slice(-5)} 开赛`;
-    else if(now-ko>=110*60000)text="待确认";
+    else if(now-ko>=110*60000)text="待赛果";
     else text="预计进行中";
   }
   return `<span class="result result-wait">${escapeHtml(text)}</span>`;
@@ -2178,7 +2177,7 @@ document.addEventListener("click",event=>{
     return;
   }
   const tab=event.target.closest("[data-tab]");
-  if(tab){state.activeTab=tab.dataset.tab;document.querySelector(".mobile-nav")?.classList.remove("nav-hidden");render();window.scrollTo?.({top:0,behavior:"instant"});return}
+  if(tab){state.activeTab=tab.dataset.tab;render();window.scrollTo?.({top:0,behavior:"instant"});return}
   const openTab=event.target.closest("[data-open-tab]");
   if(openTab){
     state.activeTab=openTab.dataset.openTab;render();
@@ -2243,20 +2242,10 @@ document.getElementById("loginForm").addEventListener("submit",async event=>{
 });
 const IN_IFRAME=(()=>{try{return window.self!==window.top}catch(_){return true}})();
 const IS_TALL_IFRAME=IN_IFRAME&&(window.innerHeight>Math.max(window.screen?.availHeight||0,900)+120);
-if(IS_TALL_IFRAME)document.body.classList.add("tall-iframe");
-if(!IS_TALL_IFRAME){
-  let lastScrollY=window.scrollY||0;
-  window.addEventListener("scroll",()=>{
-    const nav=document.querySelector(".mobile-nav");
-    if(!nav)return;
-    const curY=window.scrollY||0;
-    const dy=curY-lastScrollY;
-    const docH=document.documentElement?.scrollHeight||0;
-    const atBottom=docH>0&&(curY+window.innerHeight)>=(docH-24);
-    if(curY<=30||dy<-6||atBottom)nav.classList.remove("nav-hidden");
-    else if(dy>8&&curY>60)nav.classList.add("nav-hidden");
-    lastScrollY=curY;
-  },{passive:true});
+if(IS_TALL_IFRAME){
+  document.body.classList.add("tall-iframe");
+  // 长嵌入页的底部可能在屏外，导航从页首即进入吸顶位置。
+  document.querySelector(".topbar")?.after(document.querySelector(".mobile-nav"));
 }
 mountAvatars();
 fetchFeed().then(()=>maybeShowNotice());
