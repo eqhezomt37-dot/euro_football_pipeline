@@ -104,17 +104,54 @@ def resolve_team(index, league, name):
 
 # 名称 → 标准中文名的缓存与冲突记录，只在首次调用时读表
 _NAME_MAP = None
+_TYPE_MAP = None
+_COUNTRY_MAP = None
 _DISPLAY_NAMES = None
 NAME_CONFLICTS = []
 
+# 国际/国家队赛事集合：用于跨类型同名消歧（如 Andorra 国家队 vs 西乙 FC Andorra）
+INTL_LEAGUES = {
+    '欧国联', '欧国联A', '欧国联B', '欧国联C', '欧国联D', '中北美欧国联',
+    '欧洲杯', '欧洲杯2024', '欧洲杯2024预选赛', '欧预赛',
+    '世界杯', '世界杯2022', '世界杯2026',
+    '世预赛', '世欧预', '世预赛附加赛', '欧洲区世预赛', '南美世预赛',
+    '亚洲世预赛', '非洲世预赛', '中北美世预赛',
+    '美洲杯', '非洲杯', '非洲杯预选赛', '亚洲杯', '国际友谊赛', '国际赛', '友谊赛',
+}
+
+# 国内联赛/杯赛 → 所属国家：避免升降机球队因“本赛季赛事”跨级别变动而匹配失败
+LEAGUE_TO_COUNTRY = {
+    '英超': '英格兰', '英冠': '英格兰', '英甲': '英格兰', '英乙': '英格兰',
+    '英足总杯': '英格兰', '英格兰足总杯': '英格兰', '足总杯': '英格兰',
+    '英联赛杯': '英格兰', '英格兰联赛杯': '英格兰', '英联杯': '英格兰', '联赛杯': '英格兰',
+    '西甲': '西班牙', '西乙': '西班牙', '国王杯': '西班牙', '西国王杯': '西班牙',
+    '德甲': '德国', '德乙': '德国', '德国杯': '德国',
+    '意甲': '意大利', '意乙': '意大利', '意大利杯': '意大利', '意杯': '意大利',
+    '法甲': '法国', '法乙': '法国', '法国杯': '法国',
+    '荷甲': '荷兰', '荷乙': '荷兰',
+    '葡超': '葡萄牙',
+}
+
+
+def _infer_team_country(row):
+    """优先取对照表国家列，缺失时从本赛季赛事反推所属国家。"""
+    country = (row.get('国家') or '').strip()
+    if country:
+        return country
+    for lg in (row.get('本赛季赛事') or '').split('|'):
+        mapped = LEAGUE_TO_COUNTRY.get(lg.strip())
+        if mapped:
+            return mapped
+    return ''
+
 
 def load_name_map():
-    """构建 归一化名称 → 标准中文名 的映射。
+    """构建 归一化名称 → 标准中文名 的映射（含按国家/按类型消歧索引）。
 
     同一名称对应多个来源球队时，只要这些球队的中文名一致就直接采用，中文名不一致的记为冲突。
     再用去掉 FC/CD/Real 这类通用词的宽松名称补一层，解决 CD Castellon 与 Castellón 的写法差异。
     """
-    global _NAME_MAP, NAME_CONFLICTS
+    global _NAME_MAP, _TYPE_MAP, _COUNTRY_MAP, NAME_CONFLICTS
     if _NAME_MAP is not None:
         return _NAME_MAP
     master = ROOT / 'data' / 'reference' / '球队对照.csv'
@@ -124,17 +161,33 @@ def load_name_map():
         with master.open(encoding='utf-8-sig', newline='') as stream:
             teams = {row['球队ID']: row for row in csv.DictReader(stream)}
     owners, names, alias_rows = defaultdict(set), defaultdict(set), []
+    by_type_exact, by_country_exact = defaultdict(set), defaultdict(set)
+    by_type_loose, by_country_loose = defaultdict(set), defaultdict(set)
     if aliases_path.exists():
         with aliases_path.open(encoding='utf-8-sig', newline='') as stream:
             for row in csv.DictReader(stream):
                 key = name_key(row['名称'])
                 if not key:
                     continue
-                alias_rows.append((row['名称'], row['球队ID']))
-                owners[key].add(row['球队ID'])
-                chinese = (teams.get(row['球队ID']) or {}).get('标准中文名', '').strip()
+                tid = row['球队ID']
+                alias_rows.append((row['名称'], tid))
+                owners[key].add(tid)
+                trow = teams.get(tid) or {}
+                chinese = trow.get('标准中文名', '').strip()
                 if chinese:
                     names[key].add(chinese)
+                    ttype = (trow.get('球队类型') or '').strip()
+                    if ttype:
+                        by_type_exact[(ttype, key)].add(chinese)
+                        lk = loose_key(row['名称'])
+                        if lk:
+                            by_type_loose[(ttype, lk)].add(chinese)
+                    country = _infer_team_country(trow)
+                    if country and ttype == '俱乐部':
+                        by_country_exact[(country, key)].add(chinese)
+                        lk = loose_key(row['名称'])
+                        if lk:
+                            by_country_loose[(country, lk)].add(chinese)
     mapping, conflicts = {}, []
     for key, team_ids in owners.items():
         candidates = names.get(key, set())
@@ -162,16 +215,29 @@ def load_name_map():
     for key, candidates in loose.items():
         if len(candidates) == 1 and key not in mapping:
             mapping[key] = next(iter(candidates))
-    _NAME_MAP, NAME_CONFLICTS = mapping, conflicts
+
+    type_map = {k: next(iter(v)) for k, v in by_type_exact.items() if len(v) == 1}
+    for k, v in by_type_loose.items():
+        if len(v) == 1 and k not in type_map:
+            type_map[k] = next(iter(v))
+
+    country_map = {k: next(iter(v)) for k, v in by_country_exact.items() if len(v) == 1}
+    for k, v in by_country_loose.items():
+        if len(v) == 1 and k not in country_map:
+            country_map[k] = next(iter(v))
+
+    _NAME_MAP, _TYPE_MAP, _COUNTRY_MAP, NAME_CONFLICTS = mapping, type_map, country_map, conflicts
     return mapping
 
 
 def translate_name(name, league=None):
-    """把队名换成标准中文名；传了赛事上下文时优先按赛事精确消歧，否则走全局唯一映射。"""
+    """把队名换成标准中文名；传了赛事上下文时按 赛事→国家(防升降机)→类型(国家队/俱乐部) 依次消歧。"""
     if not name:
         return name
     # 确保全局冲突统计与映射已初始化
     mapping = load_name_map()
+    nk = name_key(name)
+    lk = loose_key(name)
     if league:
         global _DISPLAY_NAMES
         if _DISPLAY_NAMES is None:
@@ -180,7 +246,19 @@ def translate_name(name, league=None):
         team_id = resolve_team(aliases, league, name)
         if team_id and teams.get(team_id):
             return teams[team_id]
-    return mapping.get(name_key(name)) or mapping.get(loose_key(name)) or name
+        # 2) 按国内赛事所属国家消歧（避免升降机跨级别后失配）
+        country = LEAGUE_TO_COUNTRY.get(league)
+        if country and _COUNTRY_MAP:
+            hit = _COUNTRY_MAP.get((country, nk)) or (lk and _COUNTRY_MAP.get((country, lk)))
+            if hit:
+                return hit
+        # 3) 按国家队/俱乐部跨类型消歧（解决 Andorra 等跨类型同名）
+        expected_type = '国家队' if league in INTL_LEAGUES else '俱乐部'
+        if _TYPE_MAP:
+            hit = _TYPE_MAP.get((expected_type, nk)) or (lk and _TYPE_MAP.get((expected_type, lk)))
+            if hit:
+                return hit
+    return mapping.get(nk) or (lk and mapping.get(lk)) or name
 
 
 def translate_fixture(text, league=None):

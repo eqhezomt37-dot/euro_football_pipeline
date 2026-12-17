@@ -53,6 +53,19 @@ from core.zc_elo import pull_elo
 from core.zc_history import zc_history
 from core.team_lookup import loose_key, name_key, translate_name
 from model.core.antisym import compute_time_weights
+from model.heads import (
+    DIR_VEC,
+    DRAW_VEC,
+    SPREAD_VEC,
+    WW_55_COLS,
+    apply_standardizer,
+    blend_log_probs,
+    build_single_bundle_prior,
+    extract_addon_matrix,
+    predict_structured_linear,
+    score_jc_probs,
+    score_ww_probs,
+)
 
 BJT = timezone(timedelta(hours=8))
 DEFAULT_MAIN_DB = ROOT / "data" / "europe_football.sqlite3"
@@ -62,30 +75,8 @@ DEFAULT_ADDONS_DIR = ROOT / "model" / "artifacts" / "addons"
 DEFAULT_SNAPSHOTS_DIR = ROOT / "output" / "studio_feed" / "snapshots"
 DEFAULT_JC_ONSALE_JSON = ROOT / "data" / "runtime" / "sporttery_onsale_latest.json"
 
-# ---------------- 模型结构常量（与已验收实验 100% 一致） ----------------
+# ---------------- 模型结构常量（与已验收实验 100% 一致；55 列及方向向量真源位于 model/heads/goal_margin.py） ----------------
 DECAY = 0.991
-DIR_VEC = np.array([-3.0, -2.0, -1.0, 0.0, 1.0, 2.0, 3.0], dtype=float) / 3.0
-DRAW_VEC = np.array([0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0], dtype=float)
-SPREAD_VEC = np.array([1.0, 0.35, -0.45, -0.80, -0.45, 0.35, 1.0], dtype=float)
-
-# 55 项纯 19:00 早盘特征清单（2026-12-14 EXP-V34-ADDON-DENOISE 实证剔除 2 个恒零列 + 2 个重复计价的 Pinnacle 跨庄噪列；严禁含临场首发）
-WW_55_COLS = [
-    "line", "hk_odds", "opp_hk_odds", "water_edge_eff", "mkt_water_skew",
-    "imp_1x2_h_prob", "imp_1x2_d_prob", "imp_1x2_gap",
-    "season_win_bayes", "ha_win_bayes", "ewm_unit_mean", "r3_unit_mean", "r5_unit_mean",
-    "trend_unit", "margin_mean", "margin_sharpe", "sos_edge_all",
-    "xg_edge_all", "xg_edge_r5", "luck_overperf", "ppda_edge", "field_tilt_edge",
-    "box_touches_edge", "ev11_rate_edge", "ev11_r5_edge",
-    "pts_gap_dir", "rank_diff_dir", "relegation_pressure_dir", "euro_race_dir",
-    "rest_days_dir", "games_7d_dir", "games_14d_dir", "sandwich_euro_dir",
-    "fifa_callups_dir", "new_coach_w5_dir", "continuity_w_dir",
-    "tm_injury_lag1d_dir", "tm_fresh_injury_lag1d_dir", "tm_susp_lag1d_dir",
-    "gl_line", "gl_hk_odds",
-    "luck_overperf_goal", "xga_edge_all", "xg_xga_matchup", "sos_edge_loo",
-    "line_move_24h", "hk_move_24h", "line_move_6h", "hk_move_6h",
-    "elo_mean", "elo_diff_dir", "elo_win_prob_gap",
-    "ad_attack_diff", "ad_defense_allow_edge", "state_adj_event_edge",
-]
 
 # 仅保留球队对照表暂无标准中文名的次级联赛兜底；其余简称统一走 data/reference/球队别名.csv
 CN_NAME_PATCH = {
@@ -316,11 +307,6 @@ def lambdas_to_7probs(lh: np.ndarray, la: np.ndarray, rho: float = 0.0) -> np.nd
     return out
 
 
-def blend_log_probs(prob_list: list[np.ndarray]) -> np.ndarray:
-    avg_log = sum(np.log(np.clip(p, 1e-12, 1.0)) for p in prob_list) / len(prob_list)
-    return softmax(avg_log, axis=1)
-
-
 def build_prior_v2(
     b36_odds: np.ndarray,
     pin_odds: np.ndarray | None,
@@ -404,11 +390,6 @@ def fit_standardizer(X: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]
     return med.astype(float), mu.astype(float), sd.astype(float)
 
 
-def apply_standardizer(X: np.ndarray, med: np.ndarray, mu: np.ndarray, sd: np.ndarray) -> np.ndarray:
-    filled = np.where(np.isfinite(X), X, med)
-    return np.clip((filled - mu) / sd, -5.0, 5.0)
-
-
 def fit_structured_linear_theta(
     logp_tr: np.ndarray,
     X_tr: np.ndarray,
@@ -453,18 +434,6 @@ def fit_structured_linear_theta(
     bounds = [(0.6, 1.5), (-0.5, 0.5)] + [(-1.0, 1.0)] * (3 * p)
     res = minimize(loss_and_grad, x0, jac=True, method="L-BFGS-B", bounds=bounds, options={"maxiter": 120})
     return res.x.astype(float)
-
-
-def predict_structured_linear(logp: np.ndarray, X_std: np.ndarray, theta: np.ndarray) -> np.ndarray:
-    p = X_std.shape[1]
-    logits = (
-        theta[0] * logp
-        + theta[1] * DRAW_VEC
-        + (X_std @ theta[2 : 2 + p])[:, None] * DIR_VEC
-        + (X_std @ theta[2 + p : 2 + 2 * p])[:, None] * DRAW_VEC
-        + (X_std @ theta[2 + 2 * p : 2 + 3 * p])[:, None] * SPREAD_VEC
-    )
-    return softmax(logits, axis=1)
 
 
 def fit_temp_cal_1x2_theta(
@@ -1944,46 +1913,27 @@ def load_addon(path: Path, key: str):
 
 
 def addon_matrix(frame, jc_bundle, ww_bundle):
-    """允许真实数据缺值，但禁止把缺失整列、错序模型或缺轮次悄悄当成正常输入。"""
-    if list(jc_bundle["feature_cols"]) != WW_55_COLS or list(ww_bundle["feature_cols"]) != WW_55_COLS:
-        raise ValueError("扩展冻结包特征顺序与生产合同不一致")
-    missing = sorted(set(WW_55_COLS + ["team_played_min"]) - set(frame.columns))
-    if missing:
-        raise ValueError(f"早盘缺少必要字段：{missing}")
-    played = pd.to_numeric(frame.team_played_min, errors="coerce")
-    if not (played.ge(0) & played.mod(1).eq(0)).all():
-        raise ValueError("双方已赛场次数量异常")
-    return frame[WW_55_COLS].to_numpy(dtype=np.float32, na_value=np.nan)
+    """向后兼容双包入口：逐包委托给 model.heads.extract_addon_matrix，保持严校验。"""
+    X_jc = extract_addon_matrix(frame, jc_bundle)
+    extract_addon_matrix(frame, ww_bundle)
+    return X_jc
 
 
 def predict_addon_probs(prior7, X_raw, jc_bundle, ww_bundle):
-    """生产和私有快照复算共用同一概率入口。"""
-    import lightgbm as lgb
-    logp = np.log(np.clip(prior7, 1e-12, 1.0))
-    X_jc_std = apply_standardizer(X_raw, jc_bundle["med"], jc_bundle["mu"], jc_bundle["sd"])
-    p7_jc = sum(predict_structured_linear(logp, X_jc_std, th) for th in jc_bundle["thetas"].values()) / len(jc_bundle["thetas"])
-
-    X_ww_std = apply_standardizer(X_raw, ww_bundle["med"], ww_bundle["mu"], ww_bundle["sd"])
-    p_lin = predict_structured_linear(logp, X_ww_std, ww_bundle["theta_l2_120"])
-    lgb_bst = lgb.Booster(model_str=ww_bundle["lgb_model_str"])
-    p_lgb = softmax(logp + lgb_bst.predict(X_raw, raw_score=True), axis=1)
-    from catboost import Pool
-    p_cat = ww_bundle["cat_model"].predict_proba(Pool(X_raw, baseline=logp))
-    p7_ww = blend_log_probs([p_lin, p_lgb, p_cat])
-
+    """向后兼容双包概率入口：底层分别委托纯 JC 头与纯 WW 头。"""
+    p7_jc = score_jc_probs(prior7, X_raw, jc_bundle)
+    p7_ww = score_ww_probs(prior7, X_raw, ww_bundle)
     return p7_jc, p7_ww
 
 
-def _predict_big5_probs_for_day(
+def _prepare_big5_early_state(
     target_day: date,
     *,
     db_path: Path,
-    jc_bundle: dict,
-    ww_bundle: dict,
     as_of: datetime,
     since: datetime | None = None,
-) -> list[dict]:
-    """调用现役 v2_prematch 构建当日五大早盘特征，产出 JC-V3.3 与 ww 胜/双平 7 档概率。"""
+) -> dict[str, Any] | None:
+    """构建当日五大早盘 55 列客观状态快照（零模型包依赖，WW 与 JC 共享此输入但不互绑）。"""
     from model.core.pools import paired_hk_odds
     from model.features.v2_prematch import build_v2_prematch_rows, evaluate_match_preflight_gate
     from model.pipelines.predict_daily import _discover_v2_sales_day_matches, load_v2_history_state
@@ -2001,7 +1951,7 @@ def _predict_big5_probs_for_day(
         and window_start <= datetime.fromisoformat(str(m["kickoff_utc"]).replace("Z", "+00:00")).astimezone(BJT) < window_end
     ]
     if not big5_matches:
-        return []
+        return None
     playable, _ = evaluate_match_preflight_gate(big5_matches, as_of_utc=as_of, track="early")
     if since is not None:
         playable = [m for m in playable if m.get("odds_collected_at")
@@ -2046,37 +1996,69 @@ def _predict_big5_probs_for_day(
         ah[f"line_move_{hours}h"] = (ah.line - prior[:, 0]).fillna(0.)
         ah[f"hk_move_{hours}h"] = (ah.hk_odds - prior[:, 1]).fillna(0.)
 
-    ah_line = pd.to_numeric(ah["line"], errors="coerce").to_numpy(dtype=float)
-    ah_h_dec = pd.to_numeric(ah["hk_odds"], errors="coerce").to_numpy(dtype=float) + 1.0
-    ah_a_dec = pd.to_numeric(ah.get("opp_hk_odds"), errors="coerce").to_numpy(dtype=float) + 1.0
-    gl_line = pd.to_numeric(ah.get("gl_line"), errors="coerce").to_numpy(dtype=float)
-    gl_o_dec = pd.to_numeric(ah.get("gl_hk_odds"), errors="coerce").to_numpy(dtype=float) + 1.0
-    gl_u_dec = pd.to_numeric(ah.get("gl_opp_hk_odds"), errors="coerce").to_numpy(dtype=float) + 1.0
+    return {
+        "ah": ah,
+        "fids": fids,
+        "quotes": quotes,
+        "playable": playable,
+        "b36_arr": b36_arr,
+        "pin_arr": pin_arr,
+        "crn_arr": crn_arr,
+        "ah_line": pd.to_numeric(ah["line"], errors="coerce").to_numpy(dtype=float),
+        "ah_h_dec": pd.to_numeric(ah["hk_odds"], errors="coerce").to_numpy(dtype=float) + 1.0,
+        "ah_a_dec": pd.to_numeric(ah.get("opp_hk_odds"), errors="coerce").to_numpy(dtype=float) + 1.0,
+        "gl_line": pd.to_numeric(ah.get("gl_line"), errors="coerce").to_numpy(dtype=float),
+        "gl_o_dec": pd.to_numeric(ah.get("gl_hk_odds"), errors="coerce").to_numpy(dtype=float) + 1.0,
+        "gl_u_dec": pd.to_numeric(ah.get("gl_opp_hk_odds"), errors="coerce").to_numpy(dtype=float) + 1.0,
+    }
 
-    prior7, lh_mkt, la_mkt = _build_bundle_prior(
-        b36_arr, pin_arr, crn_arr, ah_line, ah_h_dec, ah_a_dec,
-        gl_line, gl_o_dec, gl_u_dec, jc_bundle, ww_bundle,
+
+def _score_single_early_lane(
+    state: dict[str, Any] | None,
+    bundle: dict[str, Any],
+    lane: str,
+) -> list[dict]:
+    """按单条早盘扩展线（ww_win_dd 或 jc_big5_2x1）独立算先验与 7 档概率。"""
+    if state is None:
+        return []
+    ah = state["ah"]
+    fids = list(state["fids"])
+    quotes = state["quotes"]
+    playable = state["playable"]
+    b36_arr = state["b36_arr"]
+    ah_line = state["ah_line"]
+
+    prior7, lh_mkt, la_mkt = build_single_bundle_prior(
+        b36_arr, state["pin_arr"], state["crn_arr"],
+        ah_line, state["ah_h_dec"], state["ah_a_dec"],
+        state["gl_line"], state["gl_o_dec"], state["gl_u_dec"],
+        bundle, prior_fn=build_prior_v2,
     )
     valid_mask = np.isfinite(prior7).all(axis=1) & np.isfinite(b36_arr).all(axis=1)
-    # CatBoost 的 baseline 不接受 NaN，缺盘场次在模型调用前剔除。
+    # CatBoost 与线性头均剔除缺基础盘口场次，保证单线行为与原双包路径逐键等价。
     if valid_mask.any() and not valid_mask.all():
         ah = ah.loc[valid_mask].reset_index(drop=True)
         fids = [fid for fid, ok in zip(fids, valid_mask) if ok]
         prior7, lh_mkt, la_mkt, b36_arr, ah_line = (
-            a[valid_mask] for a in (prior7, lh_mkt, la_mkt, b36_arr, ah_line))
+            a[valid_mask] for a in (prior7, lh_mkt, la_mkt, b36_arr, ah_line)
+        )
         valid_mask = valid_mask[valid_mask]
     if not valid_mask.any():
         raise ValueError("没有可用的早盘基础概率")
 
-    X_raw = addon_matrix(ah, jc_bundle, ww_bundle)
-
-    p7_jc, p7_ww = predict_addon_probs(prior7, X_raw, jc_bundle, ww_bundle)
+    X_raw = extract_addon_matrix(ah, bundle)
+    if lane == "jc_big5_2x1":
+        p7 = score_jc_probs(prior7, X_raw, bundle)
+        prob_key = "p7_jc"
+    elif lane == "ww_win_dd":
+        p7 = score_ww_probs(prior7, X_raw, bundle)
+        prob_key = "p7_ww"
+    else:
+        raise ValueError(f"不支持的早盘扩展线：{lane}")
 
     meta_by_mid = {str(normalize_fixture_id(m["fixture_id"])): m for m in playable}
     results: list[dict] = []
     for i, row in enumerate(ah.itertuples(index=False)):
-        if not valid_mask[i]:
-            continue
         fid = fids[i]
         m_meta = meta_by_mid.get(fid, {})
         q = quotes.get(fid, {})
@@ -2084,6 +2066,7 @@ def _predict_big5_probs_for_day(
         ko_bj = ""
         if ko_utc:
             ko_bj = datetime.fromisoformat(ko_utc.replace("Z", "+00:00")).astimezone(BJT).isoformat(timespec="minutes")
+        p7_list = p7[i].tolist()
         results.append(
             {
                 "match_id": fid,
@@ -2104,11 +2087,38 @@ def _predict_big5_probs_for_day(
                 "odds_collected_at": m_meta.get("odds_collected_at"),
                 "features": [float(v) if np.isfinite(v) else None for v in X_raw[i]],
                 "prior7": prior7[i].tolist(),
-                "p7_jc": p7_jc[i].tolist(),
-                "p7_ww": p7_ww[i].tolist(),
+                "p7": p7_list,
+                prob_key: p7_list,
             }
         )
     return results
+
+
+def _predict_big5_probs_for_day(
+    target_day: date,
+    *,
+    db_path: Path,
+    jc_bundle: dict,
+    ww_bundle: dict,
+    as_of: datetime,
+    since: datetime | None = None,
+) -> list[dict]:
+    """向后兼容旧双包调用入口：共用一次 state 构建，内部走单线独立打分后按 match_id 合并。"""
+    state = _prepare_big5_early_state(target_day, db_path=db_path, as_of=as_of, since=since)
+    if state is None:
+        return []
+    jc_rows = _score_single_early_lane(state, jc_bundle, "jc_big5_2x1")
+    ww_rows = _score_single_early_lane(state, ww_bundle, "ww_win_dd")
+    ww_by_id = {r["match_id"]: r["p7_ww"] for r in ww_rows}
+    merged: list[dict] = []
+    for r in jc_rows:
+        p7_ww = ww_by_id.get(r["match_id"])
+        if p7_ww is None:
+            continue
+        item = {k: v for k, v in r.items() if k != "p7"}
+        item["p7_ww"] = p7_ww
+        merged.append(item)
+    return merged
 
 
 def _atomic_write_json(path: Path, obj: dict) -> None:
@@ -2127,87 +2137,137 @@ def run_early_addons(
     jc_onsale_json: Path = DEFAULT_JC_ONSALE_JSON,
     lottery_db: Path = DEFAULT_LOTTERY_DB,
     as_of: datetime | None = None,
+    lanes: tuple[str, ...] = ("ww_win_dd", "jc_big5_2x1"),
 ) -> dict[str, Any]:
-    """每日 18:55 早盘主线完成后紧接着产出 JC-V3.3 2 串 1 与 ww 胜/双平（纯早盘定稿）。"""
+    """每日 18:55 早盘主线完成后独立运行 ww 胜/双平与竞彩 JC 2 串 1（单线故障互不连坐）。"""
+    req_lanes = tuple(lanes)
+    invalid_lanes = [ln for ln in req_lanes if ln not in ("ww_win_dd", "jc_big5_2x1")]
+    if invalid_lanes:
+        raise ValueError(f"不支持的早盘扩展线：{invalid_lanes}")
+
     since = datetime.combine(target_day, time(18, 55), BJT) if as_of is None else None
     # 主轨较慢时允许复用定稿前的数据，不把之后采到的盘口带入早盘。
     as_of = min(as_of or datetime.now(BJT), datetime.combine(target_day, time(19), BJT))
-    jc_bundle_path = addons_dir / "jc_big5_lin_avg.joblib"
-    ww_bundle_path = addons_dir / "ww_win_dd_ens.joblib"
-    if not (jc_bundle_path.is_file() and ww_bundle_path.is_file()):
-        raise FileNotFoundError("早盘扩展冻结模型包不全")
 
-    jc_bundle = load_addon(jc_bundle_path, "jc_big5_2x1")
-    ww_bundle = load_addon(ww_bundle_path, "ww_win_dd")
-    rows = _predict_big5_probs_for_day(target_day, db_path=db_path, jc_bundle=jc_bundle, ww_bundle=ww_bundle, as_of=as_of, since=since)
+    # 当日赛前 55 列客观状态仅构建一次，不依赖任何模型包。
+    state = _prepare_big5_early_state(target_day, db_path=db_path, as_of=as_of, since=since)
 
-    # 1) 外盘 ww 胜负 / 双平（改良 2；2026-12-14 起胜单不再与五大早盘硬去重）
-    ww_cands = [{**r, "p7": r["p7_ww"]} for r in rows]
-    ww_picks = select_ww_win_dd_v2(ww_cands)
-    ww_out = {
-        "sales_date": target_day.isoformat(),
-        "updated_at_bjt": as_of.astimezone(BJT).isoformat(timespec="seconds"),
-        "model_name": ww_bundle.get("model_name", "ww_win_dd_v34_ens_55f"),
-        "scanned_matches": len(rows),
-        "picks": ww_picks,
-    }
-    _atomic_write_json(snapshots_dir / f"ww_win_dd_{target_day.isoformat()}.json", ww_out)
-
-    # 2) 竞彩 JC-V3.3 纯五大 2 串 1（规则 B）
-    onsale = _load_onsale_batch(target_day, as_of, lottery_db, jc_onsale_json)
-    matched_rows, unmatched_matches = _match_onsale_rows(rows, onsale, target_day, as_of)
+    lane_results: dict[str, dict[str, Any]] = {}
+    ww_out: dict[str, Any] | None = None
+    jc_out: dict[str, Any] | None = None
+    ww_rows: list[dict] = []
+    jc_rows: list[dict] = []
     jc_matched: list[dict] = []
-    for row_idx, r in enumerate(rows):
-        jm = matched_rows.get(row_idx)
-        if jm is None:
-            continue
-        # 仅在标准化后存在前缀差异时记录兜底，方便追查体彩简称漂移。
-        if (_norm_cn_team(jm.get("home_team_all") or jm.get("home_team", "")) != _norm_cn_team(r["home_team"])
-                or _norm_cn_team(jm.get("away_team_all") or jm.get("away_team", "")) != _norm_cn_team(r["away_team"])):
-            print(f"[addons-early][INFO] 唯一前缀兜底对齐: {jm.get('match_num_str', '')} {jm.get('home_team')} vs {jm.get('away_team')} -> {r['home_team']} vs {r['away_team']}", flush=True)
-        jc_matched.append(
-            {
-                **r,
-                "p7": r["p7_jc"],
-                "match_num_str": jm.get("match_num_str", ""),
-                "had_h": jm.get("had_h"),
-                "had_d": jm.get("had_d"),
-                "had_a": jm.get("had_a"),
-                "hhad_goal_line": jm.get("hhad_goal_line"),
-                "hhad_h": jm.get("hhad_h"),
-                "hhad_d": jm.get("hhad_d"),
-                "hhad_a": jm.get("hhad_a"),
+    hashes: dict[str, str] = {}
+
+    # 1) 外盘 ww 胜负 / 双平（完全独立加载、打分、落盘；JC 缺包或异常绝不连坐 WW）
+    if "ww_win_dd" in req_lanes:
+        ww_bundle_path = addons_dir / "ww_win_dd_ens.joblib"
+        try:
+            if not ww_bundle_path.is_file():
+                raise FileNotFoundError(f"缺少 WW 冻结模型包：{ww_bundle_path}")
+            ww_bundle = load_addon(ww_bundle_path, "ww_win_dd")
+            ww_rows = _score_single_early_lane(state, ww_bundle, "ww_win_dd")
+            ww_picks = select_ww_win_dd_v2(ww_rows)
+            ww_out = {
+                "sales_date": target_day.isoformat(),
+                "updated_at_bjt": as_of.astimezone(BJT).isoformat(timespec="seconds"),
+                "model_name": ww_bundle.get("model_name", "ww_win_dd_v34_ens_55f"),
+                "scanned_matches": len(ww_rows),
+                "picks": ww_picks,
             }
-        )
-    parlays = build_jc_parlays_rule_b(jc_matched)
-    # 五大联赛在售竞彩若有未匹配场次，显式告警并记入输出，杜绝静默漏单。
-    unmatched_big5_onsale: list[str] = []
-    row_days = {r["kickoff_bjt"][:10] for r in rows}
-    unmatched_big5_onsale = [
-        f"{m.get('match_num_str', '')} {m.get('league_abbr', '')} {m.get('home_team', '')} vs {m.get('away_team', '')}".strip()
-        for m in unmatched_matches if m.get("match_date") in row_days
-    ]
-    if unmatched_big5_onsale:
-        print(f"[addons-early][WARN] 五大联赛在售竞彩未匹配或匹配歧义 ({len(unmatched_big5_onsale)} 场): {unmatched_big5_onsale}", flush=True)
-    if rows and not jc_matched:
-        print(f"[addons-early][WARN] {target_day} 未取得可用的早盘体彩批次，竞彩扩展标记 missing_data", flush=True)
-    jc_out = {
-        "sales_date": target_day.isoformat(),
-        "updated_at_bjt": as_of.astimezone(BJT).isoformat(timespec="seconds"),
-        "model_name": jc_bundle.get("model_name", "jc_big5_v34_lin_avg_55f"),
-        "status": "missing_data" if rows and not jc_matched else "ok",
-        "matched_onsale_matches": len(jc_matched),
-        "unmatched_big5_onsale": unmatched_big5_onsale,
-        "parlays": parlays,
-    }
-    _atomic_write_json(snapshots_dir / "audit" / f"early_{target_day}.json", {
-        "as_of": as_of.isoformat(), "feature_cols": WW_55_COLS, "rows": rows, "jc_inputs": jc_matched,
-        "main_ids": [], "ww": ww_out, "jc": jc_out,
-        "hashes": {p.name: sha256_file(p) for p in (jc_bundle_path, ww_bundle_path)},
-    })
-    _atomic_write_json(snapshots_dir / f"jc_parlay_{target_day.isoformat()}.json", jc_out)
-    print(f"[addons-early] {target_day} 产出 ww 胜/双平 {len(ww_picks)} 单、竞彩 2 串 1 {len(parlays)} 注", flush=True)
-    return {"status": "ok", "ww_count": len(ww_picks), "jc_count": len(parlays)}
+            hashes[ww_bundle_path.name] = sha256_file(ww_bundle_path)
+            _atomic_write_json(snapshots_dir / "audit" / f"early_ww_{target_day}.json", {
+                "as_of": as_of.isoformat(), "feature_cols": WW_55_COLS,
+                "rows": ww_rows, "ww": ww_out, "hash": hashes[ww_bundle_path.name],
+            })
+            _atomic_write_json(snapshots_dir / f"ww_win_dd_{target_day.isoformat()}.json", ww_out)
+            lane_results["ww_win_dd"] = {"status": "ok", "count": len(ww_picks)}
+        except Exception as exc:
+            lane_results["ww_win_dd"] = {"status": "failed", "error": f"{type(exc).__name__}: {exc}"}
+            print(f"[addons-early][ERROR] ww_win_dd 独立失败（不影响其他线）：{type(exc).__name__}: {exc}", file=sys.stderr, flush=True)
+
+    # 2) 竞彩 JC-V3.4 纯五大 2 串 1（完全独立加载、打分、落盘；WW 缺包或缺 CatBoost 绝不连坐 JC）
+    if "jc_big5_2x1" in req_lanes:
+        jc_bundle_path = addons_dir / "jc_big5_lin_avg.joblib"
+        try:
+            if not jc_bundle_path.is_file():
+                raise FileNotFoundError(f"缺少 JC 冻结模型包：{jc_bundle_path}")
+            jc_bundle = load_addon(jc_bundle_path, "jc_big5_2x1")
+            jc_rows = _score_single_early_lane(state, jc_bundle, "jc_big5_2x1")
+            onsale = _load_onsale_batch(target_day, as_of, lottery_db, jc_onsale_json)
+            matched_rows, unmatched_matches = _match_onsale_rows(jc_rows, onsale, target_day, as_of)
+            for row_idx, r in enumerate(jc_rows):
+                jm = matched_rows.get(row_idx)
+                if jm is None:
+                    continue
+                if (_norm_cn_team(jm.get("home_team_all") or jm.get("home_team", "")) != _norm_cn_team(r["home_team"])
+                        or _norm_cn_team(jm.get("away_team_all") or jm.get("away_team", "")) != _norm_cn_team(r["away_team"])):
+                    print(f"[addons-early][INFO] 唯一前缀兜底对齐: {jm.get('match_num_str', '')} {jm.get('home_team')} vs {jm.get('away_team')} -> {r['home_team']} vs {r['away_team']}", flush=True)
+                jc_matched.append(
+                    {
+                        **r,
+                        "p7": r["p7_jc"],
+                        "match_num_str": jm.get("match_num_str", ""),
+                        "had_h": jm.get("had_h"),
+                        "had_d": jm.get("had_d"),
+                        "had_a": jm.get("had_a"),
+                        "hhad_goal_line": jm.get("hhad_goal_line"),
+                        "hhad_h": jm.get("hhad_h"),
+                        "hhad_d": jm.get("hhad_d"),
+                        "hhad_a": jm.get("hhad_a"),
+                    }
+                )
+            parlays = build_jc_parlays_rule_b(jc_matched)
+            row_days = {r["kickoff_bjt"][:10] for r in jc_rows}
+            unmatched_big5_onsale = [
+                f"{m.get('match_num_str', '')} {m.get('league_abbr', '')} {m.get('home_team', '')} vs {m.get('away_team', '')}".strip()
+                for m in unmatched_matches if m.get("match_date") in row_days
+            ]
+            if unmatched_big5_onsale:
+                print(f"[addons-early][WARN] 五大联赛在售竞彩未匹配或匹配歧义 ({len(unmatched_big5_onsale)} 场): {unmatched_big5_onsale}", flush=True)
+            if jc_rows and not jc_matched:
+                print(f"[addons-early][WARN] {target_day} 未取得可用的早盘体彩批次，竞彩扩展标记 missing_data", flush=True)
+            jc_out = {
+                "sales_date": target_day.isoformat(),
+                "updated_at_bjt": as_of.astimezone(BJT).isoformat(timespec="seconds"),
+                "model_name": jc_bundle.get("model_name", "jc_big5_v34_lin_avg_55f"),
+                "status": "missing_data" if jc_rows and not jc_matched else "ok",
+                "matched_onsale_matches": len(jc_matched),
+                "unmatched_big5_onsale": unmatched_big5_onsale,
+                "parlays": parlays,
+            }
+            hashes[jc_bundle_path.name] = sha256_file(jc_bundle_path)
+            _atomic_write_json(snapshots_dir / "audit" / f"early_jc_{target_day}.json", {
+                "as_of": as_of.isoformat(), "feature_cols": WW_55_COLS,
+                "rows": jc_rows, "jc_inputs": jc_matched, "jc": jc_out, "hash": hashes[jc_bundle_path.name],
+            })
+            _atomic_write_json(snapshots_dir / f"jc_parlay_{target_day.isoformat()}.json", jc_out)
+            lane_results["jc_big5_2x1"] = {"status": jc_out["status"], "count": len(parlays)}
+        except Exception as exc:
+            lane_results["jc_big5_2x1"] = {"status": "failed", "error": f"{type(exc).__name__}: {exc}"}
+            print(f"[addons-early][ERROR] jc_big5_2x1 独立失败（不影响其他线）：{type(exc).__name__}: {exc}", file=sys.stderr, flush=True)
+
+    # 双线均成功时继续写兼容联合审计文件，保证既有下游零回归。
+    if ww_out is not None and jc_out is not None:
+        ww_by_id = {r["match_id"]: r["p7_ww"] for r in ww_rows}
+        merged_rows = [{**{k: v for k, v in r.items() if k != "p7"}, "p7_ww": ww_by_id.get(r["match_id"])} for r in jc_rows]
+        _atomic_write_json(snapshots_dir / "audit" / f"early_{target_day}.json", {
+            "as_of": as_of.isoformat(), "feature_cols": WW_55_COLS, "rows": merged_rows, "jc_inputs": jc_matched,
+            "main_ids": [], "ww": ww_out, "jc": jc_out, "hashes": hashes,
+        })
+
+    ok_lanes = [ln for ln, info in lane_results.items() if info.get("status") != "failed"]
+    failed_lanes = [ln for ln, info in lane_results.items() if info.get("status") == "failed"]
+    if not ok_lanes:
+        err_msg = "; ".join(f"{ln}: {lane_results[ln].get('error')}" for ln in failed_lanes)
+        raise RuntimeError(f"早盘扩展全部目标线失败：{err_msg}")
+
+    ww_cnt = int(lane_results.get("ww_win_dd", {}).get("count", 0))
+    jc_cnt = int(lane_results.get("jc_big5_2x1", {}).get("count", 0))
+    overall = "partial_failed" if failed_lanes else "ok"
+    print(f"[addons-early] {target_day} 完成({overall})：ww={ww_cnt} 单, jc={jc_cnt} 注, failed={failed_lanes}", flush=True)
+    return {"status": overall, "ww_count": ww_cnt, "jc_count": jc_cnt, "lanes": lane_results}
 
 
 def bind_zc_fixtures(matches: list[dict], fixtures: list[tuple]) -> None:
@@ -2265,10 +2325,35 @@ def fetch_zc_extra_odds(
         return {}
 
     client = Client(api_key, min_interval=fivedollar_min_interval(), retry_429=True)
+    # 计算当期传足 UTC 日期窗口，供不支持 ?season= 的国内杯赛（如英联赛杯/意大利杯）按日期兜底查询
+    parsed_dts: list[datetime] = []
+    for m in matches14:
+        st_raw = str(m.get("start_time") or "").strip()
+        if len(st_raw) >= 10:
+            try:
+                dt = datetime.strptime(st_raw[:19], "%Y-%m-%d %H:%M:%S" if len(st_raw) >= 19 else "%Y-%m-%d").replace(tzinfo=BJT)
+                parsed_dts.append(dt.astimezone(timezone.utc))
+            except ValueError:
+                pass
+    now_utc = datetime.now(timezone.utc)
+    win_start = int(((min(parsed_dts) - timedelta(days=2)) if parsed_dts else (now_utc - timedelta(days=1))).timestamp())
+    win_end = int(((max(parsed_dts) + timedelta(days=2)) if parsed_dts else (now_utc + timedelta(days=7))).timestamp())
+
+    def _get_league_fixtures(path: str, **params):
+        try:
+            return client.get(path, **params)
+        except Exception as exc:
+            err_txt = str(exc)
+            if "season" in params and ("season_not_found" in err_txt or "addressed by date" in err_txt or "HTTP 404" in err_txt):
+                fb_params = {k: v for k, v in params.items() if k != "season"}
+                fb_params.update(start_time=win_start, end_time=win_end)
+                return client.get(path, **fb_params)
+            raise
+
     out: dict[tuple[str, str], dict] = {}
     for lg, lid in needed_lids.items():
         try:
-            res = client.get(
+            res = _get_league_fixtures(
                 f"/leagues/{lid}/fixtures",
                 season=SEASON_5D,
                 status="scheduled",
@@ -2289,7 +2374,8 @@ def fetch_zc_extra_odds(
                     fixtures.append((lg, fid, fx["kickoff_utc"], home, away))
                 try:
                     try:
-                        payload = client.get(f"/fixtures/{fid}/odds", bookmakers="bet365,pinnacle,sbobet")
+                        # 训练外盘只取 Bet365；去掉 5Dollar 已下线的 sbobet（及 Pro 不含的 pinnacle），避免无谓 400
+                        payload = client.get(f"/fixtures/{fid}/odds", bookmakers="bet365")
                     except Exception:
                         payload = client.get(f"/fixtures/{fid}/odds")
                     if str((payload.get("data") or {}).get("fixture_id")) != str(fid):
@@ -2733,6 +2819,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--train-all", action="store_true", help="在本机全量重训 3 套新增冻结模型包并写入 active.json")
     ap.add_argument("--train-zc-only", action="store_true", help="仅在本机重训传足冻结包并刷新 active.json 的 addons.zc_leadgen 节点")
     ap.add_argument("--early-date", type=date.fromisoformat, help="为指定销售日执行 19:00 早盘竞彩 2 串 1 与 ww 胜/双平推理")
+    ap.add_argument("--early-lane", choices=("all", "ww", "jc"), default="all", help="早盘扩展执行范围（默认 all；可独立运行 ww 或 jc 防跨线连坐）")
     ap.add_argument("--zc-issue", type=str, nargs="?", const="AUTO", help="为指定或最新在售传足期次执行任 9 / 任 14 计算")
     ap.add_argument("--no-extra-fetch", action="store_true", help="传足推理时不外网补抓非五大 5Dollar 赔率")
     ap.add_argument("--zc-scores", action="store_true", help="按实际开球时间补查传足单场完赛比分")
@@ -2746,7 +2833,8 @@ def main(argv: list[str] | None = None) -> int:
         res = train_zc_addon_bundle(refresh_inputs=args.refresh_inputs)
         print(json.dumps(res, ensure_ascii=False, indent=2), flush=True)
     if args.early_date:
-        run_early_addons(args.early_date)
+        lane_map = {"all": ("ww_win_dd", "jc_big5_2x1"), "ww": ("ww_win_dd",), "jc": ("jc_big5_2x1",)}
+        run_early_addons(args.early_date, lanes=lane_map[args.early_lane])
     if args.zc_issue is not None:
         dn = None if args.zc_issue == "AUTO" else args.zc_issue
         run_zc_issue(dn, fetch_extra=not args.no_extra_fetch)

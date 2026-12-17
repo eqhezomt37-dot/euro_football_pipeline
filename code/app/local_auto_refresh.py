@@ -220,6 +220,161 @@ def _alert_card_ref_blocked(target_day: date, slot: str, fresh_scores: list[dict
     send_alert_email(f"[足球牌盘告警] {target_day} {slot} {len(grouped)} 场缺主裁拦截", "\n".join(lines))
 
 
+def _alert_zc_team_name_mismatches(
+    target_day: date,
+    *,
+    lottery_db: Path | None = None,
+    db_path: Path | None = None,
+    alert_state_path: Path | None = None,
+) -> int:
+    """在 zc_scan 后只读巡检所有在售传足期次的队名匹配情况，发现缺口按期次去重发邮件。"""
+    import sqlite3
+    from core.common import FIVEDOLLAR_CUPS, FIVEDOLLAR_INTL, FIVEDOLLAR_LEAGUES
+    from core.team_lookup import load_name_map, name_key, translate_name
+
+    lot_db = lottery_db or Path(os.getenv("CLOUD_LOTTERY_DB_PATH", str(ROOT / "data" / "jingcai_lottery.sqlite3")))
+    main_db = db_path or DEFAULT_DB
+    state_file = alert_state_path or (SNAPSHOTS / "audit" / "zc_team_alerted.json")
+    if not lot_db.is_file():
+        return 0
+
+    league_to_5d = {
+        **FIVEDOLLAR_LEAGUES, **FIVEDOLLAR_CUPS, **FIVEDOLLAR_INTL,
+        "欧罗巴": FIVEDOLLAR_CUPS["欧联"], "欧协": FIVEDOLLAR_CUPS["欧协联"],
+        "足总杯": FIVEDOLLAR_CUPS["英足总杯"], "英联杯": FIVEDOLLAR_CUPS["英联赛杯"],
+        "联赛杯": FIVEDOLLAR_CUPS["英联赛杯"], "西国王杯": FIVEDOLLAR_CUPS["国王杯"],
+        "世预赛": FIVEDOLLAR_INTL["欧洲区世预赛"], "欧预赛": FIVEDOLLAR_INTL["欧洲杯2024预选赛"],
+        "友谊赛": FIVEDOLLAR_INTL["国际友谊赛"],
+    }
+    id_to_lg = {v: k for d in (FIVEDOLLAR_LEAGUES, FIVEDOLLAR_CUPS, FIVEDOLLAR_INTL) for k, v in d.items()}
+
+    # 读取球队对照表全部已确认标准中文名，用于判定体彩队名是否已入表
+    known_cn: set[str] = set()
+    master_csv = ROOT / "data" / "reference" / "球队对照.csv"
+    if master_csv.is_file():
+        with master_csv.open(encoding="utf-8-sig", newline="") as f:
+            for row in csv.DictReader(f):
+                cn = (row.get("标准中文名") or "").strip()
+                if cn:
+                    known_cn.add(name_key(cn))
+    load_name_map()
+
+    now_bjt_str = datetime.now(BJT).strftime("%Y-%m-%d %H:%M:%S")
+    lconn = sqlite3.connect(f"{lot_db.resolve().as_uri()}?mode=ro", uri=True)
+    try:
+        onsale = lconn.execute(
+            "SELECT draw_num, sale_end_time FROM zc_onsale_issues WHERE sale_end_time >= ? ORDER BY draw_num",
+            (now_bjt_str,),
+        ).fetchall()
+        if not onsale:
+            return 0
+        draws_matches: list[tuple[str, str, list[tuple]]] = []
+        for draw_num, sale_end in onsale:
+            rows = lconn.execute(
+                "SELECT match_num, match_name, start_time, "
+                "COALESCE(NULLIF(home_team_all,''), home_team), home_team, "
+                "COALESCE(NULLIF(away_team_all,''), away_team), away_team "
+                "FROM zc_issue_matches WHERE draw_num=? ORDER BY match_num",
+                (draw_num,),
+            ).fetchall()
+            if rows:
+                draws_matches.append((str(draw_num), str(sale_end or ""), rows))
+    finally:
+        lconn.close()
+
+    # 读取近期 upcoming_fixtures 与 fixtures，辅助发现 5Dollar 英文侧未对齐的候选队名
+    fx_by_date: dict[str, list[tuple[str, str, str, str, str]]] = {}
+    if main_db.is_file():
+        min_date = (target_day - timedelta(days=2)).isoformat()
+        mconn = sqlite3.connect(f"{main_db.resolve().as_uri()}?mode=ro", uri=True)
+        try:
+            for lg, ko, h, a in mconn.execute(
+                "SELECT league, kickoff_utc, home_team, away_team FROM upcoming_fixtures WHERE kickoff_utc >= ?",
+                (min_date,),
+            ):
+                if lg and ko and h and a:
+                    fx_by_date.setdefault(str(ko)[:10], []).append(
+                        (lg, h, a, name_key(translate_name(h, league=lg)), name_key(translate_name(a, league=lg)))
+                    )
+            for lid, ko, h, a in mconn.execute(
+                "SELECT league_id, kickoff_utc, home_team, away_team FROM fixtures WHERE kickoff_utc >= ?",
+                (min_date,),
+            ):
+                lg = id_to_lg.get(lid)
+                if lg and ko and h and a:
+                    fx_by_date.setdefault(str(ko)[:10], []).append(
+                        (lg, h, a, name_key(translate_name(h, league=lg)), name_key(translate_name(a, league=lg)))
+                    )
+        finally:
+            mconn.close()
+
+    alert_state = state_read(state_file) if state_file.is_file() else {}
+    sent = alert_state.setdefault("zc_team_alerted", {})
+    alerted_count = 0
+
+    for draw_num, sale_end, rows in draws_matches:
+        issues: list[str] = []
+        for mnum, lg_raw, stime, h_all, h_abbr, a_all, a_abbr in rows:
+            if lg_raw not in league_to_5d:
+                continue
+            lg = id_to_lg.get(league_to_5d[lg_raw], lg_raw)
+            h_cn = translate_name(h_all, league=lg)
+            a_cn = translate_name(a_all, league=lg)
+            hk, ak = name_key(h_cn), name_key(a_cn)
+            h_ok = hk in known_cn
+            a_ok = ak in known_cn
+
+            # 检查同日 upcoming/fixtures 是否一侧命中、另一侧英文未译出
+            cand_hint = ""
+            if stime and len(str(stime)) >= 10:
+                try:
+                    d0 = date.fromisoformat(str(stime)[:10])
+                    dates = [(d0 + timedelta(days=delta)).isoformat() for delta in (-1, 0, 1)]
+                except ValueError:
+                    dates = []
+                for d in dates:
+                    for flg, fh, fa, fhk, fak in fx_by_date.get(d, ()):
+                        if flg != lg:
+                            continue
+                        if hk == fhk and ak != fak:
+                            a_ok = False
+                            cand_hint = f"（5Dollar 候选客队：{fa} -> {translate_name(fa, league=lg)}）"
+                            break
+                        if ak == fak and hk != fhk:
+                            h_ok = False
+                            cand_hint = f"（5Dollar 候选主队：{fh} -> {translate_name(fh, league=lg)}）"
+                            break
+                    if cand_hint:
+                        break
+
+            if not (h_ok and a_ok):
+                bad_parts = []
+                if not h_ok:
+                    bad_parts.append(f"主队「{h_all}」")
+                if not a_ok:
+                    bad_parts.append(f"客队「{a_all}」")
+                issues.append(f"- 第{mnum}场 [{lg}] {h_all} vs {a_all}：{'、'.join(bad_parts)}未匹配{cand_hint}")
+
+        if not issues:
+            continue
+        sig = "|".join(issues)
+        if sent.get(draw_num) == sig:
+            continue
+        body_lines = [
+            f"在售传足第 {draw_num} 期（截售时间：{sale_end}）巡检发现 {len(issues)} 场已覆盖赛事存在队名失配：",
+            *issues,
+            "",
+            "请及时在 data/reference/球队对照.csv 与 data/reference/球队别名.csv 补全双向别名并同步 ECS，避免出单跳过。",
+        ]
+        send_alert_email(f"[足球队名失配告警] 传足第{draw_num}期发现 {len(issues)} 场队名未匹配", "\n".join(body_lines))
+        sent[draw_num] = sig
+        alerted_count += 1
+
+    if alerted_count:
+        state_write(state_file, alert_state)
+    return alerted_count
+
+
 def _collect_presnap(target_day: date, slot: str, espn_status: Path | None = None) -> None:
     """同一销售日 18:55 同批任务只抓一次，临场和其他传足档位独立采集。"""
     if espn_status is None:
@@ -277,41 +432,100 @@ def _frozen_presnap_time(target_day: date) -> datetime | None:
 
 
 def _run_early_addons_best_effort(target_day: date) -> bool:
-    """早盘主线完成后按环境变量 CLOUD_RUN_ADDONS=1 容错运行竞彩 2 串 1 与 ww 胜/双平，绝不阻断主线发布。"""
+    """早盘主线完成后按环境变量 CLOUD_RUN_ADDONS=1 独立容错运行 WW 与 JC，互不连坐且不重复构表。
+
+    策略：
+    - 两条线均未完成时仅启动 1 次 `--early-lane all`（进程内共享一次 55 列特征构建，但 WW/JC 独立异常隔离落盘）；
+    - 后续重试仅对未成功的单线调用 `--early-lane ww` 或 `--early-lane jc`，绝不重跑已成功线。
+    """
     if os.getenv("CLOUD_RUN_ADDONS", "0").strip().lower() not in ("1", "true", "yes"):
         return True
-    marker = SNAPSHOTS / f"addons_status_{target_day}.json"
-    previous = state_read(marker)
-    attempts = int(previous.get("attempts", 0))
-    if attempts >= 3:
-        if previous.get("status") != "exhausted":
-            send_alert_email(f"[早盘扩展告警] {target_day} 恢复次数已达上限", "早盘主线已完成，扩展模块连续失败 3 次。")
-            state_write(marker, {**previous, "status": "exhausted"})
+
+    ww_out = SNAPSHOTS / f"ww_win_dd_{target_day}.json"
+    jc_out = SNAPSHOTS / f"jc_parlay_{target_day}.json"
+    ww_marker_path = SNAPSHOTS / f"addons_ww_status_{target_day}.json"
+    jc_marker_path = SNAPSHOTS / f"addons_jc_status_{target_day}.json"
+    agg_marker_path = SNAPSHOTS / f"addons_status_{target_day}.json"
+
+    ww_prev = state_read(ww_marker_path)
+    jc_prev = state_read(jc_marker_path)
+    ww_done = (ww_prev.get("status") == "computed") and ww_out.is_file()
+    jc_done = (jc_prev.get("status") == "computed") and jc_out.is_file()
+    if ww_done and jc_done:
+        return True
+
+    ww_attempts = int(ww_prev.get("attempts", 0))
+    jc_attempts = int(jc_prev.get("attempts", 0))
+    need_ww = (not ww_done) and (ww_attempts < 3)
+    need_jc = (not jc_done) and (jc_attempts < 3)
+
+    if not need_ww and not need_jc:
+        if not ww_done and ww_prev.get("status") != "exhausted":
+            send_alert_email(f"[早盘扩展告警] {target_day} WW胜/双平恢复次数已达上限", "早盘主线已完成，WW连续失败 3 次。")
+            state_write(ww_marker_path, {**ww_prev, "status": "exhausted"})
+        if not jc_done and jc_prev.get("status") != "exhausted":
+            send_alert_email(f"[早盘扩展告警] {target_day} 竞彩2串1恢复次数已达上限", "早盘主线已完成，JC连续失败 3 次。")
+            state_write(jc_marker_path, {**jc_prev, "status": "exhausted"})
         return False
-    attempts += 1
-    state_write(marker, {"status": "running", "attempts": attempts})
+
+    lane_flag = "all" if (need_ww and need_jc) else ("ww" if need_ww else "jc")
+    if need_ww:
+        ww_attempts += 1
+        state_write(ww_marker_path, {"status": "running", "attempts": ww_attempts})
+    if need_jc:
+        jc_attempts += 1
+        state_write(jc_marker_path, {"status": "running", "attempts": jc_attempts})
+
+    cmd_err: str | None = None
     try:
         run_command(
-            [sys.executable, "-B", "-m", "model.pipelines.predict_addons", "--early-date", target_day.isoformat()],
+            [
+                sys.executable, "-B", "-m", "model.pipelines.predict_addons",
+                "--early-date", target_day.isoformat(),
+                "--early-lane", lane_flag,
+            ],
             timeout=180,
         )
-        ww_path = SNAPSHOTS / f"ww_win_dd_{target_day}.json"
-        # 命令成功但明确报 missing_data 属于终态，禁止在晚盘重复读 latest 或无限重试。
-        parlay_path = SNAPSHOTS / f"jc_parlay_{target_day}.json"
-        if not ww_path.is_file() or not parlay_path.is_file():
-            raise RuntimeError("扩展命令返回成功但未生成 ww 或竞彩输出文件")
-        data_status = state_read(parlay_path).get("status")
-        state_write(marker, {"status": "computed", "attempts": attempts,
-                             "data_status": "missing_data" if data_status == "missing_data" else "ok"})
-        if data_status == "missing_data":
-            send_alert_email(f"[早盘扩展告警] {target_day} 竞彩输入缺失", "本期没有合规竞彩批次；已停止竞彩重试，并发布已生成的 ww 文件。")
-        return True
     except Exception as exc:
-        failed_status = "exhausted" if attempts >= 3 else "failed"
-        state_write(marker, {"status": failed_status, "attempts": attempts, "error": str(exc)})
-        send_alert_email(f"[早盘扩展告警] {target_day} 计算失败", f"{exc}")
-        print(f"[addons-early] 扩展早盘推理告警（不影响主流程）：{type(exc).__name__}: {exc}", file=sys.stderr, flush=True)
-        return False
+        cmd_err = f"{type(exc).__name__}: {exc}"
+        print(f"[addons-early] 早盘扩展({lane_flag})告警（不影响其他线）：{cmd_err}", file=sys.stderr, flush=True)
+
+    # 逐线独立核验实际产物，确保单线成功立刻锁定为 computed，不因另一线失败连坐。
+    if need_ww:
+        if ww_out.is_file():
+            ww_done = True
+            state_write(ww_marker_path, {"status": "computed", "attempts": ww_attempts, "data_status": "ok"})
+        else:
+            st = "exhausted" if ww_attempts >= 3 else "failed"
+            err_text = cmd_err or f"未生成 {ww_out.name}"
+            state_write(ww_marker_path, {"status": st, "attempts": ww_attempts, "error": err_text})
+            send_alert_email(f"[早盘扩展告警] {target_day} WW胜/双平计算失败", err_text)
+
+    jc_data_status = "ok"
+    if need_jc:
+        if jc_out.is_file():
+            jc_done = True
+            jc_data_status = "missing_data" if state_read(jc_out).get("status") == "missing_data" else "ok"
+            state_write(jc_marker_path, {"status": "computed", "attempts": jc_attempts, "data_status": jc_data_status})
+            if jc_data_status == "missing_data":
+                send_alert_email(f"[早盘扩展告警] {target_day} 竞彩输入缺失", "本期没有合规竞彩批次；已停止竞彩重试，并发布已生成的 ww 文件。")
+        else:
+            st = "exhausted" if jc_attempts >= 3 else "failed"
+            err_text = cmd_err or f"未生成 {jc_out.name}"
+            state_write(jc_marker_path, {"status": st, "attempts": jc_attempts, "error": err_text})
+            send_alert_email(f"[早盘扩展告警] {target_day} 竞彩2串1计算失败", err_text)
+    elif jc_done and jc_out.is_file():
+        jc_data_status = "missing_data" if state_read(jc_out).get("status") == "missing_data" else "ok"
+
+    overall = "computed" if (ww_done and jc_done) else ("partial" if (ww_done or jc_done) else "failed")
+    state_write(agg_marker_path, {
+        "status": overall,
+        "attempts": max(ww_attempts, jc_attempts),
+        "data_status": jc_data_status,
+        "ww_ok": ww_done,
+        "jc_ok": jc_done,
+    })
+    return ww_done and jc_done
 
 
 def run_refresh(slot: str, target_day: date, *, draw_num: str | None = None) -> None:
@@ -336,6 +550,11 @@ def run_refresh(slot: str, target_day: date, *, draw_num: str | None = None) -> 
             mode = "all" if slot == "zc_scan" else "draws"
             run_command([*python, "code/ingest/sync_sporttery_zc.py", "--mode", mode, "--best-effort"], timeout=45)
             run_command([*python, "-m", "model.pipelines.predict_addons", "--settle"], timeout=120)
+            if slot == "zc_scan":
+                try:
+                    _alert_zc_team_name_mismatches(target_day)
+                except Exception as exc:
+                    print(f"[警告] {target_day} zc_scan 队名失配巡检异常（不阻断发布）：{exc}", flush=True)
         run_command(publish_command, timeout=300)
         print(f"{target_day} {slot} 传统足彩刷新完成。", flush=True)
         return
