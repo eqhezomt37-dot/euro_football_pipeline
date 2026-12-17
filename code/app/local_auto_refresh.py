@@ -220,6 +220,161 @@ def _alert_card_ref_blocked(target_day: date, slot: str, fresh_scores: list[dict
     send_alert_email(f"[足球牌盘告警] {target_day} {slot} {len(grouped)} 场缺主裁拦截", "\n".join(lines))
 
 
+def _alert_zc_team_name_mismatches(
+    target_day: date,
+    *,
+    lottery_db: Path | None = None,
+    db_path: Path | None = None,
+    alert_state_path: Path | None = None,
+) -> int:
+    """在 zc_scan 后只读巡检所有在售传足期次的队名匹配情况，发现缺口按期次去重发邮件。"""
+    import sqlite3
+    from core.common import FIVEDOLLAR_CUPS, FIVEDOLLAR_INTL, FIVEDOLLAR_LEAGUES
+    from core.team_lookup import load_name_map, name_key, translate_name
+
+    lot_db = lottery_db or Path(os.getenv("CLOUD_LOTTERY_DB_PATH", str(ROOT / "data" / "jingcai_lottery.sqlite3")))
+    main_db = db_path or DEFAULT_DB
+    state_file = alert_state_path or (SNAPSHOTS / "audit" / "zc_team_alerted.json")
+    if not lot_db.is_file():
+        return 0
+
+    league_to_5d = {
+        **FIVEDOLLAR_LEAGUES, **FIVEDOLLAR_CUPS, **FIVEDOLLAR_INTL,
+        "欧罗巴": FIVEDOLLAR_CUPS["欧联"], "欧协": FIVEDOLLAR_CUPS["欧协联"],
+        "足总杯": FIVEDOLLAR_CUPS["英足总杯"], "英联杯": FIVEDOLLAR_CUPS["英联赛杯"],
+        "联赛杯": FIVEDOLLAR_CUPS["英联赛杯"], "西国王杯": FIVEDOLLAR_CUPS["国王杯"],
+        "世预赛": FIVEDOLLAR_INTL["欧洲区世预赛"], "欧预赛": FIVEDOLLAR_INTL["欧洲杯2024预选赛"],
+        "友谊赛": FIVEDOLLAR_INTL["国际友谊赛"],
+    }
+    id_to_lg = {v: k for d in (FIVEDOLLAR_LEAGUES, FIVEDOLLAR_CUPS, FIVEDOLLAR_INTL) for k, v in d.items()}
+
+    # 读取球队对照表全部已确认标准中文名，用于判定体彩队名是否已入表
+    known_cn: set[str] = set()
+    master_csv = ROOT / "data" / "reference" / "球队对照.csv"
+    if master_csv.is_file():
+        with master_csv.open(encoding="utf-8-sig", newline="") as f:
+            for row in csv.DictReader(f):
+                cn = (row.get("标准中文名") or "").strip()
+                if cn:
+                    known_cn.add(name_key(cn))
+    load_name_map()
+
+    now_bjt_str = datetime.now(BJT).strftime("%Y-%m-%d %H:%M:%S")
+    lconn = sqlite3.connect(f"{lot_db.resolve().as_uri()}?mode=ro", uri=True)
+    try:
+        onsale = lconn.execute(
+            "SELECT draw_num, sale_end_time FROM zc_onsale_issues WHERE sale_end_time >= ? ORDER BY draw_num",
+            (now_bjt_str,),
+        ).fetchall()
+        if not onsale:
+            return 0
+        draws_matches: list[tuple[str, str, list[tuple]]] = []
+        for draw_num, sale_end in onsale:
+            rows = lconn.execute(
+                "SELECT match_num, match_name, start_time, "
+                "COALESCE(NULLIF(home_team_all,''), home_team), home_team, "
+                "COALESCE(NULLIF(away_team_all,''), away_team), away_team "
+                "FROM zc_issue_matches WHERE draw_num=? ORDER BY match_num",
+                (draw_num,),
+            ).fetchall()
+            if rows:
+                draws_matches.append((str(draw_num), str(sale_end or ""), rows))
+    finally:
+        lconn.close()
+
+    # 读取近期 upcoming_fixtures 与 fixtures，辅助发现 5Dollar 英文侧未对齐的候选队名
+    fx_by_date: dict[str, list[tuple[str, str, str, str, str]]] = {}
+    if main_db.is_file():
+        min_date = (target_day - timedelta(days=2)).isoformat()
+        mconn = sqlite3.connect(f"{main_db.resolve().as_uri()}?mode=ro", uri=True)
+        try:
+            for lg, ko, h, a in mconn.execute(
+                "SELECT league, kickoff_utc, home_team, away_team FROM upcoming_fixtures WHERE kickoff_utc >= ?",
+                (min_date,),
+            ):
+                if lg and ko and h and a:
+                    fx_by_date.setdefault(str(ko)[:10], []).append(
+                        (lg, h, a, name_key(translate_name(h, league=lg)), name_key(translate_name(a, league=lg)))
+                    )
+            for lid, ko, h, a in mconn.execute(
+                "SELECT league_id, kickoff_utc, home_team, away_team FROM fixtures WHERE kickoff_utc >= ?",
+                (min_date,),
+            ):
+                lg = id_to_lg.get(lid)
+                if lg and ko and h and a:
+                    fx_by_date.setdefault(str(ko)[:10], []).append(
+                        (lg, h, a, name_key(translate_name(h, league=lg)), name_key(translate_name(a, league=lg)))
+                    )
+        finally:
+            mconn.close()
+
+    alert_state = state_read(state_file) if state_file.is_file() else {}
+    sent = alert_state.setdefault("zc_team_alerted", {})
+    alerted_count = 0
+
+    for draw_num, sale_end, rows in draws_matches:
+        issues: list[str] = []
+        for mnum, lg_raw, stime, h_all, h_abbr, a_all, a_abbr in rows:
+            if lg_raw not in league_to_5d:
+                continue
+            lg = id_to_lg.get(league_to_5d[lg_raw], lg_raw)
+            h_cn = translate_name(h_all, league=lg)
+            a_cn = translate_name(a_all, league=lg)
+            hk, ak = name_key(h_cn), name_key(a_cn)
+            h_ok = hk in known_cn
+            a_ok = ak in known_cn
+
+            # 检查同日 upcoming/fixtures 是否一侧命中、另一侧英文未译出
+            cand_hint = ""
+            if stime and len(str(stime)) >= 10:
+                try:
+                    d0 = date.fromisoformat(str(stime)[:10])
+                    dates = [(d0 + timedelta(days=delta)).isoformat() for delta in (-1, 0, 1)]
+                except ValueError:
+                    dates = []
+                for d in dates:
+                    for flg, fh, fa, fhk, fak in fx_by_date.get(d, ()):
+                        if flg != lg:
+                            continue
+                        if hk == fhk and ak != fak:
+                            a_ok = False
+                            cand_hint = f"（5Dollar 候选客队：{fa} -> {translate_name(fa, league=lg)}）"
+                            break
+                        if ak == fak and hk != fhk:
+                            h_ok = False
+                            cand_hint = f"（5Dollar 候选主队：{fh} -> {translate_name(fh, league=lg)}）"
+                            break
+                    if cand_hint:
+                        break
+
+            if not (h_ok and a_ok):
+                bad_parts = []
+                if not h_ok:
+                    bad_parts.append(f"主队「{h_all}」")
+                if not a_ok:
+                    bad_parts.append(f"客队「{a_all}」")
+                issues.append(f"- 第{mnum}场 [{lg}] {h_all} vs {a_all}：{'、'.join(bad_parts)}未匹配{cand_hint}")
+
+        if not issues:
+            continue
+        sig = "|".join(issues)
+        if sent.get(draw_num) == sig:
+            continue
+        body_lines = [
+            f"在售传足第 {draw_num} 期（截售时间：{sale_end}）巡检发现 {len(issues)} 场已覆盖赛事存在队名失配：",
+            *issues,
+            "",
+            "请及时在 data/reference/球队对照.csv 与 data/reference/球队别名.csv 补全双向别名并同步 ECS，避免出单跳过。",
+        ]
+        send_alert_email(f"[足球队名失配告警] 传足第{draw_num}期发现 {len(issues)} 场队名未匹配", "\n".join(body_lines))
+        sent[draw_num] = sig
+        alerted_count += 1
+
+    if alerted_count:
+        state_write(state_file, alert_state)
+    return alerted_count
+
+
 def _collect_presnap(target_day: date, slot: str, espn_status: Path | None = None) -> None:
     """同一销售日 18:55 同批任务只抓一次，临场和其他传足档位独立采集。"""
     if espn_status is None:
@@ -395,6 +550,11 @@ def run_refresh(slot: str, target_day: date, *, draw_num: str | None = None) -> 
             mode = "all" if slot == "zc_scan" else "draws"
             run_command([*python, "code/ingest/sync_sporttery_zc.py", "--mode", mode, "--best-effort"], timeout=45)
             run_command([*python, "-m", "model.pipelines.predict_addons", "--settle"], timeout=120)
+            if slot == "zc_scan":
+                try:
+                    _alert_zc_team_name_mismatches(target_day)
+                except Exception as exc:
+                    print(f"[警告] {target_day} zc_scan 队名失配巡检异常（不阻断发布）：{exc}", flush=True)
         run_command(publish_command, timeout=300)
         print(f"{target_day} {slot} 传统足彩刷新完成。", flush=True)
         return
