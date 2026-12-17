@@ -48,7 +48,7 @@ from core.common import (
     odds_block,
     open_readonly_db,
 )
-from app.cloud_scheduler import zc_score_due
+from app.cloud_scheduler import SCORE_MINUTES, zc_score_due
 from core.zc_elo import pull_elo
 from core.zc_history import zc_history
 from core.team_lookup import loose_key, name_key, translate_name
@@ -2626,7 +2626,7 @@ def run_zc_issue(
 
 def update_zc_score(match: dict, fixture: dict) -> None:
     """只接受已绑定场次的常规完赛比分。延期、腰斩、加时和点球均等官方判定。"""
-    if str(fixture.get("id")) != match["fixture_id"]:
+    if str(fixture.get("id")) != str(match["fixture_id"]):
         return
     status = str(fixture.get("status") or "").lower()
     match["match_status"] = status
@@ -2651,8 +2651,6 @@ def settle_addons(
 ) -> dict[str, int]:
     """动态结算近 7 天竞彩 2 串 1、ww 胜/双平与近 5 期传统足彩（含赛果对错 + 官方奖金）。"""
     # 传足独立补查绝不重算其他产品，避免空比分表把已结算组合退回待定。
-    if check_zc:
-        return {"updated_zc": settle_zc(lottery_db, snapshots_dir, check_zc=True)}
     scores_map: dict[str, tuple[int, int]] = {}
     if main_db.is_file():
         with open_readonly_db(main_db) as mconn:
@@ -2660,8 +2658,11 @@ def settle_addons(
                 "SELECT fixture_id, home_goals, away_goals, status FROM fixtures "
                 "WHERE home_goals IS NOT NULL AND away_goals IS NOT NULL"
             ).fetchall():
-                if str(status or "").lower() in ("finished", "ft", "complete", ""):
+                if str(status or "").lower() in ("finished", "ft", "complete", "completed", ""):
                     scores_map[str(normalize_fixture_id(fid))] = (int(hg), int(ag))
+
+    if check_zc:
+        return {"updated_zc": settle_zc(lottery_db, snapshots_dir, check_zc=True, scores=scores_map)}
 
     updated_ww = updated_jc = 0
     cutoff_day = (datetime.now(BJT).date() - timedelta(days=lookback_days)).isoformat()
@@ -2740,12 +2741,46 @@ def settle_addons(
             _atomic_write_json(path, doc)
             updated_jc += 1
 
-    return {"updated_ww": updated_ww, "updated_jc": updated_jc, "updated_zc": settle_zc(lottery_db, snapshots_dir)}
+    return {"updated_ww": updated_ww, "updated_jc": updated_jc, "updated_zc": settle_zc(lottery_db, snapshots_dir, scores=scores_map)}
 
 
-def settle_zc(lottery_db: Path, snapshots_dir: Path, *, check_zc: bool = False) -> int:
+def _refresh_zc_match(match, now, client, fetched, shared_ids, scores):
+    """先复用主库终场比分，传足独有场次按 ID 补查，跨期共用同一份响应。"""
+    fid = str(match.get("fixture_id") or "")
+    if fid in scores:
+        home, away = scores[fid]
+        update_zc_score(match, {"id": fid, "status": "finished", "goals": {"home": home, "away": away}})
+        return
+    if not client or not zc_score_due(match, now):
+        return
+    match["checked_at_bjt"] = now.isoformat(timespec="seconds")
+    if fid in shared_ids and match.get("kickoff_bjt"):
+        return
+    if fid not in fetched:
+        fetched[fid] = client.get(f"/fixtures/{fid}").get("data") or {}
+    fixture = fetched[fid]
+    if str(fixture.get("id")) != fid:
+        return
+    # 旧期只补过 ID 时先核对比赛日。错过常规回查窗口的完赛场次同时补比分。
+    if not match.get("kickoff_bjt") and fixture.get("kickoff_utc"):
+        kickoff = datetime.fromisoformat(fixture["kickoff_utc"].replace("Z", "+00:00")).astimezone(BJT)
+        if match.get("start_time") and match["start_time"][:10] != kickoff.date().isoformat():
+            return
+        match["kickoff_bjt"] = kickoff.isoformat()
+    if match.get("kickoff_bjt"):
+        kickoff = datetime.fromisoformat(match["kickoff_bjt"])
+        if now >= kickoff + timedelta(minutes=SCORE_MINUTES[0]):
+            update_zc_score(match, fixture)
+
+
+def settle_zc(lottery_db: Path, snapshots_dir: Path, *, check_zc: bool = False,
+              scores: dict[str, tuple[int, int]] | None = None) -> int:
     """两步动态结算传统足彩（单场 3/1/0 赛果 + 官方开奖奖金）。"""
     updated_zc = 0
+    scores = scores or {}
+    shared_ids = set(os.getenv("CLOUD_SHARED_IDS", "").split(","))
+    # 同一轮跨期复用单场查询，五大已排程场次由主库同步提供比分。
+    fetched = {}
     now = datetime.now(BJT)
     client = None
     if check_zc:
@@ -2777,7 +2812,8 @@ def settle_zc(lottery_db: Path, snapshots_dir: Path, *, check_zc: bool = False) 
                 # 先用独立的比赛源补齐单场；官方逐场结果具有最终优先权。
                 previous = json.dumps([matches, doc.get("settlement")], sort_keys=True)
                 official = all(m_rows.get(i, ("", ""))[0] in (*ZC_OPTS, "*") for i in range(1, 15))
-                if not m_rows and not (check_zc and any(zc_score_due(m, now) for m in matches)):
+                if not m_rows and not any(str(m.get("fixture_id")) in scores or
+                                          (check_zc and zc_score_due(m, now)) for m in matches):
                     continue
                 res14: list[str] = []
                 for mv in doc.get("matches") or []:
@@ -2786,11 +2822,9 @@ def settle_zc(lottery_db: Path, snapshots_dir: Path, *, check_zc: bool = False) 
                     if r_val in (*ZC_OPTS, "*"):
                         mv["result"] = r_val
                         mv["full_score"] = sc_val
-                    elif client and zc_score_due(mv, now):
-                        mv["checked_at_bjt"] = now.isoformat(timespec="seconds")
+                    else:
                         try:
-                            fx = client.get(f"/fixtures/{mv['fixture_id']}").get("data") or {}
-                            update_zc_score(mv, fx)
+                            _refresh_zc_match(mv, now, client, fetched, shared_ids, scores)
                         except Exception as exc:
                             print(f"[zc-score] {dn} 第 {mn} 场待补查：{type(exc).__name__}", flush=True)
                     res14.append(str(mv.get("result") or ""))

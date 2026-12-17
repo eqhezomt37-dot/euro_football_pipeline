@@ -573,11 +573,15 @@ def test_zc_score_independent_of_big5(tmp_path):
     def due(minutes):
         path.write_text(json.dumps({"matches": [match]}), encoding="utf8")
         return scheduler.zc_score_job(tmp_path, ko + scheduler.timedelta(minutes=minutes))
-    assert not due(109) and due(110)["kind"] == "zc_score"
-    match["checked_at_bjt"] = (ko + scheduler.timedelta(minutes=110)).isoformat()
-    assert not due(119) and due(120) and due(240) and not due(250)
+    assert not due(110) and not due(149)
+    for offset in (150, 180, 210, 240):
+        assert due(offset)["kind"] == "zc_score"
+        match["checked_at_bjt"] = (ko + scheduler.timedelta(minutes=offset)).isoformat()
+        assert not due(offset) and not due(offset + 1)
+    assert not due(241)
+    assert due(510)["kind"] == "zc_score"  # 跨日 08:00 兜底
     match["result"] = "0"
-    assert not due(130)
+    assert not due(510)
 
 
 def test_live_retry_uses_short_default_cooldown_and_stops_near_kickoff(tmp_path, monkeypatch):
@@ -632,3 +636,24 @@ def test_pending_live_publish_can_resend_after_kickoff_without_recompute(tmp_pat
     result = scheduler.run_job(job, day, tmp_path / "db", tmp_path, tmp_path / "state.json", tmp_path / "lock", now=kickoff)
     assert result == "success"
     assert commands == [[sys.executable, "-B", "code/app/local_auto_refresh.py", "--once", "--slot", "live", "--date", str(day)]]
+
+
+def test_wave_slots_are_anchored_and_scoped(tmp_path, monkeypatch):
+    """延迟 6 分钟启动，下一档仍在原定时刻，超过四小时停止。"""
+    kickoff = datetime(2026, 12, 18, 23, 30, tzinfo=scheduler.BJT)
+    job = {"job_key": "settle_wave:late", "kind": "settle_wave",
+           "fixtures": [{"fixture_id": "3080329803", "league": "英超", "kickoff": kickoff}]}
+    scopes = []
+    monkeypatch.setattr(scheduler.subprocess, "run", lambda *a, **kw: scopes.append(kw["env"]["CLOUD_SCORE_IDS"]))
+    monkeypatch.setattr(scheduler, "_wave_has_unfinished_fixtures", lambda *a: True)
+    def run(minutes):
+        return scheduler.run_job(job, kickoff.date(), tmp_path / "db", tmp_path / "bak",
+                                 tmp_path / "state", tmp_path / "lock",
+                                 now=kickoff + scheduler.timedelta(minutes=minutes))
+    assert run(149) == "expired"
+    assert run(156) == "recheck_pending"
+    assert run(179) == "cooldown"
+    assert run(180) == run(210) == "recheck_pending"
+    assert run(240) == "success"
+    assert run(241) == "skipped"
+    assert [json.loads(scope) for scope in scopes] == [{"3080329803": "英超"}] * 4

@@ -88,7 +88,10 @@ def _has_finished_picks(target_day: date, now: datetime) -> bool:
 def _run_light_settle() -> None:
     """轻量更新完赛数据、复用 V2 结算并同步结算竞彩 2 串 1 / 胜双平 / 传足。"""
     python = [sys.executable, "-B"]
-    run_command([*python, "code/ingest/sync_big5.py", "--results-only"], timeout=180)
+    # 云端日终汇总、早盘与临场顺带结算仅使用已入库赛果，避免提前扫到其他波次。
+    scope = os.getenv("CLOUD_SCORE_IDS")
+    if (scope and json.loads(scope)) or (scope is None and not os.getenv("CLOUD_MANAGES_FAILURE_ALERT")):
+        run_command([*python, "code/ingest/sync_big5.py", "--results-only"], timeout=180)
     run_command([*python, "code/app/predictions.py", "--settle-v2", "--export-v2-csv",
                  str(PICKS_DIR / "v2_tables")], timeout=180)
     try:
