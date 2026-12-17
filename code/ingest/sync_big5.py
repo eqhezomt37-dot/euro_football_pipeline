@@ -168,6 +168,14 @@ def sync_fivedollar(conn, key):
 
     cached = {source_id for source_id, in conn.execute(
         "SELECT source_id FROM source_raw WHERE source='5Dollar' AND season=?", (SEASON,))}
+    # 线上只处理本档到期且尚未完赛的 ID，手动全量同步仍走原有入口。
+    scope = json.loads(os.environ["CLOUD_SCORE_IDS"]) if "CLOUD_SCORE_IDS" in os.environ else None
+    if scope is not None:
+        pending_ids = set(scope) - cached
+        if not pending_ids:
+            return
+        leagues = {scope[fid] for fid in pending_ids}
+        league_ids = {name: lid for name, lid in league_ids.items() if name in leagues}
     saved = 0
     detail_hits = detail_fallbacks = odds_hits = odds_fallbacks = 0
     list_include = 'stats,events,odds'
@@ -185,6 +193,8 @@ def sync_fivedollar(conn, key):
                     raise
             fixtures = response.get('data') or []
             pending = [fixture for fixture in fixtures if str(fixture['id']) not in cached]
+            if scope is not None:
+                pending = [f for f in pending if str(f["id"]) in pending_ids]
             print(f'5Dollar {league} 第 {page} 页待补 {len(pending)} 场。', flush=True)
             for fixture in pending:
                 if has_complete_fixture_detail(fixture):

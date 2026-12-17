@@ -136,15 +136,36 @@ def _has_pending_live_publish(target_day: date, job: dict) -> bool:
     return pending is not None and any(item.get("kickoff") == pending for item in job.get("fixtures", []))
 
 
-def zc_score_due(match: dict, now: datetime) -> bool:
-    """只查有可靠比赛 ID 的未结场次。开球后 110 分钟起每 10 分钟查至 4 小时。"""
-    if match.get("result") or not match.get("fixture_id") or not match.get("kickoff_bjt"):
-        return False
+# 全部板块按开球时间对齐四个查分节点；错过多档只补最近一档。
+SCORE_MINUTES = (150, 180, 210, 240)
+
+
+def score_slot(kickoff: datetime, now: datetime) -> datetime | None:
     minute = now.replace(second=0, microsecond=0)
-    elapsed = minute - datetime.fromisoformat(match["kickoff_bjt"])
-    last = match.get("checked_at_bjt")
-    return (timedelta(minutes=110) <= elapsed <= timedelta(hours=4)
-            and (not last or minute - datetime.fromisoformat(last).replace(second=0, microsecond=0) >= timedelta(minutes=10)))
+    if minute > kickoff + timedelta(minutes=SCORE_MINUTES[-1]):
+        return None
+    for offset in reversed(SCORE_MINUTES):
+        at = kickoff + timedelta(minutes=offset)
+        if at <= minute:
+            return at
+    return None
+
+
+def zc_score_due(match: dict, now: datetime) -> bool:
+    """有 ID 缺开球时间时先补赛程；常规查分与五大共用时点。"""
+    if match.get("result") or not match.get("fixture_id"):
+        return False
+    last = parse_utc(match["checked_at_bjt"]) if match.get("checked_at_bjt") else None
+    if not match.get("kickoff_bjt"):
+        return not last or now - last >= timedelta(minutes=30)
+    kickoff = parse_utc(match["kickoff_bjt"])
+    slot = score_slot(kickoff, now)
+    if slot:
+        return not last or last < slot
+    # 当日 08:00 只为已超出常规窗口的未结场次兜底一次。
+    morning = now.astimezone(BJT).replace(hour=8, minute=0, second=0, microsecond=0)
+    return (morning <= now < morning + timedelta(hours=1)
+            and kickoff + timedelta(hours=4) < morning and (not last or last < morning))
 
 
 def zc_score_job(snapshots: Path, now: datetime) -> dict | None:
@@ -154,6 +175,8 @@ def zc_score_job(snapshots: Path, now: datetime) -> dict | None:
             doc = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError):
             # 单期损坏不阻断当天早盘和临场。
+            continue
+        if doc.get("status") == "off_season":
             continue
         if any(zc_score_due(m, now) for m in doc.get("matches", [])):
             return {"kind": "zc_score", "job_key": f"zc_score:{now:%Y%m%d%H%M}",
@@ -300,7 +323,7 @@ def build_plan(
         plan.append({
             "job_key": f"settle_wave:{target_day}:{kickoff.isoformat()}",
             "kind": "settle_wave",
-            "at": kickoff + timedelta(hours=2, minutes=30),
+            "at": kickoff + timedelta(minutes=SCORE_MINUTES[0]),
             "fixtures": wave,
         })
     if fixtures:
@@ -624,14 +647,20 @@ def run_job(job: dict, target_day: date, db_path: Path, backup_dir: Path,
             remaining = min((item["kickoff"] - now for item in job.get("fixtures", [])), default=timedelta(0))
             if remaining < timedelta(seconds=int(os.getenv("CLOUD_LIVE_MIN_WINDOW_SEC", "300"))):
                 return "window_too_short"
-        # 上次进程若在 running 状态崩溃，按一次失败计数并遵循冷却，不永久卡住任务。
+        # 同一查分档最多跑一次，延迟启动也按原开球时间计算下一档。
+        if job["kind"] == "settle_wave":
+            kickoff = job["fixtures"][0]["kickoff"]
+            slot = score_slot(kickoff, now)
+            if slot is None:
+                return "expired"
+            if previous.get("started_at") and parse_utc(previous["started_at"]) >= slot:
+                return "cooldown"
         crashed_running = previous.get("status") == "running"
         prev_attempts = int(previous.get("attempts") or (1 if previous.get("status") in ("failed", "running") else 0))
         max_retries = int(os.getenv("CLOUD_MAX_RETRIES", "3"))
-        # 波次动态结算若上次查完仍有比赛未完赛，进入 30 分钟冷却自动补查（最多补查 3 次至 +4.0h）。
+        if job["kind"] == "settle_wave":
+            max_retries = len(SCORE_MINUTES)
         if previous.get("status") == "recheck_pending":
-            if int(previous.get("rechecks") or 0) >= 3:
-                return "skipped"
             next_recheck = previous.get("next_retry_at")
             if next_recheck and now < parse_utc(next_recheck):
                 return "cooldown"
@@ -643,12 +672,19 @@ def run_job(job: dict, target_day: date, db_path: Path, backup_dir: Path,
                 fallback = "30" if job["kind"] == "early" else "45" if job["kind"] == "live" else "300"
                 cooldown = os.getenv("CLOUD_LIVE_RETRY_COOLDOWN_SEC", os.getenv("CLOUD_RETRY_COOLDOWN_SEC", fallback)) if job["kind"] == "live" else os.getenv("CLOUD_RETRY_COOLDOWN_SEC", fallback)
                 next_retry_at = (parse_utc(previous["started_at"]) + timedelta(seconds=int(cooldown))).isoformat()
-            if next_retry_at and now < parse_utc(next_retry_at):
+            if job["kind"] != "settle_wave" and next_retry_at and now < parse_utc(next_retry_at):
                 return "cooldown"
         started_at = now.isoformat()
         jobs[job["job_key"]] = {
             "status": "running", "attempts": prev_attempts + 1, "started_at": started_at,
         }
+        # 赛前采集会移除已开赛的 upcoming 行，保存实际临场波次供赛后及跨日回查。
+        if job["kind"] == "live" and job.get("fixtures"):
+            waves = state.setdefault("score_fixtures", {})
+            for fixture in job["fixtures"]:
+                waves[str(fixture["fixture_id"])] = {**fixture, "kickoff": fixture["kickoff"].isoformat()}
+            state["score_fixtures"] = {fid: row for fid, row in waves.items()
+                                       if parse_utc(row["kickoff"]) >= now - timedelta(days=2)}
         state_write(state_path, state)
         stderr_tail: deque[str] = deque(maxlen=30)
         upstream_summary = None
@@ -679,6 +715,14 @@ def run_job(job: dict, target_day: date, db_path: Path, backup_dir: Path,
                 )
                 timeout = int(os.getenv(f"CLOUD_{kind.upper()}_TIMEOUT_SEC", default_timeout))
                 env = build_subprocess_env()
+                if kind in ("settle_wave", "settle"):
+                    # 日终汇总只消费已入库结果；波次和早晨兜底才允许外查。
+                    scope = {}
+                    if kind == "settle_wave" or job.get("morning"):
+                        scope = {str(f["fixture_id"]): f["league"] for f in job["fixtures"]}
+                    env["CLOUD_SCORE_IDS"] = json.dumps(scope)
+                if kind == "zc_score":
+                    env["CLOUD_SHARED_IDS"] = ",".join(job.get("shared_ids", []))
                 env["CLOUD_MANAGES_FAILURE_ALERT"] = "1"
                 env["CLOUD_SCHEDULED_AT_UTC"] = job.get("at", now).astimezone(timezone.utc).isoformat()
                 # football 无权读系统 journal，直接保留子任务 stderr，同时保留 stdout 实时日志。
@@ -697,15 +741,16 @@ def run_job(job: dict, target_day: date, db_path: Path, backup_dir: Path,
             # 波次动态结算跑完后核查是否仍有未完赛场次；若有则 30 分钟后自动补查（最多 3 次至 +4.0h）。
             if job["kind"] == "settle_wave":
                 fids = [str(item["fixture_id"]) for item in job.get("fixtures", []) if item.get("fixture_id")]
-                prev_rechecks = int(previous.get("rechecks") or 0)
-                if _wave_has_unfinished_fixtures(db_path, fids) and prev_rechecks < 3:
+                next_check = next((kickoff + timedelta(minutes=m) for m in SCORE_MINUTES
+                                   if kickoff + timedelta(minutes=m) > done_at), None)
+                if next_check and _wave_has_unfinished_fixtures(db_path, fids):
                     jobs[job["job_key"]] = {
                         "status": "recheck_pending",
-                        "rechecks": prev_rechecks + 1,
+                        "rechecks": int(previous.get("rechecks") or 0) + 1,
                         "attempts": prev_attempts + 1,
                         "started_at": started_at,
                         "finished_at": done_at.isoformat(),
-                        "next_retry_at": (done_at + timedelta(minutes=30)).isoformat(),
+                        "next_retry_at": next_check.isoformat(),
                     }
                     state_write(state_path, state)
                     return "recheck_pending"
@@ -797,9 +842,35 @@ def main(argv: list[str] | None = None) -> int:
         addon_job = early_addons_job(snapshots, target_day, now)
         if addon_job:
             plan.append(addon_job)
-    score_job = zc_score_job(ROOT / "output/studio_feed/snapshots", now) if target_day == sales_date(now) else None
-    if score_job:
-        plan.append(score_job)
+    if target_day == sales_date(now):
+        # 合并在售赛程和已触发临场的赛程，避免开赛后从待赛表消失而漏查。
+        known = state_read(state_path).get("score_fixtures", {})
+        waves = {job["fixtures"][0]["kickoff"]: job for job in plan if job["kind"] == "settle_wave"}
+        shared = {str(f["fixture_id"]): f for job in waves.values() for f in job["fixtures"]}
+        for fid, row in known.items():
+            if fid in shared:
+                continue
+            kickoff = parse_utc(row["kickoff"])
+            fixture = {**row, "kickoff": kickoff}
+            shared[fid] = fixture
+            if score_slot(kickoff, now) is None:
+                continue
+            if kickoff not in waves:
+                waves[kickoff] = {"kind": "settle_wave", "fixtures": [],
+                                  "job_key": f"settle_wave:{sales_date(kickoff)}:{kickoff.isoformat()}",
+                                  "at": kickoff + timedelta(minutes=SCORE_MINUTES[0])}
+                plan.append(waves[kickoff])
+            waves[kickoff]["fixtures"].append(fixture)
+        morning = now.astimezone(BJT).replace(hour=8, minute=0, second=0, microsecond=0)
+        if morning <= now < morning + timedelta(hours=1):
+            overdue = [f for f in shared.values() if morning - timedelta(hours=28) <= f["kickoff"] < morning - timedelta(hours=4)]
+            if overdue:
+                plan.append({"job_key": f"score_morning:{now.date()}", "kind": "settle",
+                             "at": morning, "fixtures": overdue, "morning": True})
+        score_job = zc_score_job(snapshots, now)
+        if score_job:
+            score_job["shared_ids"] = sorted(shared)
+            plan.append(score_job)
     # 同一分钟多个任务到期时先复核临场，再处理普通结算，避免结算占用采集窗口。
     priority = {"live": 0, "zc_predict": 1, "early": 2, "settle_wave": 3, "settle": 4}
     plan.sort(key=lambda job: (job["at"], priority.get(job["kind"], 5), job["kind"]))

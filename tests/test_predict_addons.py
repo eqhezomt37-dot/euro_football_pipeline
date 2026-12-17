@@ -177,7 +177,7 @@ def test_zc_scores_and_official_override(tmp_path, monkeypatch):
     from ingest.sync_sporttery_zc import init_zc_tables
 
     now = mod.datetime.now(mod.BJT)
-    ko = now - mod.timedelta(minutes=115)
+    ko = now - mod.timedelta(minutes=155)
     match = dict(match_num=1, match_name="英超", start_time=ko.date().isoformat(),
                  home_team="富勒姆", home_team_all="富勒姆", away_team="布伦特福德", away_team_all="布伦特福德")
     fx = ("英超", 42, ko.isoformat(), "Fulham", "Brentford")
@@ -746,3 +746,36 @@ def test_fetch_zc_extra_odds_cup_date_fallback_and_bet365_only(monkeypatch):
     assert any(p == "/fixtures/2066606697/odds" and kw.get("bookmakers") == "bet365" for p, kw in calls)
     assert len(fixtures) == 1
 
+
+def test_zc_schedule_repair_and_shared_score(tmp_path, monkeypatch):
+    """跨期同场只抓一次，已入库的五大赛果直接共用。"""
+    import json
+    import sqlite3
+    from ingest.sync_sporttery_zc import init_zc_tables
+
+    db = tmp_path / "lot.sqlite3"
+    with sqlite3.connect(db) as conn:
+        init_zc_tables(conn)
+    now = mod.datetime.now(mod.BJT)
+    kickoff = (now - mod.timedelta(hours=6)).isoformat()
+    calls = []
+
+    class Client:
+        def get(self, url):
+            calls.append(url)
+            return {"data": dict(id=3080329803, status="finished", kickoff_utc=kickoff,
+                                 goals=dict(home=1, away=0))}
+
+    monkeypatch.setattr(mod, "load_keys", lambda: None)
+    monkeypatch.setattr(mod, "Client", lambda *args, **kwargs: Client())
+    for issue in ("26184", "26185"):
+        matches = [dict(match_num=1, fixture_id="3080329803"),
+                   dict(match_num=2, fixture_id="42", kickoff_bjt=kickoff)]
+        matches.extend(dict(match_num=i, result="3") for i in range(3, 15))
+        (tmp_path / f"zc_issue_{issue}.json").write_text(
+            json.dumps(dict(draw_num=issue, matches=matches)), encoding="utf8")
+    assert mod.settle_zc(db, tmp_path, check_zc=True, scores={"42": (2, 2)}) == 2
+    assert calls == ["/fixtures/3080329803"]
+    doc = json.loads((tmp_path / "zc_issue_26185.json").read_text(encoding="utf8"))
+    assert doc["matches"][0]["kickoff_bjt"] == kickoff
+    assert [m["result"] for m in doc["matches"][:2]] == ["3", "1"]
