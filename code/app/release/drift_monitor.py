@@ -38,6 +38,8 @@ def compute_two_sided_cusum(
     """截断双侧 CUSUM：自动跳过不合法/数据故障波次（valid_mask=False 不累计）。"""
     arr = np.asarray(residuals, dtype=float)
     mask = np.ones(len(arr), dtype=bool) if valid_mask is None else np.asarray(valid_mask, dtype=bool)
+    if mask.shape != arr.shape or arr.ndim != 1:
+        raise ValueError("CUSUM 残差与有效掩码必须为等长一维序列")
     sd = max(float(scale), 1e-6)
     c_pos = 0.0
     c_neg = 0.0
@@ -80,6 +82,10 @@ def evaluate_three_ledgers(
 ) -> DriftMonitorResult:
     """综合 O/Q/R 三账指标执行四因子分流，仅产出只读报警与单参数影子锚（绝不自动停单）。"""
     flags: list[str] = []
+    metrics = (supply_ratio, missing_key_rate_delta, raw_mad_ratio, pass_rate_ratio,
+               delta_tail_uplift, delta_rank_ic, market_skew_ratio)
+    if not all(np.isfinite(float(v)) for v in metrics):
+        raise ValueError("三账指标必须为有限数值")
 
     # 1) D 数据/供给故障优先隔离，绝不进市场 CUSUM 或尺度重标
     data_broken = (float(supply_ratio) <= 0.80) or (float(missing_key_rate_delta) >= 0.10)
@@ -115,11 +121,14 @@ def evaluate_three_ledgers(
 
     # 仅在纯标尺漂移（排除 D / M / C）且质量非劣时计算有界单参数影子 λ∈[0.90, 1.10]
     shadow_lambda = 1.0
-    if scale_shifted and (not market_compressed) and (not model_decayed) and float(raw_mad_ratio) > 1e-6:
+    quality_noninferior = float(delta_tail_uplift) >= -0.001 and float(delta_rank_ic) >= -0.005
+    if scale_shifted and (not market_compressed) and quality_noninferior and float(raw_mad_ratio) > 1e-6:
         shadow_lambda = round(float(np.clip(1.0 / float(raw_mad_ratio), 0.90, 1.10)), 4)
         action = f"SHADOW_SCALE_ONLY（仅影子评估 λ={shadow_lambda:.4f}，现役主线保持不动）"
     elif model_decayed:
         action = "ALERT_MODEL_REVIEW（仅报警安排本地同配方复核，不自动停单或改门槛）"
+    elif scale_shifted and not quality_noninferior:
+        action = "ALERT_QUALITY_REVIEW（质量非劣未证实，禁止影子重标）"
     elif market_compressed:
         action = "ALLOW_NATURAL_SHRINK（市场空间压缩，按 ADR-006 2A 坦然减量不凑单）"
     elif cusum_triggered:

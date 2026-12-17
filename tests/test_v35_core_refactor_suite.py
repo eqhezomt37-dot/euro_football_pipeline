@@ -359,14 +359,12 @@ def test_publish_sync_lane_pointers_isolates_single_lane_failure(tmp_path):
         "current_sales_date": "2026-12-15",
         "daily_status": {"2026-12-15": {"early_state": "done", "live_review_state": "done", "last_error": None}},
         "picks": [
-            {"slot": "early", "voided": False, "pick_id": "e1"},
-            {"slot": "live", "voided": False, "pick_id": "l1"},
+            {"slot": "early", "sales_date": "2026-12-15", "voided": False, "pick_id": "e1"},
+            {"slot": "live", "sales_date": "2026-12-15", "voided": False, "pick_id": "l1"},
         ],
-        "addons_today": {
-            "ww_win_dd": {"picks": [{"id": 1}]},
-            "jc_big5_2x1": {"parlays": [{"id": 1}]},
-            "zc_leadgen": {"issues": [{"id": 1}]},
-        },
+        "ww_win_dd": {"by_date": {"2026-12-15": {"picks": [{"id": 1}]}}},
+        "jc_parlay": {"by_date": {"2026-12-15": {"parlays": [{"id": 1}]}}},
+        "zc_lottery": {"issues": [{"id": 1}]},
     }
     s1 = sync_lane_pointers_from_feed(
         feed_ok, store_dir=tmp_path, slot="live", drift_alerts={"big5_live": "HEALTHY"}
@@ -379,10 +377,7 @@ def test_publish_sync_lane_pointers_isolates_single_lane_failure(tmp_path):
     # 仅 jc_big5_2x1 故障：保留旧有效 release 并标 STALE，其余四线全部保持 READY 且 rev 不误递增
     feed_jc_err = {
         **feed_ok,
-        "addons_today": {
-            **feed_ok["addons_today"],
-            "jc_big5_2x1": {"error": "体彩接口超时"},
-        },
+        "jc_parlay": {"by_date": {"2026-12-15": {"status": "failed", "error": "体彩接口超时"}}},
     }
     s2 = sync_lane_pointers_from_feed(feed_jc_err, store_dir=tmp_path, slot="live")
     assert s2["lanes"]["jc_big5_2x1"]["status"] == "STALE"

@@ -384,8 +384,19 @@ def early_addons_job(snapshots: Path, target_day: date, now: datetime) -> dict |
     status = addons_status.get("status")
     retry_count = (int(addons_status.get("publish_attempts", 0)) if status == "pending_publish"
                    else int(addons_status.get("attempts", 0)))
-    if status not in ("failed", "pending_publish") or retry_count >= 3:
+    if status not in ("failed", "partial", "pending_publish"):
         return None
+    if status == "pending_publish":
+        if retry_count >= 3:
+            return None
+    else:
+        # V3.5 两条线分别计数，不能用 max(attempts) 提前停掉尚可恢复的另一线。
+        markers = [state_read(snapshots / f"addons_{lane}_status_{target_day}.json") for lane in ("ww", "jc")]
+        if any(m.get("status") for m in markers):
+            if not any(m.get("status") not in ("computed", "exhausted") and int(m.get("attempts", 0)) < 3 for m in markers):
+                return None
+        elif retry_count >= 3:
+            return None
     phase = "publish" if status == "pending_publish" else "compute"
     return {"job_key": f"early_addons:{target_day}:{phase}", "kind": "early_addons",
             "at": now, "fixtures": []}
@@ -602,7 +613,12 @@ def run_job(job: dict, target_day: date, db_path: Path, backup_dir: Path,
         jobs = state.setdefault("jobs", {})
         previous = jobs.get(job["job_key"], {})
         if previous.get("status") == "success":
-            return "skipped"
+            if job["kind"] != "early_addons" or not early_addons_job(
+                ROOT / "output" / "studio_feed" / "snapshots", target_day, now
+            ):
+                return "skipped"
+        if previous.get("status") == "retry_pending" and previous.get("next_retry_at") and now < parse_utc(previous["next_retry_at"]):
+            return "cooldown"
         pending_live_publish = job["kind"] == "live" and _has_pending_live_publish(target_day, job)
         if job["kind"] == "zc_predict":
             # 定稿线后只允许安全重发已生成的冻结文件；没有合规冻结文件则记终态，不再空转采集。
@@ -709,6 +725,17 @@ def run_job(job: dict, target_day: date, db_path: Path, backup_dir: Path,
                     }
                     state_write(state_path, state)
                     return "recheck_pending"
+            if job["kind"] == "early_addons":
+                marker = state_read(ROOT / "output" / "studio_feed" / "snapshots" / f"addons_status_{target_day}.json")
+                if marker.get("status") == "partial":
+                    # 子进程成功发布了健康线，不代表另一线已经恢复；保留独立冷却重试。
+                    jobs[job["job_key"]] = {
+                        "status": "retry_pending", "attempts": prev_attempts + 1, "started_at": started_at,
+                        "finished_at": done_at.isoformat(),
+                        "next_retry_at": (done_at + timedelta(seconds=int(os.getenv("CLOUD_RETRY_COOLDOWN_SEC", "300")))).isoformat(),
+                    }
+                    state_write(state_path, state)
+                    return "retry_pending"
             jobs[job["job_key"]] = {
                 "status": "success", "attempts": prev_attempts + 1, "started_at": started_at,
                 "finished_at": done_at.isoformat(),

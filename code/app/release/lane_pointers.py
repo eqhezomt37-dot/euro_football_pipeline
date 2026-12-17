@@ -122,7 +122,7 @@ class LanePointerStore:
         _atomic_write_json(self.targets_path, targets)
         return targets["lanes"][lane]
 
-    def mark_lane_failed(self, lane: str, *, error: str, expected_rev: int) -> dict[str, Any]:
+    def mark_lane_failed(self, lane: str, *, error: str, expected_rev: int, missing: bool = False) -> dict[str, Any]:
         """标记单线故障：按 ADR-006 3A 保留最近一次有效产物并标 STALE，绝不连坐其余四条线。"""
         if lane not in ALL_LANES:
             raise ValueError(f"非法产品线：{lane}")
@@ -132,12 +132,15 @@ class LanePointerStore:
             raise ValueError(f"{lane} 代次冲突：expected_rev={expected_rev}, actual_rev={cur['rev']}")
 
         has_last_good = bool(cur.get("last_good_release_id"))
+        new_status = "STALE" if has_last_good else ("MISSING" if missing else "FAILED")
+        if cur.get("status") == new_status and cur.get("error") == str(error):
+            return cur
         targets["updated_at_utc"] = _utc_now_iso()
         targets["lanes"][lane] = {
             **cur,
             "rev": int(expected_rev) + 1,
             # 有历史有效版本则保留旧版本对外展示并标 STALE，无则标 FAILED
-            "status": "STALE" if has_last_good else "FAILED",
+            "status": new_status,
             "active_release_id": cur.get("last_good_release_id"),
             "error": str(error),
         }
@@ -161,7 +164,7 @@ class LanePointerStore:
         targets["updated_at_utc"] = _utc_now_iso()
         targets["lanes"][lane] = {
             "rev": int(expected_rev) + 1,
-            "status": "READY",
+            "status": rel_doc["status"],
             "active_release_id": target_release_id,
             "last_good_release_id": target_release_id,
             "last_good_at_utc": rel_doc["committed_at_utc"],

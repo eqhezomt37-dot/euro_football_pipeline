@@ -452,6 +452,8 @@ def _run_early_addons_best_effort(target_day: date) -> bool:
     ww_done = (ww_prev.get("status") == "computed") and ww_out.is_file()
     jc_done = (jc_prev.get("status") == "computed") and jc_out.is_file()
     if ww_done and jc_done:
+        # 崩溃在最后聚合状态写入前时，恢复两线已完成的聚合收据。
+        state_write(agg_marker_path, {**state_read(agg_marker_path), "status": "computed", "ww_ok": True, "jc_ok": True})
         return True
 
     ww_attempts = int(ww_prev.get("attempts", 0))
@@ -466,6 +468,8 @@ def _run_early_addons_best_effort(target_day: date) -> bool:
         if not jc_done and jc_prev.get("status") != "exhausted":
             send_alert_email(f"[早盘扩展告警] {target_day} 竞彩2串1恢复次数已达上限", "早盘主线已完成，JC连续失败 3 次。")
             state_write(jc_marker_path, {**jc_prev, "status": "exhausted"})
+        state_write(agg_marker_path, {**state_read(agg_marker_path), "status": "computed" if ww_done or jc_done else "exhausted",
+                                     "ww_ok": ww_done, "jc_ok": jc_done})
         return False
 
     lane_flag = "all" if (need_ww and need_jc) else ("ww" if need_ww else "jc")
@@ -517,7 +521,11 @@ def _run_early_addons_best_effort(target_day: date) -> bool:
     elif jc_done and jc_out.is_file():
         jc_data_status = "missing_data" if state_read(jc_out).get("status") == "missing_data" else "ok"
 
-    overall = "computed" if (ww_done and jc_done) else ("partial" if (ww_done or jc_done) else "failed")
+    # 单线各自耗尽尝试次数；整体 partial 仅在还有可恢复线时保留。
+    retryable = ((not ww_done and ww_attempts < 3) or (not jc_done and jc_attempts < 3))
+    overall = ("computed" if (ww_done and jc_done) or ((ww_done or jc_done) and not retryable)
+               else "partial" if ww_done or jc_done
+               else "failed" if retryable else "exhausted")
     state_write(agg_marker_path, {
         "status": overall,
         "attempts": max(ww_attempts, jc_attempts),
@@ -590,30 +598,32 @@ def run_refresh(slot: str, target_day: date, *, draw_num: str | None = None) -> 
         addons_marker = SNAPSHOTS / f"addons_status_{target_day}.json"
         if (slot == "early" and isinstance(saved_status.get("early"), dict)
                 and saved_status["early"].get("status") == "success"
-                and state_read(addons_marker).get("status") in ("failed", "computed", "pending_publish")):
+                and state_read(addons_marker).get("status") in ("failed", "partial", "computed", "pending_publish")):
             # 已成功的主早盘只恢复扩展计算/发布；发布失败时复用算好的扩展文件，不再重算。
             addon_recovery = True
         # 先识别独立恢复任务，再做权限预检，避免预检失败覆盖已成功的主早盘状态。
         _check_write_access((SNAPSHOTS, PICKS_DIR, DEFAULT_DB))
         if addon_recovery:
             addon_state = state_read(addons_marker)
-            if addon_state.get("status") == "failed":
-                if not _run_early_addons_best_effort(target_day):
-                    addon_state = state_read(addons_marker)
-                    if addon_state.get("status") == "failed":
-                        raise RuntimeError("扩展恢复计算失败，等待独立调度重试")
-                    return
+            if addon_state.get("status") in ("failed", "partial"):
+                _run_early_addons_best_effort(target_day)
                 addon_state = state_read(addons_marker)
-            if addon_state.get("status") in ("computed", "pending_publish"):
+                if addon_state.get("status") == "failed":
+                    raise RuntimeError("扩展恢复计算失败，等待独立调度重试")
+            if addon_state.get("status") in ("computed", "partial", "pending_publish"):
+                # 部分成功也发布；仅发布失败时复用产物，成功后继续未完成线。
+                resume_status = addon_state.get("resume_status", "ok") if addon_state.get("status") == "pending_publish" else (
+                    "partial" if addon_state.get("status") == "partial" else "ok"
+                )
                 try:
                     run_command(publish_command, timeout=300)
                 except Exception:
                     publish_attempts = int(addon_state.get("publish_attempts", 0)) + 1
                     retry_state = "pending_publish" if publish_attempts < 3 else "exhausted"
                     state_write(addons_marker, {**state_read(addons_marker), "status": retry_state,
-                                                "publish_attempts": publish_attempts})
+                                                "publish_attempts": publish_attempts, "resume_status": resume_status})
                     raise
-                state_write(addons_marker, {**state_read(addons_marker), "status": "ok", "publish_attempts": 0})
+                state_write(addons_marker, {**state_read(addons_marker), "status": resume_status, "publish_attempts": 0})
             return
         if slot in ("early", "live") and isinstance(previous, dict) and previous.get("pending_publish") and snapshot.is_file():
             # 已完成的早盘合同或同一临场波次只重发快照，不能吞掉后续新波次。

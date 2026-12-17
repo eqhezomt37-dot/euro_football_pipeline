@@ -29,12 +29,8 @@ from app.feed_state import (
     resolve_track_status,
     summarize_wave_progress,
 )
-from app.release import (
-    ALL_LANES,
-    LanePointerStore,
-    compute_two_sided_cusum,
-    evaluate_three_ledgers,
-)
+from app.release.feed_lanes import publish_with_receipts, sync_lane_pointers_from_feed
+from app.release.lane_pointers import ALL_LANES
 from core.common import load_env_vars, normalize_fixture_id, open_readonly_db
 from core.settlement import (
     BOARD_OUTCOMES,
@@ -1857,91 +1853,6 @@ def report_failure(message: str, *, alert: bool = True) -> None:
         print("无法写入本机刷新日志。", file=sys.stderr)
 
 
-def sync_lane_pointers_from_feed(
-    feed: dict[str, Any],
-    *,
-    store_dir: Path = LANE_STORE_DIR,
-    slot: str = "manual",
-    drift_alerts: dict[str, Any] | None = None,
-) -> dict[str, Any]:
-    """按 ADR-006 3A 同步五线独立指针与只读漂移报警（单线故障保留旧有效展示并标 STALE，绝不连坐）。"""
-    store = LanePointerStore(store_dir)
-    targets = store.load_targets()
-    sales_day_key = str(feed.get("current_sales_date") or "")
-    today_status = (feed.get("daily_status") or {}).get(sales_day_key) or {}
-    picks = feed.get("picks") or []
-    early_picks = [p for p in picks if p.get("slot") == "early" and not p.get("voided")]
-    live_picks = [p for p in picks if p.get("slot") == "live" and not p.get("voided")]
-    addons_today = feed.get("addons_today") or {}
-
-    # 按五条运行线分别提取当前载荷与错误状态，互不干扰。
-    lane_inputs: dict[str, tuple[dict[str, Any], str | None]] = {
-        "big5_early": (
-            {"sales_date": sales_day_key, "count": len(early_picks), "state": today_status.get("early_state")},
-            str(today_status.get("last_error")) if (slot == "early" and today_status.get("last_error")) else None,
-        ),
-        "big5_live": (
-            {"sales_date": sales_day_key, "count": len(live_picks), "state": today_status.get("live_review_state")},
-            str(today_status.get("last_error")) if (slot == "live" and today_status.get("last_error")) else None,
-        ),
-        "ww_win_dd": (
-            {"sales_date": sales_day_key, "payload": addons_today.get("ww_win_dd")},
-            str((addons_today.get("ww_win_dd") or {}).get("error"))
-            if isinstance(addons_today.get("ww_win_dd"), dict) and (addons_today.get("ww_win_dd") or {}).get("error")
-            else None,
-        ),
-        "jc_big5_2x1": (
-            {"sales_date": sales_day_key, "payload": addons_today.get("jc_big5_2x1")},
-            str((addons_today.get("jc_big5_2x1") or {}).get("error"))
-            if isinstance(addons_today.get("jc_big5_2x1"), dict) and (addons_today.get("jc_big5_2x1") or {}).get("error")
-            else None,
-        ),
-        "zc_leadgen": (
-            {"sales_date": sales_day_key, "payload": addons_today.get("zc_leadgen")},
-            str((addons_today.get("zc_leadgen") or {}).get("error"))
-            if isinstance(addons_today.get("zc_leadgen"), dict) and (addons_today.get("zc_leadgen") or {}).get("error")
-            else None,
-        ),
-    }
-
-    lane_snapshot: dict[str, Any] = {}
-    for lane in ALL_LANES:
-        cur = targets["lanes"][lane]
-        payload, err_msg = lane_inputs[lane]
-        digest = hashlib.sha256(
-            json.dumps(payload, ensure_ascii=False, sort_keys=True, default=str).encode("utf-8")
-        ).hexdigest()
-        if err_msg:
-            updated = store.mark_lane_failed(lane, error=err_msg, expected_rev=int(cur["rev"]))
-        elif cur.get("artifact_sha256") == digest and cur.get("status") in ("READY", "EMPTY"):
-            # 内容指纹未变时幂等跳过重复落盘，保持原 release_id 不可变。
-            updated = cur
-        else:
-            rel_id = f"{lane}_{sales_day_key.replace('-', '')}_{digest[:10]}_r{int(cur['rev']) + 1}"
-            has_items = bool(payload.get("count") or payload.get("payload"))
-            updated = store.commit_lane(
-                lane,
-                release_id=rel_id,
-                artifact_sha256=digest,
-                payload=payload,
-                expected_rev=int(cur["rev"]),
-                status="READY" if has_items else "EMPTY",
-            )
-        lane_snapshot[lane] = {
-            "rev": updated["rev"],
-            "status": updated["status"],
-            "active_release_id": updated.get("active_release_id"),
-            "last_good_at_utc": updated.get("last_good_at_utc"),
-            "error": updated.get("error"),
-            "drift_alert": (drift_alerts or {}).get(lane),
-        }
-
-    return {
-        "schema_version": "1.0",
-        "policy": "ADR-006-3A-ALERT-ONLY",
-        "lanes": lane_snapshot,
-    }
-
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
@@ -1953,7 +1864,13 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--no-alert", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--deploy-studio", action="store_true", help="上传看板文件到魔搭创空间")
     parser.add_argument("--studio-repo", help="覆盖 STUDIO_REPO_ID")
+    parser.add_argument("--rollback-lane", choices=ALL_LANES, help="回滚同销售日已发行的单线 Feed；不改模型")
+    parser.add_argument("--release-id", help="与 --rollback-lane 同时指定不可变发行 ID")
     args = parser.parse_args(argv)
+    if bool(args.rollback_lane) != bool(args.release_id):
+        parser.error("--rollback-lane 和 --release-id 必须同时指定")
+    if args.rollback_lane and (args.dry_run or args.local_only or args.deploy_studio or args.date):
+        parser.error("回滚仅允许显式真实发布，不允许日期覆盖或其他模式")
     if args.dry_run and args.deploy_studio:
         parser.error("--dry-run 不能与 --deploy-studio 同时使用")
     if args.local_out.suffix.lower() != ".json":
@@ -1968,16 +1885,25 @@ def main(argv: list[str] | None = None) -> int:
         with file_lock(args.local_out.with_suffix(".publish.lock")) as acquired:
             if not acquired:
                 raise RuntimeError("已有打包任务正在执行")
-            feed = build_feed(args.slot, target_day=args.date)
-            if not args.dry_run:
-                feed["lane_release_status"] = sync_lane_pointers_from_feed(feed, slot=args.slot)
-            json.dumps(feed, allow_nan=False)
-            state_write(args.local_out, feed)
-            _record_wave_timing(args.date or sales_date(datetime.now(BJT)), args.slot, "feed_built_at_utc")
-            if not args.dry_run and not args.local_only:
-                phase = "上传魔搭"
-                upload_feed(args.local_out)
-                _record_wave_timing(args.date or sales_date(datetime.now(BJT)), args.slot, "published_at_utc")
+            store_dir = args.local_out.parent / "lane_releases"
+            if args.rollback_lane:
+                phase = "单线回滚发布"
+                feed = publish_with_receipts({}, store_dir=store_dir, output=args.local_out,
+                                             snapshots=SNAPSHOTS, upload=upload_feed, write_json=state_write,
+                                             rollback=(args.rollback_lane, args.release_id),
+                                             expected_day=sales_date(datetime.now(BJT)).isoformat())
+            else:
+                feed = build_feed(args.slot, target_day=args.date)
+                json.dumps(feed, allow_nan=False)
+                _record_wave_timing(args.date or sales_date(datetime.now(BJT)), args.slot, "feed_built_at_utc")
+                if args.dry_run or args.local_only:
+                    # 本地预演不推进真实发行指针，也不上传。
+                    state_write(args.local_out, feed)
+                else:
+                    phase = "上传魔搭"
+                    feed = publish_with_receipts(feed, store_dir=store_dir, output=args.local_out,
+                                                 snapshots=SNAPSHOTS, upload=upload_feed, write_json=state_write)
+                    _record_wave_timing(args.date or sales_date(datetime.now(BJT)), args.slot, "published_at_utc")
         mode = "本地校验" if args.dry_run else "本地更新模式" if args.local_only else "魔搭数据上传"
         valid_count = sum(not pick.get("voided") for pick in feed["picks"])
         print(f"{mode}完成，共 {valid_count} 条选单。")

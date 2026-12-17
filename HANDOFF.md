@@ -13,6 +13,12 @@
 
 ## 2. 最新阶段进展与待办清单
 
+- **2026-12-17 V3.5 发布与调度联动修复（仅重构分支，禁止未验收上线）**：
+  - 实际 Feed 的 `ww_win_dd / jc_parlay / zc_lottery` 与销售日逐线提取完整合同指纹；正常路径保持 V3.4 Feed 正文不变，仅附加 `lane_release_status`。缺失、轮空、失败、STALE 分开；部分失败由云调度按单线次数继续恢复。
+  - 魔搭仍读取 `latest_picks.json`；上传成功后才更新本地已发行收据与指针，失败不推进。显式 `--rollback-lane <lane> --release-id <id>` 使用已确认上传的当日 Feed 重组单线并实际重发，拒绝跨日、跨期历史及已结算合同变更；这是一次性人工回滚，下一次正常发布会按现有快照更新，不是模型回滚或远端瞬时原子指针切换。未上线前不要执行该命令。
+  - 漂移只读消费 `snapshots/audit/drift_metrics_<销售日>.json`（`sales_date / matured=true / lanes`，各 lane 指标为 `evaluate_three_ledgers` 参数）；无成熟收据显示 UNAVAILABLE，不自动改阈值。实时指标采集与线上读回验收仍待接入/确认。
+  - 新增 `tests/test_v35_release_integration.py`，在隔离环境以 unittest 运行 12 项通过（实际发布、调度源码 + 模拟网络上传，冻结配置直接读取）；当前环境缺 pytest、主库及冻结包，完整套件和五线同源 A/A **未完成**。上线前须在用户本地执行 `python -B -m pytest -p no:cacheprovider tests -q`、`python -B scripts/audit_live_feature_parity.py`（按实际参数）及冻结包 SHA-256、全链路同源对账；此次不更改 `active.json`、模型、主分支或线上。
+
 - **2026-12-14 V3.4 全线投产并同步 ECS 与魔搭（均已登记 [研究总账](docs/generated/research_ledger.md)）**：
   - **产品主尺定稿**：竞彩二串一以 `1000` 元一手实赔收益为主；五大全维临盘以纯 `unit` + 不败率/连黑/纯 `unit` 回撤为先；五大早盘稳选以不败率/去走胜率 + 稳健度为先（均已落入 `AGENTS.md` 与 [评估规范](docs/模型评估与实验规范.md)）。
   - **V3.4 双轨 + V7 VIP 锁定并实训上线**：临盘 `F0_eq6 + zpen=0.15 @ 1.82`（Dev 1,183 单，不败 `63.74%`，纯 `unit` `+224.5` / 回撤 `6.5` / 连黑 `4`，26-27 `+11.0`）；早盘 A 档 `F1_tree75 + zpen=0.30 @ 1.85 + 停推算角`（Dev 714 单，不败 `65.55%`，去走 `62.90%`，纯 `unit` `+166.0` / 连亏日 `4`）；纯双确认 VIP（`early >= 1.90 ∩ live >= 1.82`，286 单，整盘仅 `33.2%`，不败 `67.83%`，独立纯 `unit` `+76.0` / 回撤 `4.0`，叠加总临盘纯 `unit` `+262.5`）。
