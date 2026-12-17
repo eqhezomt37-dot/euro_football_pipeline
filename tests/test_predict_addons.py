@@ -687,3 +687,62 @@ def test_tm_absences_health_checks_batches_zero_rows_and_staleness(tmp_path):
         assert h_bad["stale_batches"][0]["age_days"] == 11
     finally:
         conn.close()
+
+
+def test_fetch_zc_extra_odds_cup_date_fallback_and_bet365_only(monkeypatch):
+    calls = []
+
+    class FakeClient:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def get(self, path, **params):
+            calls.append((path, dict(params)))
+            if path == "/leagues/1992465581/fixtures" and "season" in params:
+                raise RuntimeError('HTTP 404: {"code":"season_not_found","message":"addressed by date"}')
+            if path == "/leagues/1992465581/fixtures" and "start_time" in params:
+                return {
+                    "data": [
+                        {
+                            "id": 2066606697,
+                            "kickoff_utc": "2026-12-16T19:45:00+00:00",
+                            "teams": {"home": {"name": "Crystal Palace"}, "away": {"name": "Sunderland"}},
+                        }
+                    ]
+                }
+            if path == "/fixtures/2066606697/odds":
+                assert params.get("bookmakers") == "bet365"
+                return {
+                    "data": {
+                        "fixture_id": 2066606697, "bookmakers": [{"slug": "bet365", "odds": {"fulltime_result": {"home": 2.1, "draw": 3.4, "away": 3.4}}}],
+                        "odds": {
+                            "bet365": {
+                                "fulltime_result": {"home": 2.1, "draw": 3.4, "away": 3.4}
+                            }
+                        },
+                    }
+                }
+            raise AssertionError(f"unexpected call: {path} {params}")
+
+    monkeypatch.setattr(mod, "load_keys", lambda: None)
+    monkeypatch.setenv("FIVEDOLLAR_API_KEY", "test_key")
+    monkeypatch.setattr(mod, "Client", FakeClient)
+    fixtures = []
+    out = mod.fetch_zc_extra_odds(
+        [
+            {
+                "match_name": "英联赛杯",
+                "start_time": "2026-12-17 03:45:00",
+                "home_team": "水晶宫",
+                "home_team_all": "水晶宫",
+                "away_team": "桑德兰",
+                "away_team_all": "桑德兰",
+            }
+        ],
+        fixtures=fixtures,
+    )
+    assert len(out) == 1
+    assert any(p == "/leagues/1992465581/fixtures" and "start_time" in kw and "season" not in kw for p, kw in calls)
+    assert any(p == "/fixtures/2066606697/odds" and kw.get("bookmakers") == "bet365" for p, kw in calls)
+    assert len(fixtures) == 1
+

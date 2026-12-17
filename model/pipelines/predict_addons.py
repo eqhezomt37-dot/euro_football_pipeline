@@ -2325,10 +2325,35 @@ def fetch_zc_extra_odds(
         return {}
 
     client = Client(api_key, min_interval=fivedollar_min_interval(), retry_429=True)
+    # 计算当期传足 UTC 日期窗口，供不支持 ?season= 的国内杯赛（如英联赛杯/意大利杯）按日期兜底查询
+    parsed_dts: list[datetime] = []
+    for m in matches14:
+        st_raw = str(m.get("start_time") or "").strip()
+        if len(st_raw) >= 10:
+            try:
+                dt = datetime.strptime(st_raw[:19], "%Y-%m-%d %H:%M:%S" if len(st_raw) >= 19 else "%Y-%m-%d").replace(tzinfo=BJT)
+                parsed_dts.append(dt.astimezone(timezone.utc))
+            except ValueError:
+                pass
+    now_utc = datetime.now(timezone.utc)
+    win_start = int(((min(parsed_dts) - timedelta(days=2)) if parsed_dts else (now_utc - timedelta(days=1))).timestamp())
+    win_end = int(((max(parsed_dts) + timedelta(days=2)) if parsed_dts else (now_utc + timedelta(days=7))).timestamp())
+
+    def _get_league_fixtures(path: str, **params):
+        try:
+            return client.get(path, **params)
+        except Exception as exc:
+            err_txt = str(exc)
+            if "season" in params and ("season_not_found" in err_txt or "addressed by date" in err_txt or "HTTP 404" in err_txt):
+                fb_params = {k: v for k, v in params.items() if k != "season"}
+                fb_params.update(start_time=win_start, end_time=win_end)
+                return client.get(path, **fb_params)
+            raise
+
     out: dict[tuple[str, str], dict] = {}
     for lg, lid in needed_lids.items():
         try:
-            res = client.get(
+            res = _get_league_fixtures(
                 f"/leagues/{lid}/fixtures",
                 season=SEASON_5D,
                 status="scheduled",
@@ -2349,7 +2374,8 @@ def fetch_zc_extra_odds(
                     fixtures.append((lg, fid, fx["kickoff_utc"], home, away))
                 try:
                     try:
-                        payload = client.get(f"/fixtures/{fid}/odds", bookmakers="bet365,pinnacle,sbobet")
+                        # 训练外盘只取 Bet365；去掉 5Dollar 已下线的 sbobet（及 Pro 不含的 pinnacle），避免无谓 400
+                        payload = client.get(f"/fixtures/{fid}/odds", bookmakers="bet365")
                     except Exception:
                         payload = client.get(f"/fixtures/{fid}/odds")
                     if str((payload.get("data") or {}).get("fixture_id")) != str(fid):
