@@ -1,7 +1,7 @@
 # V4 持续设计与重构总计划
 更新：2026-12-18。状态：设计讨论中，非执行授权。本文是讨论进度与决策索引；既有 ARCHITECTURE.md、HANDOFF.md、ADR-008 的安全门禁继续有效。冲突须显式解决，不得默默覆盖。
 ## 已确认决策
-D01–D20、G01–G06 的唯一权威为 [DECISIONS.md](DECISIONS.md)。
+D01–D23、G01–G06 的唯一权威为 [DECISIONS.md](DECISIONS.md)。
 ## 实施状态
 实际工程证据、测试、阻塞及下一步见 [HANDOFF.md](HANDOFF.md)；架构见 [ARCHITECTURE.md](ARCHITECTURE.md)。研究协议见 DECISIONS.md，细节待第14–17章。
 ## 22章讨论清单
