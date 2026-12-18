@@ -8,6 +8,8 @@ D01–D171、G01–G06 的唯一权威为 [DECISIONS.md](DECISIONS.md)。
 
 ## 实施状态
 
+具体逐节点工作、前置、验收及D01–D171责任映射见 [EXECUTION_PLAN.md](EXECUTION_PLAN.md)；本页保留总体规划及原H/Q/R/S索引，不重复维护执行状态。
+
 实际工程证据、测试、阻塞及下一步见 [HANDOFF.md](HANDOFF.md)；架构见 [ARCHITECTURE.md](ARCHITECTURE.md)。研究协议框架见 DECISIONS.md；具体指标与非劣效预注册待H07。
 
 ## 22章讨论清单
