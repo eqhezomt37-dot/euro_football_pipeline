@@ -1,5 +1,11 @@
 # V4 重构接手手册
 
+## 当前接手入口（2026-12-19）
+
+**先读 [详细执行手册](EXECUTION_PLAN.md)**：逐节点工作、前置、验收、决策覆盖及Persistent循环。再读根/V4 AGENTS、DECISIONS、MASTER_PLAN、ARCHITECTURE。以下旧检查点保留历史证据，不作为当前状态。
+
+当前：M0冻结哈希、双轨R0离线回放、R2诊断已由本地报告验证；M0整体未收官。独立生产A/A、H06、历史证据深审、物理资产及最终COV仍待验。M1允许独立任务并行，实际代码及集成状态以最新本地提交和证据核验后更新。R2完整报告位于本地output路径，远端树未见该文件；下文表格为已提交摘要。不得把摘要当完整回执。
+
 更新日期：2026-12-18（北京时间）。本文件是 `refactor/v4-clean-architecture` 分支的接手入口。先读根目录 [AGENTS.md](../AGENTS.md)、[V4 AGENTS](AGENTS.md)、[总计划](MASTER_PLAN.md)、[决策](DECISIONS.md)，再读本文件与 [V4 架构迁移契约](ARCHITECTURE.md) 及 [ADR-008](../docs/decisions/ADR-008_V4双轨五线与公平策略适配.md)。线上现役、历史决策、已否决实验与补库原始记录见 [根交接手册](../HANDOFF.md) 和 [评估规范](../docs/模型评估与实验规范.md)。本文件只维护 V4 增量任务。
 
 ## 1. 接手目标和分支边界
@@ -162,7 +168,7 @@ python -B -u -m v4 screen --track live_j1 --run-id r2-live-first
 - 证据：[SQLite 表审计](evidence/20261218_sqlite_table_audit.md)、[H02 产品审计](evidence/20261218_products_h02_audit.md)、[H03–H05 研究审计](evidence/20261218_research_h03_h05_audit.md)、[R0 AA 检查](evidence/20261218_r0_aa_check.md)。
 - 下一步：继续排查 Early R0 `714 vs 585` 计数差异，完成逐键核对后再更新其结论；不把只读哈希预检等同于 Parquet 内容或独立实单 A/A 验收。
 
-### 2026-12-19 · M0 收官：Early F1 权重契约、R0 双轨与 M0.4
+### 2026-12-19 · M0 冻结回放子任务完成：Early F1 权重契约、R0 双轨与 M0.4
 
 - 契约与回放：计划增加轨道级 `family_weights`；Early 冻结 `F1_tree75`（树族各 `0.25`、线性/分类/核族各 `1/12`），Live J1 使用原生等权。权重先应用再做 arm 子集过滤；原生 OOF F0 重放误差仍独立校验 `<=1e-12`。计划语义 SHA-256 为 `b8d7b1a2996080a6257bd1013ab62a2afab007de08f24812c75e83c88403ef43`；冻结 active 语义 SHA 未变。
 - R0 双轨：Early `714 / 65.55% / +166.0u / DD 9`，Dev-only 合同键 SHA-256 `82cc061c62169e18b4e2c054464cad0e6d698f4901241569a2e3bebd76dc3462`；Live J1 `1,382 / 64.54% / +287.5u / DD 8`，Dev-only 合同键 SHA-256 `8061135d94a67df83a05933b9be9f79b1317176045cd4020bed16127fd86959a`。两条轨道均精确命中冻结指标与键摘要前缀；原生 OOF 最大重放误差均为 `0.0`，selector 与旧入口合同键一致。此处不是独立实时轨迹 A/A。
