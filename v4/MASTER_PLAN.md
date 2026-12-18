@@ -1,7 +1,7 @@
 # V4 持续设计与重构总计划
 更新：2026-12-18。状态：设计讨论中，非执行授权。本文是讨论进度与决策索引；既有 ARCHITECTURE.md、HANDOFF.md、ADR-008 的安全门禁继续有效。冲突须显式解决，不得默默覆盖。
 ## 已确认决策
-D01–D25、G01–G06 的唯一权威为 [DECISIONS.md](DECISIONS.md)。
+D01–D28、G01–G06 的唯一权威为 [DECISIONS.md](DECISIONS.md)。
 ## 实施状态
 实际工程证据、测试、阻塞及下一步见 [HANDOFF.md](HANDOFF.md)；架构见 [ARCHITECTURE.md](ARCHITECTURE.md)。研究协议见 DECISIONS.md，细节待第14–17章。
 ## 22章讨论清单
@@ -45,7 +45,7 @@ M0 冻结资产预检/哈希、契约测试、旧36窗原生score误差<=1e-12�
 交付四张关联结构化表：产品配方表（能力ID及参数）、能力注册表（定义、依赖、源码、产品、证据）、研究问题表（历史证据、适用范围、重验优先级）、资产处置表（KEEP/MIGRATE/REVALIDATE/MERGE/REBUILD/ARCHIVE/DELETE/UNKNOWN及理由）。能力与最优参数分别裁决；先等价迁移再研究淘汰，遵守D05。
 重验优先级及研究主线见下表。
 研究主线不是一次性瀑布；后续增量遵循D18/D19，不替代M0–M4迁移门禁。
-盘点顺序：01.9.1产品与能力拆解方法已确认、实际调用链待核；01.9.2历史研究账本实际盘点为下一步；01.9.3特征与视角；01.9.4模型与训练；01.9.5策略；01.9.6评估口径；01.9.7物理资产；01.10最终迁移与重验任务清单。实际盘点尚未完成，本地未知项标记BLOCKED。
+盘点顺序：01.9.1产品与能力拆解方法已确认、实际调用链待核；01.9.2历史研究账本初扫完成、逐条映射及评级待做；01.9.3特征与视角；01.9.4模型与训练；01.9.5策略；01.9.6评估口径；01.9.7物理资产；01.10最终迁移与重验任务清单。实际盘点尚未完成，本地未知项标记BLOCKED。
 
 ### 能力盘点层级（L01–L14）
 | ID | 层级 | 必须提取 |
@@ -128,3 +128,22 @@ M0 冻结资产预检/哈希、契约测试、旧36窗原生score误差<=1e-12�
 | R4 | 五产品策略公平适配 | 独立同预算嵌套前向、固定预测及LOO |
 | R5 | 最终候选 | 双seed完整窗口、新鲜影子、独立发布门禁 |
 M0–M4仍为暂定骨架，实际状态只查HANDOFF。上述分类和任务定义不代表已实施；H01–H12尚待实际盘点与验收。
+
+### 01.9.2 历史账本初扫（2026-12-18）
+只读基准 Git SHA 6a252f56534711100697a9955ed333df320c5081：1317个跟踪文件；[历史总账](../docs/generated/research_ledger.md)已有71条结构化实验记录；[V35 Reset报告](../research/audits/V35_RESEARCH_RESET/20261215_reset/MASTER_REPORT.md)记载当时100个本地目录、104条审计记录、9953个实验文件约18.34GB、过期缓存约10.69GB（待审批）；非今日本机测量。[归档记录](../research/archive/README.md)已移出2392个跟踪文件，非物理删除。
+历史反例：VIEW-SLIM早盘适配不败+1.82pp、纯unit+1.5，临场+0.16pp、-10；零训练证据非新协议晋级。M2-L3裸模型IMPROVES但ADAPTED_FAIL；历史BUG-01早盘788→714、连黑排序错误、ZC时点泄露67.1%、ROI单位混用及参考季隔离风险，须建立缺陷→测试映射。D26–D28已确认，详见DECISIONS。
+| 暂定域 | 对象 | 历史例 | 优先级建议 |
+|---|---|---|---|
+| QD01 | 数据正确性与因果 | CLEAN-REBASE、H0F2-LINEFIX | P0 |
+| QD02 | 特征消融 | audit_features、deep_features、CARDS | P2 |
+| QD03 | 视角组合 | VIEW-SLIM、P1-L1C | P2 |
+| QD04 | 模型族及超参 | CATBOOST-AUDIT、HPARAM-FAMILIES | P2 |
+| QD05 | 历史长度 | season_scope | P2 |
+| QD06 | 衰减与重训 | cadence_decay、RETRAIN-CADENCE | P2 |
+| QD07 | 融合权重 | ENSEMBLE-WEIGHTS、V34-FUSION | P1/P2 |
+| QD08 | 校准 | prob_calibrator、PROB-HEAD | P2 |
+| QD09 | 选单与分数修正 | ZPEN-DRIFT、EARLY-VOLUME | P1/P2 |
+| QD10 | 补漏与风险 | AWAY-CORNER-FLOOR、WATER-GATE | P1/P2 |
+| QD11 | 跨产品市场 | CROSS-MARKET、55F-SWAP、M1M2 | P2 |
+| QD12 | 工程与复现 | ENGINE-001、C0-C1 | P1/P2 |
+QD分类及优先级为初步建议，待完整映射后确认；不替代RV、L或P定义。下一步：逐条核对71条账本与未入账目录、协议、证据评级、问题去重及缺陷测试映射；本机资产与动态验证BLOCKED，未授权删除或训练。
