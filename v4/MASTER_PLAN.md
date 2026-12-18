@@ -1,7 +1,7 @@
 # V4 持续设计与重构总计划
 更新：2026-12-18。状态：设计讨论中，非执行授权。本文是讨论进度与决策索引；既有 ARCHITECTURE.md、HANDOFF.md、ADR-008 的安全门禁继续有效。冲突须显式解决，不得默默覆盖。
 ## 已确认决策
-D01–D28、G01–G06 的唯一权威为 [DECISIONS.md](DECISIONS.md)。
+D01–D31、G01–G06 的唯一权威为 [DECISIONS.md](DECISIONS.md)。
 ## 实施状态
 实际工程证据、测试、阻塞及下一步见 [HANDOFF.md](HANDOFF.md)；架构见 [ARCHITECTURE.md](ARCHITECTURE.md)。研究协议见 DECISIONS.md，细节待第14–17章。
 ## 22章讨论清单
@@ -147,3 +147,45 @@ M0–M4仍为暂定骨架，实际状态只查HANDOFF。上述分类和任务定
 | QD11 | 跨产品市场 | CROSS-MARKET、55F-SWAP、M1M2 | P2 |
 | QD12 | 工程与复现 | ENGINE-001、C0-C1 | P1/P2 |
 QD分类及优先级为初步建议，待完整映射后确认；不替代RV、L或P定义。下一步：逐条核对71条账本与未入账目录、协议、证据评级、问题去重及缺陷测试映射；本机资产与动态验证BLOCKED，未授权删除或训练。
+
+### 01.9.2 总账归并（初步，非逐项证据审计）
+已读取完整71条机器视图；D29–D31已确认，C01–C05、K01–K06、RC01–RC07及保留规则见DECISIONS。
+| ID | 历史问题 | 表现 | 处理 |
+|---|---|---|---|
+| HP01 | 重复研究 | 重训周期反复研究 | Question ID |
+| HP02 | 多变量混杂 | 模型、特征、策略同时变化 | 受控对照 |
+| HP03 | 数据变化 | legacy_unbound | 冻结身份 |
+| HP04 | 产品混杂 | dual_or_multi | 分产品scope |
+| HP05 | 指标口径 | 训练行、候选、选单数混用风险 | 明确样本类型 |
+| HP06 | 结论概括 | 裸模型改善但产品失败 | 分层结论 |
+| HP07 | 历史结论固化 | ADR关闭 | 明确重启条件 |
+| HP08 | 研究与生产混杂 | supported/RETIRED/INCUMBENT | 独立状态 |
+| HP09 | 快筛与正式验证混杂 | 快筛supported | 分级门禁 |
+| HP10 | 证据过时 | 数据、特征、时钟变化 | 依赖重验 |
+以上为初步风险归纳，具体实验是否混杂须查原报告。
+| 暂定问题 | 研究对象 | 历史来源示例 | 建议 |
+|---|---|---|---|
+| Q001 | 特征独立价值 | audit_features/deep_features/CARDS | 重验 |
+| Q002 | 赔率水位特征 | water_skew/water_decouple/early_dewater | 重验 |
+| Q003 | 视角组合 | VIEW-SLIM/P1-L1C | 重验 |
+| Q004 | 模型族 | CATBOOST-AUDIT/HPARAM-FAMILIES | 重验 |
+| Q005 | 超参数 | HPARAM-FAMILIES | 重验 |
+| Q006 | 历史长度 | season_scope | 重验 |
+| Q007 | 衰减 | cadence_decay | 重验 |
+| Q008 | 重训周期 | RETRAIN-CADENCE/early_vs_live_cadence | 重验 |
+| Q009 | 融合 | ENSEMBLE-WEIGHTS/V34-FUSION | 基线+重验 |
+| Q010 | 校准 | prob_calibrator/PROB-HEAD | 重验 |
+| Q011 | zpen | ZPEN-DRIFT-ABLATION | 基线+重验 |
+| Q012 | 选单量质 | EARLY-VOLUME/OPPORTUNITY-GATE | 重验 |
+| Q013 | 补漏 | AWAY-CORNER-FLOOR | 基线+重验 |
+| Q014 | 水位风控 | WATER-GATE | 重验 |
+| Q015 | 玩法独立建模 | cross_mcat/CROSS-MARKET-L1 | 重验 |
+| Q016 | M2独立价值 | M2-EXPLORE/M2-L3 | 条件重验 |
+| Q017 | J1预测融合 | J1-CLOSING-SIGMA/J1-SIGMA-BRACKET | 基线+重验 |
+| Q018 | WW模型玩法 | WW-V33-WIN-DD | 基线+重验 |
+| Q019 | JC模型票面 | JC-V1/M2-FULLFEAT/TTG | 基线+重验 |
+| Q020 | ZC特征模型 | ZC-V1/V2/RJ9/55F-SWAP | 基线+重验 |
+| Q021 | ZC预算 | SFC14-BUDGET | 重验 |
+| Q022 | 无损提速 | ENGINE-001/C0-C1 | 迁移验收 |
+| Q023 | 数据因果评估 | CLEAN-REBASE/H0F2-LINEFIX/RESEARCH-RESET | 强制验收 |
+Q编号及映射为暂定索引，不代表最终问题数或正式评级；特别是JC/WW历史标签需核实。下一步逐项查原报告，记录历史实验ID、问题ID、实际变量、干扰变量、scope、A–E评级、有效知识、处置、P级；未读原报告不得宣称审计完成。未跟踪本地资产仍BLOCKED。
