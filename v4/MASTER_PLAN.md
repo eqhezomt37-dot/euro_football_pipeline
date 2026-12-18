@@ -6,7 +6,7 @@ D01–D79、G01–G06 的唯一权威为 [DECISIONS.md](DECISIONS.md)。
 实际工程证据、测试、阻塞及下一步见 [HANDOFF.md](HANDOFF.md)；架构见 [ARCHITECTURE.md](ARCHITECTURE.md)。研究协议见 DECISIONS.md，细节待第14–17章。
 ## 22章讨论清单
 01 历史治理：方向已确认，清理清单和研究重置细节待定。
-02 本地/GitHub/ECS/ModelScope：目标拓扑及同步节奏已确认（D32–D35），实际资产盘点与实施待办。
+02 本地/GitHub/ECS/ModelScope：目标拓扑及同步节奏已确认（D32–D35）；ModelScope仅正式成果及模型发布，不承担数据/研究备份或生产依赖。实际资产盘点与实施待办。
 03 版本配置：已确认D36–D41，12维版本、四层配置、Clock契约、时间证据/报价身份、真实T20与J1研究。实施待办。
 04 采集：D42–D54已确认；来源分级、字段权威、统一采集、续费计划取消近期降级硬约束；实际依赖及覆盖待核。
 05 存储治理：D55–D79已确认，SQLite＋Parquet＋Polars全量迁移，NumPy保留、Pandas例外；方案A、DG01–06轻量治理、冻结快照、增量及保留原则确认；实际表盘点/处置及恢复验证待办。
