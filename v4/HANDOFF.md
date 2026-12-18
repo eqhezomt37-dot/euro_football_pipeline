@@ -195,11 +195,21 @@ python -B -u -m v4 screen --track live_j1 --run-id r2-live-first
 - 验证：`python -B -u -m unittest discover -s tests -p 'test_v4*.py' -v` 23/23；`python -B -u -m v4 doctor` exit 0（`CONFIG_OK_ONLY`）；`python -B -u -m v4 assets --track both --asset-root "D:\euro_football_pipeline" --verify-hashes` exit 0（`HASH_PRECHECK_ONLY`）；`python -B -u -m v4 screen --track both --asset-root "D:\euro_football_pipeline" --run-id r2-first` exit 0；Dev-only SHA 补充回执运行 `--run-id r2-m0-final` exit 0；指定 pytest 套件 42/42。所有 Python 运行设置四个线程环境变量为 `1`，pytest 禁用缓存插件。
 - 状态：M0 资产哈希预检、契约验证、R0 双轨冻结锚点重放和 R2 诊断快筛完成。没有训练、生产晋级、SQLite 写入、后台补库操作、Git 提交或推送。
 
-### 2026-12-19 · M1 评估契约、公共策略算子与 12 维 Manifest 收官
+### 2026-12-19 · M1 初版模块落地（状态：`UNIT_PASS`，尚未 `VERIFIED`）
 
-- 父提交 `77d521a`；本阶段落地 V4 M1 三大底座，未改现役 V3.4 生产代码、未写 SQLite：
-  - **M1.1 评估协议与 K01 补测**：新增 `v4/configs/eval_protocol.yaml`（语义 SHA `51ecdc508d6cc05000e450aecabbab7ab683e75ee7850069b3cf960430bbf0cd`，标注 `provisional_until_m3_lock`）与 `v4/eval_protocol.py`（桥接现役 `scripts/eval_benchmark.py` 15 列、D152 分数/真概率分离诊断、按销售日聚类配对 Bootstrap）；`tests/test_v4_invariants.py` 补齐 ZC 未来滚存、90 分钟常规结算、纯 unit / 实水 ROI 分母隔离、Windows `uint32` 大 ID 边界 4 项永久不变量回归测试。
-  - **M1.2 公共策略算子与五产品 A/A**：新增 `v4/policy.py`（资格、zpen、Big5 选单、90 分钟结算公共算子及 Early / Live / WW / JC / ZC 五线独立编排与 `26/27` 开放季拦截）与 `tests/test_v4_policy.py`（8 项五线逐键/逐票与结算 A/A 测试）。
-  - **M1.3 12 维版本身份与 Manifest 门禁**：新增 `v4/manifest.py`（V01–V12 必填校验、严格 YAML 重复键与非有限数拦截、原子不可覆盖 JSON 收据、D15 晋级门禁拒绝 L0/L1 与 `26/27` 调参）与 `tests/test_v4_manifest.py`（10 项单测）。
-- 全量无缓存验收：`python -B -m unittest discover -s tests -p "test_v4*.py" -v` **48/48 通过**；`python -B -m v4 doctor` `CONFIG_OK_ONLY`；`python -B -m pytest -p no:cacheprovider tests/test_doc_contract.py tests/test_eval_benchmark.py tests/test_registry_and_cleanup.py tests/test_v35_core_refactor_suite.py tests/test_v4_eval_protocol.py tests/test_v4_invariants.py tests/test_v4_policy.py tests/test_v4_manifest.py -q` **67 passed**；无 `__pycache__` / `.pytest_cache` 残留。
-- 下一步：待凌晨国内杯赛补库自然结束后做全库最终覆盖验收（`COV`）并刷新 `docs/数据表结构与样本全览.md`，随即进入 **M2（数据治理、三时钟、特征与训练引擎 Polars 等价迁移）**。
+- 父提交 `fd613f1`；本阶段落地 V4 M1 初版模块与合成单测，未改现役 V3.4 生产代码、未写 SQLite（对照 `EXECUTION_PLAN.md`，当前属于 `UNIT_PASS`，**不得视为 M1 阶段 `VERIFIED`**）：
+  - **M1.01/M1.04 初版（评估协议与 K01 补测）**：新增 `v4/configs/eval_protocol.yaml`（语义 SHA `51ecdc508d6cc05000e450aecabbab7ab683e75ee7850069b3cf960430bbf0cd`，标注 `provisional_until_m3_lock`）与 `v4/eval_protocol.py`；`tests/test_v4_invariants.py` 补齐 ZC 未来滚存、90 分钟常规结算、纯 unit / 实水 ROI 分母隔离、Windows `uint32` 大 ID 边界 4 项回归测试。尚待补齐公式手算样例、分布指标（NLL/MAE/Bias/CRPS）及每百场漏斗。
+  - **M1.05 初版（公共策略算子与五产品合成 A/A）**：新增 `v4/policy.py` 与 `tests/test_v4_policy.py`（8 项合成单测通过）。尚待补真实生产/历史五线逐键逐票与结算 A/A（M0.06 / M1.05 / M1.08）。
+  - **M1.07 初版（12 维版本身份与 Manifest 门禁）**：新增 `v4/manifest.py` 与 `tests/test_v4_manifest.py`（10 项单测通过）。尚待接入 `v4/replay.py` 与 `v4/__main__.py` 真实 runner。
+  - **M1.02（公共数据合同）与 M1.06（五产品公平适配扩展）**：仍为 `PENDING`。
+- 无缓存单测验收：`python -B -m unittest discover -s tests -p "test_v4*.py" -v` **48/48 通过**；`python -B -m v4 doctor` `CONFIG_OK_ONLY`；`python -B -m pytest -p no:cacheprovider tests/test_doc_contract.py tests/test_eval_benchmark.py tests/test_registry_and_cleanup.py tests/test_v35_core_refactor_suite.py tests/test_v4_eval_protocol.py tests/test_v4_invariants.py tests/test_v4_policy.py tests/test_v4_manifest.py -q` **67 passed**；无 `__pycache__` / `.pytest_cache` 残留。
+- 下一步：先补齐 M0 非补库剩余项（M0.01 包内结构核验、M0.02 H06 迁移清单、M0.03 75 篇原报告精读深审、M0.04 磁盘物理资产清单、M0.06 真实生产档案五线 A/A），再按 `EXECUTION_PLAN.md` 补齐 M1.01–M1.08 至真 `VERIFIED`；M0.08 最终 `COV` 待凌晨杯赛补库自然结束后验收。
+
+### 2026-12-19 · M0 剩余缺口深审补齐与全库数据/球探网大扫描
+
+- 本轮完成 M0 非补库项深审与全库缺口扫描（全只读，未写 SQLite、未删文件、未改生产）：
+  - **M0.01 / M0.02 / M0.04**：落盘 [20261219_m0_physical_assets_and_h06.md](evidence/20261219_m0_physical_assets_and_h06.md)（6 份 `.joblib` 包内结构实锤 Early `F1_tree75` / Live `F0_eq6`；磁盘物理资产 `data/` 4.72 GB、`model/artifacts/` 1.18 GB、`research/` 19.35 GB 完整登记；L01–L14 H06 迁移清单）。
+  - **M0.03**：落盘 [20261219_m03_deep_research_audit.md](evidence/20261219_m03_deep_research_audit.md)（实读两树 79 份原报告，确认正文无分叉、登记 30 个未入账目录、重定重点实验 D07 评级，13 类缺陷映射 8 `COVERED` / 4 `PARTIAL` / 1 `MISSING`）。
+  - **M0.06**：落盘 [20261219_m06_production_aa.md](evidence/20261219_m06_production_aa.md)（Big5 Early 本机可重放结算 **22/22 一致**、0 差异；Live / WW / JC / ZC 因真实近期生产档案在 ECS 未回流本机，如实登记 `BLOCKED` 与解除条件）。
+  - **全库数据缺口与球探网补角球审计**：落盘 [20261219_full_data_gap_and_titan_audit.md](evidence/20261219_full_data_gap_and_titan_audit.md)（25/26 五大缺 5Dollar 让角 1,468 场均已在独立球探表找到，其中 1,130 皇冠 / 338 Bet365；19/20–21/22 五大缺让角 451 场列为 A 类候选；另发现五大 `fixture_odds_history` 每季约 370–380 场，待补库结束后在 M0.08 逐联赛核查）。
+- 当前状态：M0 节点中 `M0.01/02/03/04/05/07` 已完成深审验真，`M0.06` 标记 `PARTIAL/BLOCKED`（待 ECS 生产档案回流），`M0.08` 标记 `DEFERRED`（待凌晨杯赛补库自然结束后正式验收）；M1 保持 `UNIT_PASS`，待补齐 M1.01–M1.08 剩余缺口至 `VERIFIED`。
