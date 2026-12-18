@@ -23,8 +23,11 @@ def main():
     parser.add_argument("--track", choices=("early", "live_j1", "both"), default="both")
     parser.add_argument("--run-id", default=None)
     parser.add_argument("--plan", type=Path, default=PLAN)
+    parser.add_argument("--asset-root", type=Path, default=ROOT,
+                        help="assets/screen: 冻结底表、RawOOF 与锁包所在目录")
     parser.add_argument("--verify-hashes", action="store_true", help="assets: 读取资产字节校验 SHA-256")
     args = parser.parse_args()
+    asset_root = args.asset_root.expanduser().resolve()
     if args.verify_hashes and args.command != "assets":
         parser.error("--verify-hashes is only valid for assets")
     plan = read_json(args.plan)
@@ -48,7 +51,7 @@ def main():
     tracks = ("early", "live_j1") if args.track == "both" else (args.track,)
     if args.command == "assets":
         from v4.assets import inspect_assets
-        report = inspect_assets(ROOT, active, tracks, plan["expected_windows"], verify_hashes=args.verify_hashes)
+        report = inspect_assets(asset_root, active, tracks, plan["expected_windows"], verify_hashes=args.verify_hashes)
         report["active_semantic_sha256"] = plan["active_semantic_sha256"]
         report["active_raw_sha256"] = active_raw_sha
         report["plan_sha256"] = digest_json(plan)
@@ -59,7 +62,7 @@ def main():
     if not args.run_id or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}", args.run_id):
         parser.error("screen requires a unique --run-id")
     from v4.replay import screen
-    results = [screen(track, arms, plan, active) for track in tracks]
+    results = [screen(track, arms, plan, active, asset_root=asset_root) for track in tracks]
     try:
         _, active_raw_sha_end = read_frozen_active(ACTIVE, plan["active_semantic_sha256"])
     except ValueError as exc:

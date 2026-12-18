@@ -11,6 +11,21 @@
   "reference_season": "2026-27",
   "expected_windows": 36,
   "active_semantic_sha256": "11e12034dd847dd601f98f7a5e8abab725623cd572c452d51185f3d4a0580e5f",
+  "tracks": {
+    "early": {
+      "family_weights": {
+        "lgb_reg": 0.25,
+        "xgb_reg": 0.25,
+        "lgb_cls": 0.25,
+        "lin_reg": 0.08333333333333333,
+        "cls_bt": 0.08333333333333333,
+        "krr_nys": 0.08333333333333333
+      }
+    },
+    "live_j1": {
+      "family_weights": null
+    }
+  },
   "arms": [
     {
       "id": "champion",

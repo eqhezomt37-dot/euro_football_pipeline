@@ -27,6 +27,31 @@ class V4ContractsTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             validate_plan(self.plan)
 
+    def test_track_family_weights_are_validated(self):
+        self.plan["tracks"] = {
+            "early": {"family_weights": {
+                "lgb_reg": 0.25, "xgb_reg": 0.25, "lgb_cls": 0.25,
+                "lin_reg": 1 / 12, "cls_bt": 1 / 12, "krr_nys": 1 / 12,
+            }},
+            "live_j1": {"family_weights": None},
+        }
+        self.assertEqual(validate_plan(self.plan)[0].id, "champion")
+
+    def test_invalid_track_family_weights_are_rejected(self):
+        invalid = [
+            {"magic": 1.0}, {"lgb_reg": -0.1}, {"lgb_reg": 0.0},
+            {"lgb_reg": float("nan")}, {"lgb_reg": float("inf")},
+            {"lgb_reg": True}, {"lgb_reg": "0.25"}, {},
+        ]
+        for weights in invalid:
+            with self.subTest(weights=weights):
+                self.plan["tracks"] = {
+                    "early": {"family_weights": weights},
+                    "live_j1": {"family_weights": None},
+                }
+                with self.assertRaises(ValueError):
+                    validate_plan(self.plan)
+
     def test_no_automatic_release(self):
         self.plan["mode"] = "production"
         with self.assertRaises(ValueError):

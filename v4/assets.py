@@ -118,6 +118,8 @@ def _inspect_packages(root: Path, active: dict, verify: bool) -> list[dict]:
 def inspect_assets(root: Path, active: dict, tracks: tuple[str, ...], expected_windows: int,
                    *, verify_hashes: bool = False) -> dict:
     """仅证明预检范围；真实 Parquet 行数/数值及独立实单 A/A 仍由后续验收负责。"""
+    # 资产根可位于另一工作树；解析后统一作为只读路径基准。
+    root = Path(root).expanduser().resolve()
     track_rows = [_inspect_track(root, track, expected_windows, verify_hashes) for track in tracks]
     packages = _inspect_packages(root, active, verify_hashes)
     blocked = any(row["errors"] for row in track_rows) or any(not _ok(row) for row in packages)

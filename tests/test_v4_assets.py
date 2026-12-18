@@ -2,6 +2,8 @@
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import json
+import subprocess
+import sys
 import unittest
 
 from model.pipelines.paths import baseline_oof_paths
@@ -24,16 +26,17 @@ class V4AssetsTest(unittest.TestCase):
         path.write_bytes(raw)
         return digest_file(path)
 
-    def _fixtures(self):
+    def _fixtures(self, tracks=None, windows=("w01", "w02")):
+        tracks = self.tracks if tracks is None else tracks
         for section, roles in (("packages", ("prod", "prod_live", "rollback_target")),
                                ("addons", ("ww_win_dd", "jc_big5_2x1", "zc_leadgen"))):
             for role in roles:
                 entry = self.active[section][role]
                 entry["package_sha256"] = self._write(self.root / entry["package_path"], role.encode())
-        for track in self.tracks:
+        for track in tracks:
             base, model, dataset = baseline_oof_paths(track, self.root)
             self._write(dataset, b"dataset fixture")
-            for window in ("w01", "w02"):
+            for window in windows:
                 folder = base / model / window
                 meta = {"schema_ver": 2, "generation_id": window, "model_name": model,
                         "window_id": window, "data_snapshot_sha": track + "-data",
@@ -84,6 +87,31 @@ class V4AssetsTest(unittest.TestCase):
         self.assertEqual(report["tracks"][0]["dataset"]["status"], "HASHED")
         self.assertEqual(report["tracks"][0]["windows"][0]["files"][0]["status"], "HASH_OK")
         self.assertEqual(before, {p: p.read_bytes() for p in self.root.rglob("*") if p.is_file()})
+
+    def test_asset_root_cli_reads_external_assets_without_workspace_changes(self):
+        self._fixtures(("early",), tuple(f"w{i:02}" for i in range(1, 37)))
+        active_path = ROOT / "model/registry/deployments/active.json"
+        plan_path = ROOT / "v4/plans/architecture_screen.json"
+        before = {path: path.read_bytes() for path in (active_path, plan_path)}
+        output_root = ROOT / "output/v4"
+        output_before = ({path.relative_to(ROOT): path.read_bytes()
+                          for path in output_root.rglob("*") if path.is_file()}
+                         if output_root.exists() else None)
+        result = subprocess.run(
+            [sys.executable, "-B", "-m", "v4", "assets", "--track", "early",
+             "--asset-root", str(self.root)],
+            cwd=ROOT, capture_output=True, text=True, encoding="utf-8", check=False,
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        report = json.loads(result.stdout)
+        self.assertEqual(report["status"], "PRESENCE_PRECHECK_ONLY")
+        self.assertEqual(report["tracks"][0]["dataset"]["path"],
+                         "model/artifacts/datasets/big5_v32_early1900_dataset.parquet")
+        self.assertEqual({path: path.read_bytes() for path in before}, before)
+        after_output = ({path.relative_to(ROOT): path.read_bytes()
+                         for path in output_root.rglob("*") if path.is_file()}
+                        if output_root.exists() else None)
+        self.assertEqual(after_output, output_before)
 
     def test_raw_or_package_hash_mismatch(self):
         self._fixtures()

@@ -26,13 +26,16 @@ from model.core.raw_oof_store import RawOOFStore
 from model.core.selector import (
     SelectorPolicy, bet_keys, select_official_picks, select_official_variants,
 )
+from model.pipelines.paths import baseline_oof_paths
 from model.pipelines.predict_daily import _is_derived_corner_mask
 from core.picks_common import split_daily_tiers
 
 
-def _arm_metadata(meta, arm: Arm):
+def _arm_metadata(meta, arm: Arm, family_weights=None):
     out = deepcopy(meta)
     for comp in out["components"]:
+        if family_weights is not None:
+            comp["family_weights"] = dict(family_weights)
         if arm.views is not None:
             if not set(arm.views).issubset(comp["views"]):
                 raise ValueError(f"{arm.id}: missing requested views")
@@ -64,16 +67,18 @@ def _key_hash(keys):
     return sha256("\n".join(keys).encode("utf-8")).hexdigest()
 
 
-def _track_paths(track):
+def _track_paths(track, asset_root):
     if track == "early":
-        return eb.EARLY_OOF_DIR, eb.EARLY_NAME, eb.EARLY_DS, 0.30
+        oof_dir, name, dataset = baseline_oof_paths(track, asset_root)
+        return oof_dir, name, dataset, 0.30
     if track == "live_j1":
-        return eb.J1_OOF_DIR, eb.J1_NAME, eb.J1_DS, 0.15
+        oof_dir, name, dataset = baseline_oof_paths(track, asset_root)
+        return oof_dir, name, dataset, 0.15
     raise ValueError("unsupported track")
 
 
-def load_scores(track, arms, expected_windows):
-    oof_dir, model_name, dataset, gamma = _track_paths(track)
+def load_scores(track, arms, expected_windows, asset_root=ROOT, family_weights=None):
+    oof_dir, model_name, dataset, gamma = _track_paths(track, asset_root)
     store = RawOOFStore(oof_dir)
     windows = store.list_windows(model_name)
     if len(windows) != expected_windows:
@@ -95,13 +100,17 @@ def load_scores(track, arms, expected_windows):
         frame["window_id"] = window
         for arm in arms:
             # Recompute reference scales on the original calibration tail after any ablation.
-            raw, penalty = eb._zpen_parts(valid, cal, _arm_metadata(meta, arm), track)
+            raw, penalty = eb._zpen_parts(
+                valid, cal, _arm_metadata(meta, arm, family_weights), track)
             frame[f"raw_{arm.id}"] = raw
             frame[f"score_{arm.id}"] = raw - gamma * penalty
         direct = store._replay_frame(valid, cal, meta, family_weights=None, views=None,
                                      families=None, zpen_gamma=gamma, mkt_zcal=False,
                                      component_weights=None)
-        err = float(np.max(np.abs(direct - frame["score_champion"].to_numpy()))) if len(valid) else 0.0
+        # 原生 OOF A/A 始终验证 metadata 中的 F0 配方，与轨道生产权重无关。
+        native_raw, native_penalty = eb._zpen_parts(valid, cal, meta, track)
+        native_score = native_raw - gamma * native_penalty
+        err = float(np.max(np.abs(direct - native_score))) if len(valid) else 0.0
         if not np.isfinite(err) or err > 1e-12:
             raise ValueError(f"{track}/{window}: native replay A/A failed: {err}")
         aa_error = max(aa_error, err)
@@ -198,9 +207,11 @@ def _rank_ic(frame, score):
     return x if np.isfinite(x) else None
 
 
-def screen(track, arms, plan, active):
+def screen(track, arms, plan, active, *, asset_root=ROOT):
     started = perf_counter()
-    out, receipt = load_scores(track, arms, plan["expected_windows"])
+    track_weights = plan.get("tracks", {}).get(track, {}).get("family_weights")
+    out, receipt = load_scores(track, arms, plan["expected_windows"], asset_root=asset_root,
+                               family_weights=track_weights)
     base, product, weeks, season_weeks, matches = _eligibility(out, active, track)
     for arm in arms:
         _finite(base, (f"raw_{arm.id}", f"score_{arm.id}"))
@@ -223,6 +234,8 @@ def screen(track, arms, plan, active):
         if any(int(bare["season"].astype(str).eq(s).sum()) != k for s, k in budgets.items()):
             raise ValueError(f"{arm.id}: equal coverage unavailable")
         bkeys = set(_keys(picks))
+        dev_picks = picks.loc[picks["season"].astype(str).isin(DEV)]
+        dev_keys = sorted(bet_keys(dev_picks).tolist())
         common, added, removed = akeys & bkeys, bkeys - akeys, akeys - bkeys
         dev = base.loc[base["season"].astype(str).isin(DEV)]
         result = {"arm": arm.id,
@@ -233,6 +246,7 @@ def screen(track, arms, plan, active):
                                         for s in (*DEV, REFERENCE)},
                   "old_policy_diagnostic": eb.evaluate(picks, weeks, season_weeks),
                   "contract_key_sha256": _key_hash(sorted(bkeys)),
+                  "dev_contract_key_sha256": _key_hash(dev_keys),
                   "cnr_all_seasons": {"common": len(common), "added": len(added), "removed": len(removed)},
                   "cnr_added": eb.evaluate(picks.loc[bet_keys(picks).isin(added)], weeks, season_weeks),
                   "cnr_removed": eb.evaluate(champion.loc[bet_keys(champion).isin(removed)], weeks, season_weeks)}
@@ -240,6 +254,8 @@ def screen(track, arms, plan, active):
     return {"track": track, "status": "SCREEN_ONLY_NOT_PROMOTABLE",
             "elapsed_seconds": round(perf_counter() - started, 3),
             "anchor": anchor, "anchor_key_sha256": _key_hash(sorted(akeys)),
+            "anchor_dev_key_sha256": _key_hash(sorted(
+                bet_keys(champion.loc[champion["season"].astype(str).isin(DEV)]).tolist())),
             "selector_entrypoint_key_parity": True,
             "equal_k_by_season": budgets, "eligible_matches": matches,
             "receipts": receipt, "arms": all_results,

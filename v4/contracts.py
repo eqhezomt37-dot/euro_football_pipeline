@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from hashlib import sha256
 import json
+import math
 from pathlib import Path
 import re
 
@@ -12,6 +13,7 @@ VIEWS = frozenset(("L6d", "L6c", "L3c", "L7d", "Lfh", "L1c"))
 FAMILIES = frozenset(("lin_reg", "cls_bt", "krr_nys", "lgb_reg", "xgb_reg", "lgb_cls"))
 DEV = ("2023-24", "2024-25", "2025-26")
 REFERENCE = "2026-27"
+TRACKS = frozenset(("early", "live_j1"))
 
 
 def digest_file(path: Path) -> str:
@@ -74,6 +76,22 @@ def _subset(value, allowed, name):
     return tuple(value)
 
 
+def _family_weights(value):
+    """Validate optional track family weights; downstream replay normalizes positive weights."""
+    if value is None:
+        return None
+    if (not isinstance(value, dict) or not value
+            or any(not isinstance(key, str) or key not in FAMILIES for key in value)):
+        raise ValueError(f"invalid family_weights: {value}")
+    weights = {}
+    for key, weight in value.items():
+        if (isinstance(weight, bool) or not isinstance(weight, (int, float))
+                or not math.isfinite(weight) or weight <= 0):
+            raise ValueError(f"invalid family_weights: {value}")
+        weights[key] = float(weight)
+    return weights
+
+
 def validate_plan(plan: dict) -> tuple[Arm, ...]:
     if plan.get("schema") != 2 or plan.get("mode") != "screen_only":
         raise ValueError("only schema 2 offline screen plans are supported")
@@ -89,6 +107,13 @@ def validate_plan(plan: dict) -> tuple[Arm, ...]:
         raise ValueError("base commit SHA is required")
     if set(plan.get("anchors", {})) != {"early", "live_j1"}:
         raise ValueError("both frozen anchors are required")
+    tracks = plan.get("tracks", {})
+    if tracks and set(tracks) != TRACKS:
+        raise ValueError("track family weights must declare early and live_j1 together")
+    for track, config in tracks.items():
+        if not isinstance(config, dict) or set(config) - {"family_weights"}:
+            raise ValueError(f"unsupported {track} track fields")
+        _family_weights(config.get("family_weights"))
     arms = []
     for row in plan["arms"]:
         if set(row) != {"id", "views", "families"}:

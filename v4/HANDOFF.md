@@ -152,3 +152,39 @@ python -B -u -m v4 screen --track live_j1 --run-id r2-live-first
 - 22章、D01–D171已确认；检查决策表171个ID连续且无重复。设计提交 556aea2932dfd4ae0e95e7786dab868992ba9f9d / 0aab3e033dbafaff68150da86e8ee1656d6b0743。此次统一过时章节状态、补库期限、策略算子、Q013及R1语义；不改变冻结门禁。尚未完成逐条历史证据/源码核验。
 - 现有ADR-008离线授权与安全门禁保留；本轮仅文档和只读交接准备，不启动训练或部署。历史永久禁令/ADR解除仍须明确授权。实际本地资产、进程、覆盖、全仓测试未核，保留BLOCKED；历史报告称补库自然退出并非覆盖验收。
 - 下一步：在MASTER_PLAN现有H/Q/OD/DEP及各研究组登记内细化任务合同，先核五产品实际链路及评估规范、历史证据映射；不新建平行研究账本。
+
+### 2026-12-18 · M0.1–M0.3 资产核验、只读盘点与 R0 初查
+
+- M0.1：为 `v4 assets` 和 `v4 screen` 增加 `--asset-root`；独立根路径只覆盖冻结底表、RawOOF 与锁包解析，计划、`active.json` 和 `output/v4/` 仍取当前工作树默认位置。外部根 `D:\euro_football_pipeline` 的只读哈希预检为 `HASH_PRECHECK_ONLY`，两轨各 36 窗、6 个锁包均校验通过；未读 Parquet 内容、写数据库或复制资产。
+- M0.2：旧 V3.4 规则归档至 `docs/archive/` 并更新链接；落盘 SQLite、H02、H03–H05 与 R0 四份审计证据。修正 SQLite 总表 `tm_clubs`、`tm_coach_tenures`、`zc_issues` 三行 D05 分类为“标准主数据”，V4 建议为 `KEEP`。
+- M0.3：R0 初查记录为 Live J1 通过；Early R0 的候选数 `714 vs 585` 差异仍在排查中，未将其记作通过。
+- 验证：`python -B -m unittest discover -s tests -p "test_v4*.py" -v` 21 项通过；`python -B -m v4 doctor` 返回 `CONFIG_OK_ONLY`；`python -B -m v4 assets --track both --asset-root "D:\euro_football_pipeline" --verify-hashes` 返回 `HASH_PRECHECK_ONLY`；`python -B -m pytest -p no:cacheprovider tests/test_doc_contract.py tests/test_eval_benchmark.py tests/test_registry_and_cleanup.py tests/test_v35_core_refactor_suite.py -q` 42 项通过。提交前按要求复验。
+- 证据：[SQLite 表审计](evidence/20261218_sqlite_table_audit.md)、[H02 产品审计](evidence/20261218_products_h02_audit.md)、[H03–H05 研究审计](evidence/20261218_research_h03_h05_audit.md)、[R0 AA 检查](evidence/20261218_r0_aa_check.md)。
+- 下一步：继续排查 Early R0 `714 vs 585` 计数差异，完成逐键核对后再更新其结论；不把只读哈希预检等同于 Parquet 内容或独立实单 A/A 验收。
+
+### 2026-12-19 · M0 收官：Early F1 权重契约、R0 双轨与 M0.4
+
+- 契约与回放：计划增加轨道级 `family_weights`；Early 冻结 `F1_tree75`（树族各 `0.25`、线性/分类/核族各 `1/12`），Live J1 使用原生等权。权重先应用再做 arm 子集过滤；原生 OOF F0 重放误差仍独立校验 `<=1e-12`。计划语义 SHA-256 为 `b8d7b1a2996080a6257bd1013ab62a2afab007de08f24812c75e83c88403ef43`；冻结 active 语义 SHA 未变。
+- R0 双轨：Early `714 / 65.55% / +166.0u / DD 9`，Dev-only 合同键 SHA-256 `82cc061c62169e18b4e2c054464cad0e6d698f4901241569a2e3bebd76dc3462`；Live J1 `1,382 / 64.54% / +287.5u / DD 8`，Dev-only 合同键 SHA-256 `8061135d94a67df83a05933b9be9f79b1317176045cd4020bed16127fd86959a`。两条轨道均精确命中冻结指标与键摘要前缀；原生 OOF 最大重放误差均为 `0.0`，selector 与旧入口合同键一致。此处不是独立实时轨迹 A/A。
+- Early 根因证据：[20261218_early_f1_root_cause.md](evidence/20261218_early_f1_root_cause.md)。
+- M0.4：R2 零训练五臂快筛已完成，`fit_count=0`。所有下表均为 Dev 三季；Equal-K 为固定冠军覆盖，旧策略列为冻结策略诊断。R2 快筛仅作诊断线索，不作生产晋级依据；参考季已暴露，不用于臂选择。
+
+| Early 臂 | Dev IC | Equal-K：单数 / 不败率 / 纯 unit / DD | 冻结策略：单数 / 不败率 / 纯 unit / DD |
+|---|---:|---:|---:|
+| champion | 0.06173 | 714 / 64.71% / +156.5u / 5 | 714 / 65.55% / +166.0u / 9 |
+| slim4 | 0.06044 | 714 / 64.15% / +151.5u / 9 | 539 / 67.16% / +143.0u / 5 |
+| slim3 | 0.06077 | 714 / 63.03% / +135.0u / 7 | 466 / 66.95% / +126.0u / 6.5 |
+| single_category | 0.06237 | 714 / 64.01% / +149.5u / 8 | 1,046 / 62.33% / +176.0u / 13.5 |
+| slim4_linear_tree | 0.05914 | 714 / 64.71% / +150.5u / 8 | 584 / 66.27% / +142.0u / 8 |
+
+| Live J1 臂 | Dev IC | Equal-K：单数 / 不败率 / 纯 unit / DD | 冻结策略：单数 / 不败率 / 纯 unit / DD |
+|---|---:|---:|---:|
+| champion | 0.05830 | 1,382 / 61.79% / +222.5u / 7.5 | 1,382 / 64.54% / +287.5u / 8 |
+| slim4 | 0.05790 | 1,382 / 61.43% / +208.5u / 8.5 | 1,267 / 64.48% / +264.5u / 6.5 |
+| slim3 | 0.05847 | 1,382 / 62.08% / +225.5u / 6.5 | 1,308 / 63.15% / +245.0u / 9.5 |
+| single_category | 0.05775 | 1,382 / 62.37% / +224.5u / 6 | 1,926 / 61.58% / +288.5u / 10.5 |
+| slim4_linear_tree | 0.05724 | 1,382 / 61.65% / +208.5u / 8 | 1,387 / 63.88% / +262.0u / 7 |
+
+- 报告：[R2 快筛报告](../output/v4/r2-m0-final/report.md)；[完整 JSON 回执](../output/v4/r2-m0-final/summary.json)。
+- 验证：`python -B -u -m unittest discover -s tests -p 'test_v4*.py' -v` 23/23；`python -B -u -m v4 doctor` exit 0（`CONFIG_OK_ONLY`）；`python -B -u -m v4 assets --track both --asset-root "D:\euro_football_pipeline" --verify-hashes` exit 0（`HASH_PRECHECK_ONLY`）；`python -B -u -m v4 screen --track both --asset-root "D:\euro_football_pipeline" --run-id r2-first` exit 0；Dev-only SHA 补充回执运行 `--run-id r2-m0-final` exit 0；指定 pytest 套件 42/42。所有 Python 运行设置四个线程环境变量为 `1`，pytest 禁用缓存插件。
+- 状态：M0 资产哈希预检、契约验证、R0 双轨冻结锚点重放和 R2 诊断快筛完成。没有训练、生产晋级、SQLite 写入、后台补库操作、Git 提交或推送。

@@ -22,6 +22,8 @@ J1_DS = DATASETS_DIR / "big5_v32_dataset.parquet"
 
 def baseline_oof_paths(track: str, root: Path = PROJECT_ROOT) -> tuple[Path, str, Path]:
     """按相同相对路径访问不同独立工作树；不允许回退退役底表。"""
+    # 统一为绝对路径，保证外部资产根下的回执相对路径稳定且可读。
+    root = Path(root).expanduser().resolve()
     if track == "early":
         directory, name, dataset = EARLY_OOF_DIR, EARLY_NAME, EARLY_DS
     elif track == "live_j1":
