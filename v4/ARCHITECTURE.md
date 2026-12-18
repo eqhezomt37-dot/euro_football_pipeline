@@ -4,7 +4,7 @@
 
 目标架构以 [DECISIONS.md](DECISIONS.md) D01–D171 和 [MASTER_PLAN.md](MASTER_PLAN.md) 为准；本文保留阶段0/1实际迁移契约及证据。后续研究不得改变冻结A/A门禁。
 
-状态：独立离线分支；第一轮历史资产已归档；真实本机资产、全仓测试及 OOF 验证待完成。
+状态：独立离线分支；第一轮历史资产已归档；本地已报告冻结哈希、双轨R0离线回放及R2诊断通过，独立生产A/A、完整全仓测试及最终覆盖待验。实际进度见HANDOFF，逐节点验收见 [EXECUTION_PLAN.md](EXECUTION_PLAN.md)。
 基线：V3.5 `e722333d05def9691d74019e0c254eaf027be471`。main / V3.5 / active.json 不改。
 
 ## 为什么重建
