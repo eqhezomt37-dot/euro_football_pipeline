@@ -194,3 +194,12 @@ python -B -u -m v4 screen --track live_j1 --run-id r2-live-first
 - 报告：[R2 快筛报告](../output/v4/r2-m0-final/report.md)；[完整 JSON 回执](../output/v4/r2-m0-final/summary.json)。
 - 验证：`python -B -u -m unittest discover -s tests -p 'test_v4*.py' -v` 23/23；`python -B -u -m v4 doctor` exit 0（`CONFIG_OK_ONLY`）；`python -B -u -m v4 assets --track both --asset-root "D:\euro_football_pipeline" --verify-hashes` exit 0（`HASH_PRECHECK_ONLY`）；`python -B -u -m v4 screen --track both --asset-root "D:\euro_football_pipeline" --run-id r2-first` exit 0；Dev-only SHA 补充回执运行 `--run-id r2-m0-final` exit 0；指定 pytest 套件 42/42。所有 Python 运行设置四个线程环境变量为 `1`，pytest 禁用缓存插件。
 - 状态：M0 资产哈希预检、契约验证、R0 双轨冻结锚点重放和 R2 诊断快筛完成。没有训练、生产晋级、SQLite 写入、后台补库操作、Git 提交或推送。
+
+### 2026-12-19 · M1 评估契约、公共策略算子与 12 维 Manifest 收官
+
+- 父提交 `77d521a`；本阶段落地 V4 M1 三大底座，未改现役 V3.4 生产代码、未写 SQLite：
+  - **M1.1 评估协议与 K01 补测**：新增 `v4/configs/eval_protocol.yaml`（语义 SHA `51ecdc508d6cc05000e450aecabbab7ab683e75ee7850069b3cf960430bbf0cd`，标注 `provisional_until_m3_lock`）与 `v4/eval_protocol.py`（桥接现役 `scripts/eval_benchmark.py` 15 列、D152 分数/真概率分离诊断、按销售日聚类配对 Bootstrap）；`tests/test_v4_invariants.py` 补齐 ZC 未来滚存、90 分钟常规结算、纯 unit / 实水 ROI 分母隔离、Windows `uint32` 大 ID 边界 4 项永久不变量回归测试。
+  - **M1.2 公共策略算子与五产品 A/A**：新增 `v4/policy.py`（资格、zpen、Big5 选单、90 分钟结算公共算子及 Early / Live / WW / JC / ZC 五线独立编排与 `26/27` 开放季拦截）与 `tests/test_v4_policy.py`（8 项五线逐键/逐票与结算 A/A 测试）。
+  - **M1.3 12 维版本身份与 Manifest 门禁**：新增 `v4/manifest.py`（V01–V12 必填校验、严格 YAML 重复键与非有限数拦截、原子不可覆盖 JSON 收据、D15 晋级门禁拒绝 L0/L1 与 `26/27` 调参）与 `tests/test_v4_manifest.py`（10 项单测）。
+- 全量无缓存验收：`python -B -m unittest discover -s tests -p "test_v4*.py" -v` **48/48 通过**；`python -B -m v4 doctor` `CONFIG_OK_ONLY`；`python -B -m pytest -p no:cacheprovider tests/test_doc_contract.py tests/test_eval_benchmark.py tests/test_registry_and_cleanup.py tests/test_v35_core_refactor_suite.py tests/test_v4_eval_protocol.py tests/test_v4_invariants.py tests/test_v4_policy.py tests/test_v4_manifest.py -q` **67 passed**；无 `__pycache__` / `.pytest_cache` 残留。
+- 下一步：待凌晨国内杯赛补库自然结束后做全库最终覆盖验收（`COV`）并刷新 `docs/数据表结构与样本全览.md`，随即进入 **M2（数据治理、三时钟、特征与训练引擎 Polars 等价迁移）**。

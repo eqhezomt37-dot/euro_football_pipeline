@@ -1,0 +1,202 @@
+"""V4 配置与正式运行收据的内容身份。"""
+from __future__ import annotations
+
+from dataclasses import asdict, dataclass
+import json
+import math
+import os
+from pathlib import Path
+import re
+import tempfile
+from typing import Any, Mapping
+
+import yaml
+
+from .contracts import digest_json
+
+
+# D36 的 V01–V12 是互相独立的身份维度；未知/不适用必须显式写 N/A。
+VERSION_FIELDS = (
+    "code_sha", "data_schema", "data_snapshot", "feature_definition",
+    "feature_set", "model_recipe", "model_artifact", "fusion_calibration",
+    "policy", "evaluation_protocol", "product_recipe", "release",
+)
+RESEARCH_LEVELS = frozenset(("L0", "L1", "L2", "L3", "L4"))
+RUN_STATUSES = frozenset(("RUNNING", "COMPLETED", "FAILED", "BLOCKED", "CANCELLED"))
+_SHA256 = re.compile(r"^[0-9a-f]{64}$")
+
+
+def _check_yaml_duplicates(node: yaml.Node) -> None:
+    """在安全构造 YAML 前检查每个映射的重复键（包括嵌套映射）。"""
+    if isinstance(node, yaml.MappingNode):
+        seen = set()
+        for key, value in node.value:
+            identity = (key.tag, getattr(key, "value", None))
+            if identity in seen:
+                raise ValueError(f"duplicate YAML key: {getattr(key, 'value', key)}")
+            seen.add(identity)
+            _check_yaml_duplicates(key)
+            _check_yaml_duplicates(value)
+    elif isinstance(node, yaml.SequenceNode):
+        for child in node.value:
+            _check_yaml_duplicates(child)
+
+
+def _check_finite(value: Any) -> None:
+    """拒绝 YAML 的 .nan/.inf，避免非 JSON 数值进入身份计算。"""
+    if isinstance(value, float) and not math.isfinite(value):
+        raise ValueError("non-finite YAML number")
+    if isinstance(value, dict):
+        for key, item in value.items():
+            _check_finite(key)
+            _check_finite(item)
+    elif isinstance(value, (list, tuple)):
+        for item in value:
+            _check_finite(item)
+
+
+def load_strict_yaml(path: str | Path) -> tuple[Any, str]:
+    """安全读取 YAML，并返回内容及规范 JSON 语义 SHA-256。"""
+    raw = Path(path).read_text(encoding="utf-8-sig")
+    # compose 同样使用 SafeLoader，可在 safe_load 构造前检查重复键。
+    node = yaml.compose(raw, Loader=yaml.SafeLoader)
+    if node is not None:
+        _check_yaml_duplicates(node)
+    value = yaml.safe_load(raw)
+    _check_finite(value)
+    try:
+        semantic_sha = digest_json(value)
+    except (TypeError, ValueError) as exc:
+        raise ValueError(f"YAML is not finite JSON data: {exc}") from exc
+    return value, semantic_sha
+
+
+@dataclass(frozen=True)
+class RunManifest:
+    """正式运行的冻结身份、执行状态与可复现资产引用。"""
+
+    run_id: str
+    research_level: str
+    product_id: str
+    clock: str
+    seed: int
+    environment: Mapping[str, Any]
+    status: str
+    versions: Mapping[str, str]
+    artifacts: Mapping[str, str]
+    resources: Mapping[str, Any]
+    tuning_seasons: tuple[str, ...] = ()
+    manifest_sha256: str = ""
+
+    def to_dict(self) -> dict[str, Any]:
+        """提供可序列化副本；tuple 转为 JSON 数组。"""
+        result = asdict(self)
+        result["tuning_seasons"] = list(self.tuning_seasons)
+        return result
+
+
+def _identity_payload(manifest: Mapping[str, Any]) -> dict[str, Any]:
+    return {key: value for key, value in manifest.items() if key != "manifest_sha256"}
+
+
+def _validate_fields(manifest: Mapping[str, Any], *, require_sha: bool) -> None:
+    required = {
+        "run_id", "research_level", "product_id", "clock", "seed", "environment",
+        "status", "versions", "artifacts", "resources", "manifest_sha256",
+    }
+    missing = required - set(manifest)
+    if missing:
+        raise ValueError(f"missing manifest fields: {sorted(missing)}")
+    for field in ("run_id", "product_id", "clock"):
+        if not isinstance(manifest[field], str) or not manifest[field].strip():
+            raise ValueError(f"invalid {field}")
+    if manifest["research_level"] not in RESEARCH_LEVELS:
+        raise ValueError("invalid research_level")
+    if manifest["status"] not in RUN_STATUSES:
+        raise ValueError("invalid status")
+    if isinstance(manifest["seed"], bool) or not isinstance(manifest["seed"], int):
+        raise ValueError("seed must be an integer")
+    for field in ("environment", "resources"):
+        if not isinstance(manifest[field], Mapping):
+            raise ValueError(f"{field} must be an object")
+    versions = manifest["versions"]
+    if not isinstance(versions, Mapping) or set(versions) != set(VERSION_FIELDS):
+        raise ValueError("versions must contain exactly all V01–V12 fields")
+    if any(not isinstance(value, str) or not value.strip() for value in versions.values()):
+        raise ValueError("version identities must be non-empty strings; use N/A when not applicable")
+    artifacts = manifest["artifacts"]
+    if not isinstance(artifacts, Mapping):
+        raise ValueError("artifacts must map paths to SHA-256 values")
+    for path, sha in artifacts.items():
+        if not isinstance(path, str) or not path.strip() or not isinstance(sha, str) or not _SHA256.fullmatch(sha):
+            raise ValueError("each artifact must map a path to a lowercase SHA-256")
+    seasons = manifest.get("tuning_seasons", ())
+    if not isinstance(seasons, (list, tuple)) or any(not isinstance(item, str) for item in seasons):
+        raise ValueError("tuning_seasons must be a list of season strings")
+    if require_sha and not _SHA256.fullmatch(manifest["manifest_sha256"] or ""):
+        raise ValueError("manifest_sha256 must be a lowercase SHA-256")
+
+
+def build_run_manifest(*, run_id: str, research_level: str, product_id: str, clock: str,
+                       seed: int, environment: Mapping[str, Any], status: str,
+                       versions: Mapping[str, str], artifacts: Mapping[str, str],
+                       resources: Mapping[str, Any], tuning_seasons=()) -> RunManifest:
+    """校验运行字段并计算不含自身哈希的规范语义身份。"""
+    result = RunManifest(run_id, research_level, product_id, clock, seed, dict(environment),
+                         status, dict(versions), dict(artifacts), dict(resources),
+                         tuple(tuning_seasons), "")
+    payload = result.to_dict()
+    _validate_fields(payload, require_sha=False)
+    payload["manifest_sha256"] = digest_json(_identity_payload(payload))
+    return RunManifest(**{**asdict(result), "manifest_sha256": payload["manifest_sha256"]})
+
+
+def validate_run_manifest(manifest: RunManifest | Mapping[str, Any]) -> dict[str, Any]:
+    """校验收据字段及其规范语义哈希，返回字典副本。"""
+    value = manifest.to_dict() if isinstance(manifest, RunManifest) else dict(manifest)
+    _validate_fields(value, require_sha=True)
+    expected = digest_json(_identity_payload(value))
+    if value["manifest_sha256"] != expected:
+        raise ValueError("manifest semantic SHA-256 mismatch")
+    return value
+
+
+def write_run_manifest(manifest: RunManifest | Mapping[str, Any], path: str | Path) -> Path:
+    """原子创建冻结 JSON 收据；目标已存在时绝不覆盖。"""
+    value = validate_run_manifest(manifest)
+    target = Path(path)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    encoded = (json.dumps(value, ensure_ascii=False, sort_keys=True, indent=2, allow_nan=False) + "\n").encode("utf-8")
+    temp_name = None
+    try:
+        with tempfile.NamedTemporaryFile(dir=target.parent, prefix=f".{target.name}.", suffix=".tmp", delete=False) as stream:
+            temp_name = stream.name
+            stream.write(encoded)
+            stream.flush()
+            os.fsync(stream.fileno())
+        # 同目录硬链接提供原子且不可覆盖的创建语义。
+        os.link(temp_name, target)
+    except FileExistsError as exc:
+        raise FileExistsError(f"frozen manifest already exists: {target}") from exc
+    finally:
+        if temp_name is not None:
+            Path(temp_name).unlink(missing_ok=True)
+    return target
+
+
+def _season_is_open(season: str) -> bool:
+    """兼容 2026-27、26/27 等常见写法识别已暴露的 26/27 赛季。"""
+    digits = re.sub(r"\D", "", season)
+    return digits in {"2627", "202627", "20262027"}
+
+
+def validate_promotion_eligibility(manifest: RunManifest | Mapping[str, Any]) -> dict[str, Any]:
+    """D15 正式晋级门禁：快筛、暴露赛季、身份或状态不完整均拒绝。"""
+    value = validate_run_manifest(manifest)
+    if value["research_level"] in {"L0", "L1"}:
+        raise ValueError("L0/L1 screening runs cannot be promoted")
+    if value["status"] != "COMPLETED":
+        raise ValueError("only COMPLETED runs can be promoted")
+    if any(_season_is_open(season) for season in value.get("tuning_seasons", ())):
+        raise ValueError("26/27 exposed tuning season cannot be used for promotion")
+    return value

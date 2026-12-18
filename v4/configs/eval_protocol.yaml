@@ -1,0 +1,72 @@
+protocol:
+  version: v4_eval_protocol_v1
+  status: provisional_until_m3_lock
+  dimensions:
+    - data_integrity
+    - pure_prediction
+    - decision_ranking
+    - product_northstar
+    - robustness
+    - engineering_cost
+  standard_15_columns:
+    - 方案 / 版本
+    - 注数
+    - 周均单数
+    - 各季出单占比 (23/24/25)
+    - 球 / 角 / 牌占比
+    - 不败率
+    - 去走胜率
+    - 纯 unit
+    - 纯 unit 回撤
+    - 实水 PnL
+    - 实水回撤
+    - 实际 ROI
+    - 最长连黑单
+    - 最长连亏日
+    - 2026-27 纯 unit
+  required_details:
+    - 球 / 角 / 牌独立明细：注数、占比、周均、双口径盈利与回撤、连黑
+    - 2023-24 / 2024-25 / 2025-26 / 2026-27 分季明细
+    - 同范围的覆盖量、有效场次、出单率与盘口均线漂移
+    - 相对基准新增与移除的红黑走，以及严格等量 Top-K
+    - 真实报价、理论推算盘口和水位切片分开报告
+    - 早盘底稿、临盘全量、同单重合、避雷撤单与临场补单双口径
+  product_northstars:
+    big5_early:
+      priority: [不败率, 按日稳定, 健康拓量]
+      clock: 北京时间 19:00 冻结快照
+    big5_live:
+      priority: [不败率, 连黑与纯 unit 连亏日, 日级回撤, 累计纯 unit]
+      safeguards: [实盘港水 PnL / ROI, 去走胜率, 不得以走盘抬高不败率]
+      clock: 开球前 T-20
+    ww_win_dd:
+      priority: [命中率, 按日稳定]
+      hit_rate_denominator: 已结算有效单；走单单列
+      frontend: 不展示 PnL / ROI；无单日按轮空
+      safeguards: [估价覆盖, 真价覆盖]
+    jc_big5_2x1:
+      priority: [固定每组 1000 元模拟本金实赔净收益, 日级回撤]
+      diagnostics: [命中率, 平均倍率]
+      unit: 已结算正式组合，不按单腿
+    zc_leadgen:
+      priority: [黄金期真实中奖率, 连不中控制, 单次中奖边际成本]
+      season_window: 09-15 至 05-10
+      independent_tracks: [任9, 任14]
+      comparison: 同预算同期
+  observation_boundaries:
+    coverage_watch_line:
+      relative_total: 0.90
+      relative_single_season: 0.80
+      meaning: 观察线，触发覆盖漂移诊断；不是自动淘汰线
+    paired_bootstrap:
+      sampling_unit: sales_day
+      seed: 42
+      resamples: 2000
+      confidence_level: 0.95
+    research_levels:
+      L0: 正确性、数据边界、结算及不变量
+      L1: 代表性零训练诊断与快速筛查
+      L2: 标准滚动实验、冻结策略及同预算公平适配
+      L3: 完整窗口与双 seed 稳健性验收
+      L4: 新鲜前向验证及发布资格评审
+    protocol_lock: provisional_until_m3_lock
