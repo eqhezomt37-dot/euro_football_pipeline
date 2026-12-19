@@ -45,8 +45,8 @@ def big5_panel() -> pd.DataFrame:
     """可重复的 Big5 面板，含早盘推算角及临场客角补漏边界。"""
     return pd.DataFrame([
         {"match_id": 1001, "round_no": 8, "hk_odds": .80, "season": "2024-25", "pool": "all_20", "is_star": 0, "market": "goal_ft", "market_key": "goal_ft", "mcat": "goal", "kind": "total", "is_half": 0, "side_tag": "over", "line": 2.5, "score": 1.90, "price_origin": "observed"},
-        {"match_id": 1001, "round_no": 8, "hk_odds": .82, "season": "2024-25", "pool": "all_20", "is_star": 0, "market": "away_corner_ft", "market_key": "away_corner_ft", "mcat": "corner", "kind": "total", "is_half": 0, "side_tag": "over", "line": 4.5, "score": 1.60, "price_origin": "observed"},
-        {"match_id": 1002, "round_no": 9, "hk_odds": .80, "season": "2024-25", "pool": "all_20", "is_star": 0, "market": "away_corner_ft", "market_key": "away_corner_ft", "mcat": "corner", "kind": "total", "is_half": 0, "side_tag": "over", "line": 4.5, "score": 1.60, "price_origin": "observed"},
+        {"match_id": 1001, "round_no": 8, "hk_odds": .82, "season": "2024-25", "pool": "all_20", "is_star": 0, "market": "全场客队角球*", "market_key": "away_corner_ft", "mcat": "corner", "kind": "total", "is_half": 0, "side_tag": "over", "line": 4.5, "score": 1.60, "price_origin": "observed"},
+        {"match_id": 1002, "round_no": 9, "hk_odds": .80, "season": "2024-25", "pool": "all_20", "is_star": 0, "market": "全场客队角球*", "market_key": "away_corner_ft", "mcat": "corner", "kind": "total", "is_half": 0, "side_tag": "over", "line": 4.5, "score": 1.60, "price_origin": "observed"},
         {"match_id": 1003, "round_no": 9, "hk_odds": .90, "season": "2024-25", "pool": "all_20", "is_star": 0, "market": "corner_ft", "market_key": "corner_ft", "mcat": "corner", "kind": "total", "is_half": 0, "side_tag": "over", "line": 9.5, "score": 2.10, "price_origin": "model_derived", "is_star": 1},
         {"match_id": 1004, "round_no": 4, "hk_odds": .90, "season": "2024-25", "pool": "all_20", "is_star": 0, "market": "goal_ft", "market_key": "goal_ft", "mcat": "goal", "kind": "total", "is_half": 0, "side_tag": "over", "line": 2.5, "score": 2.40, "price_origin": "observed"},
     ])
@@ -77,7 +77,7 @@ class Big5PolicyTests(unittest.TestCase):
         expected = select_official_picks(
             panel, score_col="score",
             policy=SelectorPolicy(regular_threshold=1.82, min_season_round=5, min_hk=.76,
-                                  market_regular_thresholds={"away_corner_ft": 1.55}),
+                                  market_regular_thresholds={"全场客队角球*": 1.55}),
             prepared=True,
         )
         actual = run_big5_live_policy(big5_panel(), config=Big5LivePolicy())

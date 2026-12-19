@@ -6,7 +6,9 @@
 
 当前：M0.01–M0.05、M0.07 已验证；M0.06 `PARTIAL`（早盘 47 条结算、稳选 2 单、竞彩 1 张双腿票及传足 26183 已复验），M0.08 四季同键报价、特征、标签联合准入未完成。M1 `UNIT_PASS`，尚待真实五线验收。Dot 的公共合同、评估指标与传足策略已合入；五大扣罚顺序及临场客角空场补漏已补合成边界测试。本机最小输入和只读命令见[验收清单](evidence/20261219_m06_m08_local_acceptance.md)。补录 99 场/990 条不等于通过覆盖；R2 远端仅有摘要，不代替本地完整回执。
 
-**最新 M0.08 检查点**：五大 22/23–25/26 的 20 个联赛赛季、10 个 Bet365 市场已完成 19:00 与 T-20 历史重建核查。与既有逐笔库存矩阵的行数和非空数全部一致。真实生产快照、逐玩法标签和特征联合覆盖及杯赛准入仍待核实。见[四季历史时点覆盖](evidence/20261219_dev_clock_coverage.md)。
+**最新 M0.08 检查点**：五大 22/23–25/26 的 20 个联赛赛季、10 个 Bet365 市场已完成 19:00 与 T-20 历史重建核查。与既有逐笔库存矩阵的行数和非空数全部一致。真实生产快照、逐玩法标签和特征联合覆盖及杯赛准入仍待核实。见[四季历史时点覆盖](evidence/20261219_dev_clock_coverage.md)与[报价、特征、标签联键试点](evidence/20261219_dev_join_coverage.md)。
+
+**最新 M1.07 检查点**：真实离线 screen 已接每轴开始与终态收据。Early 和 Live J1 均跑完 36 窗、5 个冻结方案，fit_count=0，原生分数最大误差为 0。报告、配置和终态收据的 SHA-256 核验一致。代码基线为 582c1a3，运行时工作树标为 dirty。逐窗资产路径与复用校验待补，两轨保留 LEGACY_PROOF_INCOMPLETE。
 
 更新日期：2026-12-19（北京时间）。本文件是 `refactor/v4-clean-architecture` 分支的接手入口。先读根目录 [AGENTS.md](../AGENTS.md)、[V4 AGENTS](AGENTS.md)、[总计划](MASTER_PLAN.md)、[决策](DECISIONS.md)，再读本文件与 [V4 架构迁移契约](ARCHITECTURE.md) 及 [ADR-008](../docs/decisions/ADR-008_V4双轨五线与公平策略适配.md)。线上现役、历史决策、已否决实验与补库原始记录见 [根交接手册](../HANDOFF.md) 和 [评估规范](../docs/模型评估与实验规范.md)。本文件只维护 V4 增量任务。
 
@@ -245,3 +247,10 @@ python -B -u -m v4 screen --track live_j1 --run-id r2-live-first
 - **M1.05/M1.08**：补策略接口合成回归。Early/Live 准入前评分与 peer 池会影响 zpen；归档 `score_policy` 不应再扣。Live 补漏规则用冻结配置的中文 `market`，原型默认英文 `market_key` 映射不能视为等价。正式/参考/观察及 VIP、裁判牌盘细路由仍须真实档案逐键核，不在本轮默改原型或开启下一阶段。
 - 无缓存验证（Dot 云端）：`python -B -u -m pytest -p no:cacheprovider -p no:faulthandler --capture=no tests/test_v4_m1_slice.py tests/test_v4_policy_interfaces.py tests/test_v4_policy.py tests/test_v4_eval_protocol.py tests/test_v4_invariants.py tests/test_settlement.py tests/test_v4_adapt.py -q`：39 个用例及 21 个子测试通过。`python -B -m v4 doctor`：`CONFIG_OK_ONLY`。仅验证所列范围，未做全仓回归、真实 screen 或数据验收。
 - 五线真实 A/A、四季 Dev 联合准入、M1.06 五线公平适配和 M1.07 真实收据仍未签署；26183 仍待本机同一期复验。现役、冻结配置、训练入口、数据库和 M1.07 runner 未改；26/27 不参与调参，不启动 M2。
+
+### 2026-12-19 · 离线 screen 真实运行收据
+
+- Early 本地目录为 output/v4/m107-early-receipt-20261219/early/，终态收据 SHA-256 为 feff955af1f27389f873b1f9a4403ab105e093802b1770a7fdf6b115158683f3。
+- Live J1 本地目录为 output/v4/m107-live-j1-receipt-20261219/live_j1/，终态收据 SHA-256 为 8e6fc2512c6ea019ec408348f7d1465c7b74c01a322fa81e34e3425eb3547db5。
+- 通过现有 screen 入口以两轨各自的原始冻结资产完成无训练重放。两轨终态均为 COMPLETED，验证了报告哈希和 L1 拒绝晋级门禁。生产选单 A/A 及 M1 阶段验收继续按独立门禁执行。
+- 本轮无缓存定向回归 136 项通过，另有 35 个子用例通过；BeautifulSoup 仍有两条既有解析器弃用警告。

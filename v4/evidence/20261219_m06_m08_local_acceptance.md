@@ -41,6 +41,6 @@ python -B -u scripts/audit_production_parity.py "$audit" --packages "$packages"
 
 该命令只复算联合 WW/JC 包、概率及选择，不核结算或单线缺失档案；不能用输出票倒推候选。在 `c1882bb` 上不要拿该脚本的传足输出替代 26183 验收：它只用多票 `p_pred` 判任9，现役冻结包若含 `hist_rj9_h0` 则用单票 `h0`；脚本也不核开奖派彩。复验保留已归档门槛/预算/方式，复用现役纯算子，不跑会写快照的预测/结算入口。该 SHA 未见可直接签署四季同键联合准入的 runner；需要本机按上表产出实际键集合及排除回执，缺一项保持阻塞。
 
-M1.07：远端 CLI 仍只输出旧 `SCREEN_ONLY_NOT_PROMOTABLE` 报告；已有本机真实 screen 回执工作，不重复发起。收到本机提交后，收据需含实际消耗的资产/键、逐窗范围、退出/失败状态、代码/配置/模型/策略身份和报告哈希；文件存在、出口 0 或合成单测不得据此标真实验收通过。
+M1.07：真实离线 screen 已写每轴开始及终态回执。Early 与 Live J1 各 36 窗的回执已验证输出 SHA 和逐窗重放，保留 SCREEN_ONLY_NOT_PROMOTABLE。资产路径身份和历史 as-of 证明仍未完整，详见[交接](../HANDOFF.md)。
 
 源定位：`v4/HANDOFF.md` L7–9/L200–207/L233–240；`v4/EXECUTION_PLAN.md` L74–96/L150–163；`v4/__main__.py` L35–85；`scripts/audit_production_parity.py` L16–74；`model/pipelines/predict_addons.py` L2575–2621；`model/pipelines/predict_daily.py` L1503–1517/L1797–1814。
