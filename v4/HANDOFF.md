@@ -214,7 +214,7 @@ python -B -u -m v4 screen --track live_j1 --run-id r2-live-first
   - **全库数据缺口与球探网补角球审计**：落盘 [20261219_full_data_gap_and_titan_audit.md](evidence/20261219_full_data_gap_and_titan_audit.md)（25/26 五大缺 5Dollar 让角 1,468 场均已在独立球探表找到，其中 1,130 皇冠 / 338 Bet365；19/20–21/22 五大缺让角 451 场列为 A 类候选；另发现五大 `fixture_odds_history` 每季约 370–380 场，待补库结束后在 M0.08 逐联赛核查）。
 - 当前状态：M0 节点中 `M0.01/02/03/04/05/07` 已完成深审验真，`M0.06` 标记 `PARTIAL/BLOCKED`（待 ECS 生产档案回流），`M0.08` 标记 `DEFERRED`（待凌晨杯赛补库自然结束后正式验收）；M1 保持 `UNIT_PASS`，待补齐 M1.01–M1.08 剩余缺口至 `VERIFIED`。
 
-### 2026-12-19 · M0.08 数据覆盖复核（补录前）（补录前快照）
+### 2026-12-19 · M0.08 数据覆盖复核（补录前快照）
 
 - 旧 `hcov` 扫描按组键覆盖，已按市场重核：25/26 五大 1,748 场各市场均有 history 行；`corner_asian` 有 tick 280 场，另 1,468 场为空。该覆盖不证明历史 19:00 或 T-20 报价新鲜。
 - Football-Data 与 PitchAPI 赛季标签已按源字段更正。26/27 Big5 的 ESPN `context_raw` 为 0，但 `source_raw` 和 `match_links` 各有 608 场双方 11 人首发，`pitch_raw` 有 608 份 stats。25/26 法甲底表缺 3 场，另 1 场腰斩；26/27 的 49 条缺行候选含 1 条重复，先按 48 场唯一比赛核查。TM 历史名单有 2,030 行缺 `team_id`；当前五大伤停来自另一条链路，12/18 核验 10/10。
@@ -227,3 +227,12 @@ python -B -u -m v4 screen --track live_j1 --run-id r2-live-first
 - Titan half_ou 15,603/15,951 行已有 Open 与 Close 原始字段；角球补充资产每阶段新增 102 场半场大小角报价。详情见[角球补充资产](evidence/20261219_corner_overlay.md)和[Titan 定向复核](evidence/20261219_titan_recovery.md)。
 - 20261219_history_gaps.md 与 20261219_data_recheck.md 的表格保留补录前快照，当前缺口状态以本节和对应复核证据为准。M0.08 仍未通过。
 - ESPN 已补入 99 场双方完整首发，PitchAPI 已补入 297 行。26/27 五大联赛现有 707 场通过关联导出核验。跨源入库结果见[跨源对齐](evidence/20261219_source_actions.md)。另见[TM 名称核对](evidence/20261219_tm_mapping.md)及[法甲与西甲异常](evidence/20261219_fixture_exceptions.md)。
+
+### 2026-12-19 · M0.08 复核与 M0.06 早盘结算复验
+
+- 26/27 五大完赛源记录 708 条，折叠西甲一组双 ID 后为 707 场。Bet365 十个市场均有 707 场的逐笔记录。非空 tick、按截止时间重建的历史报价和线上实际采集各自统计，见[补录后覆盖](evidence/20261219_source_actions.md)。M0.08 仍待四季 Dev 按玩法、时钟、报价身份及标签的准入验收。
+- TM 历史 31 个俱乐部已确认其中 6 个对应标准球队实体，25 个尚无可靠标准 ID。六个历史名单的 team_id 仍为空，现有映射流程只处理已有 tm_clubs 的球队。
+- M0.06 Early 原 47 条决策（28 条正式单、19 条观察单）现均可独立重算结算，覆盖 45 场。逐条核对 unit、玩法实际值及主客比分，188 项差异 0。早盘全候选选单回放仍待同源完整档案。
+- 复算口径：通过 v2_decisions 按 forecast_id、decision_id 分别连接 v2_forecasts 和 v2_settlements，取 forecast.track 为 early，保留观察单。用 core.settlement.load_finished_fixtures 读取完赛事实，再交 v4.policy.settle_market_rows 重算。数值容差 1e-9，空值必须两边一致。
+- ECS 真实生产档案已回流本地 V4 工作树的 output/v4/m0-06-ecs-return/，47 个快照与 latest_picks.json 共 48 份已核对 SHA-256，复验步骤记录在同目录 README.md。12-12 的早盘稳选 2 单、主任 2 串 1 的 1 张双腿票，按审计输入重放后，赛事、选项、概率、赔率及结算均与生产档案一致。该结果限上述销售日与样本。
+- 任 9／任 14 第 26182 期已找回 14 场官方赛果，场次 12、13 缺概率，仍无法完整重放。五大早盘和临场已回流候选文件，完成逐票选单对账仍缺完整的同源策略输入。M0.06 保持部分通过。
