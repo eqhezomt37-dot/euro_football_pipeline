@@ -6,6 +6,8 @@
 
 当前：M0.01–M0.05、M0.07 已验证；M0.06 仍为 PARTIAL/BLOCKED，M0.08 尚未通过。最新补录覆盖 12/04–07 的 48 场和 12/11–18 的 51 场，共 99 场、10 市场 990/990 条均有 tick，且 `source_raw` 新增 99 条 5Dollar 记录。旧 48 场缺行表为补录前快照。当前数据补录与边界见[全库扫描](evidence/20261219_full_data_gap_and_titan_audit.md)、[角球补充资产](evidence/20261219_corner_overlay.md)和[Titan 定向复核](evidence/20261219_titan_recovery.md)。R2完整报告位于本地output路径，远端树未见该文件；下文表格为已提交摘要。不得把摘要当完整回执。
 
+**最新 M0.08 检查点**：五大 22/23–25/26 的 20 个联赛赛季、10 个 Bet365 市场已完成 19:00 与 T-20 历史重建核查。与既有逐笔库存矩阵的行数和非空数全部一致。真实生产快照、逐玩法标签和特征联合覆盖及杯赛准入仍待核实。见[四季历史时点覆盖](evidence/20261219_dev_clock_coverage.md)。
+
 更新日期：2026-12-19（北京时间）。本文件是 `refactor/v4-clean-architecture` 分支的接手入口。先读根目录 [AGENTS.md](../AGENTS.md)、[V4 AGENTS](AGENTS.md)、[总计划](MASTER_PLAN.md)、[决策](DECISIONS.md)，再读本文件与 [V4 架构迁移契约](ARCHITECTURE.md) 及 [ADR-008](../docs/decisions/ADR-008_V4双轨五线与公平策略适配.md)。线上现役、历史决策、已否决实验与补库原始记录见 [根交接手册](../HANDOFF.md) 和 [评估规范](../docs/模型评估与实验规范.md)。本文件只维护 V4 增量任务。
 
 ## 1. 接手目标和分支边界
