@@ -4,7 +4,7 @@
 
 **先读 [详细执行手册](EXECUTION_PLAN.md)**：逐节点工作、前置、验收、决策覆盖及Persistent循环。再读根/V4 AGENTS、DECISIONS、MASTER_PLAN、ARCHITECTURE。以下旧检查点保留历史证据，不作为当前状态。
 
-当前：M0.01–M0.05、M0.07 已验证；M0.06 仍为 PARTIAL/BLOCKED，M0.08 尚未通过。5Dollar 队列已于 2026-12-19 01:47:31 完成 8/8 步骤；历史覆盖、上下文源与赛程缺口已复核，先处理数据问题，再继续其他阶段。详见 [数据复核](evidence/20261219_data_recheck.md)、[历史数据缺口](evidence/20261219_history_gaps.md) 和 [全库数据缺口与球探网审计](evidence/20261219_full_data_gap_and_titan_audit.md)。R2完整报告位于本地output路径，远端树未见该文件；下文表格为已提交摘要。不得把摘要当完整回执。
+当前：M0.01–M0.05、M0.07 已验证；M0.06 仍为 PARTIAL/BLOCKED，M0.08 尚未通过。最新补录覆盖 12/04–07 的 48 场和 12/11–18 的 51 场，共 99 场、10 市场 990/990 条均有 tick，且 `source_raw` 新增 99 条 5Dollar 记录。旧 48 场缺行表为补录前快照。当前数据补录与边界见[全库扫描](evidence/20261219_full_data_gap_and_titan_audit.md)、[角球补充资产](evidence/20261219_corner_overlay.md)和[Titan 定向复核](evidence/20261219_titan_recovery.md)。R2完整报告位于本地output路径，远端树未见该文件；下文表格为已提交摘要。不得把摘要当完整回执。
 
 更新日期：2026-12-19（北京时间）。本文件是 `refactor/v4-clean-architecture` 分支的接手入口。先读根目录 [AGENTS.md](../AGENTS.md)、[V4 AGENTS](AGENTS.md)、[总计划](MASTER_PLAN.md)、[决策](DECISIONS.md)，再读本文件与 [V4 架构迁移契约](ARCHITECTURE.md) 及 [ADR-008](../docs/decisions/ADR-008_V4双轨五线与公平策略适配.md)。线上现役、历史决策、已否决实验与补库原始记录见 [根交接手册](../HANDOFF.md) 和 [评估规范](../docs/模型评估与实验规范.md)。本文件只维护 V4 增量任务。
 
@@ -214,8 +214,16 @@ python -B -u -m v4 screen --track live_j1 --run-id r2-live-first
   - **全库数据缺口与球探网补角球审计**：落盘 [20261219_full_data_gap_and_titan_audit.md](evidence/20261219_full_data_gap_and_titan_audit.md)（25/26 五大缺 5Dollar 让角 1,468 场均已在独立球探表找到，其中 1,130 皇冠 / 338 Bet365；19/20–21/22 五大缺让角 451 场列为 A 类候选；另发现五大 `fixture_odds_history` 每季约 370–380 场，待补库结束后在 M0.08 逐联赛核查）。
 - 当前状态：M0 节点中 `M0.01/02/03/04/05/07` 已完成深审验真，`M0.06` 标记 `PARTIAL/BLOCKED`（待 ECS 生产档案回流），`M0.08` 标记 `DEFERRED`（待凌晨杯赛补库自然结束后正式验收）；M1 保持 `UNIT_PASS`，待补齐 M1.01–M1.08 剩余缺口至 `VERIFIED`。
 
-### 2026-12-19 · M0.08 数据覆盖复核
+### 2026-12-19 · M0.08 数据覆盖复核（补录前）（补录前快照）
 
 - 旧 `hcov` 扫描按组键覆盖，已按市场重核：25/26 五大 1,748 场各市场均有 history 行；`corner_asian` 有 tick 280 场，另 1,468 场为空。该覆盖不证明历史 19:00 或 T-20 报价新鲜。
 - Football-Data 与 PitchAPI 赛季标签已按源字段更正。26/27 Big5 的 ESPN `context_raw` 为 0，但 `source_raw` 和 `match_links` 各有 608 场双方 11 人首发，`pitch_raw` 有 608 份 stats。25/26 法甲底表缺 3 场，另 1 场腰斩；26/27 的 49 条缺行候选含 1 条重复，先按 48 场唯一比赛核查。TM 历史名单有 2,030 行缺 `team_id`；当前五大伤停来自另一条链路，12/18 核验 10/10。
 - M0.08 尚未通过。优先核实法甲 4 场差额和 48 场 history 缺行，再核清 TM 31 个未映射俱乐部 ID 与 2 场老季球探角盘缺口；随后整理分赛季、联赛、市场及时点覆盖结论。证据见[数据复核](evidence/20261219_data_recheck.md)、[历史数据缺口](evidence/20261219_history_gaps.md)及[全库扫描](evidence/20261219_full_data_gap_and_titan_audit.md)。
+
+### 2026-12-19 · 补录后数据快照
+
+- 本轮补入 12/04–07 的 48 场和 12/11–18 的 51 场，共 99 场完赛比赛。10 个市场共 990 条逐笔记录均非空，相关事件与赔率覆盖均为 99 场；5Dollar source_raw 新增 99 条。补录不等于 M0.08 COV 完成，仍需按赛季、联赛、市场及时点核验。
+- 21/22–24/25 次级联赛 TM 新增 59 个队季组合、2,158 行球员名单，主库名单总量 61,565 行；球队身份映射仍待核。25/26 法甲三场 5Dollar unknown 仅作为独立补充，未并入正式主源。五场 25/26 空让角重探仍为空。
+- Titan half_ou 15,603/15,951 行已有 Open 与 Close 原始字段；角球补充资产每阶段新增 102 场半场大小角报价。详情见[角球补充资产](evidence/20261219_corner_overlay.md)和[Titan 定向复核](evidence/20261219_titan_recovery.md)。
+- 20261219_history_gaps.md 与 20261219_data_recheck.md 的表格保留补录前快照，当前缺口状态以本节和对应复核证据为准。M0.08 仍未通过。
+- ESPN 已补入 99 场双方完整首发，PitchAPI 已补入 297 行。26/27 五大联赛现有 707 场通过关联导出核验。跨源入库结果见[跨源对齐](evidence/20261219_source_actions.md)。另见[TM 名称核对](evidence/20261219_tm_mapping.md)及[法甲与西甲异常](evidence/20261219_fixture_exceptions.md)。

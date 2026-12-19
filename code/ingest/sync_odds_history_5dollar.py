@@ -73,6 +73,32 @@ def _parse_markets(value):
     return FAST_MARKETS if value.strip().lower() == 'fast' else tuple(part.strip() for part in value.split(',') if part.strip())
 
 
+def _validate_fixture_ids(values) -> tuple[int, ...]:
+    """校验精确 fixture_id 白名单，保留 SQLite Int64 范围并拒绝重复键。"""
+    ids = []
+    for value in values:
+        token = str(value).strip()
+        if not token.isascii() or not token.isdecimal():
+            raise ValueError(f'fixture_id 必须是十进制正整数: {value!r}')
+        fixture_id = int(token)
+        if fixture_id < 1 or fixture_id > (1 << 63) - 1:
+            raise ValueError(f'fixture_id 超出 SQLite Int64 正数范围: {token}')
+        ids.append(fixture_id)
+    if not ids:
+        raise ValueError('fixture_id 白名单为空，拒绝启动同步。')
+    if len(ids) != len(set(ids)):
+        raise ValueError('fixture_id 白名单含重复 ID，拒绝启动同步。')
+    return tuple(ids)
+
+
+def _read_fixture_ids(path: Path) -> tuple[int, ...]:
+    """读取 UTF-8 文本白名单，每行一个 fixture_id，空行和注释行忽略。"""
+    lines = path.read_text(encoding='utf-8-sig').splitlines()
+    values = [line.strip() for line in lines
+              if line.strip() and not line.strip().startswith('#')]
+    return _validate_fixture_ids(values)
+
+
 class HistoryClient(UltraClient):
     """复用 Ultra 令牌桶；额外处理未被 requests 包装的 SSLEOFError。"""
 
@@ -309,8 +335,11 @@ def _load_closing_bet365(conn, fixture_ids: list[int]) -> dict[int, dict]:
 
 def sync_history(conn, client, season='26/27', markets=CORE_MARKETS, limit=0, workers=4,
                  bookmaker='bet365', force=False, stop_after_cutoff=False, retry_rounds=2,
-                 league_ids=None, only_with_closing=False):
+                 league_ids=None, only_with_closing=False, fixture_ids=None):
     """按比赛与市场并发抓取，主线程使用短事务写入新表。"""
+    selected_ids = _validate_fixture_ids(fixture_ids) if fixture_ids is not None else None
+    if selected_ids is not None and limit and 0 < limit < len(selected_ids):
+        raise ValueError('limit 会截断 fixture_id 白名单，拒绝部分同步。')
     league_ids = list(league_ids if league_ids is not None else (FIVEDOLLAR_LEAGUES[name] for name in BIG5_LEAGUES))
     marks = ','.join('?' for _ in league_ids)
     matches = conn.execute(
@@ -318,7 +347,15 @@ def sync_history(conn, client, season='26/27', markets=CORE_MARKETS, limit=0, wo
             WHERE season=? AND status='finished' AND league_id IN ({marks})
             ORDER BY kickoff_utc DESC, fixture_id''', (season, *league_ids)
     ).fetchall()
-    if limit and limit > 0:
+    if selected_ids is not None:
+        matches_by_id = {int(row['fixture_id']): row for row in matches}
+        missing_ids = [fixture_id for fixture_id in selected_ids if fixture_id not in matches_by_id]
+        if missing_ids:
+            raise ValueError(
+                f'白名单 ID 不属于指定赛季/联赛的 finished fixtures: {missing_ids[:20]}'
+            )
+        matches = [matches_by_id[fixture_id] for fixture_id in selected_ids]
+    elif limit and limit > 0:
         matches = matches[:limit]
 
     existing = set()
@@ -450,6 +487,8 @@ def main():
     parser.add_argument('--scope', choices=('big5', 'non_big5', 'leagues', 'cups', 'intl', 'all'), default='big5')
     parser.add_argument('--leagues', help='逗号分隔中文赛事名，在所选 --scope 范围内过滤')
     parser.add_argument('--limit', type=int, default=0, help='最多比赛数，0 表示全量')
+    parser.add_argument('--fixture-ids-file', type=Path,
+                        help='精确 fixture_id 白名单文件，UTF-8/UTF-8-BOM，每行一个 ID；空文件和重复 ID 会拒绝')
     parser.add_argument('--workers', type=int, default=4)
     parser.add_argument('--min-interval', type=float, default=1.58)
     parser.add_argument('--bookmaker', default='bet365')
@@ -468,6 +507,12 @@ def main():
         parser.error(str(exc))
     if args.min_interval < 1.5:
         parser.error('--min-interval 不得低于实测 40 次/分速率上限对应的 1.5 秒。')
+    if args.fixture_ids_file and args.seasons:
+        parser.error('--fixture-ids-file 仅能与单赛季 --season 一起使用，不能与 --seasons 混用。')
+    try:
+        fixture_ids = _read_fixture_ids(args.fixture_ids_file) if args.fixture_ids_file else None
+    except (OSError, ValueError) as exc:
+        parser.error(str(exc))
     load_keys()
     key = os.getenv('FIVEDOLLAR_API_KEY')
     if not key:
@@ -485,15 +530,23 @@ def main():
         else:
             sync_history(conn, client, args.season, markets, args.limit, args.workers,
                          args.bookmaker.lower(), args.force, args.stop_after_cutoff,
-                         league_ids=league_ids, only_with_closing=args.only_with_closing)
-        if args.limit and not args.seasons:
-            marks = ','.join('?' for _ in league_ids)
-            rows = conn.execute(
-                f'''SELECT fixture_id, kickoff_utc FROM fixtures
-                   WHERE season=? AND status='finished' AND league_id IN ({marks})
-                   ORDER BY kickoff_utc DESC, fixture_id LIMIT ?''',
-                (args.season, *league_ids, args.limit),
-            ).fetchall()
+                         league_ids=league_ids, only_with_closing=args.only_with_closing,
+                         fixture_ids=fixture_ids)
+        if not args.seasons and (args.limit or fixture_ids):
+            if fixture_ids:
+                marks = ','.join('?' for _ in fixture_ids)
+                rows = conn.execute(
+                    f'''SELECT fixture_id, kickoff_utc FROM fixtures
+                       WHERE fixture_id IN ({marks}) ORDER BY fixture_id''', fixture_ids
+                ).fetchall()
+            else:
+                marks = ','.join('?' for _ in league_ids)
+                rows = conn.execute(
+                    f'''SELECT fixture_id, kickoff_utc FROM fixtures
+                       WHERE season=? AND status='finished' AND league_id IN ({marks})
+                       ORDER BY kickoff_utc DESC, fixture_id LIMIT ?''',
+                    (args.season, *league_ids, args.limit),
+                ).fetchall()
             report = load_cutoff_market_quotes(conn, [row['fixture_id'] for row in rows], bookmaker=args.bookmaker.lower(), markets=markets)
             print(f"[19:00切片] 可覆盖比赛={report['stats']['eligible_fixture_count']}，pre_1900_kickoff={len(report['stats']['pre_1900_kickoff'])}", flush=True)
     finally:

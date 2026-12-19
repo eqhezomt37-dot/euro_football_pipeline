@@ -20,6 +20,7 @@ from ingest.sync_odds_history_5dollar import (  # noqa: E402
     MARKET_KEYS,
     _fetch_market,
     _parse_markets,
+    _read_fixture_ids,
     _resolve_league_ids,
     _safe_error_label,
     load_cutoff_market_quotes,
@@ -156,6 +157,63 @@ def _memory_db():
     conn.execute('CREATE TABLE fixtures (fixture_id INTEGER PRIMARY KEY, season TEXT, status TEXT, league_id INTEGER, kickoff_utc TEXT)')
     ensure_fixture_odds_history(conn)
     return conn
+
+
+def test_fixture_id_file_preserves_int64_and_rejects_empty_or_duplicate(tmp_path):
+    ids_path = tmp_path / 'fixture_ids.txt'
+    ids_path.write_text('\ufeff# approved fixtures\n3308019339\n4294967295\n', encoding='utf-8')
+    assert _read_fixture_ids(ids_path) == (3308019339, 4294967295)
+
+    ids_path.write_text('  \n# no IDs\n', encoding='utf-8')
+    with pytest.raises(ValueError, match='白名单为空'):
+        _read_fixture_ids(ids_path)
+
+    ids_path.write_text('3308019339\n3308019339\n', encoding='utf-8')
+    with pytest.raises(ValueError, match='重复 ID'):
+        _read_fixture_ids(ids_path)
+
+    ids_path.write_text('9223372036854775808\n', encoding='utf-8')
+    with pytest.raises(ValueError, match='Int64'):
+        _read_fixture_ids(ids_path)
+
+
+def test_fixture_id_allowlist_fetches_only_exact_finished_ids():
+    conn = _memory_db()
+    conn.executemany('INSERT INTO fixtures VALUES (?,?,?,?,?)', [
+        (3308019339, '26/27', 'finished', 4160026622, '2026-08-10T14:00:00Z'),
+        (2716010485, '26/27', 'finished', 4160026622, '2026-08-10T14:00:00Z'),
+        (4294967295, '26/27', 'finished', 4160026622, '2026-08-10T15:00:00Z'),
+    ])
+    pages = Pages({1: {'data': {'bookmaker': {'slug': 'bet365'}, 'ticks': []},
+                   'pagination': {'has_more': False}}})
+    client = FakeClient(pages)
+
+    result = sync_history(
+        conn, client, markets=('asian',), workers=1,
+        fixture_ids=(3308019339,),
+    )
+
+    assert result['matches'] == 1
+    assert result['saved'] == 1
+    assert client.calls == 1
+    assert pages.seen[0][0] == '/fixtures/3308019339/odds/history'
+    assert conn.execute('SELECT fixture_id FROM fixture_odds_history').fetchone()[0] == 3308019339
+
+
+def test_fixture_id_allowlist_fails_closed_before_requests():
+    conn = _memory_db()
+    conn.execute('INSERT INTO fixtures VALUES (1, "26/27", "finished", 4160026622, "2026-08-10T14:00:00Z")')
+    client = FakeClient(Pages({1: {'data': {'ticks': []}, 'pagination': {'has_more': False}}}))
+
+    with pytest.raises(ValueError, match='白名单为空'):
+        sync_history(conn, client, markets=('asian',), fixture_ids=())
+    with pytest.raises(ValueError, match='重复 ID'):
+        sync_history(conn, client, markets=('asian',), fixture_ids=(1, '1'))
+    with pytest.raises(ValueError, match='不属于指定赛季/联赛'):
+        sync_history(conn, client, markets=('asian',), fixture_ids=(4294967295,))
+    with pytest.raises(ValueError, match='截断'):
+        sync_history(conn, client, markets=('asian',), fixture_ids=(1, 2), limit=1)
+    assert client.calls == 0
 
 
 def test_empty_market_placeholder_and_resume_skip():

@@ -1,5 +1,7 @@
 # fixture_odds_history 五大联赛逐季覆盖核查
 
+> **补录前快照说明**：下列 26/27 缺行清单和源覆盖数来自本轮 99 场补录之前的库存。12/04–07 的 48 场及 12/11–18 的 51 场现已补入，10 个市场 990/990 条均有 tick；原 48 场候选不再是当前缺口。M0.08 仍未通过，当前回执见[角球补充资产](20261219_corner_overlay.md)、[Titan 定向复核](20261219_titan_recovery.md)和[全库扫描](20261219_full_data_gap_and_titan_audit.md)。下方详细表格保留原快照供追溯。
+
 - 核查日期：2026-12-19（本机主库只读库存）。
 - 数据库：data/europe_football.sqlite3，通过 core.common.open_readonly_db 打开。未改数据库，未发网络请求。
 - 赛程分母：fixtures.status='finished'，联赛 ID 取自 core.common.BIG5_LEAGUES 与 FIVEDOLLAR_LEAGUES。
