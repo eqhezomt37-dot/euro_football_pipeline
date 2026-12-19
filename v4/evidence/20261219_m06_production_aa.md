@@ -30,6 +30,7 @@ output/studio_feed/snapshots/ 有 10 个目标 CSV：
 - studio_feed/candidate_20261212/jc_parlay_2026-12-11.json：状态 missing_data、匹配在售比赛 0、parlays=[]。
 - studio_feed/candidate_20261212/zc_issue_26182.json：期号 26182，14 场；状态 skipped_chaotic，任9原因为 below_threshold，任14原因为 missing_data，无单场赛果/结算。
 - studio_feed/candidate_20261212/audit/early_2026-12-11.json 留有 WW 5 项、JC 6 项候选资料；这是候选审计输入，不是正式票面。audit/zc_26182.json 留有 ZC 概率及门槛审计。
+- 后续只读回流证据见 output/v4/m0-06-ecs-return/：48 个文件已与 ECS SHA-256 核对；新增 26183 同时包含候选审计、正式期档案及开奖结果，另有逐场键表和复放摘要 m0-06_20261212_ww_jc_keys.json。
 
 ## 2. 五线逐键／逐票 A/A
 
@@ -38,8 +39,8 @@ output/studio_feed/snapshots/ 有 10 个目标 CSV：
 - 样本量：47 条主库决策及 47 条结算；包括 6 条早期决策 track 未填写的记录，关联预测档案仍标记 Early。
 - 选单／票面逐键一致率：BLOCKED，未计算。Early CSV 是已输出单据，不是完整候选集；_scores.csv 虽有 560 个候选行，但仅 15 列，不含选单所需 round_no、池资格等完整字段。直接调用 run_big5_early_policy 时，主 CSV 因缺 round_no 失败；分数 CSV 也缺该字段。不能用选中单据反推全候选选单。
 - 来源逐键连接：输出 CSV 使用 ESPN-* match_id，主库预测／决策使用 5Dollar-* ID，无法证明这些 CSV 与主库逐键对应；不把快照内已选行当作数据库档案的完整 A/A。
-- 结算逐键一致率：具有主库终场比赛事实且 v4.policy.settle_market_rows 可从比赛统计重算的 22/22 条（100%）与台账 unit 一致，差异 0。其余 25/47 条未能独立重算，不是已发现差异：缺少匹配 fixtures 记录或该玩法所需完整终场统计（特别是半场统计／罚牌细节）；缺输入的记录不填造结果。
-- 状态：PARTIAL。解除条件：保存与 v2_decisions 同源、同 match_id 的全候选逐行快照（包括策略资格字段、原分数和实际盘口），并补齐 25 条所需常规时间统计及牌事件事实；随后对全体重放选单与结算。
+- 结算逐键一致率：初次检查 22/47 条可重算。在更新后的本地主库复验同一批 47 条决策，覆盖 45 场；用 v4.policy.settle_market_rows 核对 unit、玩法实际值和主客比分共 188 项，差异 0。
+- 状态：PARTIAL。解除条件：保存与 v2_decisions 同源、同 match_id 的全候选逐行快照（包括策略资格字段、原分数和实际盘口），随后对全体重放选单。
 
 ### Big5 Live
 
@@ -51,31 +52,27 @@ output/studio_feed/snapshots/ 有 10 个目标 CSV：
 
 ### WW（ww_win_dd）
 
-- 样本量：正式生产 picks 0；12-11 候选 JSON picks 为空，12-16 lane release 状态 EMPTY。另有审计候选 5 项，但不是正式票。
-- 选单／票面逐键一致率：BLOCKED，未计算；没有可核的正式 picks 与其时点候选。run_ww_policy 无法以审计候选代替生产票面。
-- 结算逐键一致率：N/A；没有正式票可交给 settle_ww_pick。
-- 差异：已验证逐键差异 0；未验证生产票 0（没有生成实票），缺少生产候选输入／票面及可结算结果档案。
-- 状态：BLOCKED。解除条件：提供非空真实生产 ww_win_dd_*.json、逐场决策时点候选及对应常规时间终场比分，复放 run_ww_policy 和 settle_ww_pick。
+- 样本量：2026-12-12 有 2 条正式生产 picks；12-11 候选 JSON picks 为空，12-16 lane release 状态 EMPTY。另有 12-11 审计候选 5 项，但不是正式票。
+- 选单／票面逐键一致率：12-12 档案 2/2 与同日审计候选经 run_ww_policy 复放完全一致，键、prob 和 display_odds 均一致。
+- 结算逐键一致率：12-12 的 2/2 与 settle_ww_pick 重算一致：2:1 为 won / +0.45u，1:1 为 lost / -1u。
+- 状态：PARTIAL。仅有一个日期的 2 条实票完成 A/A，不代表完整 WW 生产档案已覆盖；回流证据与键见 output/v4/m0-06-ecs-return/README.md 和 m0-06_20261212_ww_jc_keys.json。
 
 ### JC（jc_big5_2x1）
 
-- 样本量：正式 parlay 0；12-11 候选 JSON 标记 missing_data、匹配在售比赛 0、parlays 为空。审计中有 6 项 JC 候选资料，但不能替代票面。
-- 选单／票面逐键一致率：BLOCKED，未计算；缺少正式 2 串 1 票面与同一时点可用的全量候选。
-- 结算逐键一致率：N/A；无票可调用 settle_jc_ticket。
-- 差异：已验证逐腿／逐票差异 0；未验证生产票 0（无实票）；未核对腿数 0。
-- 状态：BLOCKED。解除条件：提供非空真实 jc_parlay_*.json、其逐场候选及完整腿身份，再按官方最终比分调用 run_jc_policy／settle_jc_ticket。
+- 样本量：2026-12-12 有 1 张正式双腿票；12-11 候选 JSON 标记 missing_data、匹配在售比赛 0、parlays 为空。另有 12-11 审计候选 6 项，但不能替代票面。
+- 选单／票面逐键一致率：12-12 票键 1031190480:hhad_a+3160732508:hhad_h 与同日审计候选经 run_jc_policy 复放一致，两腿 match_id、option、prob、odds 均一致。
+- 结算逐键一致率：1/1 票与 settle_jc_ticket 重算一致：0:0、0:3，结果 lost / -1u。
+- 状态：PARTIAL。仅有一个日期的 1 张实票完成 A/A，不代表完整 JC 生产档案已覆盖；回流证据与键见 output/v4/m0-06-ecs-return/README.md 和 m0-06_20261212_ww_jc_keys.json。
 
 ### ZC（zc_leadgen）
 
-- 样本量：生产候选期号 26182，14 场；官方彩票库 zc_issues 覆盖 836 期（22073–26180），zc_issue_matches 覆盖 11,704 场（2022-06-25–2026-12-10）。官方库没有 26182 期。
-- 选单／票面逐键一致率：BLOCKED，未计算。审计概率 14 项中第 13 场为 None；按 v4.policy.run_zc_policy 的完整 14 场硬要求重放会因缺一场概率抛出 ValueError。候选档案记录任9未过 0.359 门槛、任14缺数据；缺失输入不推算补齐。
-- 结算逐键一致率：BLOCKED，0/14 可对官方结果。候选 14 场 result 均为空；官方结果库未收录期号 26182，无法调用 settle_zc_match 作真实逐场对账。
-- 差异：已验证选单／赛果差异 0；官方可匹配场次 0/14；记录的状态为 skipped_chaotic，与档案中的缺数据／低于门槛原因相符，但这不是策略重放通过。
-- 状态：BLOCKED。解除条件：补齐同一时点的第 13 场概率及完整14场策略输入，并待官方期号 26182 的 3/1/0 结果入库后，逐期逐场调用 run_zc_policy 与 settle_zc_match 核对门槛、命中及票面。
+- 可复现样本：新增独立期号 26183，14 场。复放使用 V4 策略提交 cbaa16d 的 v4.policy.run_zc_policy / settle_zc_match、SHA-256 已核验的 zc_leadgen_base.joblib；摘要记录审计输入和正式期档案 SHA-256、冻结规则及结果；逐场结果见 output/v4/m0-06-ecs-return/zc_26183_match_keys.csv。规则为 rj9_budget=1024、最多 4 票、sfc14_budget=4096，全精度阈值分别为 0.35905 / 0.04111。
+- 26183 选单／票面：14/14 场输入概率完整；任9四票完整 selections、任14 selections 与正式期档案一致。逐场预测概率、任9入选及各票命中、任14入选及命中键一致，差异 0。任9各票命中数为 7、8、6、6；任14命中 11 场。策略计算与正式开奖摘要相符：任9最高 8 中、奖金 0 元；任14 11 场命中、奖金 0 元。
+- 26183 状态：该期 VERIFIED（仅限本期已存档选单和官方结算）。期号 26182 仍为单独的 BLOCKED 样本：第 12、13 场概率缺失，且当前存档状态为 skipped_chaotic；26183 不作为替代或补值，26182 不填造结果。ZC 跨样本总状态为 PARTIAL，须补齐 26182 自身的同一时点完整输入及可复放依据后再扩大结论。
 
 ## 3. 差异归因与总判定
 
 - 已发现的可重放值差异：0 条。
-- Big5 结算有 22 条可独立重算且全部一致；25 条因终场统计不全未判定。Big5 Early 的选单重放、Big5 Live、WW、JC、ZC 均未达到全量生产档案 A/A 条件。
-- 五线总状态：Early PARTIAL；Live BLOCKED；WW BLOCKED；JC BLOCKED；ZC BLOCKED。本报告不以 OOF、预测模型重建或非生产候选补齐生产证据。
+- Big5 Early 47 条结算全部重算一致，初次检查仅覆盖其中 22 条。Big5 Early 的选单重放、Big5 Live、WW、JC、ZC 均未达到全量生产档案 A/A 条件。
+- 五线总状态：Early PARTIAL；Live BLOCKED；WW（现有可复放子集 2 单）PARTIAL；JC（现有可复放子集 1 张双腿票）PARTIAL；ZC（26183 VERIFIED、26182 BLOCKED）PARTIAL。本报告不以 OOF、预测模型重建或其他期号候选补齐生产证据。
 - 完成全五线 M0.06 的必要下一步是按各线解除条件保存完整的同键、同决策时点输入／正式票面及已成熟官方结果，再逐键、逐票复放；证据补齐前不宣称 M0.06 VERIFIED。

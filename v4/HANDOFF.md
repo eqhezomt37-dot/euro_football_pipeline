@@ -4,7 +4,7 @@
 
 **先读 [详细执行手册](EXECUTION_PLAN.md)**：逐节点工作、前置、验收、决策覆盖及Persistent循环。再读根/V4 AGENTS、DECISIONS、MASTER_PLAN、ARCHITECTURE。以下旧检查点保留历史证据，不作为当前状态。
 
-当前：M0.01–M0.05、M0.07 已验证；M0.06 `PARTIAL`，M0.08 四季同键报价、特征、标签联合准入未完成。M1 `UNIT_PASS`，不是 `VERIFIED`；M1.07 的真实 screen 回执本机在做。本机最小输入和只读命令见[验收清单](evidence/20261219_m06_m08_local_acceptance.md)。补录 99 场/990 条不等于通过覆盖；R2 远端仅有摘要，不代替本地完整回执。
+当前：M0.01–M0.05、M0.07 已验证；M0.06 `PARTIAL`（早盘 47 条结算、稳选 2 单、竞彩 1 张双腿票及传足 26183 已复验），M0.08 四季同键报价、特征、标签联合准入未完成。M1 `UNIT_PASS`，尚待真实五线验收。Dot 的公共合同、评估指标与传足策略已合入；五大扣罚顺序及临场客角空场补漏已补合成边界测试。本机最小输入和只读命令见[验收清单](evidence/20261219_m06_m08_local_acceptance.md)。补录 99 场/990 条不等于通过覆盖；R2 远端仅有摘要，不代替本地完整回执。
 
 **最新 M0.08 检查点**：五大 22/23–25/26 的 20 个联赛赛季、10 个 Bet365 市场已完成 19:00 与 T-20 历史重建核查。与既有逐笔库存矩阵的行数和非空数全部一致。真实生产快照、逐玩法标签和特征联合覆盖及杯赛准入仍待核实。见[四季历史时点覆盖](evidence/20261219_dev_clock_coverage.md)。
 
@@ -193,7 +193,7 @@ python -B -u -m v4 screen --track live_j1 --run-id r2-live-first
 | single_category | 0.05775 | 1,382 / 62.37% / +224.5u / 6 | 1,926 / 61.58% / +288.5u / 10.5 |
 | slim4_linear_tree | 0.05724 | 1,382 / 61.65% / +208.5u / 8 | 1,387 / 63.88% / +262.0u / 7 |
 
-- 报告：[R2 快筛报告](../output/v4/r2-m0-final/report.md)；[完整 JSON 回执](../output/v4/r2-m0-final/summary.json)。
+- R2 快筛报告与完整 JSON 回执保存在本地忽略目录 output/v4/r2-m0-final/，文件名为 report.md 和 summary.json。
 - 验证：`python -B -u -m unittest discover -s tests -p 'test_v4*.py' -v` 23/23；`python -B -u -m v4 doctor` exit 0（`CONFIG_OK_ONLY`）；`python -B -u -m v4 assets --track both --asset-root "D:\euro_football_pipeline" --verify-hashes` exit 0（`HASH_PRECHECK_ONLY`）；`python -B -u -m v4 screen --track both --asset-root "D:\euro_football_pipeline" --run-id r2-first` exit 0；Dev-only SHA 补充回执运行 `--run-id r2-m0-final` exit 0；指定 pytest 套件 42/42。所有 Python 运行设置四个线程环境变量为 `1`，pytest 禁用缓存插件。
 - 状态：M0 资产哈希预检、契约验证、R0 双轨冻结锚点重放和 R2 诊断快筛完成。没有训练、生产晋级、SQLite 写入、后台补库操作、Git 提交或推送。
 
@@ -237,7 +237,7 @@ python -B -u -m v4 screen --track live_j1 --run-id r2-live-first
 - M0.06 Early 原 47 条决策（28 条正式单、19 条观察单）现均可独立重算结算，覆盖 45 场。逐条核对 unit、玩法实际值及主客比分，188 项差异 0。早盘全候选选单回放仍待同源完整档案。
 - 复算口径：通过 v2_decisions 按 forecast_id、decision_id 分别连接 v2_forecasts 和 v2_settlements，取 forecast.track 为 early，保留观察单。用 core.settlement.load_finished_fixtures 读取完赛事实，再交 v4.policy.settle_market_rows 重算。数值容差 1e-9，空值必须两边一致。
 - ECS 真实生产档案已回流本地 V4 工作树的 output/v4/m0-06-ecs-return/，47 个快照与 latest_picks.json 共 48 份已核对 SHA-256，复验步骤记录在同目录 README.md。12-12 的早盘稳选 2 单、主任 2 串 1 的 1 张双腿票，按审计输入重放后，赛事、选项、概率、赔率及结算均与生产档案一致。该结果限上述销售日与样本。
-- 任 9／任 14 第 26182 期已找回 14 场官方赛果，场次 12、13 缺概率，仍无法完整重放。五大早盘和临场已回流候选文件，完成逐票选单对账仍缺完整的同源策略输入。M0.06 保持部分通过。
+- 任 9／任 14 第 26183 期用冻结模型配置和同一期 14 场概率成功重放，正式票面及官方结算一致。第 26182 期仍缺当时概率。五大早盘和临场逐票选单仍待同波次的完整策略输入。M0.06 保持部分通过。详见[生产 A/A 报告](evidence/20261219_m06_production_aa.md)。
 
 ### 2026-12-19 · 独立分支 M1 合成验证与 M0 本机验收清单
 
