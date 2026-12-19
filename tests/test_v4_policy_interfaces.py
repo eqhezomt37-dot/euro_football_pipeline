@@ -30,6 +30,33 @@ def goal_market(match_id, score, *, half=False, hk=.80):
 
 
 class Big5ScoreInterfaces(unittest.TestCase):
+    def test_raw_score_uses_filtered_out_peer_before_eligibility(self):
+        """低水半场仍参与同批 zpen，即使它不会进入最终候选。"""
+        for run, cfg, full, half, adjusted in (
+            (run_big5_early_policy, Big5EarlyPolicy(), 2.0, 1.4, 1.82),
+            (run_big5_live_policy, Big5LivePolicy(), 1.85, 1.3, 1.7675),
+        ):
+            with self.subTest(lane=run.__name__):
+                panel = pd.DataFrame([
+                    goal_market(3308019339, full),
+                    goal_market(3308019339, half, half=True, hk=.75),
+                ])
+                result = run(panel, config=cfg)
+                self.assertEqual(len(result["eligible"]), 1)
+                self.assertAlmostEqual(result["eligible"].iloc[0]["score"], adjusted)
+                self.assertTrue(result["official"].empty)
+
+    def test_serving_policy_score_is_not_penalized_again(self):
+        """模型包输出的 score_policy 已含 zpen，V4 wrapper 应保持其原值。"""
+        panel = pd.DataFrame([
+            goal_market(3308019339, 9.0),
+            goal_market(3308019339, 1.0, half=True),
+        ])
+        panel["score_policy"] = [1.82, 1.40]
+        result = run_big5_early_policy(panel, score_col="score_policy")
+        self.assertAlmostEqual(result["eligible"].iloc[0]["score_policy"], 1.82)
+        self.assertTrue(result["official"].empty)
+
     def test_raw_peer_order_matters(self):
         """对侧时段即使水位不达标，也参与现役评分阶段的惩罚。"""
         for run, cfg, full, half, adjusted in (
@@ -84,6 +111,29 @@ class Big5ScoreInterfaces(unittest.TestCase):
                          ["3308019339|goal_line|over|2.500"])
         self.assertEqual(bet_keys(select_official_picks(panel, score_col="score", policy=live)).tolist(),
                          ["3308019339|goal_line|over|2.500", "3308019340|away_corner_ft|over|2.500"])
+
+    def test_v4_live_corner_floor_uses_market_name_and_empty_match(self):
+        """临场客角只在同场无正式单时按冻结配置的市场名补漏。"""
+        panel = pd.DataFrame([
+            goal_market(3308019339, 1.90),
+            {**goal_market(3308019339, 1.60), "market": "全场客队角球*", "market_key": "away_corner_ft",
+             "mcat": "corner", "kind": "team_total", "is_star": 1, "price_origin": "model_derived"},
+            {**goal_market(3308019340, 1.60), "market": "全场客队角球*", "market_key": "away_corner_ft",
+             "mcat": "corner", "kind": "team_total", "is_star": 1, "price_origin": "model_derived"},
+            {**goal_market(3308019341, 1.60, half=True), "market": "半场客队角球*",
+             "market_key": "away_corner_h1", "mcat": "corner", "kind": "team_total",
+             "is_star": 1, "price_origin": "model_derived"},
+            {**goal_market(3308019342, 1.60, half=True), "market": "半场主队角球*",
+             "market_key": "home_corner_h1", "mcat": "corner", "kind": "team_total",
+             "is_star": 1, "price_origin": "model_derived"},
+        ])
+        result = run_big5_live_policy(panel)
+        self.assertEqual(
+            bet_keys(result["official"]).tolist(),
+            ["3308019339|goal_line|over|2.500",
+             "3308019340|away_corner_ft|over|2.500",
+             "3308019341|away_corner_h1|over|1.000"],
+        )
 
 
 class AddonInterfaces(unittest.TestCase):

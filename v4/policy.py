@@ -119,8 +119,9 @@ def select_big5_picks(
     floors = None
     if away_corner_floor is not None:
         floors = {
-            "away_corner_ft": away_corner_floor,
-            "away_corner_h1": away_corner_floor,
+            # split_daily_tiers 按冻结配置中的 market 中文字段匹配玩法门槛。
+            "全场客队角球*": away_corner_floor,
+            "半场客队角球*": away_corner_floor,
         }
     picks = select_official_picks(
         frame, score_col=score_col,
@@ -176,13 +177,15 @@ def run_big5_early_policy(
 ) -> dict[str, pd.DataFrame]:
     """执行早盘独立规则，返回合法候选、正式单、参考单和观察单。"""
     cfg = config or Big5EarlyPolicy()
+    # zpen 的同场半全场对照必须先看完整打分批次；水位、赛季轮次和推算角过滤发生在其后。
+    # serving 的 score_policy 已由模型包完成 zpen，直接复用以免重复扣罚。
+    scored = frame.copy() if score_col == "score_policy" else apply_zpen(frame, score_col, cfg.zpen_gamma)
     eligible = apply_eligibility_filter(
-        frame, min_season_round=5, min_hk=cfg.min_hk,
+        scored, min_season_round=5, min_hk=cfg.min_hk,
         watchlist_markets=cfg.watchlist_markets,
         # 早盘停推算角属于不可覆盖的现役硬约束。
         early_drop_derived_corner=True,
     )
-    eligible = apply_zpen(eligible, score_col, cfg.zpen_gamma)
     policy = SelectorPolicy(
         min_season_round=5, min_hk=cfg.min_hk, regular_threshold=cfg.threshold,
         watchlist=frozenset(cfg.watchlist_markets), drop_derived_corner=True,
@@ -196,11 +199,13 @@ def run_big5_live_policy(
 ) -> dict[str, pd.DataFrame]:
     """执行临场独立规则，客队角球降门槛仅补无主单场次。"""
     cfg = config or Big5LivePolicy()
+    # 与早盘一致，先在全打分批次计算半全场惩罚，再执行候选资格过滤。
+    # serving 的 score_policy 已由模型包完成 zpen，直接复用以免重复扣罚。
+    scored = frame.copy() if score_col == "score_policy" else apply_zpen(frame, score_col, cfg.zpen_gamma)
     eligible = apply_eligibility_filter(
-        frame, min_season_round=5, min_hk=cfg.min_hk,
+        scored, min_season_round=5, min_hk=cfg.min_hk,
         watchlist_markets=cfg.watchlist_markets,
     )
-    eligible = apply_zpen(eligible, score_col, cfg.zpen_gamma)
     policy = SelectorPolicy(
         min_season_round=5, min_hk=cfg.min_hk, regular_threshold=cfg.threshold,
         watchlist=frozenset(cfg.watchlist_markets),
