@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import date, datetime
+from math import isclose, isfinite
 from pathlib import Path
 import sys
 from typing import Any, Mapping, Sequence
@@ -25,9 +26,11 @@ from model.core.selector import (  # noqa: E402
 )
 from model.pipelines.predict_addons import (  # noqa: E402
     build_jc_parlays_rule_b,
+    evaluate_zc_hits,
     in_zc_golden_window,
     select_ww_win_dd_v2,
     solve_rj9_multi_rects,
+    solve_rj9_rect1,
     solve_sfc14_rect1,
 )
 
@@ -73,6 +76,7 @@ class ZCPolicy:
     sfc14_budget: int = 6144
     rj9_top50_threshold: float = 0.34
     sfc14_top50_threshold: float = 0.035
+    rj9_gate: str = "multi_ticket"
 
 
 def apply_eligibility_filter(
@@ -260,17 +264,53 @@ def run_zc_policy(
     cfg = config or ZCPolicy()
     if as_of_bjt is not None and not in_zc_golden_window(as_of_bjt):
         return {"status": "off_season", "rj9": None, "sfc14": None}
-    if len(probs14) != 14 or any(prob is None for prob in probs14):
-        raise ValueError("ZC 必须提供完整的 14 场有效概率")
-    rj9 = solve_rj9_multi_rects(list(probs14), cfg.rj9_budget, cfg.rj9_max_slips)
-    sfc14 = solve_sfc14_rect1(list(probs14), cfg.sfc14_budget)
+    if len(probs14) != 14:
+        raise ValueError("ZC 必须保留 14 个原始场次位置")
+    if cfg.rj9_gate not in {"multi_ticket", "single_ticket_h0"}:
+        raise ValueError("未知任9门槛口径")
+    if any(p is not None and (len(p) != 3 or not all(isfinite(x) and 0 <= x <= 1 for x in p)
+                              or not isclose(sum(p), 1.0, abs_tol=1e-8)) for p in probs14):
+        raise ValueError("非空场次必须提供合法的胜平负概率")
+    # 期次完整不等于概率完整：任9与任14各用现役求解器判断可选范围。
+    probs = list(probs14)
+    rj9 = solve_rj9_multi_rects(probs, cfg.rj9_budget, cfg.rj9_max_slips)
+    sfc14 = solve_sfc14_rect1(probs, cfg.sfc14_budget)
+    gate9 = rj9["p_pred"] if rj9 else None
+    if rj9 and cfg.rj9_gate == "single_ticket_h0":
+        gate9 = solve_rj9_rect1(probs, cfg.rj9_budget)["h0"]
+    rj9_pass = gate9 is not None and gate9 >= cfg.rj9_top50_threshold
+    sfc14_pass = bool(sfc14 and sfc14["p_pred"] >= cfg.sfc14_top50_threshold)
     return {
         "status": "ready",
-        "rj9": rj9 if rj9 and rj9["p_pred"] >= cfg.rj9_top50_threshold else None,
-        "sfc14": sfc14 if sfc14 and sfc14["p_pred"] >= cfg.sfc14_top50_threshold else None,
-        "rj9_pass": bool(rj9 and rj9["p_pred"] >= cfg.rj9_top50_threshold),
-        "sfc14_pass": bool(sfc14 and sfc14["p_pred"] >= cfg.sfc14_top50_threshold),
+        "rj9": rj9 if rj9_pass else None,
+        "sfc14": sfc14 if sfc14_pass else None,
+        "rj9_pass": rj9_pass,
+        "sfc14_pass": sfc14_pass,
+        "rj9_reason": "issued" if rj9_pass else "below_threshold" if rj9 else "missing_data",
+        "sfc14_reason": "issued" if sfc14_pass else "below_threshold" if sfc14 else "missing_data",
+        "rj9_gate_type": cfg.rj9_gate,
+        "rj9_gate_value": gate9,
     }
+
+
+def settle_zc_issue(
+    official_results: Sequence[str | None],
+    rj9: dict | None,
+    sfc14: dict | None,
+    *,
+    rj9_amount: float | None = None,
+    sfc_first_amount: float | None = None,
+    sfc_second_amount: float | None = None,
+) -> dict[str, Any]:
+    """复用现役整期结算；官方取消位保留 *，未公布位保留为空。"""
+    if len(official_results) != 14 or any(r not in {"3", "1", "0", "*", "", None} for r in official_results):
+        raise ValueError("ZC 结算需要 14 个原始位置及合法官方赛果")
+    settled = evaluate_zc_hits(
+        [r or "" for r in official_results], rj9, sfc14,
+        rj9_amount=rj9_amount, sfc_first_amount=sfc_first_amount,
+        sfc_second_amount=sfc_second_amount,
+    )
+    return {**settled, "official": settled["all_finished"]}
 
 
 def settle_zc_match(match: Mapping[str, Any], official_result: str) -> dict[str, Any]:

@@ -4,7 +4,7 @@
 
 **先读 [详细执行手册](EXECUTION_PLAN.md)**：逐节点工作、前置、验收、决策覆盖及Persistent循环。再读根/V4 AGENTS、DECISIONS、MASTER_PLAN、ARCHITECTURE。以下旧检查点保留历史证据，不作为当前状态。
 
-当前：M0.01–M0.05、M0.07 已验证；M0.06 仍为 PARTIAL/BLOCKED，M0.08 尚未通过。最新补录覆盖 12/04–07 的 48 场和 12/11–18 的 51 场，共 99 场、10 市场 990/990 条均有 tick，且 `source_raw` 新增 99 条 5Dollar 记录。旧 48 场缺行表为补录前快照。当前数据补录与边界见[全库扫描](evidence/20261219_full_data_gap_and_titan_audit.md)、[角球补充资产](evidence/20261219_corner_overlay.md)和[Titan 定向复核](evidence/20261219_titan_recovery.md)。R2完整报告位于本地output路径，远端树未见该文件；下文表格为已提交摘要。不得把摘要当完整回执。
+当前：M0.01–M0.05、M0.07 已验证；M0.06 `PARTIAL`，M0.08 四季同键报价、特征、标签联合准入未完成。M1 `UNIT_PASS`，不是 `VERIFIED`；M1.07 的真实 screen 回执本机在做。本机最小输入和只读命令见[验收清单](evidence/20261219_m06_m08_local_acceptance.md)。补录 99 场/990 条不等于通过覆盖；R2 远端仅有摘要，不代替本地完整回执。
 
 **最新 M0.08 检查点**：五大 22/23–25/26 的 20 个联赛赛季、10 个 Bet365 市场已完成 19:00 与 T-20 历史重建核查。与既有逐笔库存矩阵的行数和非空数全部一致。真实生产快照、逐玩法标签和特征联合覆盖及杯赛准入仍待核实。见[四季历史时点覆盖](evidence/20261219_dev_clock_coverage.md)。
 
@@ -238,3 +238,10 @@ python -B -u -m v4 screen --track live_j1 --run-id r2-live-first
 - 复算口径：通过 v2_decisions 按 forecast_id、decision_id 分别连接 v2_forecasts 和 v2_settlements，取 forecast.track 为 early，保留观察单。用 core.settlement.load_finished_fixtures 读取完赛事实，再交 v4.policy.settle_market_rows 重算。数值容差 1e-9，空值必须两边一致。
 - ECS 真实生产档案已回流本地 V4 工作树的 output/v4/m0-06-ecs-return/，47 个快照与 latest_picks.json 共 48 份已核对 SHA-256，复验步骤记录在同目录 README.md。12-12 的早盘稳选 2 单、主任 2 串 1 的 1 张双腿票，按审计输入重放后，赛事、选项、概率、赔率及结算均与生产档案一致。该结果限上述销售日与样本。
 - 任 9／任 14 第 26182 期已找回 14 场官方赛果，场次 12、13 缺概率，仍无法完整重放。五大早盘和临场已回流候选文件，完成逐票选单对账仍缺完整的同源策略输入。M0.06 保持部分通过。
+
+### 2026-12-19 · 独立分支 M1 合成验证与 M0 本机验收清单
+
+- 基线 `c1882bb367d4f8cb5b04874cc1a202323b450a13`。**M1.01–M1.04 合成增量**：补实盘候选 Int64／UTC／四分之一盘口与 `null`；理论推算盘口不改。传足保持 14 位并分轨判缺数，复用现役整期结算覆盖取消位与复式注数；补固定整数支撑 NLL/MAE/Bias/CRPS 和每百合法机会漏斗。未改现役 15 列或晋级阈值。
+- **M1.05/M1.08**：补策略接口合成回归。Early/Live 准入前评分与 peer 池会影响 zpen；归档 `score_policy` 不应再扣。Live 补漏规则用冻结配置的中文 `market`，原型默认英文 `market_key` 映射不能视为等价。正式/参考/观察及 VIP、裁判牌盘细路由仍须真实档案逐键核，不在本轮默改原型或开启下一阶段。
+- 无缓存验证（Dot 云端）：`python -B -u -m pytest -p no:cacheprovider -p no:faulthandler --capture=no tests/test_v4_m1_slice.py tests/test_v4_policy_interfaces.py tests/test_v4_policy.py tests/test_v4_eval_protocol.py tests/test_v4_invariants.py tests/test_settlement.py tests/test_v4_adapt.py -q`：39 个用例及 21 个子测试通过。`python -B -m v4 doctor`：`CONFIG_OK_ONLY`。仅验证所列范围，未做全仓回归、真实 screen 或数据验收。
+- 五线真实 A/A、四季 Dev 联合准入、M1.06 五线公平适配和 M1.07 真实收据仍未签署；26183 仍待本机同一期复验。现役、冻结配置、训练入口、数据库和 M1.07 runner 未改；26/27 不参与调参，不启动 M2。

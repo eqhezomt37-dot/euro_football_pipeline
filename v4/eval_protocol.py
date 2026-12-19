@@ -117,3 +117,50 @@ def paired_block_bootstrap(sales_day: Sequence[Any], baseline: Sequence[float],
         "n_resamples": int(n_resamples),
         "seed": int(seed),
     }
+
+
+def count_distribution_metrics(mass: Sequence[Sequence[float]],
+                               outcomes: Sequence[int]) -> dict[str, float]:
+    """对固定整数支撑 0..K 的结果分布计算 NLL/MAE/Bias/离散 CRPS。
+
+    MAE 和 Bias 使用期望值，Bias 为预测减实绩；NLL 沿用二元诊断的
+    1e-15 数值下限。输入必须是已归一的概率，不自动修正或补齐尾部。
+    """
+    prob = np.asarray(mass, dtype=float)
+    truth = np.asarray(outcomes, dtype=float)
+    if prob.ndim != 2 or truth.ndim != 1 or not len(truth) or prob.shape[0] != len(truth) or not prob.shape[1]:
+        raise ValueError("需要非空的逐场分布与等长实绩")
+    if not np.isfinite(prob).all() or np.any((prob < 0) | (prob > 1)) or not np.allclose(
+        prob.sum(axis=1), 1, rtol=0, atol=1e-8
+    ):
+        raise ValueError("每场必须提供完整归一的概率质量")
+    width = prob.shape[1]
+    if not np.isfinite(truth).all() or np.any((truth < 0) | (truth >= width) | (truth != np.floor(truth))):
+        raise ValueError("实绩必须落在整数分布的支撑内")
+    support = np.arange(width)
+    error = prob @ support - truth
+    observed = prob[np.arange(len(truth)), truth.astype(np.int64)]
+    cdf_error = np.cumsum(prob, axis=1)[:, :-1] - (support[:-1] >= truth[:, None])
+    return {
+        "nll": float(-np.log(np.maximum(observed, 1e-15)).mean()),
+        "mae": float(np.abs(error).mean()),
+        "bias": float(error.mean()),
+        "crps": float(np.square(cdf_error).sum(axis=1).mean()),
+    }
+
+
+def coverage_funnel(eligible_keys: set, stages: dict[str, set]) -> dict[str, Any]:
+    """每百个合法机会的漏斗；集合必须逐关收窄，不用行数代替场次。"""
+    if not eligible_keys:
+        if any(stages.values()):
+            raise ValueError("没有合法机会时，后续阶段不得出现机会")
+        return {"status": "INSUFFICIENT_EVIDENCE", "eligible": 0, "stages": {}}
+    n = len(eligible_keys)
+    previous = eligible_keys
+    result = {}
+    for name, keys in stages.items():
+        if not keys <= previous:
+            raise ValueError(f"阶段 {name} 包含上游不存在的机会")
+        result[name] = {"count": len(keys), "per_100_eligible": 100 * len(keys) / n}
+        previous = keys
+    return {"status": "OK", "eligible": n, "stages": result}

@@ -2,10 +2,12 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timezone
+from decimal import Decimal
 from hashlib import sha256
 import json
 import math
+from numbers import Integral, Real
 from pathlib import Path
 import re
 
@@ -135,7 +137,9 @@ def assert_asof(*, available_at: datetime, decision_at: datetime, kickoff_at: da
     if any(t.tzinfo is None or t.utcoffset() is None
            for t in (available_at, decision_at, kickoff_at)):
         raise ValueError("all timestamps must be timezone aware")
-    if not available_at <= decision_at < kickoff_at:
+    # Python 同时区 datetime 比较可能忽略 DST 回拨的 fold；先按同一 UTC 时间轴比较。
+    available, decision, kickoff = (t.astimezone(timezone.utc) for t in (available_at, decision_at, kickoff_at))
+    if not available <= decision < kickoff:
         raise ValueError("point-in-time violation")
 
 
@@ -146,3 +150,44 @@ def assert_anchor(actual: dict, expected: dict) -> None:
     for key in required:
         if actual.get(key) != expected[key]:
             raise ValueError(f"baseline A/A failed: {key}: {actual.get(key)} != {expected[key]}")
+
+
+# 实盘标准盘口候选键；不把票 ID、报价记录 ID 或输出修订混成同一个身份。
+# 理论推算轴的非四分之一盘口保留原模型口径，不强行折算成此处的报价键。
+@dataclass(frozen=True)
+class CandidateKey:
+    fixture_id: int
+    clock: str
+    decision_at: datetime
+    market: str
+    period: str
+    direction: str
+    target: str
+    line_quarters: int | None
+
+    @classmethod
+    def from_quote(cls, *, fixture_id: int, clock: str, available_at: datetime,
+                   decision_at: datetime, kickoff_at: datetime, market: str,
+                   period: str, direction: str, target: str,
+                   line: Real | Decimal | None) -> CandidateKey:
+        """时点合法后归一到 UTC/Int64；盘口缺失不折成 0。"""
+        assert_asof(available_at=available_at, decision_at=decision_at, kickoff_at=kickoff_at)
+        if isinstance(fixture_id, bool) or not isinstance(fixture_id, Integral) or not 0 < fixture_id < 2**63:
+            raise ValueError("fixture_id 必须是正 Int64；旧溢出值应先在来源层修复")
+        if any(not isinstance(x, str) or not x.strip() or x != x.strip()
+               for x in (clock, market, period, direction, target)):
+            raise ValueError("候选身份字段必须是规范化的非空字符串")
+        ticks = None
+        if line is not None:
+            if isinstance(line, bool) or not isinstance(line, (Real, Decimal)):
+                raise ValueError("盘口必须为数值或 null")
+            # 用精确比值校验，不让 Decimal 精度或浮点舍入把非四分之一值磨平。
+            try:
+                numerator, denominator = (int(line), 1) if isinstance(line, Integral) else line.as_integer_ratio()
+            except (OverflowError, ValueError) as exc:
+                raise ValueError("盘口必须是有限的四分之一刻度") from exc
+            ticks, remainder = divmod(numerator * 4, denominator)
+            if remainder or not -(2**63) <= ticks < 2**63:
+                raise ValueError("盘口必须是有限的四分之一刻度")
+        return cls(int(fixture_id), clock, decision_at.astimezone(timezone.utc),
+                   market, period, direction, target, ticks)
