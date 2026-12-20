@@ -1,0 +1,533 @@
+{
+  "schema": 1,
+  "status": "PREREGISTRATION_ONLY",
+  "execution_allowed": false,
+  "references": [
+    "v4/EXECUTION_PLAN.md M3.05",
+    "v4/EXECUTION_PLAN.md M3.06",
+    "D39-D41",
+    "D93",
+    "D119",
+    "D125-D128",
+    "D130",
+    "D134",
+    "D158",
+    "model/configs/__init__.py V34_LIVE_CLEAN",
+    "model/core/v2_engine.py apply_antisym_skew_jitter"
+  ],
+  "constraints": {
+    "id_dtype": "int64",
+    "timezone": "UTC",
+    "training_earliest_season": "2019-20",
+    "warmup_season": "2021-22",
+    "dev_seasons": [
+      "2022-23",
+      "2023-24",
+      "2024-25",
+      "2025-26"
+    ],
+    "comparison_seasons": [
+      "2023-24",
+      "2024-25",
+      "2025-26"
+    ],
+    "stress": {
+      "season": "2026-27",
+      "tuning_allowed": false,
+      "selection_allowed": false,
+      "promotion_allowed": false
+    },
+    "report_slices": [
+      "big5",
+      "non_big5",
+      "cup",
+      "league",
+      "quarter"
+    ],
+    "missing_odds": "explicit_missing_mask_no_fabrication",
+    "first_arm": "B1",
+    "max_finalists": 2,
+    "finalist_seed_count": 2,
+    "cartesian_product_allowed": false,
+    "raw_closing_use": "diagnostic_only",
+    "lock_after": "M3.01",
+    "binding_rule": "逐组、逐产品使用 M3.01 冻结 B1，在读任何结果前按全注册窗的已解析有效行为去重；不按 arm_id 计数。只留首个代表，若与 B1 相同只留 B1，不改参数、不临时补臂。",
+    "selection_rule": "使用 Dev 进行共同候选键配对对照，先准度、后稳定、最后收益，留实水护栏；总覆盖 90% 与单季 80% 仅用于观察告警。",
+    "min_arms": 4,
+    "max_arms": 6,
+    "arm_resolution": {
+      "scope": "per_group_per_product_across_all_registered_windows",
+      "identity": "frozen_effective_recipe_and_consumed_inputs_not_arm_id",
+      "on_b1_duplicate": "keep_B1_drop_alias",
+      "on_other_duplicate": "keep_first_drop_alias",
+      "count_stage": "after_semantic_dedup_before_initial_screen",
+      "missing_identity_or_evidence": "HOLD",
+      "outside_arm_budget": "HOLD",
+      "allow_replacement_arms": false,
+      "receipt": [
+        "frozen_B1_identity",
+        "resolved_window_identities_by_arm",
+        "kept_arms",
+        "removed_aliases_and_reason",
+        "effective_arm_count"
+      ]
+    }
+  },
+  "representatives": {
+    "history_months": [
+      12,
+      24,
+      36,
+      48,
+      60,
+      null
+    ],
+    "half_life_days": [
+      90,
+      180,
+      365,
+      730,
+      null
+    ],
+    "cadence_months": [
+      1,
+      2,
+      3,
+      null
+    ],
+    "null_means": {
+      "history_months": "full_legal",
+      "half_life_days": "equal_time_weight",
+      "cadence_months": "single_initial_fit_dynamic_features"
+    }
+  },
+  "entry_requirements": {
+    "M3.05": {
+      "question_ids": [
+        "Q006",
+        "Q007",
+        "Q008"
+      ],
+      "requires": [
+        "M3.01_frozen_clean_B1",
+        "admitted_architecture_and_feature_candidates"
+      ]
+    },
+    "M3.06": {
+      "question_ids": [
+        "Q017"
+      ],
+      "requires": [
+        "OD01",
+        "frozen_common_legal_real_t20_validation_set"
+      ]
+    },
+    "if_missing": "HOLD"
+  },
+  "acceptance": {
+    "m305": "登记合法训练长度、ESS、实际 fit 与复用次数、配对跨季、稳定邻域、资源消耗；季度不能冒充月训。",
+    "m306": "锁真实 T-20 两侧合法报价身份/时点、结算线与共同资格键；源时间、采集时间、年龄、异常与漂移逐玩法分开报。J1/J0 均仅可作显式训练代理，不是 T-20 验证或补缺。",
+    "deferred": "本轮只用单一高斯尺度估算和一个固定轻扰，不拟合经验分布形状；零值/方向分布拟合、盘口和水位联合扰动、混合训练、独立融合需另行按证据预注册。平均绝对差不能当 sigma。"
+  },
+  "groups": [
+    {
+      "group_id": "m305_history",
+      "stage": "M3.05",
+      "products": [
+        "big5_early",
+        "big5_live",
+        "ww_win_dd",
+        "jc_big5_2x1",
+        "zc_leadgen"
+      ],
+      "varied_factor": "history_months",
+      "control": "其余配方固定。B1 初始为合法全量历史，具体可用起点按玩法；M3.01 成功后绑定实际边界。",
+      "arms": [
+        {
+          "arm_id": "B1",
+          "role": "baseline",
+          "recipe": "M3.01_frozen_clean_B1"
+        },
+        {
+          "arm_id": "history_12m",
+          "history_months": 12
+        },
+        {
+          "arm_id": "history_24m",
+          "history_months": 24
+        },
+        {
+          "arm_id": "history_36m",
+          "history_months": 36
+        },
+        {
+          "arm_id": "history_48m",
+          "history_months": 48
+        },
+        {
+          "arm_id": "history_60m",
+          "history_months": 60
+        }
+      ],
+      "dedup_identity_fields": [
+        "eligible_training_keys_and_cutoffs_each_window"
+      ]
+    },
+    {
+      "group_id": "m305_decay",
+      "stage": "M3.05",
+      "products": [
+        "big5_early",
+        "big5_live",
+        "ww_win_dd",
+        "jc_big5_2x1",
+        "zc_leadgen"
+      ],
+      "varied_factor": "half_life_days",
+      "control": "共同训练窗口与同场键。先隔离时间权重，后续有证据再单独研究比赛/玩法/联赛/类别/合法质量权重；非法样本不能降权准入。",
+      "arms": [
+        {
+          "arm_id": "B1",
+          "role": "baseline",
+          "recipe": "M3.01_frozen_clean_B1"
+        },
+        {
+          "arm_id": "half_life_90d",
+          "half_life_days": 90
+        },
+        {
+          "arm_id": "half_life_180d",
+          "half_life_days": 180
+        },
+        {
+          "arm_id": "half_life_365d",
+          "half_life_days": 365
+        },
+        {
+          "arm_id": "half_life_730d",
+          "half_life_days": 730
+        },
+        {
+          "arm_id": "no_time_decay",
+          "half_life_days": null,
+          "b1_difference": {
+            "same_if": "若 B1 不启用时间衰减，或相同训练行的实际拟合权重逐项与无衰减臂完全一致，no_time_decay 不改变 B1；仅相对比例相同不自动认定等价，也不删除其他权重来制造差异。",
+            "otherwise": "只有冻结收据证实有效训练行为不同才作为独立臂。",
+            "on_same": "drop_alias_keep_B1",
+            "on_unknown": "HOLD"
+          }
+        }
+      ],
+      "dedup_identity_fields": [
+        "effective_time_weight_vector_each_window_on_same_eligible_rows"
+      ]
+    },
+    {
+      "group_id": "m305_cadence",
+      "stage": "M3.05",
+      "products": [
+        "big5_early",
+        "big5_live",
+        "ww_win_dd",
+        "jc_big5_2x1",
+        "zc_leadgen"
+      ],
+      "varied_factor": "cadence_months",
+      "control": "窗口、衰减和动态特征同配方。每个真实周期仅在边界 fit，冻结对照仅作首轮 fit，隐式重训禁止；记录实际 fit 次数而不是评估分片数。",
+      "arms": [
+        {
+          "arm_id": "B1",
+          "role": "baseline",
+          "recipe": "M3.01_frozen_clean_B1"
+        },
+        {
+          "arm_id": "retrain_1m",
+          "cadence_months": 1,
+          "b1_difference": {
+            "same_if": "若 B1 已按相同 UTC 月锚点、裁剪边界与身份执行月训复用，retrain_1m 不改变 B1。",
+            "otherwise": "只有冻结收据证实有效训练行为不同才作为独立臂。",
+            "on_same": "drop_alias_keep_B1",
+            "on_unknown": "HOLD"
+          }
+        },
+        {
+          "arm_id": "retrain_2m",
+          "cadence_months": 2
+        },
+        {
+          "arm_id": "retrain_3m",
+          "cadence_months": 3
+        },
+        {
+          "arm_id": "frozen_model_dynamic_features",
+          "cadence_months": null
+        }
+      ],
+      "dedup_identity_fields": [
+        "scheduled_fit_anchors_and_reuse_intervals",
+        "frozen_fit_input_identity_each_anchor"
+      ]
+    },
+    {
+      "group_id": "m306_goal_odds",
+      "stage": "M3.06",
+      "products": [
+        "big5_live"
+      ],
+      "varied_factor": "odds_training_recipe",
+      "market": "goals",
+      "market_name": "进球",
+      "min_admitted_season": null,
+      "control": "本玩法 Big5 Live 独立初筛；只改变训练赔率路由或预注册扰动。按同一合法 T-20 候选键、真实水位和结算线评估所有臂，禁止引入任何扰动或终盘替代到评估。",
+      "gates": {
+        "evaluation_quote_route": "legal_real_t20_only",
+        "evaluation_clock": "live_t20",
+        "evaluation_settlement_line": "same_frozen_t20_quote",
+        "closing_fallback_allowed": false,
+        "same_evaluation_candidate_keys": true,
+        "same_fit_and_adaptation_budget": true,
+        "global_quote_age_cutoff": null,
+        "same_paired_training_candidate_keys": true,
+        "evaluation_augmentation_allowed": false,
+        "no_proxy_quote_in_validation_or_settlement": true
+      },
+      "arms": [
+        {
+          "arm_id": "B1",
+          "role": "baseline",
+          "recipe": "M3.01_frozen_clean_B1"
+        },
+        {
+          "arm_id": "goal_real_t20",
+          "training_quote_route": "legal_real_t20",
+          "perturbation": "none"
+        },
+        {
+          "arm_id": "goal_closing_j1",
+          "training_quote_route": "closing_proxy_training_only",
+          "perturbation": "incumbent_j1",
+          "incumbent_reference_sigma": 0.008,
+          "b1_difference": {
+            "same_if": "若 B1 同用训练端 closing 代理、现役 J1 σ=.008、相同成对特征变换/种子与冻结输入，本臂等同 B1；只留 B1。",
+            "otherwise": "只有冻结收据证实有效训练行为不同才作为独立臂。",
+            "on_same": "drop_alias_keep_B1",
+            "on_unknown": "HOLD"
+          }
+        },
+        {
+          "arm_id": "goal_closing_j0",
+          "training_quote_route": "closing_proxy_training_only",
+          "perturbation": "none"
+        },
+        {
+          "arm_id": "goal_market_sigma",
+          "training_quote_route": "closing_proxy_training_only",
+          "perturbation": "closing_skew_pair_gaussian_with_training_fold_empirical_sigma",
+          "estimate_scope": "eligible_training_fold_only",
+          "training_only": true,
+          "feature": "mkt_water_skew",
+          "effective_sigma": {
+            "cohort": "same_market_paired_closing_and_legal_real_t20_in_fit_partition_only",
+            "orientation": "one_canonical_side_per_exact_pair",
+            "residual": "real_t20_skew_minus_closing_skew",
+            "estimator": "sample_standard_deviation_ddof_1",
+            "minimum_complete_pairs": 2,
+            "positive_finite_required": true,
+            "missing_or_invalid": "HOLD",
+            "same_as_incumbent_transform_in_all_windows": "deduplicate_before_screen"
+          },
+          "application": "同玩法同键单一 σ；与 J1 共用冻结 seed、pair_id 的正态反对称方向及 [-0.49, 0.49] 截断，只改训练输入的 mkt_water_skew；不改盘口、标签、水位事实或留出输入。"
+        },
+        {
+          "arm_id": "goal_real_t20_light",
+          "training_quote_route": "legal_real_t20",
+          "perturbation": "real_t20_skew_pair_gaussian_fixed",
+          "training_only": true,
+          "feature": "mkt_water_skew",
+          "fixed_representative_sigma": 0.004,
+          "application": "从每窗合法真 T-20 训练特征出发，按冻结 seed 给同一 pair_id 两侧施加 +ε/-ε（ε 为 N(0, 0.004²)），再截到 [-0.49, 0.49]；一次候选，不搜网格。真实 T-20 留出、报价、盘口与结算标签保持不变。"
+        }
+      ],
+      "dedup_identity_fields": [
+        "training_quote_route",
+        "frozen_training_input_and_label_identity_each_window",
+        "effective_market_transform_sigma_and_seed_each_window",
+        "unchanged_eval_keys_and_settlement_quote_identity"
+      ]
+    },
+    {
+      "group_id": "m306_corner_odds",
+      "stage": "M3.06",
+      "products": [
+        "big5_live"
+      ],
+      "varied_factor": "odds_training_recipe",
+      "market": "corners",
+      "market_name": "角球",
+      "min_admitted_season": null,
+      "control": "本玩法 Big5 Live 独立初筛；只改变训练赔率路由或预注册扰动。按同一合法 T-20 候选键、真实水位和结算线评估所有臂，禁止引入任何扰动或终盘替代到评估。",
+      "gates": {
+        "evaluation_quote_route": "legal_real_t20_only",
+        "evaluation_clock": "live_t20",
+        "evaluation_settlement_line": "same_frozen_t20_quote",
+        "closing_fallback_allowed": false,
+        "same_evaluation_candidate_keys": true,
+        "same_fit_and_adaptation_budget": true,
+        "global_quote_age_cutoff": null,
+        "same_paired_training_candidate_keys": true,
+        "evaluation_augmentation_allowed": false,
+        "no_proxy_quote_in_validation_or_settlement": true
+      },
+      "arms": [
+        {
+          "arm_id": "B1",
+          "role": "baseline",
+          "recipe": "M3.01_frozen_clean_B1"
+        },
+        {
+          "arm_id": "corner_real_t20",
+          "training_quote_route": "legal_real_t20",
+          "perturbation": "none"
+        },
+        {
+          "arm_id": "corner_closing_j1",
+          "training_quote_route": "closing_proxy_training_only",
+          "perturbation": "incumbent_j1",
+          "incumbent_reference_sigma": 0.008,
+          "b1_difference": {
+            "same_if": "若 B1 同用训练端 closing 代理、现役 J1 σ=.008、相同成对特征变换/种子与冻结输入，本臂等同 B1；只留 B1。",
+            "otherwise": "只有冻结收据证实有效训练行为不同才作为独立臂。",
+            "on_same": "drop_alias_keep_B1",
+            "on_unknown": "HOLD"
+          }
+        },
+        {
+          "arm_id": "corner_closing_j0",
+          "training_quote_route": "closing_proxy_training_only",
+          "perturbation": "none"
+        },
+        {
+          "arm_id": "corner_market_sigma",
+          "training_quote_route": "closing_proxy_training_only",
+          "perturbation": "closing_skew_pair_gaussian_with_training_fold_empirical_sigma",
+          "estimate_scope": "eligible_training_fold_only",
+          "training_only": true,
+          "feature": "mkt_water_skew",
+          "effective_sigma": {
+            "cohort": "same_market_paired_closing_and_legal_real_t20_in_fit_partition_only",
+            "orientation": "one_canonical_side_per_exact_pair",
+            "residual": "real_t20_skew_minus_closing_skew",
+            "estimator": "sample_standard_deviation_ddof_1",
+            "minimum_complete_pairs": 2,
+            "positive_finite_required": true,
+            "missing_or_invalid": "HOLD",
+            "same_as_incumbent_transform_in_all_windows": "deduplicate_before_screen"
+          },
+          "application": "同玩法同键单一 σ；与 J1 共用冻结 seed、pair_id 的正态反对称方向及 [-0.49, 0.49] 截断，只改训练输入的 mkt_water_skew；不改盘口、标签、水位事实或留出输入。"
+        },
+        {
+          "arm_id": "corner_real_t20_light",
+          "training_quote_route": "legal_real_t20",
+          "perturbation": "real_t20_skew_pair_gaussian_fixed",
+          "training_only": true,
+          "feature": "mkt_water_skew",
+          "fixed_representative_sigma": 0.004,
+          "application": "从每窗合法真 T-20 训练特征出发，按冻结 seed 给同一 pair_id 两侧施加 +ε/-ε（ε 为 N(0, 0.004²)），再截到 [-0.49, 0.49]；一次候选，不搜网格。真实 T-20 留出、报价、盘口与结算标签保持不变。"
+        }
+      ],
+      "dedup_identity_fields": [
+        "training_quote_route",
+        "frozen_training_input_and_label_identity_each_window",
+        "effective_market_transform_sigma_and_seed_each_window",
+        "unchanged_eval_keys_and_settlement_quote_identity"
+      ]
+    },
+    {
+      "group_id": "m306_card_odds",
+      "stage": "M3.06",
+      "products": [
+        "big5_live"
+      ],
+      "varied_factor": "odds_training_recipe",
+      "market": "cards",
+      "market_name": "牌",
+      "min_admitted_season": "2022-23",
+      "control": "本玩法 Big5 Live 独立初筛；只改变训练赔率路由或预注册扰动。按同一合法 T-20 候选键、真实水位和结算线评估所有臂，禁止引入任何扰动或终盘替代到评估。",
+      "gates": {
+        "evaluation_quote_route": "legal_real_t20_only",
+        "evaluation_clock": "live_t20",
+        "evaluation_settlement_line": "same_frozen_t20_quote",
+        "closing_fallback_allowed": false,
+        "same_evaluation_candidate_keys": true,
+        "same_fit_and_adaptation_budget": true,
+        "global_quote_age_cutoff": null,
+        "same_paired_training_candidate_keys": true,
+        "evaluation_augmentation_allowed": false,
+        "no_proxy_quote_in_validation_or_settlement": true
+      },
+      "arms": [
+        {
+          "arm_id": "B1",
+          "role": "baseline",
+          "recipe": "M3.01_frozen_clean_B1"
+        },
+        {
+          "arm_id": "card_real_t20",
+          "training_quote_route": "legal_real_t20",
+          "perturbation": "none"
+        },
+        {
+          "arm_id": "card_closing_j1",
+          "training_quote_route": "closing_proxy_training_only",
+          "perturbation": "incumbent_j1",
+          "incumbent_reference_sigma": 0.008,
+          "b1_difference": {
+            "same_if": "若 B1 同用训练端 closing 代理、现役 J1 σ=.008、相同成对特征变换/种子与冻结输入，本臂等同 B1；只留 B1。",
+            "otherwise": "只有冻结收据证实有效训练行为不同才作为独立臂。",
+            "on_same": "drop_alias_keep_B1",
+            "on_unknown": "HOLD"
+          }
+        },
+        {
+          "arm_id": "card_closing_j0",
+          "training_quote_route": "closing_proxy_training_only",
+          "perturbation": "none"
+        },
+        {
+          "arm_id": "card_market_sigma",
+          "training_quote_route": "closing_proxy_training_only",
+          "perturbation": "closing_skew_pair_gaussian_with_training_fold_empirical_sigma",
+          "estimate_scope": "eligible_training_fold_only",
+          "training_only": true,
+          "feature": "mkt_water_skew",
+          "effective_sigma": {
+            "cohort": "same_market_paired_closing_and_legal_real_t20_in_fit_partition_only",
+            "orientation": "one_canonical_side_per_exact_pair",
+            "residual": "real_t20_skew_minus_closing_skew",
+            "estimator": "sample_standard_deviation_ddof_1",
+            "minimum_complete_pairs": 2,
+            "positive_finite_required": true,
+            "missing_or_invalid": "HOLD",
+            "same_as_incumbent_transform_in_all_windows": "deduplicate_before_screen"
+          },
+          "application": "同玩法同键单一 σ；与 J1 共用冻结 seed、pair_id 的正态反对称方向及 [-0.49, 0.49] 截断，只改训练输入的 mkt_water_skew；不改盘口、标签、水位事实或留出输入。"
+        },
+        {
+          "arm_id": "card_real_t20_light",
+          "training_quote_route": "legal_real_t20",
+          "perturbation": "real_t20_skew_pair_gaussian_fixed",
+          "training_only": true,
+          "feature": "mkt_water_skew",
+          "fixed_representative_sigma": 0.004,
+          "application": "从每窗合法真 T-20 训练特征出发，按冻结 seed 给同一 pair_id 两侧施加 +ε/-ε（ε 为 N(0, 0.004²)），再截到 [-0.49, 0.49]；一次候选，不搜网格。真实 T-20 留出、报价、盘口与结算标签保持不变。"
+        }
+      ],
+      "dedup_identity_fields": [
+        "training_quote_route",
+        "frozen_training_input_and_label_identity_each_window",
+        "effective_market_transform_sigma_and_seed_each_window",
+        "unchanged_eval_keys_and_settlement_quote_identity"
+      ]
+    }
+  ]
+}
