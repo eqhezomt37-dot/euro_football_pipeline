@@ -4,12 +4,14 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 
-from v4.contracts import digest_json
+from v4.contracts import digest_file, digest_json
 from v4.manifest import (
     VERSION_FIELDS,
     build_run_manifest,
     load_strict_yaml,
+    validate_artifact_bytes,
     validate_promotion_eligibility,
+    validate_reuse_manifest,
     validate_run_manifest,
     write_run_manifest,
 )
@@ -97,6 +99,43 @@ class V4ManifestTest(unittest.TestCase):
     def test_incomplete_status_cannot_be_promoted(self):
         with self.assertRaisesRegex(ValueError, "COMPLETED"):
             validate_promotion_eligibility(self.make_manifest(status="RUNNING"))
+
+    def test_reuse_requires_current_complete_identity(self):
+        versions = {field: f"id-{index}" for index, field in enumerate(VERSION_FIELDS)}
+        versions["code_sha"] = "1" * 40
+        opts = {"research_level": "L1", "resources": {"track": "early"}, "versions": versions}
+        source = self.make_manifest(**opts, artifacts={"plan.json": "a" * 64, "report.md": "b" * 64})
+        expected = self.make_manifest(**opts, status="RUNNING", artifacts={"plan.json": "a" * 64})
+        outputs = {Path("report.md"): "b" * 64}
+        self.assertEqual(validate_reuse_manifest(source.to_dict(), expected, outputs)["run_id"], "run-001")
+        cases = (
+            (self.make_manifest(**{**opts, "versions": {**versions, "code_sha": "1" * 40 + "+DIRTY"}},
+                                artifacts=expected.artifacts), "clean"),
+            (self.make_manifest(**{**opts, "versions": {**versions, "policy": "different"}},
+                                artifacts=expected.artifacts), "policy"),
+            (self.make_manifest(**{**opts, "environment": {"platform": "different"}},
+                                artifacts=expected.artifacts), "environment"),
+            (self.make_manifest(**opts, artifacts={"plan.json": "c" * 64}), "artifact paths"),
+        )
+        for value, error in cases:
+            with self.subTest(error=error), self.assertRaisesRegex(ValueError, error):
+                validate_reuse_manifest(source.to_dict(), value, outputs)
+        terminal = self.make_manifest(**opts, status="CANCELLED", artifacts=source.artifacts)
+        with self.assertRaisesRegex(ValueError, "COMPLETED"):
+            validate_reuse_manifest(terminal.to_dict(), expected, outputs)
+
+    def test_artifact_bytes_not_presence_or_size(self):
+        with TemporaryDirectory() as tmp:
+            artifact = Path(tmp) / "test.bin"
+            artifact.write_bytes(b"old")
+            original = digest_file(artifact)
+            validate_artifact_bytes(artifact, original)
+            artifact.write_bytes(b"new")
+            with self.assertRaisesRegex(ValueError, "changed artifact"):
+                validate_artifact_bytes(artifact, original)
+            artifact.unlink()
+            with self.assertRaisesRegex(ValueError, "missing or changed artifact"):
+                validate_artifact_bytes(artifact, original)
 
 
 if __name__ == "__main__":

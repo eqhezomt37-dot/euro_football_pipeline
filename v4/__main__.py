@@ -1,7 +1,8 @@
-"""python -B -m v4 doctor | assets [--verify-hashes] | screen --track early|live_j1|both --run-id NAME"""
+"""python -B -m v4 doctor | assets [--verify-hashes] | screen --track early|live_j1|both --run-id NAME [--reuse-from NAME]"""
 from __future__ import annotations
 
 import argparse
+from importlib.metadata import version
 import json
 import os
 from pathlib import Path
@@ -12,12 +13,15 @@ for key in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS", "NUMEX
     os.environ[key] = "1"
 
 from v4.contracts import digest_file, digest_json, read_frozen_active, read_json, validate_plan
-from v4.manifest import build_run_manifest, write_run_manifest
+from v4.manifest import (
+    build_run_manifest, validate_artifact_bytes, validate_reuse_manifest, write_run_manifest,
+)
 
 ROOT = Path(__file__).resolve().parents[1]
 PLAN = ROOT / "v4/plans/architecture_screen.json"
 ACTIVE = ROOT / "model/registry/deployments/active.json"
 OUTPUT_ROOT = ROOT / "output/v4"
+_RUN_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}")
 
 
 def _code_identity():
@@ -50,26 +54,55 @@ def _versions(code_sha, plan_sha, active_sha, receipt=None):
     }
 
 
-def _manifest(run_id, track, status, code_sha, plan_sha, plan_semantic_sha, active_sha,
-              plan_path, active_path, products_path, *, receipt=None, error=None,
-              output_artifacts=None):
-    artifacts = {
-        str(plan_path): plan_sha,
-        str(active_path): active_sha,
-        str(products_path): digest_file(products_path),
-    }
+def _environment():
+    # 记录计算依赖版本；复用不跨不同计算环境。
+    return {"python": __import__("sys").version, "platform": __import__("platform").platform(),
+            "packages": {name: version(name) for name in ("numpy", "pandas", "scipy", "pyarrow")}}
+
+
+def _manifest(run_id, track, status, code_sha, plan_sha, active_sha, inputs,
+              environment, *, receipt=None, error=None, output_artifacts=None, provenance=None):
     resources = {"track": track, "error": error,
                  "seed_policy": "seed=0; screen replay uses no RNG"}
-    artifacts.update(output_artifacts or {})
+    if provenance:
+        resources.update(provenance)
     if receipt:
         resources["replay_receipt"] = receipt
     return build_run_manifest(
         run_id=f"{run_id}-{track}", research_level="L1", product_id="architecture_screen",
-        clock="offline_replay", seed=0, environment={"python": __import__("sys").version,
-                                                        "platform": __import__("platform").platform()},
-        status=status, versions=_versions(code_sha, plan_semantic_sha, active_sha, receipt), artifacts=artifacts,
-        resources=resources,
+        clock="offline_replay", seed=0, environment=environment,
+        status=status, versions=_versions(code_sha, plan_sha, active_sha, receipt),
+        artifacts={**inputs, **(output_artifacts or {})}, resources=resources,
     )
+
+
+def _reuse_screen(source, track, expected, plan, asset_root):
+    """仅从同一输出根的既有已完成诊断复用，失败时不静默重跑。"""
+    from v4.replay import validate_replay_assets
+
+    terminal = source / track / "manifest.terminal.json"
+    summary = source / "summary.json"
+    report = source / "report.md"
+    if any(path.resolve() != path for path in (terminal, summary, report)):
+        raise ValueError("noncanonical reuse output path")
+    outputs = {path: digest_file(path) for path in (summary, report)}
+    value = validate_reuse_manifest(read_json(terminal), expected, outputs)
+    payload = read_json(summary)
+    validate_artifact_bytes(summary, outputs[summary])
+    rows = [row for row in payload["tracks"] if row.get("track") == track]
+    if (payload.get("status") != "SCREEN_ONLY_NOT_PROMOTABLE" or len(rows) != 1
+            or payload.get("plan_sha256") != expected.versions["evaluation_protocol"]
+            or digest_json(payload.get("plan")) != expected.versions["evaluation_protocol"]
+            or payload.get("active_identity", {}).get("semantic_sha256") != expected.versions["policy"]
+            or rows[0].get("status") != "SCREEN_ONLY_NOT_PROMOTABLE"
+            or rows[0].get("run_status") != "COMPLETED"):
+        raise ValueError("reuse summary identity or terminal status mismatch")
+    receipt = rows[0].get("receipts")
+    if (not isinstance(receipt, dict) or receipt != value["resources"].get("replay_receipt")
+            or receipt.get("data_snapshot_sha") != value["versions"]["data_snapshot"]):
+        raise ValueError("reuse replay receipt does not match its terminal identity")
+    validate_replay_assets(track, receipt, plan["expected_windows"], asset_root)
+    return {**rows[0], "reused_from": source.name, "reused_manifest_sha256": value["manifest_sha256"]}
 
 
 def main():
@@ -77,6 +110,7 @@ def main():
     parser.add_argument("command", choices=("doctor", "assets", "screen"))
     parser.add_argument("--track", choices=("early", "live_j1", "both"), default="both")
     parser.add_argument("--run-id", default=None)
+    parser.add_argument("--reuse-from", help="screen: 已完成的来源 run-id；只校验资产与复用收据")
     parser.add_argument("--plan", type=Path, default=PLAN)
     parser.add_argument("--asset-root", type=Path, default=ROOT,
                         help="assets/screen: 冻结底表、RawOOF 与锁包所在目录")
@@ -85,14 +119,22 @@ def main():
     asset_root = args.asset_root.expanduser().resolve()
     if args.verify_hashes and args.command != "assets":
         parser.error("--verify-hashes is only valid for assets")
-    plan = read_json(args.plan)
+    if args.reuse_from is not None and args.command != "screen":
+        parser.error("--reuse-from is only valid for screen")
+    plan_path = args.plan.expanduser().resolve()
+    plan_raw_sha = digest_file(plan_path)
+    plan = read_json(plan_path)
+    validate_artifact_bytes(plan_path, plan_raw_sha)
     arms = validate_plan(plan)
     # 只允许排版、换行和编码 BOM 不同；实际配置内容仍须严格匹配冻结基线。
     try:
         active, active_raw_sha = read_frozen_active(ACTIVE, plan["active_semantic_sha256"])
     except ValueError as exc:
         raise SystemExit(f"BLOCKED: {exc}") from exc
-    products = read_json(ROOT / "v4/products.json")
+    products_path = (ROOT / "v4/products.json").resolve()
+    products_sha = digest_file(products_path)
+    products = read_json(products_path)
+    validate_artifact_bytes(products_path, products_sha)
     if products.get("mode") != "offline_only" or len(products.get("products", {})) != 5:
         raise SystemExit("BLOCKED: unexpected product catalog")
     if args.command == "doctor":
@@ -114,18 +156,22 @@ def main():
         if report["status"] == "BLOCKED":
             raise SystemExit(2)
         return
-    if not args.run_id or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}", args.run_id):
+    if not args.run_id or not _RUN_ID.fullmatch(args.run_id):
         parser.error("screen requires a unique --run-id")
+    if args.reuse_from is not None and (not _RUN_ID.fullmatch(args.reuse_from) or args.reuse_from == args.run_id):
+        parser.error("--reuse-from requires a different valid run-id")
     # 先独占 run-id，避免重复或并发调用触碰 replay 资产。
     root = OUTPUT_ROOT.resolve()
     target = root / args.run_id
-    if not target.resolve().is_relative_to(root):
+    if target.resolve() != target:
         raise SystemExit("invalid output path")
+    source = root / args.reuse_from if args.reuse_from else None
+    environment = _environment()
     target.mkdir(parents=True, exist_ok=False)
     plan_sha = digest_json(plan)
-    plan_raw_sha = digest_file(args.plan)
-    active_path_sha = active_raw_sha
-    products_path = ROOT / "v4/products.json"
+    active_sha = plan["active_semantic_sha256"]
+    inputs = {str(plan_path): plan_raw_sha, str(ACTIVE.resolve()): active_raw_sha,
+              str(products_path): products_sha}
     code_sha = _code_identity()
     results = []
     started_tracks = {}
@@ -136,34 +182,45 @@ def main():
         track_dir = target / track
         track_dir.mkdir()
         started_tracks[track] = track_dir
-        write_run_manifest(_manifest(args.run_id, track, "RUNNING", code_sha, plan_raw_sha, plan_sha,
-                                     active_path_sha, args.plan.expanduser().resolve(),
-                                     ACTIVE.resolve(), products_path.resolve()),
+        write_run_manifest(_manifest(args.run_id, track, "RUNNING", code_sha, plan_sha,
+                                     active_sha, inputs, environment),
                            track_dir / "manifest.start.json")
+        progress = {}
         if config_blocked:
             status, receipt = "BLOCKED", None
             row = {"track": track, "run_status": status, "error": config_blocked}
         else:
             try:
-                from v4.replay import screen
-                row = screen(track, arms, plan, active, asset_root=asset_root)
+                if source:
+                    expected = _manifest(source.name, track, "RUNNING", code_sha, plan_sha,
+                                         active_sha, inputs, environment)
+                    row = _reuse_screen(source, track, expected, plan, asset_root)
+                else:
+                    from v4.replay import screen
+                    row = screen(track, arms, plan, active, asset_root=asset_root, progress=progress)
                 status = "COMPLETED"
                 receipt = row.get("receipts")
                 row["run_status"] = status
             except KeyboardInterrupt as exc:
-                status, receipt = "CANCELLED", None
+                status, receipt = "CANCELLED", progress
                 row = {"track": track, "run_status": status, "error": "KeyboardInterrupt"}
                 interrupted = exc
             except Exception as exc:
-                status, receipt = "FAILED", None
+                status, receipt = ("BLOCKED" if source else "FAILED"), progress
                 row = {"track": track, "run_status": status,
                        "error": f"{type(exc).__name__}: {exc}"}
             if interrupted is None:
                 try:
-                    _, active_raw_sha_end = read_frozen_active(ACTIVE, plan["active_semantic_sha256"])
-                except ValueError as exc:
-                    config_blocked = f"active configuration changed during replay: {exc}"
                     active_raw_sha_end = "UNKNOWN_CHANGED"
+                    _, active_raw_sha_end = read_frozen_active(ACTIVE, active_sha)
+                    validate_artifact_bytes(plan_path, plan_raw_sha)
+                    validate_artifact_bytes(products_path, products_sha)
+                    if source and active_raw_sha_end != active_raw_sha:
+                        raise ValueError("active configuration bytes changed during reuse")
+                    if re.fullmatch(r"[0-9a-f]{40}", code_sha) and _code_identity() != code_sha:
+                        raise ValueError("code identity changed during screen")
+                except (ValueError, OSError) as exc:
+                    config_blocked = f"screen inputs changed: {exc}"
                     status = "BLOCKED"
                     row["run_status"] = status
                     row["error"] = config_blocked
@@ -180,13 +237,14 @@ def main():
                                       "raw_sha256_at_start": active_raw_sha,
                                       "raw_sha256_at_end": active_raw_sha_end},
                   "tracks": [{k: v for k, v in row.items() if not k.startswith("_")} for row in results]}
-        (target / "summary.json").write_text(
-            json.dumps(report, ensure_ascii=False, indent=2, allow_nan=False), encoding="utf-8")
+        summary = json.dumps(report, ensure_ascii=False, indent=2, allow_nan=False)
         lines = ["# V4 Architecture Screen", "", "**SCREEN_ONLY — not a release verdict.**",
                  "", "Equal-K is a diagnostic; fixed old policy is not a fair adaptation.",
                  "The 2026-27 reference has already been exposed; do not tune on it.", ""]
         for row in results:
             lines += [f"## {row['track']}", ""]
+            if row.get("reused_from"):
+                lines += [f"Reused from: {row['reused_from']}", ""]
             if row.get("run_status") != "COMPLETED":
                 lines += [f"Track status: {row['run_status']}. {row.get('error', '')}", ""]
                 continue
@@ -197,21 +255,27 @@ def main():
                 lines.append(f"| {arm['arm']} | {arm['dev_rank_ic']} | {a['picks']} / {a['unbeaten_rate']}% / {a['pure_unit']} | "
                              f"{b['picks']} / {b['unbeaten_rate']}% / {b['pure_unit']} / {b['pure_unit_dd']} |")
             lines += ["", "Limitations: " + "; ".join(row["limitations"]), ""]
+        # 人读报告先成功落盘，避免报告写失败却留下看似完整的摘要。
         (target / "report.md").write_text("\n".join(lines), encoding="utf-8")
-    except Exception as exc:
+        (target / "summary.json").write_text(summary, encoding="utf-8")
+    except (Exception, KeyboardInterrupt) as exc:
         output_error = f"output write failed: {type(exc).__name__}: {exc}"
+        if isinstance(exc, KeyboardInterrupt):
+            interrupted = exc
         for row in results:
             if row["_terminal_status"] == "COMPLETED":
-                row["_terminal_status"] = "FAILED"
-                row["run_status"] = "FAILED"
+                row["_terminal_status"] = "CANCELLED" if interrupted else "FAILED"
+                row["run_status"] = row["_terminal_status"]
                 row["error"] = output_error
+    output_artifacts = {str(path.resolve()): digest_file(path)
+                        for path in (target / "summary.json", target / "report.md") if path.is_file()}
     for row in results:
-        output_artifacts = {str(path.resolve()): digest_file(path)
-                            for path in (target / "summary.json", target / "report.md") if path.is_file()}
+        provenance = ({key: row[key] for key in ("reused_from", "reused_manifest_sha256")}
+                      if source and row["_terminal_status"] == "COMPLETED" else None)
         write_run_manifest(_manifest(
-            args.run_id, row["track"], row["_terminal_status"], code_sha, plan_raw_sha, plan_sha,
-            active_path_sha, args.plan.expanduser().resolve(), ACTIVE.resolve(), products_path.resolve(),
-            receipt=row["_receipt"], error=row.get("error"), output_artifacts=output_artifacts,
+            args.run_id, row["track"], row["_terminal_status"], code_sha, plan_sha, active_sha, inputs,
+            environment, receipt=row["_receipt"], error=row.get("error"),
+            output_artifacts=output_artifacts, provenance=provenance,
         ), started_tracks[row["track"]] / "manifest.terminal.json")
     if output_error:
         print(f"SCREEN_ONLY receipt: {target}; {output_error}")

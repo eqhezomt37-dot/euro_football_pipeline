@@ -8,6 +8,7 @@ from __future__ import annotations
 from copy import deepcopy
 from hashlib import sha256
 from pathlib import Path
+import re
 from time import perf_counter
 import sys
 
@@ -15,7 +16,8 @@ import numpy as np
 import pandas as pd
 from scipy.stats import spearmanr
 
-from v4.contracts import DEV, REFERENCE, Arm, assert_anchor, digest_file, digest_json
+from v4.contracts import DEV, REFERENCE, Arm, assert_anchor, digest_file, read_json
+from v4.manifest import validate_artifact_bytes
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT / "code") not in sys.path:
@@ -77,25 +79,117 @@ def _track_paths(track, asset_root):
     raise ValueError("unsupported track")
 
 
-def load_scores(track, arms, expected_windows, asset_root=ROOT, family_weights=None):
-    oof_dir, model_name, dataset, gamma = _track_paths(track, asset_root)
-    store = RawOOFStore(oof_dir)
+def _asset_path(root, path):
+    # 收据绑定冻结根下的规范路径，不能通过别名改走其他资产。
+    if not path.is_relative_to(root) or path.resolve() != path or not path.is_file():
+        raise ValueError(f"missing or noncanonical replay asset: {path}")
+    return path.relative_to(root).as_posix()
+
+
+def _window_ids(track, store, model_name, count):
+    # B0_early / V32_clean_base_live 的冻结逐窗 metadata 与 J1 36 窗清单一致。
+    # 不是按目录当前的数量推断身份；22/23 不是此既有 screen 的新增验证季。
+    expected = [
+        f"{season}_{year + (month <= 6):04d}-{month:02d}"
+        for season, months in zip((*DEV, REFERENCE), (
+            (*range(8, 13), *range(1, 7)),
+            (*range(8, 13), *range(1, 6)),
+            (*range(8, 13), *range(1, 6)),
+            range(8, 13),
+        ))
+        for year in (int(season[:4]),)
+        for month in months
+    ]
     windows = store.list_windows(model_name)
-    if len(windows) != expected_windows:
-        raise ValueError(f"{track}: expected {expected_windows} windows, found {len(windows)}")
-    ds_sha = digest_file(dataset)
-    frames, receipts = [], []
+    if count != len(expected) or windows != expected:
+        raise ValueError(f"{track}: frozen window IDs mismatch; "
+                         f"missing={sorted(set(expected) - set(windows))}; "
+                         f"unexpected={sorted(set(windows) - set(expected))}")
+    return windows
+
+
+def _window_identity(root, directory, model_name, window):
+    base = directory / model_name / window
+    meta_path = base / "metadata.json"
+    paths = {
+        "metadata_path": _asset_path(root, meta_path),
+        "valid_path": _asset_path(root, base / "valid_raw.parquet"),
+        "cal_path": _asset_path(root, base / "cal_tail_raw.parquet"),
+    }
+    meta_sha = digest_file(meta_path)
+    meta = read_json(meta_path)
+    if (meta.get("model_name") != model_name or meta.get("window_id") != window
+            or meta.get("schema_ver") != 2 or not meta.get("generation_id")):
+        raise ValueError(f"{model_name}/{window}: wrong metadata identity or generation")
+    if (type(meta.get("valid_row_count")) is not int or meta["valid_row_count"] < 0
+            or type(meta.get("cal_row_count")) is not int or meta["cal_row_count"] < 1
+            or not meta.get("train_cutoff_utc") or not meta.get("components")):
+        raise ValueError(f"{model_name}/{window}: invalid row counts, calibration or cutoff")
+    for key in ("valid_raw_sha256", "cal_tail_raw_sha256"):
+        if not isinstance(meta.get(key), str) or not re.fullmatch(r"[0-9a-f]{64}", meta[key]):
+            raise ValueError(f"{model_name}/{window}: invalid {key}")
+    if any(not isinstance(meta.get(k), str) or not meta[k] for k in ("data_snapshot_sha", "protocol_sha")):
+        raise ValueError(f"{model_name}/{window}: missing snapshot/protocol")
+    return meta, {
+        "window": window, **paths, "metadata_sha256": meta_sha, "generation_id": meta["generation_id"],
+        "valid_sha256": meta["valid_raw_sha256"], "cal_sha256": meta["cal_tail_raw_sha256"],
+        "valid_rows": meta["valid_row_count"], "cal_rows": meta["cal_row_count"],
+        "train_cutoff_utc": meta["train_cutoff_utc"],
+    }
+
+
+def validate_replay_assets(track, receipt, expected_windows, asset_root=ROOT):
+    """复用前重新核对实际文件，不重放、不反序列化 Parquet。"""
+    root = Path(asset_root).resolve()
+    directory, model_name, dataset, _ = _track_paths(track, root)
+    if (not isinstance(receipt, dict) or receipt.get("asset_schema") != 1
+            or receipt.get("model_name") != model_name or receipt.get("fit_count") != 0
+            or receipt.get("asof_status") != "LEGACY_PROOF_INCOMPLETE"
+            or receipt.get("dataset_path") != _asset_path(root, dataset)):
+        raise ValueError("missing or stale replay asset identity")
+    validate_artifact_bytes(dataset, receipt.get("dataset_sha256"))
+    windows = _window_ids(track, RawOOFStore(directory), model_name, expected_windows)
+    rows = receipt.get("windows")
+    if (not isinstance(rows, list) or any(not isinstance(row, dict) for row in rows)
+            or [row.get("window") for row in rows] != windows):
+        raise ValueError("replay receipt window IDs mismatch")
+    for window, row in zip(windows, rows):
+        meta, current = _window_identity(root, directory, model_name, window)
+        if (any(row.get(key) != val for key, val in current.items())
+                or any(meta[key] != receipt.get(key) for key in ("data_snapshot_sha", "protocol_sha"))):
+            raise ValueError(f"{track}/{window}: stale replay asset receipt")
+        # 必须校验实际原始字节；同文件大小、时间戳或独立 metadata 无法代替。
+        validate_artifact_bytes(root / current["valid_path"], current["valid_sha256"])
+        validate_artifact_bytes(root / current["cal_path"], current["cal_sha256"])
+        validate_artifact_bytes(root / current["metadata_path"], current["metadata_sha256"])
+
+
+def load_scores(track, arms, expected_windows, asset_root=ROOT, family_weights=None, *, progress=None):
+    root = Path(asset_root).resolve()
+    oof_dir, model_name, dataset, gamma = _track_paths(track, root)
+    store = RawOOFStore(oof_dir)
+    receipt = progress if progress is not None else {}
+    receipt.update({"asset_schema": 1, "model_name": model_name, "windows": [],
+                    "asof_status": "LEGACY_PROOF_INCOMPLETE", "fit_count": 0})
+    windows = _window_ids(track, store, model_name, expected_windows)
+    receipt["dataset_path"] = _asset_path(root, dataset)
+    receipt["dataset_sha256"] = digest_file(dataset)
+    frames = []
     identity = None
     aa_error = 0.0
     for i, window in enumerate(windows, 1):
+        expected, bound = _window_identity(root, oof_dir, model_name, window)
+        # 复用 RawOOFStore 已有的读前后字节校验与行数检查。
         obj = store.load_window_raw(model_name, window)
         meta, valid, cal = obj["metadata"], obj["valid_raw"], obj["cal_tail_raw"]
-        pair = (meta.get("data_snapshot_sha"), meta.get("protocol_sha"))
-        if not all(pair) or (identity is not None and identity != pair):
-            raise ValueError("mixed or missing snapshot/protocol")
+        validate_artifact_bytes(root / bound["metadata_path"], bound["metadata_sha256"])
+        if meta != expected or cal.empty:
+            raise ValueError(f"{track}/{window}: metadata changed or calibration empty")
+        pair = (meta["data_snapshot_sha"], meta["protocol_sha"])
+        if identity is not None and identity != pair:
+            raise ValueError("mixed snapshot/protocol")
         identity = pair
-        if not meta.get("train_cutoff_utc") or cal.empty or not meta.get("components"):
-            raise ValueError("missing calibration or training receipt")
+        receipt["data_snapshot_sha"], receipt["protocol_sha"] = pair
         frame = valid.loc[:, [c for c in valid.columns if not c.startswith("comp__")]].copy()
         frame["window_id"] = window
         for arm in arms:
@@ -114,17 +208,13 @@ def load_scores(track, arms, expected_windows, asset_root=ROOT, family_weights=N
         if not np.isfinite(err) or err > 1e-12:
             raise ValueError(f"{track}/{window}: native replay A/A failed: {err}")
         aa_error = max(aa_error, err)
-        receipts.append({"window": window, "valid_sha256": meta["valid_raw_sha256"],
-                         "cal_sha256": meta["cal_tail_raw_sha256"], "valid_rows": len(valid),
-                         "cal_rows": len(cal), "train_cutoff_utc": meta["train_cutoff_utc"],
-                         "native_score_max_abs_error": err})
+        receipt["windows"].append({**bound, "native_score_max_abs_error": err})
         frames.append(frame)
         print(f"{track}: {i}/{len(windows)} {window}", flush=True)
     out = pd.concat(frames, ignore_index=True)
     out["match_id"] = pd.to_numeric(out["match_id"], errors="raise").astype("int64")
     ds = pd.read_parquet(dataset, columns=["match_id", "team_played_min", "league"], use_threads=False)
-    if digest_file(dataset) != ds_sha:
-        raise ValueError("dataset changed during replay")
+    validate_artifact_bytes(dataset, receipt["dataset_sha256"])
     ds["match_id"] = pd.to_numeric(ds["match_id"], errors="raise").astype("int64")
     ds = ds.drop_duplicates()
     if ds["match_id"].duplicated().any():
@@ -140,11 +230,8 @@ def load_scores(track, arms, expected_windows, asset_root=ROOT, family_weights=N
     out["sales_day"] = day.dt.strftime("%Y-%m-%d")
     iso = day.dt.isocalendar()
     out["sales_week"] = iso["year"].astype(str) + "-W" + iso["week"].astype(str).str.zfill(2)
-    return out, {"model_name": model_name, "dataset_sha256": ds_sha,
-                 "data_snapshot_sha": identity[0], "protocol_sha": identity[1],
-                 "windows": receipts, "native_score_max_abs_error": aa_error,
-                 "asof_status": "LEGACY_PROOF_INCOMPLETE",
-                 "fit_count": 0}
+    receipt["native_score_max_abs_error"] = aa_error
+    return out, receipt
 
 
 def _eligibility(out, active, track):
@@ -207,11 +294,11 @@ def _rank_ic(frame, score):
     return x if np.isfinite(x) else None
 
 
-def screen(track, arms, plan, active, *, asset_root=ROOT):
+def screen(track, arms, plan, active, *, asset_root=ROOT, progress=None):
     started = perf_counter()
     track_weights = plan.get("tracks", {}).get(track, {}).get("family_weights")
     out, receipt = load_scores(track, arms, plan["expected_windows"], asset_root=asset_root,
-                               family_weights=track_weights)
+                               family_weights=track_weights, progress=progress)
     base, product, weeks, season_weeks, matches = _eligibility(out, active, track)
     for arm in arms:
         _finite(base, (f"raw_{arm.id}", f"score_{arm.id}"))

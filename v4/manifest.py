@@ -12,7 +12,7 @@ from typing import Any, Mapping
 
 import yaml
 
-from .contracts import digest_json
+from .contracts import digest_file, digest_json
 
 
 # D36 的 V01–V12 是互相独立的身份维度；未知/不适用必须显式写 N/A。
@@ -158,6 +158,36 @@ def validate_run_manifest(manifest: RunManifest | Mapping[str, Any]) -> dict[str
     expected = digest_json(_identity_payload(value))
     if value["manifest_sha256"] != expected:
         raise ValueError("manifest semantic SHA-256 mismatch")
+    return value
+
+
+def validate_artifact_bytes(path: Path, expected_sha: str) -> None:
+    """对比预期字节身份；存在性不能证明可复用。"""
+    if (not isinstance(expected_sha, str) or not _SHA256.fullmatch(expected_sha)
+            or not path.is_file() or digest_file(path) != expected_sha):
+        raise ValueError(f"missing or changed artifact: {path}")
+
+
+def validate_reuse_manifest(manifest: Mapping[str, Any], expected: RunManifest,
+                            outputs: Mapping[Path, str]) -> dict[str, Any]:
+    """只接受指定运行/轨道、干净代码和同输入的已完成筛选收据。"""
+    value = validate_run_manifest(manifest)
+    start = expected.to_dict()
+    for key in ("run_id", "research_level", "product_id", "clock", "seed", "environment"):
+        if value[key] != start[key]:
+            raise ValueError(f"reuse manifest identity mismatch: {key}")
+    if value["status"] != "COMPLETED" or value["resources"].get("track") != start["resources"]["track"]:
+        raise ValueError("reuse requires a COMPLETED receipt for the requested track")
+    if not re.fullmatch(r"[0-9a-f]{40}", start["versions"]["code_sha"]):
+        raise ValueError("reuse requires a clean and known code SHA")
+    # data_snapshot 来自已消费窗口，随后由 replay 逐窗重验；未知版本维度也必须一致。
+    for key in VERSION_FIELDS:
+        if key != "data_snapshot" and value["versions"][key] != start["versions"][key]:
+            raise ValueError(f"stale reuse version: {key}")
+    expected_artifacts = dict(start["artifacts"])
+    expected_artifacts.update({str(path): sha for path, sha in outputs.items()})
+    if value["artifacts"] != expected_artifacts:
+        raise ValueError("stale reuse artifact paths or SHA-256")
     return value
 
 
