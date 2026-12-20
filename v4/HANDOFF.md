@@ -285,3 +285,11 @@ python -B -u -m v4 screen --track live_j1 --run-id r2-live-first
 - **全库原始覆盖**：新增[SQLite 全库覆盖总表](evidence/20261220_full_db_coverage_matrix.md)，只读盘点 19/20–26/27 共 **42,539 场、42,537 场完赛、40 个赛事桶×赛季切片**，列出终盘赔率、十类历史市场非空 tick 场次、ESPN/Pitch/Titan 和 TM 原始覆盖。五大与部分次级联赛有持续逐笔市场基础；杯赛/欧战及老季覆盖随市场明显不均。原始行与非空 tick 不等于可回放时钟、完整报价或 M3 准入；ESPN/Pitch 关联和 TM 队季资料存在连接边界。
 - **安全边界**：生产 SQLite 仅以 `mode=ro` 访问，所有 SYNC01 写入在系统临时目录的隔离副本中；未改 `active.json`、冻结底表或 V3.4 生产代码，未切周任务、未提交或推送。本轮临时脚本已清理，工作树扫描未发现 `__pycache__`、`.pytest_cache` 或 `.tmp_*` 残留；忽略的 `docs/数据表结构与样本全览.cache.json` 保持原样。
 - **待拍板**：是否提交本轮 M2 证据与 HANDOFF 更新，以及后续是否推送；不建议把四轨整体标为 VERIFIED，M2.03、M2.04、M2.06/07 与 M2.05 扩窗仍有明确证据缺口。
+
+### 2026-12-20 · M2 下半场与五项数据治理收口
+
+- **检查点与合入**：M2 上半场证据先提交 `1da0d9f`；`origin/dot/v4-cloud-m2-part2-20261220` 四提交合入提交 `7e6d248`；本地 cache ignore 提交 `f90cf6f`。未 push。`.gitignore` 仅忽略 `docs/数据表结构与样本全览.cache.json`，本地缓存内容未读写。
+- **M2 下半场真数据验收**：细节见[本机验收报告](evidence/20261220_m2_part2_local_verification.md)。M2.08 `PARTIAL`：同一 seed 两次运行 `fit_sha` 一致，760 行 raw score 与概率最大差均为 0，但模型文件 SHA 不同；M2.09 `PASS`：真实 2025-26 三窗中断续跑结果逐字节一致、配置和产物篡改均拒绝复用、仅改策略 `fit_calls=0`；M2.02 `PASS`：真实 Bet365 tick 抽样与 `3308019339`/`2716010485` 归并通过；M2.01 `PARTIAL`：部署配置本机证据缺失。M1.07 清洁源收据 Early 36/36，目标 `--reuse-from` 放行且收据 code SHA 一致、不含 `+DIRTY`，判 `PASS`。
+- **数据治理**：见[数据治理报告](evidence/20261220_data_governance_fixes.md)。31 个 TM 历史队落实 10 个同赛季/同联赛唯一 ID 映射、21 个显式 `TM:<club_id>` 隔离；球队入口拒绝无 source 的裸数字 ID。重复 API 赔率 ID 归并到规范 ID，测试保留同刻异价。`4019389726` 当前证据偏向 `2026-12-09 19:00 UTC`、0–5，但本机主库四表均无该场记录，判 `PARTIAL`。红牌全库实扫为 7,900 个缺 `count` 事件，其中 7,598 可按权威逐队总数精确重建、302 保留缺失；“17 场”分母无法从主库复现。新增保守 JSON 读取 helper 与不变量测试。`label_ready_source` 贯通注册表与单窗样本，760 行历史切片标记 150 分钟代理来源。
+- **最终回归**：四线程环境变量均设为 `1`；PowerShell 显式枚举 `tests/test_v4_*.py` 并追加 `tests/test_sync_cloud_delta.py`，`python -B -u -m pytest -p no:cacheprovider ... -q` 结果 **321 passed、42 subtests passed**（92.88 秒）。`python -B -u -m v4 doctor` 返回 `CONFIG_OK_ONLY`。
+- **边界**：生产 SQLite 始终只读，验证写入仅在隔离 scratch；未触碰 `active.json`，没有对 2026-27 开放季调参或选择模型，未推送。所有未能由物理证据满足的项保留 `PARTIAL`，没有用代理数据宣称真实部署或源站事实。
