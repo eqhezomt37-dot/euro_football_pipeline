@@ -294,3 +294,9 @@ python -B -u -m v4 screen --track live_j1 --run-id r2-live-first
 - **最终回归**：四线程环境变量均设为 `1`；PowerShell 显式枚举 `tests/test_v4_*.py` 并追加 `tests/test_sync_cloud_delta.py`，`python -B -u -m pytest -p no:cacheprovider ... -q` 结果 **321 passed、42 subtests passed**（92.88 秒）。`python -B -u -m v4 doctor` 返回 `CONFIG_OK_ONLY`。
 - **边界**：生产 SQLite 始终只读，验证写入仅在隔离 scratch；未触碰 `active.json`，没有对 2026-27 开放季调参或选择模型，未推送。所有未能由物理证据满足的项保留 `PARTIAL`，没有用代理数据宣称真实部署或源站事实。
 - **并行数据资产与抽查补登**：离线导出非五大 7 联赛 + 欧战 `corner_overlay`（18,712 行 / 6,638 场，排除乌龙场 `4267814228`）与 `titan_half_ou_open.parquet`（25,889 行）至 `output/v4/corner_overlay_20261220_nonbig5/`；`26/27` 球探缺口补入 7 场（65 场受本机无头浏览器启动失败中止，SQLite `quick_check=ok`）；法甲 3 场因缺 5Dollar 主键未硬写，`746714` 保持腰斩；PitchAPI `23/24` 德/意/法/西甲 4 场 `advanced` 抽查 4/4 返回 `HTTP 404`，确认永久缺失。
+
+### 2026-12-20 · M2.01 本机配置与部署入口收口
+
+- 只读核实主仓 `.env` 指定键名状态；来源矩阵 37 个唯一仓库链接路径在 V4 工作树和主仓 checkout 均存在。脱敏回流样本中 Early 5 行、Live 15 行的 `lineup_source` / `quote_origin` 结构及允许来源标签与矩阵相符。
+- M2.01 判定为**本机配置与入口 `PASS` / ECS 宿主机运行态 `PARTIAL`**：本机无 systemd/cron 单元副本，ECS 实际单元、环境文件和启用状态仍需远端核验。未读写 SQLite、未运行采集、未触碰 `active.json` 或隔离角球目录，未调参或推送。
+- 细节与仅变量名/布尔状态的记录见 [M2 下半场本机验收](evidence/20261220_m2_part2_local_verification.md) 和 [M2.01 来源矩阵](evidence/20261220_m201_source_matrix.md)。

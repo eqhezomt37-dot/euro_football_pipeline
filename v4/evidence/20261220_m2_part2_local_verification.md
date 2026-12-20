@@ -26,9 +26,10 @@
 
 ## M2.01 来源矩阵：PARTIAL
 
-- 对照 [来源矩阵](20261220_m201_source_matrix.md) 检查本机工作树配置入口、环境变量名称存在性及权限入口；没有发现本机部署 `.env`、`config`、`v4_context_stage` 或相应环境变量/计划任务。只检查名称和存在性，不读取或输出密钥值。
-- 本地找到脱敏 ECS 回流收据：`output/v4/m0-06-ecs-return/snapshots/early_2026-12-12.csv`、`output/v4/m0-06-ecs-return/snapshots/live_2026-12-12.csv` 及该目录 README。它们可证明回流样本存在，但无法证明完整线上部署配置、权限或采集环境变量已在本机映射。
-- 因缺少本机部署配置实物，部署权限及全量变量核验仍为 `PARTIAL`。
+- 判定：**本机配置与入口 `PASS` / ECS 宿主机运行态 `PARTIAL`**。来源矩阵 37 个唯一仓库内链接路径在 V4 工作树均存在；对应路径在主仓 checkout 也存在。代码入口包括 `code/ingest/` 供应商采集器、`code/app/cloud_scheduler.py`、`code/app/local_auto_refresh.py`、`code/app/run_pipeline.py`，以及 `scripts/` 下本机至 ECS 导入/调度脚本。`code/app/install_daily_task.ps1` 是 Windows 计划任务安装入口，不证明任务已安装或启用。
+- `.env` 键名状态仅对主仓 `D:\euro_football_pipeline\.env` 做本地只读核验；只解析键名及空值状态，未读取、打印或记录任何值：`FIVEDOLLAR_API_KEY`、`PITCHAPI_KEY`、`API_FOOTBALL_KEY`、`ODDSPAPI_API_KEY`、`MODELSCOPE_TOKEN` 均为 `present=true; non_empty=true`；`ALERT_SMTP_USER`、`ALERT_SMTP_PASS`、`ALERT_EMAIL_TO`、`CLOUD_SYNC_UPSTREAM`、`CLOUD_SYNC_SPORTTERY_ONSALE`、`CLOUD_RUN_ADDONS`、`CLOUD_SCORE_IDS`、`CLOUD_DB_PATH`、`CLOUD_STATE_PATH` 均为 `present=false; non_empty=false`。ESPN 本机采集代码未发现凭据环境变量读取。键存在不证明权限、额度、端点可用或运行配置已生效。
+- 本机仓库未发现 `deploy/` 目录或 systemd/cron 单元副本。ECS 宿主机 `/etc/systemd/system/...` 的实际单元、覆盖配置、环境文件、启用状态和当前部署 SHA 本机不可见，必须远端核验；故不将仓库调度入口当作线上安装或运行证明。
+- 只读抽查既有脱敏回流收据 `output/v4/m0-06-ecs-return/snapshots/early_2026-12-12.csv` 与 `live_2026-12-12.csv`：前者 5 行、后者 15 行；两份的 `lineup_source` 均非空且归属 ESPN/PitchAPI，`quote_origin` 均非空且标为 Bet365。仅验证了抽样字段结构及来源标签与矩阵一致，不证明完整供应商权限、全量覆盖或 ECS 当前运行态。
 
 ## M1.07 清洁工作树复用：PASS
 
