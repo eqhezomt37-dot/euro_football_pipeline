@@ -33,10 +33,14 @@ from v4.m3_06_t20_compare import (
 from v4.m3_b1_big5_runner import _set_below_normal_priority
 from v4.m3_schedule_utils import retrain_schedule
 from v4.model_adapters import LightGBMAdapter, LogisticAdapter, XGBoostAdapter
+from v4.unified_feature_builder import LEAGUE_ID_TO_CANONICAL
 
 DB_PATH = ROOT / "data/europe_football.sqlite3"
 OUT_PATH = ROOT / "output/v4/m3_06_t20/m3_06_t20_compare_summary.json"
-BIG5_LEAGUES = {4160026622: "英超", 4170031426: "西甲", 4180036230: "德甲", 4190041034: "意甲", 4200045838: "法甲"}
+BIG5_NAMES = ("英超", "西甲", "德甲", "意甲", "法甲")
+# 与 v4/unified_feature_builder.py 共用唯一联赛字典，杜绝手写 league_id 错位。
+BIG5_LEAGUES = {int(lid): name for lid, name in LEAGUE_ID_TO_CANONICAL.items() if name in BIG5_NAMES}
+TARGET_BOOKMAKER = "bet365"
 SEASON_MAP = {"19/20": "2019-20", "20/21": "2020-21", "21/22": "2021-22", "22/23": "2022-23",
               "23/24": "2023-24", "24/25": "2024-25", "25/26": "2025-26", "26/27": "2026-27"}
 # 与 m3_protocol.MARKETS 对齐的 5Dollar 市场映射（仅保留全场 6 个有效主盘）。
@@ -66,17 +70,24 @@ def extract_t20_and_closing_quotes(
     return t20_quotes, closing_quotes, label_ready, age_stats
 
 
+def _is_quarter_line(line_f: float) -> bool:
+    """严格校验四分之一盘线，非四分线一律拒配。"""
+    return bool(np.isfinite(line_f) and abs(line_f * 4.0 - round(line_f * 4.0)) <= 1e-6)
+
+
 def extract_t20_bundle(
     db_path: Path = DB_PATH,
 ) -> tuple[list[Quote], list[Quote], dict[int, datetime], dict[str, Any], dict[str, Any]]:
-    """从主库 fixture_odds_history 提取主 6 盘 + 1x2 / corner_half 的真 T-20 与终盘完整报价包。"""
+    """从主库 fixture_odds_history 提取主 6 盘 + 1x2 / corner_half 的真 T-20 与终盘完整报价包（严格锁 Bet365 与真实五大联赛 ID）。"""
+    lid_csv = ",".join(str(lid) for lid in sorted(BIG5_LEAGUES))
     conn = sqlite3.connect(f"file:{db_path.as_posix()}?mode=ro", uri=True)
     rows = conn.execute(
-        """
+        f"""
         SELECT h.fixture_id, f.league_id, f.season, f.kickoff_utc, h.market, h.bookmaker, h.ticks_json
         FROM fixture_odds_history h
         JOIN fixtures f ON f.fixture_id = h.fixture_id
-        WHERE f.league_id IN (4160026622, 4170031426, 4180036230, 4190041034, 4200045838)
+        WHERE f.league_id IN ({lid_csv})
+          AND LOWER(COALESCE(h.bookmaker, '')) = '{TARGET_BOOKMAKER}'
           AND h.market IN ('asian', 'goalline', 'corner_asian', 'corner', 'cards_asian', 'cards', '1x2', 'corner_half')
           AND h.tick_count >= 1
         """
@@ -89,8 +100,9 @@ def extract_t20_bundle(
     age_by_market: dict[str, list[float]] = {"goals": [], "corners": [], "cards": []}
     seen_t20: set[QuoteKey] = set()
     seen_close: set[QuoteKey] = set()
+    non_quarter_ticks_dropped = 0
 
-    # 同场跨市场与 1x2 辅助报价（供整套赔率衍生特征同步替换）。
+    # 同场跨市场与 1x2 辅助报价（供整套赔率衍生特征同步替换，缺值显式留空不继承终盘）。
     eff_t20: dict[int, dict[str, float]] = {}
     eff_cls: dict[int, dict[str, float]] = {}
     p1x2_t20: dict[int, tuple[float, float, float]] = {}
@@ -99,6 +111,9 @@ def extract_t20_bundle(
     for fid_raw, lid, season_db, ko_raw, mkt_raw, bm, ticks_raw in rows:
         season = SEASON_MAP.get(season_db)
         if not season or not ko_raw or not ticks_raw:
+            continue
+        bookmaker = str(bm or "").strip().lower()
+        if bookmaker != TARGET_BOOKMAKER:
             continue
         fid = np.int64(int(fid_raw))
         fid_int = int(fid)
@@ -152,7 +167,8 @@ def extract_t20_bundle(
                     pa_f, pb_f, line_f = float(pa), float(pb), float(line)
                 except Exception:
                     continue
-                if not (np.isfinite(pa_f) and np.isfinite(pb_f) and np.isfinite(line_f) and pa_f > 1.0 and pb_f > 1.0):
+                if not (np.isfinite(pa_f) and np.isfinite(pb_f) and _is_quarter_line(line_f) and pa_f > 1.0 and pb_f > 1.0):
+                    non_quarter_ticks_dropped += 1
                     continue
                 if ts >= ko:
                     continue
@@ -169,7 +185,6 @@ def extract_t20_bundle(
 
         mkt_cat, offer, period, (side_a, side_b) = MARKET_MAP[mkt_raw]
         league = BIG5_LEAGUES[int(lid)]
-        bookmaker = str(bm or "bet365").strip() or "bet365"
         best_t20 = None
         best_close = None
         for idx, tk in enumerate(ticks):
@@ -184,6 +199,9 @@ def extract_t20_bundle(
             except Exception:
                 continue
             if not (np.isfinite(pa_f) and np.isfinite(pb_f) and np.isfinite(line_f) and pa_f > 1.0 and pb_f > 1.0):
+                continue
+            if not _is_quarter_line(line_f):
+                non_quarter_ticks_dropped += 1
                 continue
             if ts >= ko:
                 continue
@@ -232,7 +250,11 @@ def extract_t20_bundle(
             }
         else:
             age_stats[mkt_cat] = {"count": 0}
-    aux = {"eff_t20": eff_t20, "eff_cls": eff_cls, "p1x2_t20": p1x2_t20, "p1x2_cls": p1x2_cls}
+    aux = {
+        "eff_t20": eff_t20, "eff_cls": eff_cls,
+        "p1x2_t20": p1x2_t20, "p1x2_cls": p1x2_cls,
+        "non_quarter_ticks_dropped": int(non_quarter_ticks_dropped),
+    }
     return t20_quotes, closing_quotes, label_ready, age_stats, aux
 
 
@@ -240,12 +262,13 @@ def _apply_quote_snapshot(
     x_mat: np.ndarray,
     idx: np.ndarray,
     skew_arr: np.ndarray,
-    eff_arr: np.ndarray,
     xm_arr: np.ndarray,
     p1x2_arr: np.ndarray,
     col_idx: dict[str, int],
+    *,
+    strict_missing: bool = True,
 ) -> None:
-    """将整套 8 个赔率/水位衍生特征同步替换为目标时刻快照（原地修改 x_mat）。"""
+    """将整套 8 个赔率/水位衍生特征同步替换为目标时刻快照；strict_missing=True 时缺辅助价显式置 NaN，绝不继承终盘旧值。"""
     sk_c = col_idx["mkt_water_skew"]
     we_c = col_idx["water_edge_eff"]
     old_sk = x_mat[:, sk_c].copy()
@@ -258,53 +281,67 @@ def _apply_quote_snapshot(
         x_mat[valid_sk, sk_c] = new_sk[valid_sk]
         valid_we = valid_sk & np.isfinite(x_mat[:, we_c])
         x_mat[valid_we, we_c] = x_mat[valid_we, we_c] - kappas[valid_we] * delta_sk[valid_we]
+    if strict_missing and (~valid_sk).any():
+        x_mat[~valid_sk, sk_c] = np.nan
+        x_mat[~valid_sk, we_c] = np.nan
 
     for j, name in enumerate(("xm_hcap_cor_dir", "xm_cor_to_goal", "xm_half_cor_ratio")):
         c = col_idx.get(name)
         if c is not None:
             vals = xm_arr[idx, j]
-            ok = np.isfinite(vals)
-            x_mat[ok, c] = vals[ok]
+            if strict_missing:
+                x_mat[:, c] = vals
+            else:
+                # 仅在全历史非 T-20 补齐行上保留原历史值；凡具备精确键的行仍强制覆盖（含 NaN）。
+                x_mat[valid_sk, c] = vals[valid_sk]
 
     for j, name in enumerate(("imp_1x2_h_prob", "imp_1x2_d_prob", "imp_1x2_gap")):
         c = col_idx.get(name)
         if c is not None:
             vals = p1x2_arr[idx, j]
-            ok = np.isfinite(vals)
-            x_mat[ok, c] = vals[ok]
+            if strict_missing:
+                x_mat[:, c] = vals
+            else:
+                x_mat[valid_sk, c] = vals[valid_sk]
 
 
 def _init_t20_worker(
     live_path: str,
     features: tuple[str, ...],
-    t20_exact_map: dict[tuple[int, str, int, str], float],
-    cls_exact_map: dict[tuple[int, str, int, str], float],
+    t20_exact_map: dict[tuple[int, str, int, str, str], float],
+    cls_exact_map: dict[tuple[int, str, int, str, str], float],
     aux: dict[str, Any],
 ) -> None:
     _set_env()
     _set_below_normal_priority()
     warnings.filterwarnings("ignore", category=ConvergenceWarning)
     keep = ("match_id", "domain", "league", "season", "kickoff_utc", "label_ready_at",
-            "is_stress_2627", "market", "market_category", "direction", "line", "hk_odds", "y", "unit", *features)
+            "is_stress_2627", "market", "market_category", "direction", "line", "hk_odds", "quote_source", "y", "unit", *features)
     df = pl.read_parquet(live_path, columns=list(keep)).with_columns(
         pl.col("match_id").cast(pl.Int64),
         pl.col("kickoff_utc").str.to_datetime(time_zone="UTC", strict=True).alias("_ko"),
         pl.col("label_ready_at").str.to_datetime(time_zone="UTC", strict=True).alias("_ready"),
     ).filter((pl.col("domain") == "big5") & (pl.col("market") != "1x2")
              & pl.col("y").is_not_null() & pl.col("unit").is_not_null() & pl.col("unit").is_finite()
-             & pl.col("line").is_not_null() & pl.col("line").is_finite())
+             & pl.col("line").is_not_null() & pl.col("line").is_finite()
+             & pl.col("quote_source").is_not_null() & (pl.col("quote_source") != "") & (pl.col("quote_source") != "model_derived"))
     mids = df["match_id"].to_numpy().astype(np.int64)
     mkts = df["market"].to_list()
     dirs = df["direction"].to_list()
     lines = df["line"].to_numpy().astype(np.float64)
+    q_ok = np.abs(lines * 4.0 - np.rint(lines * 4.0)) <= 1e-6
     lqs = np.rint(lines * 4.0).astype(np.int64)
 
     n = len(mids)
-    # 严格按共同合法键 (match_id, market, line_quarter, direction) 精确匹配，剔除换线硬配。
-    t20_sk = np.array([t20_exact_map.get((int(m), mk, int(lq), d), np.nan)
-                       for m, mk, lq, d in zip(mids, mkts, lqs, dirs)], dtype=np.float64)
-    cls_sk = np.array([cls_exact_map.get((int(m), mk, int(lq), d), np.nan)
-                       for m, mk, lq, d in zip(mids, mkts, lqs, dirs)], dtype=np.float64)
+    # 严格按全键 (match_id, market, line_quarters, bookmaker='bet365', direction) 精确匹配；非四分线一律拒配。
+    t20_sk = np.array([
+        t20_exact_map.get((int(m), mk, int(lq), TARGET_BOOKMAKER, d), np.nan) if ok else np.nan
+        for m, mk, lq, d, ok in zip(mids, mkts, lqs, dirs, q_ok)
+    ], dtype=np.float64)
+    cls_sk = np.array([
+        cls_exact_map.get((int(m), mk, int(lq), TARGET_BOOKMAKER, d), np.nan) if ok else np.nan
+        for m, mk, lq, d, ok in zip(mids, mkts, lqs, dirs, q_ok)
+    ], dtype=np.float64)
     has_t20_exact = np.isfinite(t20_sk)
     has_both_exact = has_t20_exact & np.isfinite(cls_sk)
 
@@ -418,11 +455,11 @@ def _worker_t20_window(task: dict[str, Any]) -> dict[str, Any]:
         return {"rows_by_arm": {}, "elapsed": time.perf_counter() - t0}
 
     col_idx = _T20_STATE["col_idx"]
-    # 验证集统一锁定使用真实 T-20 整套 8 个赔率衍生特征，绝不泄露终盘水位。
+    # 验证集统一锁定使用真实 T-20 整套 8 个赔率衍生特征，缺辅助价显式置 NaN，绝不继承终盘旧值。
     xv_base = _T20_STATE["x"][val_idx].copy()
     _apply_quote_snapshot(
-        xv_base, val_idx, _T20_STATE["t20_sk"], _T20_STATE["t20_sk"],
-        _T20_STATE["xm_t20"], _T20_STATE["p1x2_t20"], col_idx,
+        xv_base, val_idx, _T20_STATE["t20_sk"],
+        _T20_STATE["xm_t20"], _T20_STATE["p1x2_t20"], col_idx, strict_missing=True,
     )
 
     # 在训练历史中仅使用具备共同真 T-20 & 同线终盘的行估计各市场残差（严格防穿越）。
@@ -434,11 +471,12 @@ def _worker_t20_window(task: dict[str, Any]) -> dict[str, Any]:
         if len(sub) >= 10:
             res_by_mcat[mc] = _T20_STATE["t20_sk"][sub] - _T20_STATE["cls_sk"][sub]
 
-    # 预构终盘特征底板（对具备共同精确键的行也同步替换为精确同线终盘快照，确保 j0/j1/j3 起点一致）。
+    strict_train = cohort == "common_t20_only"
+    # 预构终盘特征底板（严格共同队列下缺辅助价置 NaN，不继承原终盘表旧值）。
     xf_cls_base = _T20_STATE["x"][fit_idx].copy()
     _apply_quote_snapshot(
-        xf_cls_base, fit_idx, _T20_STATE["cls_sk"], _T20_STATE["cls_sk"],
-        _T20_STATE["xm_cls"], _T20_STATE["p1x2_cls"], col_idx,
+        xf_cls_base, fit_idx, _T20_STATE["cls_sk"],
+        _T20_STATE["xm_cls"], _T20_STATE["p1x2_cls"], col_idx, strict_missing=strict_train,
     )
 
     # 为同盘口双边生成配对索引，确保 J1/J3 噪声严格反对称（home/over +eps, away/under -eps）。
@@ -457,8 +495,8 @@ def _worker_t20_window(task: dict[str, Any]) -> dict[str, Any]:
         if arm == "real_t20":
             xf = _T20_STATE["x"][fit_idx].copy()
             _apply_quote_snapshot(
-                xf, fit_idx, _T20_STATE["t20_sk"], _T20_STATE["t20_sk"],
-                _T20_STATE["xm_t20"], _T20_STATE["p1x2_t20"], col_idx,
+                xf, fit_idx, _T20_STATE["t20_sk"],
+                _T20_STATE["xm_t20"], _T20_STATE["p1x2_t20"], col_idx, strict_missing=strict_train,
             )
         elif arm == "j0":
             xf = xf_cls_base.copy()
@@ -545,9 +583,9 @@ def _summarize_cohort(arm_rows: dict[str, list[dict[str, Any]]], seeds: tuple[in
     return arms_doc
 
 
-def run_m306(workers: int, seeds: tuple[int, ...] = (37, 101)) -> None:
+def run_m306(workers: int, seeds: tuple[int, ...] = (37, 101), *, audit_only: bool = False) -> None:
     t0 = time.perf_counter()
-    print("[1/3] 提取主库 Big5 真 T-20 与终盘完整报价包（主 6 盘 + 1x2 + corner_half）...", flush=True)
+    print(f"[1/3] 提取主库 Big5（{sorted(BIG5_LEAGUES.items())}，锁 {TARGET_BOOKMAKER}）真 T-20 与终盘完整报价包...", flush=True)
     t20_quotes, closing_quotes, label_ready, age_stats, aux = extract_t20_bundle()
     paired = pair_quotes(t20_quotes, closing_quotes)
 
@@ -562,51 +600,110 @@ def run_m306(workers: int, seeds: tuple[int, ...] = (37, 101)) -> None:
             "sigma": round(float(np.std(vals, ddof=1)), 6) if len(vals) >= 2 else None,
         }
 
-    # 构造精确共同键 (match_id, offer, line_quarter, direction) -> skew 映射（严格同线）。
-    t20_exact_map: dict[tuple[int, str, int, str], float] = {}
-    cls_exact_map: dict[tuple[int, str, int, str], float] = {}
+    # 构造全键 (match_id, offer, line_quarters, bookmaker, direction) -> skew 映射（严格同线同庄）。
+    t20_exact_map: dict[tuple[int, str, int, str, str], float] = {}
+    cls_exact_map: dict[tuple[int, str, int, str, str], float] = {}
     side_pair = {
         "asian_handicap": ("home", "away"), "goal_line": ("over", "under"),
         "corner_asian": ("home", "away"), "corner_line": ("over", "under"),
         "card_asian": ("home", "away"), "card_line": ("over", "under"),
     }
     for r_q, c_q in paired.pairs:
+        if r_q.key.bookmaker != TARGET_BOOKMAKER or c_q.key.bookmaker != TARGET_BOOKMAKER:
+            continue
         sa, sb = side_pair[r_q.key.offer]
         fid_int = int(r_q.key.fixture_id)
         lq = int(r_q.key.line_quarters)
-        t20_exact_map[(fid_int, r_q.key.offer, lq, sa)] = r_q.skew
-        t20_exact_map[(fid_int, r_q.key.offer, lq, sb)] = -r_q.skew
-        cls_exact_map[(fid_int, c_q.key.offer, lq, sa)] = c_q.skew
-        cls_exact_map[(fid_int, c_q.key.offer, lq, sb)] = -c_q.skew
+        t20_exact_map[(fid_int, r_q.key.offer, lq, TARGET_BOOKMAKER, sa)] = r_q.skew
+        t20_exact_map[(fid_int, r_q.key.offer, lq, TARGET_BOOKMAKER, sb)] = -r_q.skew
+        cls_exact_map[(fid_int, c_q.key.offer, lq, TARGET_BOOKMAKER, sa)] = c_q.skew
+        cls_exact_map[(fid_int, c_q.key.offer, lq, TARGET_BOOKMAKER, sb)] = -c_q.skew
 
-    # 统计 Live Dev 换线剔除明细（复核 P0-3 审出的 648 行换线硬配）。
-    dev_df = pl.read_parquet(LIVE_PATH, columns=["match_id", "domain", "season", "market", "direction", "line", "y", "unit"]).filter(
+    # 零重训逐联赛 consumed-key 差集核查。
+    dev_df = pl.read_parquet(
+        LIVE_PATH,
+        columns=["match_id", "league", "domain", "season", "market", "direction", "line", "quote_source", "y", "unit"],
+    ).filter(
         (pl.col("domain") == "big5") & (pl.col("market") != "1x2") & pl.col("season").is_in(list(DEV_SEASONS))
         & pl.col("y").is_not_null() & pl.col("unit").is_not_null() & pl.col("unit").is_finite() & pl.col("line").is_not_null()
     )
     t20_mid_mkt = {(int(q.key.fixture_id), q.key.offer) for q in t20_quotes}
+    by_league: dict[str, dict[str, int]] = {}
     matched_mid_mkt = 0
     matched_exact = 0
-    for m, mk, ln, d in zip(dev_df["match_id"].to_numpy().astype(np.int64), dev_df["market"].to_list(),
-                            dev_df["line"].to_numpy().astype(np.float64), dev_df["direction"].to_list()):
-        if (int(m), mk) in t20_mid_mkt:
+    non_quarter_rows = 0
+    missing_source_rows = 0
+    for m, lg, mk, ln, qs, d in zip(
+        dev_df["match_id"].to_numpy().astype(np.int64),
+        dev_df["league"].to_list(),
+        dev_df["market"].to_list(),
+        dev_df["line"].to_numpy().astype(np.float64),
+        dev_df["quote_source"].fill_null("").to_list(),
+        dev_df["direction"].to_list(),
+    ):
+        rec = by_league.setdefault(str(lg), {
+            "total_rows": 0, "matched_mid_market": 0, "matched_exact_full_key": 0,
+            "line_drifted_or_unpaired": 0, "non_quarter_dropped": 0, "missing_source_dropped": 0,
+        })
+        rec["total_rows"] += 1
+        if not qs or qs == "model_derived":
+            missing_source_rows += 1
+            rec["missing_source_dropped"] += 1
+            continue
+        if not _is_quarter_line(float(ln)):
+            non_quarter_rows += 1
+            rec["non_quarter_dropped"] += 1
+            continue
+        has_mm = (int(m), mk) in t20_mid_mkt
+        has_ex = (int(m), mk, int(round(float(ln) * 4)), TARGET_BOOKMAKER, d) in t20_exact_map
+        if has_mm:
             matched_mid_mkt += 1
-        if (int(m), mk, int(round(float(ln) * 4)), d) in t20_exact_map:
+            rec["matched_mid_market"] += 1
+        if has_ex:
             matched_exact += 1
+            rec["matched_exact_full_key"] += 1
+        elif has_mm:
+            rec["line_drifted_or_unpaired"] += 1
+
     key_audit = {
+        "big5_league_ids": {str(k): v for k, v in sorted(BIG5_LEAGUES.items())},
+        "bookmaker_locked": TARGET_BOOKMAKER,
         "live_dev_total_rows": int(dev_df.height),
         "matched_mid_market_only": int(matched_mid_mkt),
-        "matched_exact_mid_market_line": int(matched_exact),
+        "matched_exact_full_key": int(matched_exact),
         "line_drifted_or_unpaired_dropped": int(matched_mid_mkt - matched_exact),
+        "non_quarter_rows_dropped": int(non_quarter_rows),
+        "missing_source_rows_dropped": int(missing_source_rows),
+        "non_quarter_ticks_dropped": int(aux["non_quarter_ticks_dropped"]),
         "aux_1x2_t20_matches": int(len(aux["p1x2_t20"])),
         "aux_corner_half_t20_matches": int(sum(1 for v in aux["eff_t20"].values() if "corner_line_half" in v)),
+        "by_league": by_league,
     }
 
     print(
-        f"[2/3] 逐键配对完成：paired={len(paired.pairs)}，Live Dev 精确同线={matched_exact}/{dev_df.height} "
-        f"（剔除换线/缺对 {matched_mid_mkt - matched_exact} 行），耗时 {time.perf_counter()-t0:.1f}s",
+        f"[2/3] 逐键配对完成：paired={len(paired.pairs)}，Live Dev 全键精确匹配={matched_exact}/{dev_df.height} "
+        f"（换线/缺对剔除 {matched_mid_mkt - matched_exact}，非四分线 {non_quarter_rows}，缺来源 {missing_source_rows}），耗时 {time.perf_counter()-t0:.1f}s",
         flush=True,
     )
+    for lg, rec in sorted(by_league.items()):
+        print(
+            f"  [{lg}] total={rec['total_rows']} exact={rec['matched_exact_full_key']} "
+            f"({rec['matched_exact_full_key']/max(1,rec['total_rows']):.1%}) drift_drop={rec['line_drifted_or_unpaired']}",
+            flush=True,
+        )
+    if audit_only:
+        _dump(OUT_PATH.with_name("m3_06_key_audit_only.json"), {
+            "key_audit": key_audit,
+            "quote_counts": {
+                "t20": len(t20_quotes), "closing": len(closing_quotes),
+                "paired": len(paired.pairs), "missing_closing": len(paired.missing_closing),
+                "missing_t20": len(paired.missing_t20),
+            },
+            "dev_skew_residuals_by_market": res_summary,
+        })
+        print(f"[audit-only] 零重训逐联赛 consumed-key 核查完成，耗时 {time.perf_counter()-t0:.1f}s", flush=True)
+        return
+
     features = _features(LIVE_PATH)
     dev, stress = _windows(LIVE_PATH, features)
     cohorts = ("common_t20_only", "full_hist_fallback")
@@ -639,7 +736,7 @@ def run_m306(workers: int, seeds: tuple[int, ...] = (37, 101)) -> None:
     doc = {
         "seeds": list(seeds),
         "history": "H_36M_NONE_1M",
-        "key_contract": "(match_id, market, line_quarter, bookmaker=bet365) exact same-line paired; all 8 odds-derived features synced",
+        "key_contract": "(match_id, market, line_quarters, bookmaker=bet365, direction) exact same-line paired; all 8 odds-derived features synced; missing aux kept NaN",
         "key_audit": key_audit,
         "quote_counts": {
             "t20": len(t20_quotes), "closing": len(closing_quotes),
@@ -659,10 +756,11 @@ def run_m306(workers: int, seeds: tuple[int, ...] = (37, 101)) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--workers", type=int, default=10)
+    parser.add_argument("--audit-only", action="store_true")
     args = parser.parse_args()
     _set_env()
     _set_below_normal_priority()
-    run_m306(args.workers)
+    run_m306(args.workers, audit_only=args.audit_only)
 
 
 if __name__ == "__main__":
