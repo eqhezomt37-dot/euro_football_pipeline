@@ -183,6 +183,7 @@ def _predict_block(task: dict[str, Any]) -> dict[str, Any]:
     ordered = train_idx[np.argsort(_S["ko"][train_idx], kind="mergesort")]
     n_cal = max(100, int(round(len(ordered) * .2))) if len(ordered) >= 500 else 0
     fit_idx = ordered[:-n_cal] if n_cal else ordered
+    cal_idx = ordered[-n_cal:] if n_cal else np.empty(0, dtype=np.int64)
     if not len(val_idx):
         return {"status": "EMPTY", "predictions": [], "fit_calls": 0, "elapsed": time.perf_counter()-started}
     if len(fit_idx) < 100:
@@ -193,11 +194,13 @@ def _predict_block(task: dict[str, Any]) -> dict[str, Any]:
         ages = (cutoff-_S["ko"][fit_idx])/86400e9
         weights = exponential_weights(ages, half_life)
         ess = effective_sample_size(weights)
-    heads = _fit_heads(fit_idx, val_idx, seed, weights)
+    emit_cal = bool(task.get("emit_cal_tail", False)) and len(cal_idx) > 0
+    pred_idx = np.concatenate([val_idx, cal_idx]) if emit_cal else val_idx
+    heads = _fit_heads(fit_idx, pred_idx, seed, weights)
     heads["prob_a4"] = np.mean(np.column_stack(tuple(heads.values())), axis=1)
     rows = []
-    df = _S["df"]
-    for j, ix in enumerate(val_idx):
+    n_val = len(val_idx)
+    for j, ix in enumerate(pred_idx):
         rows.append({"match_id": int(_S["mid"][ix]), "season": str(_S["season"][ix]), "domain": str(_S["domain"][ix]),
                      "league": str(_S["league"][ix]), "market": str(_S["market"][ix]),
                      "market_category": str(_S["market_category"][ix]), "direction": str(_S["direction"][ix]),
@@ -205,9 +208,10 @@ def _predict_block(task: dict[str, Any]) -> dict[str, Any]:
                      "hk_odds": None if not np.isfinite(_S["odds"][ix]) else float(_S["odds"][ix]),
                      "kickoff_utc": str(_S["kickoff"][ix]), "y": int(_S["y"][ix]), "unit": float(_S["unit"][ix]),
                      "seed": seed, "arm_id": task.get("arm_id", "EXPANDED"), "role": role,
+                     "eval_window": first,
                      "prob_logit": float(heads["prob_logit"][j]), "prob_lgbm": float(heads["prob_lgbm"][j]),
                      "prob_xgb": float(heads["prob_xgb"][j]), "prob_a4": float(heads["prob_a4"][j]),
-                     "cal_tail": False})
+                     "cal_tail": bool(j >= n_val)})
     return {"status": "DONE", "predictions": rows, "fit_calls": 1, "fit_rows": len(fit_idx), "cal_tail_rows": n_cal,
             "ess": ess, "elapsed": time.perf_counter()-started}
 
@@ -444,9 +448,66 @@ def _run_expanded(workers: int) -> None:
     _dump(EXPANDED_OUT, docs)
 
 
+def _run_cadence_and_cal(workers: int) -> None:
+    """连续 41 窗 1M/2M/3M 重训对照（固定 36M 无衰减）+ 锁定臂双 seed 含 cal_tail 完整落盘。"""
+    cadence_arms = {"H_36M_NONE_1M": (36, None, 1), "H_36M_NONE_2M": (36, None, 2), "H_36M_NONE_3M": (36, None, 3)}
+    locked_arms = {"early": ("H_36M_NONE_1M",), "live": ("H_36M_NONE_1M", "H_24M_NONE_1M")}
+    cadence_doc: dict[str, Any] = {"seed": 37, "tracks": {}}
+    RAW_DIR.mkdir(parents=True, exist_ok=True)
+    for track, path in (("early", EARLY_PATH), ("live", LIVE_PATH)):
+        features = _features(path)
+        dev, stress = _windows(path, features)
+        track_cadence: dict[str, Any] = {"arms": {}}
+        base_dev_rows: list[dict[str, Any]] = []
+        for arm_id, config in cadence_arms.items():
+            tasks = [{"role": role, "seed": 37, "months": block, "arm": config, "arm_id": arm_id,
+                      "group_id": "big5", "eval_domain": ["big5"], "emit_cal_tail": False}
+                     for role, months in (("dev", dev), ("stress", stress))
+                     for block in _blocks(months, config[2])]
+            done = _run_tasks(tasks, path, features, workers, f"cadence {track}/{arm_id}")
+            rows = [r for d in done for r in d["predictions"] if not r["cal_tail"]]
+            dev_rows = [r for r in rows if r["role"] == "dev"]
+            stress_rows = [r for r in rows if r["role"] == "stress"]
+            if arm_id == "H_36M_NONE_1M":
+                base_dev_rows = dev_rows
+                gate = None
+            else:
+                gate = _gate_detail(_metrics(base_dev_rows), _metrics(dev_rows),
+                                    _paired_ci_rows(base_dev_rows, dev_rows),
+                                    "big5_early" if track == "early" else "big5_live")
+            track_cadence["arms"][arm_id] = {
+                "dev": _evaluate_predictions(dev_rows),
+                "stress": _evaluate_predictions(stress_rows),
+                "gate_vs_1M": gate,
+                "fits": sum(d["fit_calls"] for d in done),
+                "fit_seconds": round(sum(d["elapsed"] for d in done), 2),
+            }
+        cadence_doc["tracks"][track] = track_cadence
+        # 锁定臂双 seed 含 cal_tail 落盘，供 M3.07 零重训校准直接消费。
+        cal_rows = []
+        for arm_id in locked_arms[track]:
+            config = ARMS[arm_id]
+            for seed in (37, 101):
+                tasks = [{"role": role, "seed": seed, "months": block, "arm": config, "arm_id": arm_id,
+                          "group_id": "big5", "eval_domain": ["big5"], "emit_cal_tail": True}
+                         for role, months in (("dev", dev), ("stress", stress))
+                         for block in _blocks(months, config[2])]
+                done = _run_tasks(tasks, path, features, workers, f"locked_cal {track}/{arm_id}/s{seed}")
+                cal_rows.extend(r for d in done for r in d["predictions"])
+        target = RAW_DIR / f"big5_{track}_locked_with_cal.parquet"
+        pl.DataFrame(cal_rows).with_columns(pl.col("match_id").cast(pl.Int64)).write_parquet(target, compression="zstd")
+        track_cadence["locked_with_cal"] = {
+            "path": str(target.relative_to(ROOT)), "rows": len(cal_rows),
+            "cal_tail_rows": sum(1 for r in cal_rows if r["cal_tail"]),
+            "eval_rows": sum(1 for r in cal_rows if not r["cal_tail"]),
+            "bytes": target.stat().st_size,
+        }
+    _dump(ROOT / "output/v4/m3_05_history/m3_05_cadence_36m_summary.json", cadence_doc)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--mode", choices=("expanded", "m305_screen", "m305_finalist", "all"), required=True)
+    parser.add_argument("--mode", choices=("expanded", "m305_screen", "m305_finalist", "cadence_and_cal", "all"), required=True)
     parser.add_argument("--workers", type=int, default=10)
     args = parser.parse_args()
     _set_env()
@@ -459,6 +520,8 @@ def main() -> None:
         _run_screen(args.workers)
     if args.mode in ("m305_finalist", "all"):
         _run_finalist(args.workers)
+    if args.mode == "cadence_and_cal":
+        _run_cadence_and_cal(args.workers)
 
 
 if __name__ == "__main__":

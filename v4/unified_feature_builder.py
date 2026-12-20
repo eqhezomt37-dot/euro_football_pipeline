@@ -212,13 +212,20 @@ def _quotes(conn: sqlite3.Connection, matches: pd.DataFrame, track: str) -> pd.D
     return pd.DataFrame.from_records(output)
 
 
-def _labels(matches: pd.DataFrame, quotes: pd.DataFrame) -> pd.DataFrame:
+def _labels(matches: pd.DataFrame, quotes: pd.DataFrame,
+            events_by_id: dict[np.int64, list[dict[str, Any]]] | None = None) -> pd.DataFrame:
     """按 90 分钟全场实绩结算；半场市场没有源实绩时保持空值。"""
     if quotes.empty:
         return quotes
     rows = quotes.merge(matches[["match_id", "hg", "ag", "hc", "ac", "hy", "ay", "hr", "ar", "raw_json"]],
                         on="match_id", how="left", validate="many_to_one")
-    cards = rows["raw_json"].map(lambda value: json.loads(value).get("events", []) if isinstance(value, str) else [])
+    def _pick_events(mid: Any, raw_val: Any) -> list[dict[str, Any]]:
+        if events_by_id:
+            ev = events_by_id.get(np.int64(mid))
+            if ev:
+                return ev
+        return json.loads(raw_val).get("events", []) if isinstance(raw_val, str) else []
+    cards = [_pick_events(mid, raw_val) for mid, raw_val in zip(rows["match_id"], rows["raw_json"], strict=True)]
     rows["hcards"] = [effective_cards(y, red, events=events, team="home") if pd.notna(y) else np.nan
                        for y, red, events in zip(rows.hy, rows.hr, cards, strict=True)]
     rows["acards"] = [effective_cards(y, red, events=events, team="away") if pd.notna(y) else np.nan
@@ -238,12 +245,16 @@ def _labels(matches: pd.DataFrame, quotes: pd.DataFrame) -> pd.DataFrame:
     sign = rows["direction"].map({"home": 1.0, "away": -1.0, "over": 1.0, "under": -1.0})
     raw_margin = (home_value - away_value + rows["line"]) * sign
     raw_margin = raw_margin.where(hcap, (total_value - rows["line"]) * sign)
+    # 1X2 无走盘：主/客胜仅在净胜 > 0 时赢，平局仅在 hg == ag 时赢，其余均为输 (-1)。
+    score_valid = rows["hg"].notna() & rows["ag"].notna()
     draw = is_1x2 & rows["direction"].eq("draw")
     non_draw_1x2 = is_1x2 & ~draw
-    raw_margin = raw_margin.where(~non_draw_1x2, (rows["hg"] - rows["ag"]) * sign)
-    raw_margin = raw_margin.where(~draw, -(rows["hg"] - rows["ag"]).abs())
+    non_draw_win = ((rows["hg"] - rows["ag"]) * sign > 0).astype(float) * 2.0 - 1.0
+    draw_win = (rows["hg"] == rows["ag"]).astype(float) * 2.0 - 1.0
+    raw_margin = raw_margin.where(~non_draw_1x2, non_draw_win.where(score_valid))
+    raw_margin = raw_margin.where(~draw, draw_win.where(score_valid))
     frac = rows["line"].abs() % 1
-    quarter = frac.isin((0.25, 0.75))
+    quarter = (~is_1x2) & frac.isin((0.25, 0.75))
     first, second = raw_margin + np.where(quarter, 0.25, 0.0), raw_margin - np.where(quarter, 0.25, 0.0)
     unit = np.where(quarter, (np.sign(first) + np.sign(second)) / 2, np.sign(raw_margin))
     unit = pd.Series(unit, index=rows.index).where(full_time & raw_margin.notna())

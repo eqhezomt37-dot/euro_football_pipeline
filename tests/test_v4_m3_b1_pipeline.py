@@ -24,11 +24,11 @@ UTC = timezone.utc
 
 def test_admission_uses_real_market_quotes_and_preserves_missing_mask():
     frame = pl.DataFrame({
-        "league": ["A", "A", "B", "C"], "market": ["goals"] * 4,
-        "hk_odds": [0.9, 0.0, 1.2, 1.1], "line": [2.5, 2.5, None, 2.5],
-        "quote_bookmaker": ["Bet365", "Bet365", "Bet365", "Bet365"],
-        "price_origin": ["observed", "observed", "observed", "derived"],
-        "feature": [None, 2.0, 3.0, 4.0],
+        "league": ["A", "A", "B", "C", "D"], "market": ["goals"] * 5,
+        "hk_odds": [0.9, 0.0, 1.2, 1.1, 1.0], "line": [2.5, 2.5, None, 2.5, 2.5],
+        "quote_bookmaker": ["Bet365"] * 5,
+        "price_origin": ["observed", "observed", "observed", "derived", "model_derived"],
+        "feature": [None, 2.0, 3.0, 4.0, 5.0],
     })
     result = admit_legal_quotes(frame, features=("feature",), product="big5_live")
     assert result.rows.select("league").to_series().to_list() == ["A"]

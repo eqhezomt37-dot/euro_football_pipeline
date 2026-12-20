@@ -83,6 +83,7 @@
 | `EXP-V4-M302-ARCH-FINALIST` | 2026-12-20 | `big5_dual_or_multi` | `verified_clean` / `E3` | `supported` | `IMPROVES` / `NOT_TESTED` / `RESEARCH_ONLY` | 6866 | 65.10 |  | [摘要](../../v4/evidence/20261220_m302_arch_screen_and_finalist.md) |
 | `EXP-V4-M303-FEATURE-ABLATION` | 2026-12-20 | `big5_dual_or_multi` | `verified_clean` / `E3` | `supported` | `IMPROVES` / `NOT_TESTED` / `RESEARCH_ONLY` | 6866 | 66.58 |  | [摘要](../../v4/evidence/20261220_m303_feature_ablation.md) |
 | `EXP-V4-M305-HISTORY-EXPANDED` | 2026-12-20 | `big5_dual_or_multi` | `verified_clean` / `E3` | `supported` | `IMPROVES` / `NOT_TESTED` / `RESEARCH_ONLY` | 6864 | 63.00 |  | [摘要](../../v4/evidence/20261220_m305_expanded_and_history.md) |
+| `EXP-V4-M306-PRE-FREEZE-CTRL` | 2026-12-20 | `big5_dual_or_multi` | `verified_clean` / `E3` | `supported` | `IMPROVES` / `NOT_TESTED` / `RESEARCH_ONLY` | 6864 | 63.04 |  | [摘要](../../v4/evidence/20261220_m306_and_pre_freeze_controls.md) |
 
 ## 发现索引
 

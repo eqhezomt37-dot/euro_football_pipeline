@@ -12,6 +12,7 @@ from v4.unified_feature_builder import (
     _canonical,
     _compute_features,
     _int64_ids,
+    _labels,
 )
 
 
@@ -106,3 +107,23 @@ def test_future_score_changes_do_not_change_target_features() -> None:
     after = _compute_features(conn, table, changed, "live", use_reference_states=False)
     pd.testing.assert_frame_equal(before, after, check_exact=True)
     conn.close()
+
+
+def test_labels_1x2_draw_and_asian_quarter_lines() -> None:
+    matches = pd.DataFrame([
+        {"match_id": np.int64(4_267_814_250), "hg": 1, "ag": 1, "hc": 5, "ac": 5, "hy": 2, "ay": 1, "hr": 0, "ar": 0, "raw_json": "{}"},
+        {"match_id": np.int64(4_267_814_251), "hg": 2, "ag": 1, "hc": 6, "ac": 4, "hy": 1, "ay": 1, "hr": 0, "ar": 0, "raw_json": "{}"},
+    ])
+    quotes = pd.DataFrame([
+        {"match_id": np.int64(4_267_814_250), "market_raw": "1x2", "direction": "home", "line": np.nan, "hk_odds": 1.2},
+        {"match_id": np.int64(4_267_814_250), "market_raw": "1x2", "direction": "draw", "line": np.nan, "hk_odds": 2.1},
+        {"match_id": np.int64(4_267_814_250), "market_raw": "1x2", "direction": "away", "line": np.nan, "hk_odds": 2.4},
+        {"match_id": np.int64(4_267_814_250), "market_raw": "asian", "direction": "home", "line": -0.25, "hk_odds": 0.9},
+        {"match_id": np.int64(4_267_814_250), "market_raw": "asian", "direction": "away", "line": -0.25, "hk_odds": 0.9},
+        {"match_id": np.int64(4_267_814_251), "market_raw": "1x2", "direction": "draw", "line": np.nan, "hk_odds": 2.1},
+        {"match_id": np.int64(4_267_814_251), "market_raw": "asian", "direction": "home", "line": -0.75, "hk_odds": 0.9},
+        {"match_id": np.int64(4_267_814_251), "market_raw": "asian", "direction": "away", "line": -0.75, "hk_odds": 0.9},
+    ])
+    settled = _labels(matches, quotes)
+    assert settled["unit"].tolist() == [-1.0, 1.0, -1.0, -0.5, 0.5, -1.0, 0.5, -0.5]
+    assert settled["y"].tolist() == [0.0, 1.0, 0.0, 0.0, 1.0, 0.0, 1.0, 0.0]

@@ -49,7 +49,7 @@ def admit_legal_quotes(frame: pl.DataFrame, *, features: Sequence[str], product:
                 & pl.col("quote_bookmaker").is_not_null()
                 & (pl.col("quote_bookmaker").str.strip_chars().str.len_chars() > 0)
                 & pl.col("price_origin").is_not_null()
-                & ~pl.col("price_origin").str.to_lowercase().is_in(("synthetic", "derived", "合成", "推导")))
+                & ~pl.col("price_origin").str.to_lowercase().is_in(("synthetic", "derived", "model_derived", "合成", "推导")))
     if product == "big5_early":
         clock_column = "quote_time" if "quote_time" in frame.columns else "decision_as_of_utc"
         if clock_column not in frame.columns:
