@@ -4,7 +4,13 @@
 
 **先读 [详细执行手册](EXECUTION_PLAN.md)**：逐节点前置、验收合同、决策覆盖及 Persistent 循环。再读根/V4 AGENTS、DECISIONS、MASTER_PLAN、ARCHITECTURE。全部 32 份 V4 实证文件见[证据索引](evidence/README.md)；旧检查点保留原始记录，当前状态以本入口和对应最新证据为准。
 
-**当前基线**：分支 `refactor/v4-clean-architecture`，HEAD `6b2e6de355ec3e7d8dca94fe86d2dfc45533e368`。2026-12-20 最终无缓存回归 **321 passed + 42 subtests passed**；`python -B -u -m v4 doctor` 为 `CONFIG_OK_ONLY`。相关记录见本文件底部 `2026-12-20` M2 下半场及 M2.01 交接。
+**当前基线**：默认工作目录 `D:\euro_football_pipeline\.worktrees\v4`（分支 `refactor/v4-clean-architecture`；根目录 `D:\euro_football_pipeline` V3.5 与 `main`、`active.json` 保持冻结不动）。最新无缓存回归 **321 passed + 42 subtests passed**（加看板单测 2 passed、文档契约 10 passed）；`python -B -u -m v4 doctor` 为 `CONFIG_OK_ONLY`。
+
+**总控看板与本轮收官结果**：
+- **单页可视化总控看板**：双击打开 `D:\euro_football_pipeline\.worktrees\v4\output\v4\v4_board.html`（由 `python -B -u scripts/render_v4_board.py` 动态读取 `EXECUTION_PLAN.md`、`evidence/` 与 Git 刷新，41 节点：`PASS=9 / PARTIAL=12 / BLOCKED=4 / 待办=16`）。
+- **非五大角球资产与 `26/27` 补拉**：`26/27` 91 场缺口中唯一匹配 72 场，已补入 **60/72**（本轮新增 53 场，剩余 12 场 `network_error` 熔断止损，19 场无唯一 Titan 匹配留空）；`D:\euro_football_pipeline\output\v4\corner_overlay_20261220_nonbig5\` 已重建（`corner_overlay` **18,998 行**、`titan_half_ou_open` **26,026 行**，排除乌龙场 `4267814228`；SQLite `quick_check=ok`）。
+- **线上「全维足球」近 30 天黄牌小/客队牌小高黑只读排查**：未发现 `Derived_Star` 双泊松推导/方向/港水 Bug，五大联赛近 30 天场均黄牌 `3.85` 未抬头；低水 `0.76` 门禁与 `card_drift_breaker=null` 均为现役配置（历史消融误拦好单已关闭）；20/22（91%）牌盘占比偏高属短期结构集中，本机缺近 30 天 ECS `live/prod` 明细未定性漂移（严禁拿 `26/27` 调参）。
+- **四方协作分工**：侧边对话负责与用户沟通分派；主对话负责总控验收与决策把关；本地 Codex（`gpt-6-luna`，`high`）负责有本地数据/主库/资产依赖的重活；云端 Dot（`GPT-6.2 Sol Ultra`，5–6 轨并行）负责无本地数据依赖的纯代码与协议架子。
 
 **阶段状态**：M0.01–M0.05、M0.07 `PASS`；M0.06 `PARTIAL/BLOCKED`（Early 47/47 结算重算一致、188 项差异 0，但缺完整同波次候选与资格输入；Live 缺完整档案）；M0.08 `PARTIAL`（四季×10 市场矩阵已建，99 列身份、逐特征可用时间及标签真实成熟来源仍缺证，150 分钟代理不构成准入）。M1.01/M1.04 `PARTIAL`（公式与已有子集核对完成，完整真实五线分母未闭合）；M1.02/M1.03 合同和边界回归已落地，尚未通过完整五线 A/A；M1.05 `UNIT_PASS`、M1.06 `BLOCKED`（缺真实完整机会池）；M1.07 清洁工作树复用 `PASS`；M1.08 未退出。M2.01 本机配置与入口 `PASS`、ECS 宿主机运行态 `PARTIAL`；M2.02 抽样展开 `PASS`；M2.03 `PARTIAL`（缺真实权威修订事件）；M2.04 `PARTIAL`（实际决策时钟及赛程版本链缺证）；M2.05 单窗等价 `PASS`、全量迁移 `PARTIAL`；M2.06/M2.07 `PARTIAL`（真实成熟来源、逐列血缘及配方证据未闭合）；M2.08 `PARTIAL`（分数/概率相同但模型文件 SHA 不同）；M2.09 三窗续跑与复用门禁 `PASS`；M2.10 待办。不得将这些局部 `PASS` 汇总成阶段 `VERIFIED`。
 
