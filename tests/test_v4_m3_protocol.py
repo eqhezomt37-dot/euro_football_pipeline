@@ -5,6 +5,10 @@ import pytest
 
 from v4.m3_protocol import (
     DEV_SEASONS,
+    MARKETS,
+    PRODUCTS,
+    SCREEN_ARMS_MAX,
+    SCREEN_ARMS_MIN,
     PROTOCOL_PATH,
     STRESS_SEASON,
     load_protocol,
@@ -145,3 +149,38 @@ def test_loader_rejects_duplicate_keys_and_nonfinite_literals(tmp_path, invalid,
     path.write_text(invalid, encoding="utf-8")
     with pytest.raises(ValueError, match=message):
         load_protocol(path)
+
+
+def test_common_lane_contract_keeps_jc_hit_rate_diagnostic():
+    config = load_protocol()
+    lanes = config["protocol"]["products"]
+    assert tuple(lanes) == PRODUCTS
+    assert tuple(config["protocol"]["data"]["market_admission"]["earliest_season_by_market"]) == MARKETS
+    assert lanes["jc_big5_2x1"]["decision_metrics"] == ["net_ticket_return", "daily_max_drawdown"]
+    assert "ticket_hit_rate" in lanes["jc_big5_2x1"]["diagnostics"]
+    assert "winning_active_day_rate" in lanes["ww_win_dd"]["decision_metrics"]
+    assert "longest_no_win_issue_streak" in lanes["zc_leadgen"]["decision_metrics"]
+
+
+def test_json_subset_documents_and_rejects_inline_comments(tmp_path):
+    source = PROTOCOL_PATH.read_text(encoding="utf-8")
+    assert load_protocol()["format_note"] == "严格 JSON 子集 YAML，禁止行内注释"
+    bad = tmp_path / "commented.yaml"
+    bad.write_text(source.replace('  "protocol":', '  # JSON 不接受注释\n  "protocol":', 1), encoding="utf-8")
+    with pytest.raises(json.JSONDecodeError):
+        load_protocol(bad)
+
+
+@pytest.mark.parametrize("name", ["arch_feature", "side_products", "window_odds"])
+def test_spec_templates_use_one_budget_and_product_vocabulary(name):
+    path = PROTOCOL_PATH.parent.parent / "plans" / f"m3_{name}_specs.json"
+    spec = json.loads(path.read_text(encoding="utf-8"))
+    assert spec["constraints"]["min_arms"] == SCREEN_ARMS_MIN
+    assert spec["constraints"]["max_arms"] == SCREEN_ARMS_MAX
+    assert not ({"min_initial_arms", "max_initial_arms", "min_screen_arms", "max_screen_arms"}
+                & spec["constraints"].keys())
+    for group in spec["groups"]:
+        assert "lane_id" not in group
+        assert isinstance(group["products"], list) and group["products"]
+        assert set(group["products"]) <= set(PRODUCTS)
+        validate_screen_arms([arm["arm_id"] for arm in group["arms"]])

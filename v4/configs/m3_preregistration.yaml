@@ -1,4 +1,5 @@
 {
+  "format_note": "严格 JSON 子集 YAML，禁止行内注释",
   "protocol": {
     "version": "v4_m3_preregistration_v1",
     "status": "PREREGISTRATION_ONLY",
@@ -85,20 +86,22 @@
         "clock": "early_1900",
         "unit": "ticket",
         "targets": ["win", "double_draw"],
-        "decision_metrics": ["ticket_hit_rate", "daily_stability", "ticket_return"],
+        "decision_metrics": ["ticket_hit_rate", "winning_active_day_rate", "ticket_return"],
         "return_scope": "research_only"
       },
       "jc_big5_2x1": {
         "clock": "early_1900",
         "unit": "2x1_ticket",
         "stake_cny": 1000,
-        "decision_metrics": ["ticket_hit_rate", "budget_drawdown", "net_ticket_return"]
+        "decision_metrics": ["net_ticket_return", "daily_max_drawdown"],
+        "priority": ["returns", "stability"],
+        "diagnostics": ["ticket_hit_rate", "mean_ticket_decimal_odds"]
       },
       "zc_leadgen": {
         "clock": "sale_end_minus_180m",
         "unit": "settled_issue",
         "tracks": ["rj9", "sfc14"],
-        "decision_metrics": ["golden_issue_hit_rate", "longest_no_win_streak", "cost_per_winning_issue"],
+        "decision_metrics": ["golden_issue_hit_rate", "longest_no_win_issue_streak", "cost_per_winning_issue"],
         "future_rollover_allowed": false
       }
     },

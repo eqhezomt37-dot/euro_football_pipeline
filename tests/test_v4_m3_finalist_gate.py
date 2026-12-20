@@ -35,7 +35,7 @@ def evidence():
     )
     finals = tuple(SeedReceipt("candidate", seed, plan.window_ids, DEV_SEASONS, "finals/common",
                                BASE, CHALLENGER, (-.01, .05),
-                               dict.fromkeys(DEV_SEASONS, (10, 10)), slices)
+                               dict.fromkeys(DEV_SEASONS, (10, 10)), slices, paired_total=40)
                    for seed in plan.seeds)
     return plan, screen, finals
 
@@ -170,10 +170,12 @@ def test_stress_rejected_even_if_plan_claims_only_dev(evidence):
 def test_missing_or_empty_slice_holds_instead_of_inventing_support(evidence, required_dim):
     _, _, finals = evidence
     original = finals[1]
-    index = next(i for i, row in enumerate(original.slices) if row.dimension == required_dim)
+    index = next(i for i, row in enumerate(original.slices)
+                 if row.dimension == required_dim and row.value not in ("non_big5", "cup"))
     row = original.slices[index]
     for changed in (original.slices[:index] + original.slices[index + 1:],
-                    original.slices[:index] + (replace(row, paired_count=0),) + original.slices[index + 1:]):
+                    original.slices[:index] + (replace(row, paired_count=0, baseline=None, candidate=None),)
+                    + original.slices[index + 1:]):
         assert_check(decision(evidence, finals=(finals[0], replace(original, slices=changed))),
                      "06", "HOLD")
 
@@ -195,3 +197,132 @@ def test_slice_counts_without_outcomes_hold(evidence):
     counts_only = (replace(original.slices[0], baseline=None), *original.slices[1:])
     assert_check(decision(evidence, finals=(finals[0], replace(original, slices=counts_only))),
                  "06", "HOLD")
+
+
+def product_evidence(evidence, product, *, zero_optional=False):
+    plan, screen, finals = evidence
+    lock = replace(plan.lock, accuracy_ci_loss=None, neighbor_accuracy_gap=None,
+                   neighbor_return_gap=4.) if product == "jc_big5_2x1" else plan.lock
+    plan = replace(plan, product=product, lock=lock)
+
+    def normalize(metrics):
+        if metrics is None:
+            return None
+        if product == "ww_win_dd":
+            return replace(metrics, winning_active_day_rate=.75)
+        if product == "zc_leadgen":
+            return replace(metrics, longest_no_win_issue_streak=4)
+        return metrics
+
+    def slices(items, total):
+        result = []
+        for item in items:
+            if product in ("big5_early", "big5_live", "jc_big5_2x1"):
+                if item.value in ("big5", "league"):
+                    item = replace(item, paired_count=total)
+                if item.value in ("non_big5", "cup"):
+                    if zero_optional:
+                        result.append(replace(item, paired_count=0, baseline=None, candidate=None))
+                    continue
+            result.append(replace(item, baseline=normalize(item.baseline), candidate=normalize(item.candidate)))
+        return tuple(result)
+
+    screen = tuple(replace(item, metrics=normalize(item.metrics)) for item in screen)
+    finals = tuple(replace(row, baseline=normalize(row.baseline), candidate=normalize(row.candidate),
+                           slices=slices(row.slices, row.paired_total), return_ci=(0., 3.)) for row in finals)
+    return plan, screen, finals
+
+
+@pytest.mark.parametrize("product", ["big5_early", "big5_live", "jc_big5_2x1"])
+@pytest.mark.parametrize("zero_optional", [False, True])
+def test_big5_jc_allow_absent_or_explicit_zero_optional_slices(evidence, product, zero_optional):
+    case = product_evidence(evidence, product, zero_optional=zero_optional)
+    assert decision(case).verdict == "PASS"
+    _, _, finals = case
+    for required in ("big5", "league"):
+        dropped = tuple(item for item in finals[1].slices if item.value != required)
+        assert_check(decision(case, finals=(finals[0], replace(finals[1], slices=dropped))),
+                     "06", "HOLD")
+
+
+@pytest.mark.parametrize("total, verdict", [(None, "HOLD"), (39, "REJECT"), (41, "REJECT"),
+                                             (0, "REJECT"), (-1, "REJECT"), (True, "REJECT")])
+def test_independent_total_not_inferred_from_self_consistent_slices(evidence, total, verdict):
+    _, _, finals = evidence
+    assert_check(decision(evidence, finals=(finals[0], replace(finals[1], paired_total=total))),
+                 "06", verdict)
+
+
+@pytest.mark.parametrize("product", ["ww_win_dd", "zc_leadgen"])
+def test_ww_zc_require_product_scope_and_not_empty_domain_slices(evidence, product):
+    case = product_evidence(evidence, product)
+    _, _, finals = case
+    for required in ("non_big5", "cup"):
+        dropped = tuple(item for item in finals[1].slices if item.value != required)
+        assert_check(decision(case, finals=(finals[0], replace(finals[1], slices=dropped))),
+                     "06", "HOLD")
+
+
+def test_jc_challenger_and_neighbors_can_lose_hit_rate_when_payout_and_risk_hold(evidence):
+    case = product_evidence(evidence, "jc_big5_2x1")
+    _, screen, finals = case
+    screen = tuple(replace(row, metrics=replace(row.metrics, accuracy=.20 if row.arm_id != "B1" else .70))
+                   for row in screen)
+    finals = tuple(replace(row, candidate=replace(row.candidate, accuracy=.55 if index == 0 else None),
+                           accuracy_ci=None if index == 0 else (-.8, -.4))
+                   for index, row in enumerate(finals))
+    result = decision(case, screen=screen, finals=finals)
+    assert result.verdict == "PASS"
+    assert "命中率只诊断" in render_decision(result)
+
+
+@pytest.mark.parametrize("updates, verdict", [
+    ({"net_return": 1}, "REJECT"), ({"drawdown": 5}, "REJECT"),
+    ({"net_return": None}, "HOLD"), ({"drawdown": None}, "HOLD"),
+])
+def test_jc_payout_and_daily_drawdown_are_mandatory_even_with_high_hit_rate(evidence, updates, verdict):
+    case = product_evidence(evidence, "jc_big5_2x1")
+    _, _, finals = case
+    candidate = replace(finals[1].candidate, accuracy=.99, **updates)
+    assert_check(decision(case, finals=(finals[0], replace(finals[1], candidate=candidate))),
+                 "04", verdict)
+
+
+@pytest.mark.parametrize("ci, verdict", [(None, "HOLD"), ((-2., 3.), "HOLD"), ((1., 25.), "PASS"),
+                                          ((1., float("inf")), "REJECT")])
+def test_jc_uses_matched_payout_confidence_interval_not_hit_ci(evidence, ci, verdict):
+    case = product_evidence(evidence, "jc_big5_2x1")
+    _, _, finals = case
+    result = decision(case, finals=(finals[0], replace(finals[1], return_ci=ci)))
+    assert_check(result, "04", verdict)
+
+
+@pytest.mark.parametrize("updates", [{"net_return": 100}, {"net_return": 5}, {"drawdown": 10}])
+def test_jc_stability_neighborhood_rejects_low_cash_or_risk_or_isolated_payout_peak(evidence, updates):
+    case = product_evidence(evidence, "jc_big5_2x1")
+    _, screen, _ = case
+    index = 1 if updates.get("net_return") == 100 else 2
+    altered = replace(screen[index], metrics=replace(screen[index].metrics, accuracy=1., **updates))
+    assert_check(decision(case, screen=(*screen[:index], altered, *screen[index + 1:])), "03", "REJECT")
+
+
+@pytest.mark.parametrize("product, metric, regression, improvement, invalid", [
+    ("ww_win_dd", "winning_active_day_rate", .74, .80, 1.01),
+    ("zc_leadgen", "longest_no_win_issue_streak", 5, 3, True),
+])
+def test_stability_is_product_specific_for_each_seed_and_neighbor(evidence, product, metric, regression,
+                                                                improvement, invalid):
+    case = product_evidence(evidence, product)
+    _, screen, finals = case
+
+    def change_final(value, dd):
+        changed = replace(finals[1], candidate=replace(finals[1].candidate, drawdown=dd, **{metric: value}))
+        return (finals[0], changed)
+
+    # 收益与回撤更好也不能替代本线真实稳定指标；反向则只报告非主尺回撤。
+    assert_check(decision(case, finals=change_final(regression, 0.)), "04", "REJECT")
+    assert_check(decision(case, finals=change_final(improvement, 1000.)), "04", "PASS")
+    assert_check(decision(case, finals=change_final(None, 0.)), "04", "HOLD")
+    assert_check(decision(case, finals=change_final(invalid, 0.)), "04", "REJECT")
+    altered = replace(screen[2], metrics=replace(screen[2].metrics, drawdown=0., **{metric: regression}))
+    assert_check(decision(case, screen=(*screen[:2], altered, screen[3])), "03", "REJECT")

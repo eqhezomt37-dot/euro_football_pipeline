@@ -14,6 +14,7 @@ DEV_SEASONS = ("2022-23", "2023-24", "2024-25", "2025-26")
 COMPARISON_SEASONS = DEV_SEASONS[1:]
 STRESS_SEASON = "2026-27"
 DIMS = ("big5", "non_big5", "cup", "league")
+MARKETS = ("goals", "corners", "cards")
 SCREEN_ARMS_MIN = 4
 SCREEN_ARMS_MAX = 6
 FINALIST_MAX = 2
@@ -24,6 +25,7 @@ _PREDICTION_DIAGNOSTICS = ("ic", "rank_ic", "log_loss", "brier")
 # 这里是不可通过编辑 YAML 绕开的用户已定边界，而不是实测通过的阈值。
 # B1 锁表必须另行审阅；本骨架不接收提前填报的非劣效界值。
 _SCHEMA = {
+    "format_note": "严格 JSON 子集 YAML，禁止行内注释",
     "protocol": {
         "version": "v4_m3_preregistration_v1",
         "status": "PREREGISTRATION_ONLY",
@@ -48,7 +50,7 @@ _SCHEMA = {
                 "promotion_allowed": False,
             },
             "market_admission": {
-                "earliest_season_by_market": {"goals": "2019-20", "corners": "2019-20", "cards": "2022-23"},
+                "earliest_season_by_market": dict(zip(MARKETS, ("2019-20", "2019-20", "2022-23"), strict=True)),
                 "requires": ("legal_quote", "causal_features", "mature_label"),
                 "permanent_missing": "mask",
                 "synthetic_quote_allowed": False,
@@ -90,20 +92,22 @@ _SCHEMA = {
                 "clock": "early_1900",
                 "unit": "ticket",
                 "targets": ("win", "double_draw"),
-                "decision_metrics": ("ticket_hit_rate", "daily_stability", "ticket_return"),
+                "decision_metrics": ("ticket_hit_rate", "winning_active_day_rate", "ticket_return"),
                 "return_scope": "research_only",
             },
             "jc_big5_2x1": {
                 "clock": "early_1900",
                 "unit": "2x1_ticket",
                 "stake_cny": 1000,
-                "decision_metrics": ("ticket_hit_rate", "budget_drawdown", "net_ticket_return"),
+                "decision_metrics": ("net_ticket_return", "daily_max_drawdown"),
+                "priority": ("returns", "stability"),
+                "diagnostics": ("ticket_hit_rate", "mean_ticket_decimal_odds"),
             },
             "zc_leadgen": {
                 "clock": "sale_end_minus_180m",
                 "unit": "settled_issue",
                 "tracks": ("rj9", "sfc14"),
-                "decision_metrics": ("golden_issue_hit_rate", "longest_no_win_streak", "cost_per_winning_issue"),
+                "decision_metrics": ("golden_issue_hit_rate", "longest_no_win_issue_streak", "cost_per_winning_issue"),
                 "future_rollover_allowed": False,
             },
         },
@@ -114,6 +118,9 @@ _SCHEMA = {
         ),
     }
 }
+
+
+PRODUCTS = tuple(_SCHEMA["protocol"]["products"])
 
 
 def _unique_mapping(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
@@ -152,7 +159,7 @@ def validate_protocol(protocol: dict[str, Any]) -> None:
 
 
 def load_protocol(path: str | Path = PROTOCOL_PATH) -> dict[str, Any]:
-    """读取 JSON 子集 YAML 1.2，不引入 YAML 依赖或允许键覆盖。"""
+    """读取严格 JSON 子集 YAML，禁止行内注释；拒绝重复键，不引入 YAML 依赖。"""
     with Path(path).open("r", encoding="utf-8-sig") as stream:
         protocol = json.load(stream, object_pairs_hook=_unique_mapping, parse_constant=_reject_nonfinite)
     validate_protocol(protocol)

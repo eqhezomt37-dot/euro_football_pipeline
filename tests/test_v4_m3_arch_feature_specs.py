@@ -1,5 +1,6 @@
 """M3.02 / M3.03 静态预注册合同。只读 JSON，不启动研究执行器。"""
 
+from copy import deepcopy
 import json
 import re
 from pathlib import Path
@@ -23,7 +24,7 @@ GROUP_KEYS = {
 ARM_KEYS = {"arm_id", "level"}
 OPTIONAL_ARM_KEYS = {
     "views", "family_mode", "families", "requires", "domains",
-    "keep_source_audit_mask", "diagnostic_only",
+    "keep_source_audit_mask", "diagnostic_only", "effective_recipe",
 }
 GROUP_STAGES = {
     "ARCH_VIEW_FAMILY": "M3.02",
@@ -36,6 +37,13 @@ GROUP_STAGES = {
     "FEATURE_PITCH_MISSING": "M3.03",
     "FEATURE_STANDINGS": "M3.03",
     "FEATURE_ODDS": "M3.03",
+}
+
+
+B1_DEDUP_GROUPS = ("ARCH_MARKET_GROUPING", "ARCH_TARGET", "FEATURE_STANDINGS")
+MARKETS = {"goals", "corners", "cards"}
+TARGET_COMPONENTS = {
+    "direct_unbeaten", "marginal_line_stat_distribution", "joint_home_away_count_distribution",
 }
 
 
@@ -61,6 +69,43 @@ def _strings(seq):
     )
 
 
+def _recipe_key(group_id, recipe):
+    """合成验证所用的有效配方身份；显示名和组内顺序不影响去重。"""
+    if group_id == "ARCH_MARKET_GROUPING":
+        assert set(recipe) == {"trunk_groups", "head_groups"}
+        partitions = []
+        for key in ("trunk_groups", "head_groups"):
+            assert recipe[key] and all(_strings(members) for members in recipe[key])
+            flattened = [market for members in recipe[key] for market in members]
+            assert set(flattened) == MARKETS and len(flattened) == len(MARKETS)
+            partitions.append(tuple(sorted(tuple(sorted(members)) for members in recipe[key])))
+        return tuple(partitions)
+    if group_id == "ARCH_TARGET":
+        assert set(recipe) == {"components"}
+        assert _strings(recipe["components"]) and set(recipe["components"]) <= TARGET_COMPONENTS
+        return tuple(sorted(recipe["components"]))
+    assert set(recipe) == {"point_rank", "pressure"}
+    assert set(recipe.values()) <= {"exact_as_of", "round_freeze", "omitted"}
+    return recipe["point_rank"], recipe["pressure"]
+
+
+def _selected_arms(group, frozen_b1, constraints):
+    """模拟规格声明的冻结前去重。不读真实配方，也不是生产调度入口。"""
+    if frozen_b1 is None:
+        return None  # HOLD：本机尚未冻结有效 B1 配方。
+    group_id = group["group_id"]
+    seen = {_recipe_key(group_id, frozen_b1)}
+    ids = ["B1"]
+    for arm in group["arms"][1:]:
+        key = _recipe_key(group_id, arm["effective_recipe"])
+        if key not in seen:
+            seen.add(key)
+            ids.append(arm["arm_id"])
+        if len(ids) == constraints["min_arms"]:
+            return ids
+    return None  # HOLD：不能以重复配置凑够预算。
+
+
 def _assert_schema(spec):
     assert set(spec) == {
         "schema", "status", "execution_allowed", "references", "constraints",
@@ -79,7 +124,7 @@ def _assert_schema(spec):
         "id_dtype", "timezone", "product_clocks", "time_contract", "train_history_start",
         "warmup_season", "dev_seasons", "comparison_seasons", "stress", "slices",
         "card_eligibility_start", "market_quote_policy", "missing_market_policy",
-        "baseline", "group_budget", "before_execution",
+        "baseline", "min_arms", "max_arms", "group_budget", "before_execution",
     }
     assert c["id_dtype"] == "int64"
     assert c["timezone"] == "UTC"
@@ -97,9 +142,9 @@ def _assert_schema(spec):
     assert c["baseline"] == "frozen_product_b1"
 
     budget = c["group_budget"]
-    assert set(budget) == {"kind", "min_arms", "max_arms", "max_finalists", "allow_cartesian_product"}
+    assert set(budget) == {"kind", "max_finalists", "allow_cartesian_product"}
     assert budget["kind"] == "equal_budget"
-    assert (budget["min_arms"], budget["max_arms"], budget["max_finalists"]) == (4, 6, 2)
+    assert (c["min_arms"], c["max_arms"], budget["max_finalists"]) == (4, 6, 2)
     assert budget["allow_cartesian_product"] is False
 
     patterns = {}
@@ -118,7 +163,10 @@ def _assert_schema(spec):
     assert _strings(group_ids) and set(group_ids) == set(GROUP_STAGES)
     candidate_ids = set()
     for group in spec["groups"]:
-        assert set(group) == GROUP_KEYS and group["stage"] == GROUP_STAGES[group["group_id"]]
+        group_id = group["group_id"]
+        dedup = group_id in B1_DEDUP_GROUPS
+        assert set(group) == GROUP_KEYS | ({"b1_dedup"} if dedup else set())
+        assert group["stage"] == GROUP_STAGES[group_id]
         for key in ("products", "questions", "activation", "fixed", "report"):
             assert _strings(group[key])
         assert set(group["products"]) <= set(products)
@@ -127,11 +175,21 @@ def _assert_schema(spec):
         assert {"M3.02" if group["stage"] == "M3.03" else "M3.01"} <= set(group["activation"])
 
         arms = group["arms"]
-        assert 4 <= len(arms) <= 6
+        assert c["min_arms"] <= len(arms) <= c["max_arms"]
         assert arms[0]["arm_id"] == "B1" and arms[0]["level"] == "frozen_b1"
         levels = [arm["level"] for arm in arms]
         assert _strings(levels)
+        if dedup:
+            assert group["b1_dedup"] == {
+                "identity": "effective_recipe",
+                "selection": "first_distinct_to_min_arms",
+                "unresolved": "HOLD",
+            }
+            assert len(arms) == c["max_arms"]
+            keys = [_recipe_key(group_id, arm["effective_recipe"]) for arm in arms[1:]]
+            assert len(set(keys)) == len(keys)
         for i, arm in enumerate(arms):
+            assert ("effective_recipe" in arm) == bool(dedup and i)
             assert ARM_KEYS <= set(arm) <= ARM_KEYS | OPTIONAL_ARM_KEYS
             assert re.fullmatch(r"[A-Z][A-Z0-9_]+", arm["arm_id"])
             if i:  # B1 以组为作用域；其他 ID 全文件唯一，防收据撞键。
@@ -210,3 +268,45 @@ def test_bad_group_is_rejected(spec, case):
         spec["groups"][1]["arms"][1]["arm_id"] = arms[1]["arm_id"]
     with pytest.raises(AssertionError):
         _assert_schema(spec)
+
+
+
+@pytest.mark.parametrize("group_id", B1_DEDUP_GROUPS)
+def test_frozen_b1_overlap_keeps_four_substantive_arms(spec, group_id):
+    group = next(g for g in spec["groups"] if g["group_id"] == group_id)
+    primary = group["arms"][1:4]
+    ordered_reserve = group["arms"][4]["arm_id"]
+    for i, overlapping_arm in enumerate(primary):
+        b1 = deepcopy(overlapping_arm["effective_recipe"])
+        # 把数组和分区顺序倒过来，验证不是靠显示名或 JSON 原始次序去重。
+        for value in b1.values():
+            if isinstance(value, list):
+                value.reverse()
+                for members in value:
+                    if isinstance(members, list):
+                        members.reverse()
+        selected = _selected_arms(group, b1, spec["constraints"])
+        assert selected == ["B1", *[arm["arm_id"] for j, arm in enumerate(primary) if j != i], ordered_reserve]
+    assert _selected_arms(group, None, spec["constraints"]) is None
+
+
+@pytest.mark.parametrize("group_id", B1_DEDUP_GROUPS)
+def test_no_overlap_does_not_expand_search(spec, group_id):
+    group = next(g for g in spec["groups"] if g["group_id"] == group_id)
+    # 若 B1 已是备选之一，前三候选均不同；不展开备选，也不再加入 B1 的副本。
+    b1 = group["arms"][4]["effective_recipe"]
+    assert _selected_arms(group, b1, spec["constraints"]) == [arm["arm_id"] for arm in group["arms"][:4]]
+
+
+def test_distinct_ids_cannot_mask_substantive_duplicate(spec):
+    group = next(g for g in spec["groups"] if g["group_id"] == "ARCH_MARKET_GROUPING")
+    group["arms"][-1]["effective_recipe"] = group["arms"][1]["effective_recipe"]
+    with pytest.raises(AssertionError):
+        _assert_schema(spec)
+
+
+def test_under_budget_after_dedup_holds(spec):
+    group = next(g for g in spec["groups"] if g["group_id"] == "FEATURE_STANDINGS")
+    b1 = group["arms"][1]["effective_recipe"]
+    del group["arms"][4:]  # 模拟两个备选都没有通过入组门禁。
+    assert _selected_arms(group, b1, spec["constraints"]) is None

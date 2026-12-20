@@ -15,11 +15,9 @@ from typing import Any, Iterable, Mapping
 import numpy as np
 
 from .eval_protocol import probability_diagnostics, score_diagnostics
+from .m3_protocol import COMPARISON_SEASONS, DEV_SEASONS, PRODUCTS, STRESS_SEASON
 
-DEV_SEASONS = ("2022-23", "2023-24", "2024-25", "2025-26")
-V34_SEASONS = DEV_SEASONS[1:]
-STRESS_SEASON = "2026-27"
-PRODUCTS = {
+_PRODUCT_METRICS = {
     "big5_early": ("early_1900", "fixture_opportunity", "unbeaten_rate", "pure_units"),
     "big5_live": ("live_t20", "fixture_opportunity", "unbeaten_rate", "pure_units"),
     "ww_win_dd": ("early_1900", "settled_ticket", "hit_rate", "ticket_net_return"),
@@ -130,7 +128,7 @@ def _accuracy_counts(rows: list[dict], arm: str) -> tuple[int, int]:
 
 
 def _arm_metrics(rows: list[dict], product: str, arm: str, k: int) -> dict:
-    _, _, accuracy, returns = PRODUCTS[product]
+    _, _, accuracy, returns = _PRODUCT_METRICS[product]
     wins, n = _accuracy_counts(rows, arm)
     selected = [r for r in rows if r[arm]["selected"]]
     daily = defaultdict(float)
@@ -144,13 +142,17 @@ def _arm_metrics(rows: list[dict], product: str, arm: str, k: int) -> dict:
     }
     if product == "ww_win_dd":
         metrics["settled_pushes"] = len(selected) - n
-        active_days = defaultdict(list)
-        for r in selected:
-            if r["outcome"] is not None:
-                active_days[r["sales_day"]].append(r["outcome"])
-        metrics["winning_active_day_rate"] = (
-            sum(any(issues) for issues in active_days.values()) / len(active_days) if active_days else None
-        )
+        # 命中日分母仅含有已结算有效单的销售日；仅走单日单列，无单日为轮空。
+        active_days = {r["sales_day"] for r in selected if r["outcome"] is not None}
+        selected_days = {r["sales_day"] for r in selected}
+        winning_days = {r["sales_day"] for r in selected if r["outcome"] is True}
+        metrics.update({
+            "winning_active_day_rate": len(winning_days) / len(active_days) if active_days else None,
+            "winning_active_days": len(winning_days),
+            "winning_active_day_denominator": len(active_days),
+            "push_only_days": len(selected_days - active_days),
+            "no_selection_days": len({r["sales_day"] for r in rows} - selected_days),
+        })
     if product in ("jc_big5_2x1", "zc_leadgen"):
         metrics["stake"] = sum(r[arm]["stake"] for r in selected)
     if product == "zc_leadgen":
@@ -159,11 +161,14 @@ def _arm_metrics(rows: list[dict], product: str, arm: str, k: int) -> dict:
         metrics.update({"golden_stake": golden_stake, "selected_golden_issues": n,
                         "selected_non_golden_issues": len(selected) - n,
                         "golden_stake_per_winning_issue": golden_stake / wins if wins else None})
+        # 以共同合法黄金期为连续分母；当期未选也是未中奖，普通期不参与也不截断。
+        legal_golden = [r for r in rows if r["golden_issue"]]
         current = longest = 0
-        for r in golden:
-            current = 0 if r["outcome"] else current + 1
+        for r in legal_golden:
+            current = 0 if r[arm]["selected"] and r["outcome"] else current + 1
             longest = max(longest, current)
-        metrics["longest_no_win_issue_streak"] = longest
+        metrics["legal_golden_issues"] = len(legal_golden)
+        metrics["longest_no_win_issue_streak"] = longest if legal_golden else None
     if product not in BIG5:
         return metrics
 
@@ -240,17 +245,47 @@ def _paired_ci(rows: list[dict]) -> dict:
     }
 
 
-def _decision(dev: dict, seasons: dict, ci: dict, accuracy_margin: float | None) -> dict:
-    delta = ci["accuracy"]["difference"]
-    dd_a, dd_b = (dev[arm]["daily_max_drawdown"] for arm in ARMS)
+_STABILITY = {
+    "big5_early": ("daily_max_drawdown", False, "DAILY_DRAWDOWN_WORSENED"),
+    "big5_live": ("daily_max_drawdown", False, "DAILY_DRAWDOWN_WORSENED"),
+    "ww_win_dd": ("winning_active_day_rate", True, "WW_WINNING_ACTIVE_DAY_RATE_DECLINED"),
+    "jc_big5_2x1": ("daily_max_drawdown", False, "DAILY_DRAWDOWN_WORSENED"),
+    "zc_leadgen": ("longest_no_win_issue_streak", False, "ZC_NO_WIN_ISSUE_STREAK_WORSENED"),
+}
+
+
+def _decision(product: str, dev: dict, seasons: dict, ci: dict, accuracy_margin: float | None) -> dict:
+    stability_metric, higher_is_better, stability_reject = _STABILITY[product]
+    a, b = (dev[arm][stability_metric] for arm in ARMS)
+    stability_delta = (b - a if higher_is_better else a - b) if a is not None and b is not None else None
     rejection = []
+    if stability_delta is not None and stability_delta < 0:
+        rejection.append(stability_reject)
+
+    # JC 先看整票实赔净额及其日级回撤；命中及其配对区间仍输出，但不参与此判断。
+    if product == "jc_big5_2x1":
+        paid = ci["return"]
+        if paid["difference"] is not None and paid["difference"] < 0:
+            rejection.append("JC_NET_TICKET_RETURN_DECLINED")
+        if rejection:
+            return {"status": "REJECT", "reasons": rejection}
+        hold = []
+        if any(not s["eligible"] for s in seasons.values()):
+            hold.append("DEV_SEASON_EVIDENCE_INCOMPLETE")
+        if not dev["baseline"]["selected"]:
+            hold.append("JC_B1_SETTLED_TICKET_EVIDENCE_INCOMPLETE")
+        if paid["ci_low"] is None or paid["draws_undefined"]:
+            hold.append("PAIRED_NET_RETURN_EVIDENCE_INCOMPLETE")
+        return {"status": "HOLD" if hold else "PASS", "reasons": hold}
+
+    delta = ci["accuracy"]["difference"]
     if delta is not None and delta < 0:
-        rejection.append("ACCURACY_DECLINED")
-    if dd_b > dd_a:
-        rejection.append("DAILY_DRAWDOWN_WORSENED")
+        rejection.insert(0, "ACCURACY_DECLINED")
     if rejection:
         return {"status": "REJECT", "reasons": rejection}
     hold = []
+    if stability_delta is None:
+        hold.append("PRODUCT_STABILITY_EVIDENCE_INCOMPLETE")
     if any(not s[arm]["accuracy_denominator"] for s in seasons.values() for arm in ARMS):
         hold.append("DEV_SEASON_EVIDENCE_INCOMPLETE")
     if accuracy_margin is None:
@@ -261,8 +296,15 @@ def _decision(dev: dict, seasons: dict, ci: dict, accuracy_margin: float | None)
         hold.append("PAIRED_ACCURACY_CI_INCOMPLETE")
     elif accuracy_margin is not None and lower < -accuracy_margin:
         hold.append("ACCURACY_NONINFERIORITY_NOT_SHOWN")
-    if delta == 0 and dd_a == dd_b and ci["return"]["difference"] < 0:
-        hold.append("RETURN_DECLINED_WITH_NO_UPSTREAM_IMPROVEMENT")
+    if delta == 0 and stability_delta == 0:
+        if product == "zc_leadgen":
+            cost_a, cost_b = (dev[arm]["golden_stake_per_winning_issue"] for arm in ARMS)
+            if cost_a is None or cost_b is None:
+                hold.append("ZC_COST_PER_WIN_EVIDENCE_INCOMPLETE")
+            elif cost_b > cost_a:
+                hold.append("ZC_COST_PER_WIN_WORSENED_WITH_NO_UPSTREAM_IMPROVEMENT")
+        elif ci["return"]["difference"] < 0:
+            hold.append("RETURN_DECLINED_WITH_NO_UPSTREAM_IMPROVEMENT")
     return {"status": "HOLD" if hold else "PASS", "reasons": hold}
 
 
@@ -274,6 +316,7 @@ def build_eval_card(product: str, opportunities: Iterable[Mapping], *, top_k: in
     整期净额。Big5 提交全合法池 score/probability，outcome 是策略不败，不能替代
     prediction_target；仅有裸分时全臂 probability 填 None，不伪造概率。ZC 任9 /
     任14 各自调用，逐行声明子线和黄金期，不拼接预算或期级分母。
+    JC 命中率和命中区间仅供解释，accuracy_margin 不改变 JC 判断。
     """
     if product not in PRODUCTS:
         raise ValueError(f"unknown product: {product}")
@@ -298,7 +341,7 @@ def build_eval_card(product: str, opportunities: Iterable[Mapping], *, top_k: in
     dev = [r for r in rows if r["season"] in DEV_SEASONS]
     summary = _summary(dev, product, k, floor=0.90)
     seasons = {s: _summary([r for r in dev if r["season"] == s], product, k, floor=0.80) for s in DEV_SEASONS}
-    comparison = _summary([r for r in dev if r["season"] in V34_SEASONS], product, k)
+    comparison = _summary([r for r in dev if r["season"] in COMPARISON_SEASONS], product, k)
     stress = _summary([r for r in rows if r["season"] == STRESS_SEASON], product, k)
     ci = _paired_ci(dev)
     slices = {}
@@ -308,16 +351,18 @@ def build_eval_card(product: str, opportunities: Iterable[Mapping], *, top_k: in
         ("event", ("win", "double_draw") if product == "ww_win_dd" else ()),
     ):
         slices[key] = {label: _summary([r for r in dev if r[key] == label], product, k) for label in labels}
-    clock, unit, accuracy, returns = PRODUCTS[product]
+    clock, unit, accuracy, returns = _PRODUCT_METRICS[product]
     return {
         "scope": "diagnostic_only", "product": product, "clock": clock, "settlement_unit": unit,
         "zc_game": zc_game, "accuracy_metric": accuracy, "return_metric": returns,
+        "stability_metric": _STABILITY[product][0],
+        "accuracy_role": "diagnostic_only" if product == "jc_big5_2x1" else "decision",
         "dev": {"seasons": seasons, "total": summary, "slices": slices, "paired_ci": ci},
-        "v34_comparison": {"seasons": list(V34_SEASONS), "total": comparison},
+        "v34_comparison": {"seasons": list(COMPARISON_SEASONS), "total": comparison},
         "stress": {"season": STRESS_SEASON, "role": "exposed_stress_only",
                    "tuning_allowed": False, "selection_allowed": False, "promotion_allowed": False,
                    "eligible_for_decision": False, "total": stress},
-        "decision": _decision(summary, seasons, ci, accuracy_margin),
+        "decision": _decision(product, summary, seasons, ci, accuracy_margin),
         "accuracy_margin": accuracy_margin,
     }
 

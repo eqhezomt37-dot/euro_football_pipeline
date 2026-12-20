@@ -142,9 +142,18 @@ def test_missing_label_evidence_and_bad_ids_do_not_fall_back():
         eligible_train_ids(window, [3, 4], [utc(2024, 8)], [utc(2024, 8, 2)])
 
 
+
+V4_ROOT = Path(__file__).resolve().parents[1] / "v4"
+
+
+def _window_odds_plan():
+    return read_json(V4_ROOT / "plans/m3_window_odds_specs.json")
+
+
 def test_preregistration_enforces_small_independent_screens():
-    plan = read_json(Path(__file__).resolve().parents[1] / "v4/plans/m3_window_odds_specs.json")
+    plan = _window_odds_plan()
     assert plan["status"] == "PREREGISTRATION_ONLY"
+    assert plan["execution_allowed"] is False
     entry = plan["entry_requirements"]
     assert entry["M3.05"]["question_ids"] == ["Q006", "Q007", "Q008"]
     assert entry["M3.06"] == {
@@ -158,6 +167,7 @@ def test_preregistration_enforces_small_independent_screens():
     rules = plan["constraints"]
     assert rules["id_dtype"] == "int64" and rules["timezone"] == "UTC"
     assert rules["cartesian_product_allowed"] is False
+    assert (rules["min_arms"], rules["max_arms"]) == (4, 6)
     assert rules["max_finalists"] == rules["finalist_seed_count"] == 2
     assert rules["dev_seasons"] == ["2022-23", "2023-24", "2024-25", "2025-26"]
     assert rules["stress"] == {
@@ -168,9 +178,13 @@ def test_preregistration_enforces_small_independent_screens():
     assert len({group["group_id"] for group in plan["groups"]}) == len(plan["groups"]) == 6
     seen = set()
     markets = set()
+    products = set(read_json(V4_ROOT / "products.json")["products"])
     for group in plan["groups"]:
+        assert group["dedup_identity_fields"]
+        assert len(set(group["products"])) == len(group["products"])
+        assert set(group["products"]) == ({"big5_live"} if group["stage"] == "M3.06" else products)
         ids = [arm["arm_id"] for arm in group["arms"]]
-        assert 4 <= len(ids) <= 6 and ids[0] == "B1"
+        assert rules["min_arms"] <= len(ids) <= rules["max_arms"] and ids[0] == "B1"
         assert len(set(ids)) == len(ids) and not (seen & set(ids[1:]))
         seen.update(ids[1:])
         if group["stage"] == "M3.06":
@@ -178,14 +192,77 @@ def test_preregistration_enforces_small_independent_screens():
             assert group["gates"]["evaluation_quote_route"] == "legal_real_t20_only"
             assert group["gates"]["evaluation_settlement_line"] == "same_frozen_t20_quote"
             assert group["gates"]["closing_fallback_allowed"] is False
+            assert group["gates"]["evaluation_augmentation_allowed"] is False
+            assert group["gates"]["no_proxy_quote_in_validation_or_settlement"] is True
             assert group["gates"]["same_evaluation_candidate_keys"] is True
             assert group["gates"]["same_paired_training_candidate_keys"] is True
             assert group["gates"]["global_quote_age_cutoff"] is None
-            assert group["min_admitted_season"] == ("2022-23" if group["market"] == "card" else None)
+            assert group["min_admitted_season"] == ("2022-23" if group["market"] == "cards" else None)
             assert any(a.get("training_quote_route") == "legal_real_t20" for a in group["arms"])
             proxy_arms = [a for a in group["arms"] if "closing" in a.get("training_quote_route", "")]
             assert proxy_arms and all(a["training_quote_route"] == "closing_proxy_training_only"
                                       for a in proxy_arms)
             assert [a.get("incumbent_reference_sigma") for a in proxy_arms
                     if a.get("perturbation") == "incumbent_j1"] == [0.008]
-    assert markets == {"goal", "corner", "card"}
+    assert markets == {"goals", "corners", "cards"}
+
+
+
+def test_plan_identifies_b1_aliases_and_holds_unresolved_budget():
+    plan = _window_odds_plan()
+    policy = plan["constraints"]["arm_resolution"]
+    assert policy["count_stage"] == "after_semantic_dedup_before_initial_screen"
+    assert policy["on_b1_duplicate"] == "keep_B1_drop_alias"
+    assert policy["on_other_duplicate"] == "keep_first_drop_alias"
+    assert policy["outside_arm_budget"] == policy["missing_identity_or_evidence"] == "HOLD"
+    assert policy["allow_replacement_arms"] is False
+    expected = {"retrain_1m", "no_time_decay", "goal_closing_j1",
+                "corner_closing_j1", "card_closing_j1"}
+    arms = {arm["arm_id"]: arm for g in plan["groups"] for arm in g["arms"]
+            if arm["arm_id"] in expected}
+    assert set(arms) == expected
+    for arm in arms.values():
+        relation = arm["b1_difference"]
+        assert relation["same_if"] and relation["otherwise"]
+        assert relation["on_same"] == "drop_alias_keep_B1"
+        assert relation["on_unknown"] == "HOLD"
+
+
+@pytest.mark.parametrize("b1_cadence", [1, 2, 3, None])
+def test_synthetic_b1_cadence_alias_leaves_four_distinct_never_fills_to_five(b1_cadence):
+    plan = _window_odds_plan()
+    group = next(g for g in plan["groups"] if g["group_id"] == "m305_cadence")
+    # 合成共同冻结输入，用实历窗口作等价键。B1 先遇到，别名不应再次计入预算。
+    kwargs = {"history_start": utc(2019, 8), "history_months": 24}
+    for end, expected in ((utc(2025, 2), 4), (utc(2024, 8, 4), 1)):
+        kept = {}
+        for arm in group["arms"]:
+            cadence = arm.get("cadence_months", b1_cadence)
+            windows = retrain_schedule(utc(2024, 8), end, cadence_months=cadence, **kwargs)
+            kept.setdefault(windows, arm["arm_id"])
+        assert len(kept) == expected and next(iter(kept.values())) == "B1"
+        if expected < plan["constraints"]["min_arms"]:
+            assert plan["constraints"]["arm_resolution"]["outside_arm_budget"] == "HOLD"
+
+
+def test_odds_candidates_distinguish_scale_estimation_from_fixed_t20_jitter():
+    plan = _window_odds_plan()
+    for group in (g for g in plan["groups"] if g["stage"] == "M3.06"):
+        market_scale, t20_light = group["arms"][-2:]
+        assert market_scale["perturbation"] != t20_light["perturbation"]
+        assert market_scale["training_only"] is t20_light["training_only"] is True
+        assert market_scale["feature"] == t20_light["feature"] == "mkt_water_skew"
+        assert market_scale["training_quote_route"] == "closing_proxy_training_only"
+        assert market_scale["estimate_scope"] == "eligible_training_fold_only"
+        assert market_scale["effective_sigma"] == {
+            "cohort": "same_market_paired_closing_and_legal_real_t20_in_fit_partition_only",
+            "orientation": "one_canonical_side_per_exact_pair",
+            "residual": "real_t20_skew_minus_closing_skew",
+            "estimator": "sample_standard_deviation_ddof_1", "minimum_complete_pairs": 2,
+            "positive_finite_required": True, "missing_or_invalid": "HOLD",
+            "same_as_incumbent_transform_in_all_windows": "deduplicate_before_screen",
+        }
+        assert t20_light["training_quote_route"] == "legal_real_t20"
+        assert t20_light["fixed_representative_sigma"] == 0.004 and "estimate_scope" not in t20_light
+        assert group["gates"]["evaluation_quote_route"] == "legal_real_t20_only"
+        assert group["gates"]["evaluation_augmentation_allowed"] is False

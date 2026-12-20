@@ -41,18 +41,18 @@
     "market_quote_policy": "observed_legal_only",
     "missing_market_policy": "mask_no_synthetic_line",
     "baseline": "frozen_product_b1",
+    "min_arms": 4,
+    "max_arms": 6,
     "group_budget": {
       "kind": "equal_budget",
-      "min_arms": 4,
-      "max_arms": 6,
       "max_finalists": 2,
       "allow_cartesian_product": false
     },
     "before_execution": [
       "M3.01 锁定各产品 B1 配方、合法窗口与训练/评估样本身份；旧 architecture_screen 只提供代表臂线索，不继承旧成绩或队列",
       "先复查现有 Question 反证和永久否决项（含粗混训、Big5 旧 CatBoost 负例等），缺证据的方向暂缓；这些组不构成执行或解除禁令的授权",
-      "在每个组内预锁同窗、同评价键、同 seed 与同搜索/训练预算，并留逐臂 fit 与资源收据；不可比较的组不递补臂、不降低门禁、不选赛后最优",
-      "B1 是每产品各自冻结配方且不随候选改变；若候选与 B1 语义相同，运行前去重并重审 4–6 臂，不用复制基线凑预算",
+      "在每个组内预锁同窗、同评价键、同 seed 与同搜索/训练预算，并留逐臂 fit 与资源收据；数据不可比较时暂缓；不以候选结果触发递补、不降低门禁、不选赛后最优",
+      "B1 是每产品各自冻结配方且不随候选改变；声明 b1_dedup 的组按每产品实际冻结的有效配方去重，按 arms 顺序只补足 min_arms；其余组重审预算。无法核定或不足最低臂数时暂缓，不用复制基线凑数",
       "先报告纯预测，再看固定策略和同预算公平适配；准确→稳定→收益，不造综合分，快筛不永久否决"
     ]
   },
@@ -117,12 +117,15 @@
       "variable": "market_grouping",
       "activation": ["M3.01", "common_market_eligibility"],
       "fixed": ["feature_set", "target", "legal_keys", "fusion_policy", "training_budget"],
-      "report": ["共享、独立、混合均对同一合法市场键评估；稀疏角/牌不能靠球盘总分掩盖", "B1 按现役配方引用；若与 GR 候选重合则先重审分组"],
+      "b1_dedup": {"identity": "effective_recipe", "selection": "first_distinct_to_min_arms", "unresolved": "HOLD"},
+      "report": ["共享、独立、混合均对同一合法市场键评估；稀疏角/牌不能靠球盘总分掩盖", "比较 B1 实际共享主干与预测头的规范分组；共同主干/头不等同于只共享特征工程。后两臂只在主候选与 B1 等价时按顺序补足，不同时搜索额外分组"],
       "arms": [
         {"arm_id": "B1", "level": "frozen_b1"},
-        {"arm_id": "GR_SHARED", "level": "shared_goals_corners_cards"},
-        {"arm_id": "GR_INDEPENDENT", "level": "separate_goals_corners_cards"},
-        {"arm_id": "GR_MIXED", "level": "shared_trunk_with_market_heads"}
+        {"arm_id": "GR_SHARED", "level": "shared_goals_corners_cards", "effective_recipe": {"trunk_groups": [["goals", "corners", "cards"]], "head_groups": [["goals", "corners", "cards"]]}},
+        {"arm_id": "GR_INDEPENDENT", "level": "separate_goals_corners_cards", "effective_recipe": {"trunk_groups": [["goals"], ["corners"], ["cards"]], "head_groups": [["goals"], ["corners"], ["cards"]]}},
+        {"arm_id": "GR_MIXED", "level": "shared_trunk_with_market_heads", "effective_recipe": {"trunk_groups": [["goals", "corners", "cards"]], "head_groups": [["goals"], ["corners"], ["cards"]]}},
+        {"arm_id": "GR_GOALS_CORNERS", "level": "goals_corners_share_trunk_cards_independent", "effective_recipe": {"trunk_groups": [["goals", "corners"], ["cards"]], "head_groups": [["goals"], ["corners"], ["cards"]]}},
+        {"arm_id": "GR_GOALS_CARDS", "level": "goals_cards_share_trunk_corners_independent", "effective_recipe": {"trunk_groups": [["goals", "cards"], ["corners"]], "head_groups": [["goals"], ["corners"], ["cards"]]}}
       ]
     },
     {
@@ -149,12 +152,15 @@
       "variable": "target_form",
       "activation": ["M3.01", "same_settlement_mapping"],
       "fixed": ["feature_set", "fit_budget", "common_quote_keys", "policy", "cutoffs"],
-      "report": ["先比较直接不败、比赛结果分布、融合能否统一映射到真实合法结算；扩展合法结果单报，不冒充共同报价", "五/三状态、盈利及 unit 回归待代表筛选证据后另预注册，不加到同组网格"],
+      "b1_dedup": {"identity": "effective_recipe", "selection": "first_distinct_to_min_arms", "unresolved": "HOLD"},
+      "report": ["先比较直接不败、盘口统计量边缘分布、两者固定融合；边缘分布按合法盘口预测和/差/队计数，再映射同一真实结算", "若 B1 占用主候选，备选是同玩法主客计数联合分布及它和直接不败的固定融合；锁定融合规则、fit 预算和共同报价键，不由收益挑配方", "扩展合法结果单报；五/三状态直接监督、盈利及 unit 回归仍待另行预注册"],
       "arms": [
         {"arm_id": "B1", "level": "frozen_b1"},
-        {"arm_id": "TGT_UNBEATEN", "level": "direct_unbeaten"},
-        {"arm_id": "TGT_DISTRIBUTION", "level": "result_distribution"},
-        {"arm_id": "TGT_FUSION", "level": "direct_distribution_fusion"}
+        {"arm_id": "TGT_UNBEATEN", "level": "direct_unbeaten", "effective_recipe": {"components": ["direct_unbeaten"]}},
+        {"arm_id": "TGT_DISTRIBUTION", "level": "result_distribution", "effective_recipe": {"components": ["marginal_line_stat_distribution"]}},
+        {"arm_id": "TGT_FUSION", "level": "direct_distribution_fusion", "effective_recipe": {"components": ["direct_unbeaten", "marginal_line_stat_distribution"]}},
+        {"arm_id": "TGT_JOINT", "level": "joint_home_away_distribution", "effective_recipe": {"components": ["joint_home_away_count_distribution"]}},
+        {"arm_id": "TGT_JOINT_FUSION", "level": "direct_joint_distribution_fusion", "effective_recipe": {"components": ["direct_unbeaten", "joint_home_away_count_distribution"]}}
       ]
     },
     {
@@ -214,12 +220,15 @@
       "variable": "standings_clock_mode",
       "activation": ["M3.02", "round_freeze_and_reschedule_receipt"],
       "fixed": ["frozen_architecture", "legal_keys", "clock", "target", "training_budget", "four_D94_formula_definitions"],
-      "report": ["主对照 A 精确时点与 B 轮次冻结，保持四项公式不变；不上升到日冻结", "轮次号不能作为可见时点；补赛与顺延按真实可用时间；非劣效优先 B，另看差异场与赛季末"],
+      "b1_dedup": {"identity": "effective_recipe", "selection": "first_distinct_to_min_arms", "unresolved": "HOLD"},
+      "report": ["主对照 A 精确时点与 B 轮次冻结：四项公式不变。积分/名次差为 pts_gap_dir、rank_diff_dir，保级/争欧为 relegation_pressure_dir、euro_race_dir", "当 B1 等于 A/B 或不含积分榜时，不复制该臂；备选只做两对特征按 A/B 分拆的定位诊断，不改变产品时钟，不引入日冻结或第三种状态来源", "轮次号不能作为可见时点；补赛与顺延按真实可用时间；非劣效优先 B，另看差异场与赛季末"],
       "arms": [
         {"arm_id": "B1", "level": "frozen_b1"},
-        {"arm_id": "ST_EXACT", "level": "A_exact_as_of"},
-        {"arm_id": "ST_ROUND", "level": "B_round_freeze"},
-        {"arm_id": "ST_OMIT", "level": "leave_standings_out_diagnostic", "diagnostic_only": true}
+        {"arm_id": "ST_EXACT", "level": "A_exact_as_of", "effective_recipe": {"point_rank": "exact_as_of", "pressure": "exact_as_of"}},
+        {"arm_id": "ST_ROUND", "level": "B_round_freeze", "effective_recipe": {"point_rank": "round_freeze", "pressure": "round_freeze"}},
+        {"arm_id": "ST_OMIT", "level": "leave_standings_out_diagnostic", "diagnostic_only": true, "effective_recipe": {"point_rank": "omitted", "pressure": "omitted"}},
+        {"arm_id": "ST_ROUND_PRESSURE", "level": "round_pressure_exact_point_rank", "diagnostic_only": true, "effective_recipe": {"point_rank": "exact_as_of", "pressure": "round_freeze"}},
+        {"arm_id": "ST_ROUND_RANK", "level": "round_point_rank_exact_pressure", "diagnostic_only": true, "effective_recipe": {"point_rank": "round_freeze", "pressure": "exact_as_of"}}
       ]
     },
     {

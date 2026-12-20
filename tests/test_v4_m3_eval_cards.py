@@ -227,3 +227,125 @@ def test_id_above_signed_int64_rejected_before_cast():
     fixture["unit_id"] = np.uint64(1 << 63)
     with pytest.raises(ValueError, match="int64"):
         build_eval_card("big5_live", [fixture])
+
+
+def test_ww_active_day_rate_excludes_push_only_and_rotation():
+    won = row(20, day="2023-01-01")
+    lost = row(21, day="2023-01-02", outcome=False)
+    pushed = row(22, day="2023-01-03", outcome=None, baseline={"payoff": 0}, candidate={"payoff": 0})
+    rotated = row(23, day="2023-01-04", baseline={"selected": False, "payoff": None},
+                  candidate={"selected": False, "payoff": None})
+    m = build_eval_card("ww_win_dd", [won, lost, pushed, rotated])["dev"]["total"]["candidate"]
+    assert m["winning_active_day_rate"] == .5
+    assert m["winning_active_days"] == 1
+    assert m["winning_active_day_denominator"] == 2
+    assert m["push_only_days"] == m["no_selection_days"] == 1
+
+
+def test_ww_day_stability_gate_uses_native_rate_not_daily_drawdown():
+    # 两臂有效单均 2 红 1 黑，日回撤均为零，但候选的命中都挤在同一天。
+    off = {"selected": False, "payoff": None}
+    fixtures = [
+        row(30, day="2023-01-01", candidate=off),
+        row(31, day="2023-01-02", baseline={"payoff": 2}, candidate={"payoff": 2}),
+        row(32, day="2023-01-02", baseline=off),
+        row(33, day="2023-01-01", outcome=False, baseline={"payoff": 0}, candidate={"payoff": 0}),
+    ]
+    card = build_eval_card("ww_win_dd", fixtures, accuracy_margin=0)
+    a, b = (card["dev"]["total"][arm] for arm in ("baseline", "candidate"))
+    assert a["hit_rate"] == b["hit_rate"] == 2 / 3
+    assert a["daily_max_drawdown"] == b["daily_max_drawdown"] == 0
+    assert a["winning_active_day_rate"] == 1 and b["winning_active_day_rate"] == .5
+    assert card["stability_metric"] == "winning_active_day_rate"
+    assert card["decision"] == {"status": "REJECT", "reasons": ["WW_WINNING_ACTIVE_DAY_RATE_DECLINED"]}
+
+
+def test_zc_streak_counts_unselected_legal_golden_issues_and_checks_stability():
+    won = {"stake": 10, "payoff": 20}
+    lost = {"stake": 10, "payoff": -10}
+    off = {"selected": False, "payoff": None}
+    fixture_rows = [
+        row(40, day="2023-01-01", baseline=won, candidate=won),
+        row(41, day="2023-01-02", baseline=won, candidate=off),
+        row(42, day="2023-01-03", baseline=won, candidate=won),  # 非黄金中奖不得重置。
+        row(43, day="2023-01-04", outcome=False, baseline=lost, candidate=off),
+        row(44, day="2023-01-05", baseline=won, candidate=off),
+        row(45, day="2023-01-06", baseline=won, candidate=won),
+    ]
+    for r in fixture_rows:
+        r.update(zc_game="rj9", golden_issue=r["opportunity_id"] != "case-42")
+    card = build_eval_card("zc_leadgen", fixture_rows, zc_game="rj9", accuracy_margin=0)
+    a, b = (card["dev"]["total"][arm] for arm in ("baseline", "candidate"))
+    assert a["longest_no_win_issue_streak"] == 1 and b["longest_no_win_issue_streak"] == 3
+    assert b["issue_hit_rate"] > a["issue_hit_rate"]
+    assert a["legal_golden_issues"] == b["legal_golden_issues"] == 5
+    assert card["stability_metric"] == "longest_no_win_issue_streak"
+    assert card["decision"] == {"status": "REJECT", "reasons": ["ZC_NO_WIN_ISSUE_STREAK_WORSENED"]}
+
+
+def test_jc_higher_payout_with_lower_ticket_hit_does_not_reject():
+    paid = {"stake": 1000, "payoff": 100}
+    off = {"selected": False, "payoff": None}
+    fixtures = []
+    for i, season in enumerate(DEV_SEASONS):
+        day = f"{season[:4]}-10-01"
+        fixtures += [
+            row(50 + 3 * i, season=season, day=day, baseline=paid, candidate=off),
+            row(51 + 3 * i, season=season, day=day, baseline=off, candidate={"stake": 1000, "payoff": 1500}),
+            row(52 + 3 * i, season=season, day=day, outcome=False, baseline=off,
+                candidate={"stake": 1000, "payoff": -1000}),
+        ]
+    card = build_eval_card("jc_big5_2x1", fixtures)
+    assert card["dev"]["total"]["candidate"]["ticket_hit_rate"] == .5
+    assert card["dev"]["paired_ci"]["accuracy"]["difference"] == -.5
+    assert card["dev"]["paired_ci"]["return"]["difference"] == 1600
+    assert card["accuracy_role"] == "diagnostic_only"
+    assert card["decision"] == {"status": "PASS", "reasons": []}
+
+
+def test_jc_no_ticket_in_a_draw_makes_hit_ci_undefined_but_net_return_known():
+    paid = {"stake": 1000, "payoff": 100}
+    off = {"selected": False, "payoff": None}
+    fixtures = [
+        row(70 + i, season=s, day=f"{s[:4]}-09-10", baseline=paid,
+            candidate=off if i else {"stake": 1000, "payoff": 1000})
+        for i, s in enumerate(DEV_SEASONS)
+    ]
+    card = build_eval_card("jc_big5_2x1", fixtures)
+    assert card["dev"]["paired_ci"]["accuracy"]["draws_undefined"] > 0
+    assert card["dev"]["paired_ci"]["return"]["draws_undefined"] == 0
+    assert card["decision"]["status"] == "PASS"
+    fixtures[0]["candidate"]["payoff"] = 200
+    card = build_eval_card("jc_big5_2x1", fixtures)
+    assert card["decision"] == {"status": "REJECT", "reasons": ["JC_NET_TICKET_RETURN_DECLINED"]}
+
+
+def test_jc_requires_actual_payoff_and_dev_evidence_not_hit_margin():
+    fixture = row(80, baseline={"stake": 1000}, candidate={"stake": 1000})
+    card = build_eval_card("jc_big5_2x1", [fixture])
+    assert card["decision"] == {"status": "HOLD", "reasons": [
+        "DEV_SEASON_EVIDENCE_INCOMPLETE", "PAIRED_NET_RETURN_EVIDENCE_INCOMPLETE",
+    ]}
+    fixture["candidate"]["payoff"] = None
+    with pytest.raises(ValueError, match="payoff"):
+        build_eval_card("jc_big5_2x1", [fixture])
+
+
+def test_jc_requires_settled_b1_tickets_but_candidate_abstention_is_known():
+    paid = {"stake": 1000, "payoff": 100}
+    off = {"selected": False, "payoff": None}
+    fixtures = [
+        row(90 + i, season=s, day=f"{s[:4]}-09-10", baseline=off, candidate=paid)
+        for i, s in enumerate(DEV_SEASONS)
+    ]
+    card = build_eval_card("jc_big5_2x1", fixtures)
+    assert card["decision"] == {"status": "HOLD", "reasons": ["JC_B1_SETTLED_TICKET_EVIDENCE_INCOMPLETE"]}
+    for fixture in fixtures:
+        fixture["outcome"] = False
+        fixture["baseline"] = {"selected": True, "payoff": -1000, "stake": 1000}
+        fixture["candidate"] = off
+    card = build_eval_card("jc_big5_2x1", fixtures)
+    assert card["decision"] == {"status": "PASS", "reasons": []}
+    assert card["dev"]["total"]["coverage"]["status"] == "WARN"
+    assert card["dev"]["paired_ci"]["accuracy"]["difference"] is None
+    assert card["dev"]["paired_ci"]["return"]["difference"] == 4000

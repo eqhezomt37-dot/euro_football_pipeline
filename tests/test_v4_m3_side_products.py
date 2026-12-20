@@ -24,7 +24,7 @@ def specs():
 
 @pytest.fixture(scope="module")
 def groups(specs):
-    return {group["lane_id"]: group for group in specs["groups"]}
+    return {group["products"][0]: group for group in specs["groups"]}
 
 
 def test_three_groups_have_independent_product_schema(specs, groups):
@@ -34,8 +34,10 @@ def test_three_groups_have_independent_product_schema(specs, groups):
     assert set(groups) == {"ww_win_dd", "jc_big5_2x1", "zc_leadgen"}
     assert len({group["group_id"] for group in groups.values()}) == 3
     for lane_id, group in groups.items():
+        assert group["products"] == [lane_id] and "lane_id" not in group
         assert group["stage"] == "M3.10" and group["clock"] == products[lane_id]["clock"]
         assert f"{lane_id}:B1" in group["prerequisites"]
+        assert group["arms"][0]["recipe_key"] == products[lane_id]["predictor"]
         assert set(group["grain"]) == {"opportunity", "decision", "settlement", "paired_block"}
         assert all(group["grain"].values()) and group["notes"] and group["clock_contract"]
         assert not {"unbeaten_rate", "big5_pure_unit", "universal_score"} & set(group["primary_metrics"])
@@ -47,6 +49,8 @@ def test_three_groups_have_independent_product_schema(specs, groups):
         "candidate_only": True, "freeze_names_order_and_hash_before_fit": True,
     }
     assert "feature_candidate" not in zc
+    assert jc["primary_metrics"] == ["fixed_budget_ticket_net_return", "sales_day_ticket_drawdown"]
+    assert "whole_ticket_hit_rate" in jc["diagnostics"]
     assert set(zc["plays"]) == {"rj9", "sfc14"}
     for key in ("head_scope", "settlement_unit"):
         assert len({play[key] for play in zc["plays"].values()}) == 2
@@ -55,7 +59,8 @@ def test_three_groups_have_independent_product_schema(specs, groups):
 
 def test_four_to_six_arms_same_bounds_and_no_open_season(specs, groups):
     limits = specs["constraints"]
-    assert (limits["min_screen_arms"], limits["max_screen_arms"]) == (4, 6)
+    assert (limits["min_arms"], limits["max_arms"]) == (4, 6)
+    assert "HOLD" in limits["binding_rule"]
     assert limits["max_finalists_per_group"] == 2
     assert limits["cartesian_grid"] is False and limits["universal_score"] is False
     assert limits["same_eligible_keys_and_budget_per_group"] is True
@@ -74,11 +79,34 @@ def test_four_to_six_arms_same_bounds_and_no_open_season(specs, groups):
         ids = [arm["arm_id"] for arm in arms]
         assert 4 <= len(ids) <= 6 and ids[0] == limits["fixed_first_arm"] == "B1"
         assert len(set(ids)) == len(ids)
+        assert 4 <= len({arm["recipe_key"] for arm in arms}) <= 6
+        assert len({arm["recipe_key"] for arm in arms}) == len(arms)
         assert arms[0]["change"] == "none"
-        assert all(set(arm) == {"arm_id", "change", "recipe"} and arm["recipe"] for arm in arms)
+        assert all(set(arm) == {"arm_id", "change", "recipe_key", "recipe"}
+                   and arm["recipe_key"] and arm["recipe"] for arm in arms)
         assert all(arm["change"] != "none" for arm in arms[1:])
         candidates.extend(ids[1:])
     assert len(candidates) == len(set(candidates))
+
+
+def test_alternate_fit_and_ranking_are_not_renamed_baselines(groups):
+    ww, jc, zc = (groups[lane] for lane in ("ww_win_dd", "jc_big5_2x1", "zc_leadgen"))
+    assert ww["arms"][3]["recipe_key"] == "ww_ordered_conditional_margin7"
+    assert ww["arms"][3]["change"] == "ordinal_factorization_only"
+    assert jc["arms"][3]["recipe_key"] == "jc_min_leg_then_ticket_hit"
+    assert jc["arms"][3]["change"] == "ticket_ranking_only"
+    assert zc["arms"][1]["recipe_key"] == "zc_wdl_brier"
+    assert zc["arms"][1]["change"] == "fit_loss_only"
+
+    # 同一正确赛果下，对数损失偏好较高真类概率，Brier 另计概率放错到其余类的代价。
+    probs = np.array([[.60, .39, .01], [.55, .225, .225]])
+    truth = np.array([1., 0., 0.])
+    assert np.argmin(-np.log(probs[:, 0])) == 0
+    assert np.argmin(np.square(probs - truth).sum(axis=1)) == 1
+    # 规则 B 按整票 p_hit；改看较弱一腿的概率会反转这一对合法候选的顺序。
+    legs = np.array([[.90, .56], [.70, .70]])
+    assert np.argmax(legs.prod(axis=1)) == 0
+    assert np.argmax(legs.min(axis=1)) == 1
 
 
 @pytest.mark.parametrize(("option", "score", "result"), [
