@@ -23,6 +23,14 @@ class MissingPolicy(str, Enum):
     ALLOW_NULL = "allow_null"
 
 
+class LabelReadySource(str, Enum):
+    """标签成熟时间的来源；历史代理不能冒充真实完赛或结算时间。"""
+
+    ACTUAL_END_AT = "actual_end_at"
+    OBSERVED_SETTLEMENT = "observed_settlement"
+    KICKOFF_PLUS_150MIN_PROXY = "kickoff_plus_150min_proxy"
+
+
 def _name(value: object) -> bool:
     return isinstance(value, str) and bool(value) and value == value.strip()
 

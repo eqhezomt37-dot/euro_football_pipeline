@@ -3484,3 +3484,44 @@ PITCH-t_0gbI47,体彩,,埃尔登斯,体彩全称对齐（埃登斯）
 5D-4057379607,人工确认,,色格拉布鲁日,体彩历史双向验证中文名(Pass2)
 5D-294842162,5Dollar,294842162,Yemen,5Dollar 历史赛程队名对齐(Pass2)
 5D-294842162,人工确认,,也门,体彩历史双向验证中文名(Pass2)
+TM:52,TM,52,MSV Duisburg,TM 历史名单 source_id；没有同赛季/联赛唯一标准 ID，保留 TM 命名空间
+ESPN-3849,5Dollar,1865929559,FC Erzgebirge Aue,主库 fixtures 精确队名、2021-22 / 德乙 唯一队 ID
+ESPN-3849,TM,94,FC Erzgebirge Aue,TM 历史名单 source_id + 同赛季/联赛主库唯一键
+5D-3031832444,5Dollar,3031832444,Barnsley FC,主库 fixtures 精确队名、2019-20 / 英冠 唯一队 ID
+5D-3031832444,TM,349,Barnsley FC,TM 历史名单 source_id + 同赛季/联赛主库唯一键
+TM:642,TM,642,De Graafschap Doetinchem,TM 历史名单 source_id；没有同赛季/联赛唯一标准 ID，保留 TM 命名空间
+TM:704,TM,704,Foggia Calcio,TM 历史名单 source_id；没有同赛季/联赛唯一标准 ID，保留 TM 命名空间
+TM:862,TM,862,Chievo Verona,TM 历史名单 source_id；没有同赛季/联赛唯一标准 ID，保留 TM 命名空间
+5D-3381218204,5Dollar,3381218204,Vitória Setúbal FC,主库 fixtures 精确队名、2019-20 / 葡超 唯一队 ID
+5D-3381218204,TM,1085,Vitória Setúbal FC,TM 历史名单 source_id + 同赛季/联赛主库唯一键
+TM:1175,TM,1175,LB Châteauroux,TM 历史名单 source_id；没有同赛季/联赛唯一标准 ID，保留 TM 命名空间
+TM:1210,TM,1210,AS Livorno,TM 历史名单 source_id；没有同赛季/联赛唯一标准 ID，保留 TM 命名空间
+TM:1426,TM,1426,VVV-Venlo,TM 历史名单 source_id；没有同赛季/联赛唯一标准 ID，保留 TM 命名空间
+ESPN-17491,5Dollar,3877375849,Würzburger Kickers,主库 fixtures 精确队名、2020-21 / 德乙 唯一队 ID
+ESPN-17491,TM,1557,Würzburger Kickers,TM 历史名单 source_id + 同赛季/联赛主库唯一键
+TM:2296,TM,2296,CD Numancia,TM 历史名单 source_id；没有同赛季/联赛唯一标准 ID，保留 TM 命名空间
+TM:2457,TM,2457,B SAD (2018-2024),TM 历史名单 source_id；没有同赛季/联赛唯一标准 ID，保留 TM 命名空间
+TM:2805,TM,2805,Wycombe Wanderers,TM 历史名单 source_id；没有同赛季/联赛唯一标准 ID，保留 TM 命名空间
+TM:3336,TM,3336,CD Aves (-2020),TM 历史名单 source_id；没有同赛季/联赛唯一标准 ID，保留 TM 命名空间
+TM:3349,TM,3349,CD Feirense,TM 历史名单 source_id；没有同赛季/联赛唯一标准 ID，保留 TM 命名空间
+TM:3558,TM,3558,Gazélec Ajaccio,TM 历史名单 source_id；没有同赛季/联赛唯一标准 ID，保留 TM 命名空间
+5D-1096932239,5Dollar,1096932239,FC Crotone,主库 fixtures 精确队名、2021-22 / 意乙 唯一队 ID
+5D-1096932239,TM,4083,FC Crotone,TM 历史名单 source_id + 同赛季/联赛主库唯一键
+TM:4102,TM,4102,Carpi FC 1909,TM 历史名单 source_id；没有同赛季/联赛唯一标准 ID，保留 TM 命名空间
+5D-674333178,5Dollar,674333178,Trapani Calcio,主库 fixtures 精确队名、2019-20 / 意乙 唯一队 ID
+5D-674333178,TM,4331,Trapani Calcio,TM 历史名单 source_id + 同赛季/联赛主库唯一键
+5D-978702126,5Dollar,978702126,FC Ingolstadt 04,主库 fixtures 精确队名、2021-22 / 德乙 唯一队 ID
+5D-978702126,TM,4795,FC Ingolstadt 04,TM 历史名单 source_id + 同赛季/联赛主库唯一键
+TM:5648,TM,5648,Gimnàstic de Tarragona,TM 历史名单 source_id；没有同赛季/联赛唯一标准 ID，保留 TM 命名空间
+TM:10867,TM,10867,AS Béziers,TM 历史名单 source_id；没有同赛季/联赛唯一标准 ID，保留 TM 命名空间
+TM:10868,TM,10868,US Orléans,TM 历史名单 source_id；没有同赛季/联赛唯一标准 ID，保留 TM 命名空间
+TM:13225,TM,13225,CF Reus Deportiu,TM 历史名单 source_id；没有同赛季/联赛唯一标准 ID，保留 TM 命名空间
+TM:13702,TM,13702,CF Rayo Majadahonda,TM 历史名单 source_id；没有同赛季/联赛唯一标准 ID，保留 TM 命名空间
+5D-860243882,5Dollar,860243882,CF Fuenlabrada,主库 fixtures 精确队名、2021-22 / 西乙 唯一队 ID
+5D-860243882,TM,16486,CF Fuenlabrada,TM 历史名单 source_id + 同赛季/联赛主库唯一键
+5D-835478318,5Dollar,835478318,Pordenone Calcio,主库 fixtures 精确队名、2021-22 / 意乙 唯一队 ID
+5D-835478318,TM,21331,Pordenone Calcio,TM 历史名单 source_id + 同赛季/联赛主库唯一键
+ESPN-7206,5Dollar,246401873,UD Logroñés,主库 fixtures 精确队名、2020-21 / 西乙 唯一队 ID
+ESPN-7206,TM,24420,UD Logroñés,TM 历史名单 source_id + 同赛季/联赛主库唯一键
+TM:29095,TM,29095,Extremadura UD,TM 历史名单 source_id；没有同赛季/联赛唯一标准 ID，保留 TM 命名空间
+TM:35012,TM,35012,FC Chambly Oise,TM 历史名单 source_id；没有同赛季/联赛唯一标准 ID，保留 TM 命名空间

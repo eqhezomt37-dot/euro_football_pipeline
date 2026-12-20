@@ -9,7 +9,7 @@ import pytest
 from v4.clock import DecisionContext, ScheduleVersion
 from v4.contracts import CandidateKey
 from v4.feature_registry import (
-    FeatureRegistry, FeatureSpec, FeatureStage, FeatureValue, MissingPolicy, SourceEvidence,
+    FeatureRegistry, FeatureSpec, FeatureStage, FeatureValue, LabelReadySource, MissingPolicy, SourceEvidence,
 )
 from v4.sample_recipe import (
     Sample, SampleRecipe, SampleWindow, WeightRecipe, five_state_target, prepare_fold,
@@ -39,7 +39,8 @@ def _sample(fixture_id, day, *, season="2024-25", side="over", result="半赢"):
                                   available_at=decision_at, decision_at=decision_at, kickoff_at=kickoff,
                                   market="goal_line", period="full", direction=side, target="total", line=2.75)
     return Sample(key, ctx, season, {"prior_form": _feature(decision_at)}, result,
-                  kickoff + timedelta(hours=3), f"result-proof-{day}")
+                  kickoff + timedelta(hours=3), LabelReadySource.OBSERVED_SETTLEMENT,
+                  f"result-proof-{day}")
 
 
 @pytest.fixture
@@ -126,9 +127,14 @@ def test_label_just_before_cutoff_is_legal_but_equal_or_later_is_not(fold):
     before = replace(train, label_ready=(cutoff - one).astimezone(utc8))
     fit, held = prepare_fold((before,), (test,), recipe=recipe, registry=registry)
     assert (fit[0].sample.key.fixture_id, held[0].target) == (3_100_000_001, "P")
-    for bad in (cutoff.astimezone(utc8), cutoff + one, train.context.kickoff_at + timedelta(minutes=149)):
+    for bad in (cutoff.astimezone(utc8), cutoff + one):
         with pytest.raises(ValueError, match="maturity"):
             prepare_fold((replace(train, label_ready=bad),), (test,), recipe=recipe, registry=registry)
+    actual_end_before_proxy = replace(
+        train, label_ready=train.context.kickoff_at + timedelta(minutes=149),
+    )
+    assert (prepare_fold((actual_end_before_proxy,), (test,), recipe=recipe, registry=registry)[0][0]
+            .sample.label_ready_source is LabelReadySource.OBSERVED_SETTLEMENT)
 
 
 def test_late_held_out_label_cannot_enter_early_report(fold):

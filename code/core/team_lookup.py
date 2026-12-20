@@ -71,6 +71,24 @@ def loose_key(value):
     return ''.join(filtered) or ''.join(tokens)
 
 
+def source_team_key(source, source_id):
+    """给来源球队 ID 加显式命名空间，避免相同裸数字跨源撞车。"""
+    if isinstance(source_id, bool) or source_id in (None, ''):
+        raise ValueError('source team ID is required')
+    identifier = str(source_id).strip()
+    if not identifier:
+        raise ValueError('source team ID is required')
+    if ':' in identifier:
+        namespace, raw_id = identifier.split(':', 1)
+        if not namespace or not raw_id or (source and namespace.casefold() != str(source).strip().casefold()):
+            raise ValueError('source team ID namespace does not match source')
+    else:
+        if not isinstance(source, str) or not source.strip():
+            raise ValueError('bare source team ID requires an explicit source')
+        namespace, raw_id = source.strip(), identifier
+    return f'{namespace.casefold()}:{raw_id}'
+
+
 def load_team_names():
     master = ROOT / 'data' / 'reference' / '球队对照.csv'
     aliases_path = ROOT / 'data' / 'reference' / '球队别名.csv'
@@ -282,13 +300,14 @@ def load_display_names():
     with aliases.open(encoding='utf-8-sig', newline='') as stream:
         for row in csv.DictReader(stream):
             if row['来源球队ID'] and row['球队ID'] in teams:
-                ids[(row['来源'], row['来源球队ID'])].add(row['球队ID'])
+                ids[source_team_key(row['来源'], row['来源球队ID'])].add(row['球队ID'])
     return teams, ids, load_team_names()
 
 
 def display_team(names, source, source_id, league, name):
     teams, ids, aliases = names
-    matches = ids.get((source, str(source_id or '')), set()) if source_id else set()
+    key = source_team_key(source, source_id) if source_id not in (None, '') else None
+    matches = ids.get(key, set()) if key else set()
     team_id = next(iter(matches)) if len(matches) == 1 else None
     if not matches:
         team_id = resolve_team(aliases, league, name)

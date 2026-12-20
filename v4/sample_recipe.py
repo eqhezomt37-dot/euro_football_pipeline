@@ -13,7 +13,7 @@ from typing import Mapping, Sequence
 
 from .clock import DecisionContext, history_ready_at, label_before_cutoff, utc_time
 from .contracts import CandidateKey, DEV, REFERENCE
-from .feature_registry import FeatureRegistry, FeatureValue
+from .feature_registry import FeatureRegistry, FeatureValue, LabelReadySource
 
 # 沿用现役结算状态；不重算盘口、赛事统计、真实赔率或票面收益。
 _CODE_ROOT = str(Path(__file__).resolve().parents[1] / "code")
@@ -87,6 +87,7 @@ class Sample:
     features: Mapping[str, FeatureValue]
     settlement: str
     label_ready: datetime
+    label_ready_source: LabelReadySource
     label_source: str
 
 
@@ -155,10 +156,14 @@ def prepare_fold(train: Sequence[Sample], validation: Sequence[Sample], *,
                     raise ValueError("validation decision outside the registered window")
                 cutoff = window.report_cutoff
             ready = utc_time(row.label_ready, "label_ready")
-            if (not isinstance(row.label_source, str) or not row.label_source.strip()
-                    or ready < history_ready_at(ctx.kickoff_at)
+            if (not isinstance(row.label_ready_source, LabelReadySource)
+                    or not isinstance(row.label_source, str) or not row.label_source.strip()
+                    or ready < ctx.kickoff_at
                     or not label_before_cutoff(ready, cutoff)):
                 raise ValueError("label has no valid maturity evidence strictly before its cutoff")
+            if (row.label_ready_source is LabelReadySource.KICKOFF_PLUS_150MIN_PROXY
+                    and ready != history_ready_at(ctx.kickoff_at)):
+                raise ValueError("proxy label maturity must equal kickoff plus 150 minutes")
 
             target = five_state_target(row.settlement)
             features = registry.validate(recipe.features, row.features, ctx)

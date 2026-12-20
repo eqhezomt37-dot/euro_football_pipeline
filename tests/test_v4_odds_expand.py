@@ -6,7 +6,7 @@ import polars as pl
 from polars.testing import assert_frame_equal
 import pytest
 
-from v4.odds_expand import ODDS_TICK_SCHEMA, expand_5dollar_ticks
+from v4.odds_expand import ODDS_TICK_SCHEMA, expand_5dollar_history, expand_5dollar_ticks
 
 FID = 3_101_234_567
 AT = "2025-08-09T19:00:00+08:00"
@@ -178,3 +178,46 @@ def test_negative_totals_are_not_handicaps_and_unsigned_id_stays_int64():
     assert out["fixture_id"].dtype == pl.Int64 and out["fixture_id"].item() == FID
     assert out["line_quarters"].item() is None
     assert out["validation_flags"].item().to_list() == ["invalid_line"]
+
+
+def test_duplicate_api_history_ids_merge_under_canonical_int64_id():
+    canonical, duplicate = 3_308_019_339, 2_716_010_485
+    tick = {"recorded_at": AT, "line": "-0.75", "home": 1.91, "away": 1.99}
+    rows = [
+        {"fixture_id": canonical, "market": "asian", "ticks_json": json.dumps([tick])},
+        {"fixture_id": duplicate, "market": "asian", "ticks_json": json.dumps([tick])},
+    ]
+    result = expand_5dollar_history(
+        rows, fixture_id=canonical, market="asian", duplicate_api_ids=str(duplicate),
+    )
+    assert result.height == 1
+    assert result["fixture_id"].dtype == pl.Int64 and result["fixture_id"].item() == canonical
+    assert result["line_quarters"].item() == -3
+
+
+def test_cross_batch_same_time_different_prices_are_both_flagged():
+    canonical, duplicate = 3_308_019_339, 2_716_010_485
+    rows = [
+        {"fixture_id": canonical, "ticks_json": json.dumps([
+            {"recorded_at": AT, "line": "-0.25", "home": 1.85, "away": 2.01},
+        ])},
+        {"fixture_id": duplicate, "ticks_json": json.dumps([
+            {"recorded_at": AT, "line": "-0.25", "home": 1.99, "away": 1.87},
+        ])},
+    ]
+    result = expand_5dollar_history(rows, fixture_id=canonical, market="asian", duplicate_api_ids=[duplicate])
+    assert result.height == 2
+    assert result["line_quarters"].to_list() == [-1, -1]
+    assert result["validation_flags"].list.contains("conflicting_quote").to_list() == [True, True]
+
+
+def test_duplicate_api_history_rejects_unlinked_id_and_wrong_market():
+    with pytest.raises(ValueError, match="outside"):
+        expand_5dollar_history(
+            [{"fixture_id": FID + 1, "ticks_json": "[]"}], fixture_id=FID, market="asian",
+        )
+    with pytest.raises(ValueError, match="market"):
+        expand_5dollar_history(
+            [{"fixture_id": FID, "market": "goalline", "ticks_json": "[]"}],
+            fixture_id=FID, market="asian",
+        )

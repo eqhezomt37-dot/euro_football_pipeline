@@ -1,7 +1,7 @@
 """D59/D63: 将单个 5Dollar 比赛/市场的 Bet365 原始逐笔展开为 Polars 事实行。"""
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation
 import json
@@ -247,5 +247,63 @@ def expand_5dollar_ticks(
             row["validation_flags"].append("conflicting_quote")
         row["structural_valid"] = not row["validation_flags"]
     return pl.DataFrame(list(rows.values()), schema=ODDS_TICK_SCHEMA, strict=True).sort(
+        "recorded_at", "line_quarters", "record_key", nulls_last=True,
+    )
+
+
+def expand_5dollar_history(
+    history_rows: Sequence[Mapping],
+    *,
+    fixture_id: int | str,
+    market: str,
+    duplicate_api_ids: object = None,
+    kickoff_at: datetime | str | None = None,
+) -> pl.DataFrame:
+    """按 match_links 规范 ID 合并主键及重复 API ID 的逐笔历史。"""
+    canonical = normalize_ids(pl.DataFrame({"fixture_id": [str(fixture_id)]}), "fixture_id").item()
+    duplicate_values = duplicate_api_ids
+    if isinstance(duplicate_values, str):
+        try:
+            duplicate_values = json.loads(duplicate_values)
+        except ValueError:
+            duplicate_values = [part.strip() for part in duplicate_values.strip("[] ").split(",") if part.strip()]
+    if duplicate_values in (None, ""):
+        duplicate_values = ()
+    elif not isinstance(duplicate_values, Sequence) or isinstance(duplicate_values, (str, bytes)):
+        duplicate_values = (duplicate_values,)
+    ids = {canonical}
+    for value in duplicate_values:
+        ids.add(normalize_ids(pl.DataFrame({"fixture_id": [str(value)]}), "fixture_id").item())
+
+    expanded = []
+    for row in history_rows:
+        if not isinstance(row, Mapping) or "fixture_id" not in row or "ticks_json" not in row:
+            raise ValueError("history row requires fixture_id and ticks_json")
+        raw_id = normalize_ids(pl.DataFrame({"fixture_id": [str(row["fixture_id"])]}), "fixture_id").item()
+        if raw_id not in ids:
+            raise ValueError("history row is outside the canonical and duplicate API IDs")
+        if row.get("market") not in (None, market):
+            raise ValueError("history row market does not match the requested source market")
+        frame = expand_5dollar_ticks(row["ticks_json"], fixture_id=canonical, market=market, kickoff_at=kickoff_at)
+        if frame.height:
+            expanded.append(frame)
+    if not expanded:
+        return pl.DataFrame(schema=ODDS_TICK_SCHEMA)
+
+    # 原始 payload 在 canonical ID 下计算 record_key，精确重复可合并；同刻异价仍保留。
+    merged = pl.concat(expanded, how="vertical").unique(subset=["record_key"], keep="first", maintain_order=True)
+    rows = merged.to_dicts()
+    prices = tuple(_PRICE_COLUMNS)
+    quote_values: dict[str, set[tuple]] = {}
+    for row in rows:
+        flags = [flag for flag in row["validation_flags"] if flag != "conflicting_quote"]
+        row["validation_flags"] = flags
+        if row["quote_key"] is not None and not flags:
+            quote_values.setdefault(row["quote_key"], set()).add(tuple(row[name] for name in prices))
+    for row in rows:
+        if row["quote_key"] is not None and not row["validation_flags"] and len(quote_values[row["quote_key"]]) > 1:
+            row["validation_flags"].append("conflicting_quote")
+        row["structural_valid"] = not row["validation_flags"]
+    return pl.DataFrame(rows, schema=ODDS_TICK_SCHEMA, strict=True).sort(
         "recorded_at", "line_quarters", "record_key", nulls_last=True,
     )

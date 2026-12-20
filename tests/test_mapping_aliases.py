@@ -1,4 +1,6 @@
 """球队别名与人工确认球队 ID 归并回归测试。"""
+import pytest
+
 from core import team_lookup
 from ingest import sync_teams
 
@@ -43,6 +45,17 @@ def test_fold_latin_person_name_and_loose_key_normalization():
     assert team_lookup.loose_key('Sheff Wed') == team_lookup.loose_key('Sheffield Wednesday')
     assert team_lookup.loose_key('USL Dunkerque') == team_lookup.loose_key('Dunkerque')
     assert team_lookup.loose_key('Excelsior SBV') == team_lookup.loose_key('Excelsior')
+
+
+def test_bare_numeric_team_ids_require_a_source_namespace():
+    assert team_lookup.source_team_key('ESPN', '349') == 'espn:349'
+    assert team_lookup.source_team_key('TM', '349') == 'tm:349'
+    assert team_lookup.source_team_key(None, 'TM:349') == 'tm:349'
+    assert team_lookup.source_team_key('TM', 'TM:349') != team_lookup.source_team_key('ESPN', '349')
+    with pytest.raises(ValueError, match='requires an explicit source'):
+        team_lookup.source_team_key(None, '349')
+    with pytest.raises(ValueError, match='does not match'):
+        team_lookup.source_team_key('ESPN', 'TM:349')
 
 
 def test_pending_euro_and_de2_legacy_teams_resolved_in_reference():
