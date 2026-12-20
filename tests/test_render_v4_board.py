@@ -1,0 +1,51 @@
+from __future__ import annotations
+
+import re
+import tempfile
+import unittest
+from pathlib import Path
+
+from scripts.render_v4_board import (
+    decision_cards,
+    parse_evidence,
+    parse_nodes,
+    read_text,
+    render_html,
+    get_git_data,
+    EVIDENCE_INDEX,
+    HANDOFF_PATH,
+    PLAN_PATH,
+)
+
+
+class RenderV4BoardTests(unittest.TestCase):
+    def test_real_plan_contains_all_stages(self):
+        nodes = parse_nodes(read_text(PLAN_PATH))
+        self.assertTrue(nodes)
+        self.assertEqual({node["stage"] for node in nodes}, {f"M{i}" for i in range(5)})
+        self.assertGreaterEqual(len(nodes), 40)
+        for stage in (f"M{i}" for i in range(5)):
+            self.assertTrue(any(node["stage"] == stage for node in nodes))
+
+    def test_render_writes_self_contained_escaped_html(self):
+        nodes = parse_nodes(read_text(PLAN_PATH))
+        evidence = parse_evidence(read_text(EVIDENCE_INDEX))
+        decisions = decision_cards(read_text(HANDOFF_PATH), read_text(PLAN_PATH))
+        with tempfile.TemporaryDirectory() as temp_dir:
+            target = Path(temp_dir) / "board.html"
+            target.write_text(render_html(nodes, evidence, get_git_data(), decisions), encoding="utf-8")
+            html = target.read_text(encoding="utf-8")
+
+        self.assertIn("M0–M4", html)
+        self.assertIn("待你拍板", html)
+        self.assertIn("M3 启动前六条预注册规矩", html)
+        self.assertNotRegex(html, re.compile(r"https?://", re.I))
+        self.assertNotRegex(html, re.compile(r"<(?:script|link)[^>]+(?:src|href)=['\"]https?://", re.I))
+        sample = {"id": "M0.99", "stage": "M0", "title": "特殊 <标题> & \"引号\"", "decisions": "D1", "prerequisites": "无", "summary": "说明", "snapshot": "PASS", "status": "PASS", "linked_evidence": set(), "evidence": []}
+        escaped = render_html([sample], [], {"v4_branch": "b", "v4_head": "h", "v4_clean": True, "v4_status": "干净", "v35_branch": "v35", "v35_head": "h", "main_head": "m", "commits": []}, decisions)
+        self.assertIn("特殊 &lt;标题&gt; &amp; &quot;引号&quot;", escaped)
+        self.assertNotIn("特殊 <标题>", escaped)
+
+
+if __name__ == "__main__":
+    unittest.main()
