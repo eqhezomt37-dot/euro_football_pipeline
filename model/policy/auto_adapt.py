@@ -7,10 +7,10 @@
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 import hashlib
 import json
-from typing import Any, Mapping, Sequence
+from typing import Any, Callable, Mapping, Sequence
 
 import numpy as np
 import pandas as pd
@@ -25,6 +25,37 @@ from model.core.selector import (
 )
 
 SUPPORTED_ADAPT_LANES: tuple[str, ...] = ("big5_live", "big5_early")
+V4_ADAPT_LANES = (*SUPPORTED_ADAPT_LANES, "ww_win_dd", "jc_big5_2x1", "zc_leadgen")
+V4_DEV_SEASONS = ("2022-23", *DEV_SEASONS)
+_ARMS = ("A", "B")
+_Picks = dict[str, tuple[str, ...]]
+
+
+@dataclass(frozen=True)
+class ProductReplay:
+    """调用方预注册的单产品冻结重放合同；不复刻五线选单和结算。
+
+    frame 每机会一行（比赛/销售日/期次，可内含完整候选），包含
+    opportunity_key、season、decision_at 及双臂冻结预测。outcomes 每机会一行，
+    另有 label_available_at 与产品结算字段，严禁并入选单输入。时钟列必须含时区。
+
+    select 每次只见同刻、单臂数据，逐机会返回稳定票键。空序列表示确认未选，
+    缺键表示未执行。禁止读可变配置、未来信息或另一臂。evaluate 按产品聚合；
+    rank 是预注册的有序指标（越大越优），None 表示证据不足或未通过护栏。
+    ZC 由产品回放保留任9与任14两套票账；不在适配器里定义统一目标。
+    调用方必须先验证各线业务门禁、完整成熟血缘及预注册配方；此层只校验
+    给定时钟与键，不把合成标签、缺证据或账面时间值视为真实验收。
+    """
+
+    policy_ids: tuple[str, ...]
+    p0_policy: str
+    final_cutoff: str
+    outcomes: pd.DataFrame
+    select: Callable[[pd.DataFrame, str, str], Mapping[str, Sequence[str]]]
+    evaluate: Callable[[pd.DataFrame, _Picks], Mapping[str, Any]]
+    rank: Callable[[Mapping[str, Any]], tuple[float, ...] | None]
+    loo: Mapping[str, Mapping[str, str]] = field(default_factory=dict)
+
 
 
 @dataclass(frozen=True)
@@ -426,12 +457,199 @@ def _choose_inner_policy(
     return best_cand
 
 
-def _validate_dev_seasons(dev_seasons: Sequence[str]) -> tuple[str, ...]:
+def _validate_dev_seasons(
+    dev_seasons: Sequence[str], *, allowed: Sequence[str] = DEV_SEASONS,
+) -> tuple[str, ...]:
     """冻结老协议只能按真实时间顺序选用 Dev 季；开放参考季不得进入选策。"""
     seasons = tuple(dev_seasons)
-    if not seasons or seasons != tuple(s for s in DEV_SEASONS if s in seasons):
+    if not seasons or seasons != tuple(s for s in allowed if s in seasons):
         raise ValueError("Dev seasons must be unique, chronological, and within the frozen Dev protocol")
     return seasons
+
+
+def _forward_choices(seasons, warmup, choose):
+    """共用一条前向调度：每折仅用过去季，再拟定冻结终态。"""
+    for i in range(warmup, len(seasons) + 1):
+        outer = seasons[i] if i < len(seasons) else None
+        yield outer, {arm: choose(seasons[:i], outer, arm) for arm in _ARMS}
+
+
+def _keyed(frame: pd.DataFrame) -> pd.DataFrame:
+    if not frame["opportunity_key"].map(lambda key: isinstance(key, str) and bool(key)).all():
+        raise ValueError("opportunity_key must be a canonical non-empty string")
+    return frame.set_index("opportunity_key", verify_integrity=True)
+
+
+def _clock(frame: pd.DataFrame, column: str) -> pd.Series:
+    times = frame[column]
+    if not isinstance(times.dtype, pd.DatetimeTZDtype) or times.isna().any():
+        raise ValueError(f"{column} must contain known timezone-aware timestamps")
+    return times.dt.tz_convert("UTC")
+
+
+def _decision_digest(receipt: Mapping[str, Any]) -> str:
+    return hashlib.sha256(json.dumps(
+        receipt, ensure_ascii=False, sort_keys=True, allow_nan=False,
+    ).encode("utf-8")).hexdigest()
+
+
+def _ticket_delta(base: _Picks, candidate: _Picks) -> dict[str, Any]:
+    """按机会与票键拆分；组合/期次不按单腿逐行累加。"""
+    common, added, removed = {}, {}, {}
+    for key, base_ids in base.items():
+        a, b = set(base_ids), set(candidate[key])
+        for output, keys in ((common, a & b), (added, b - a), (removed, a - b)):
+            if keys:
+                output[key] = sorted(keys)
+    return {"common": common, "added": added, "removed": removed}
+
+
+def _product_forward(frame, *, product, cols, seasons, warmup, lane, include_ref):
+    if lane not in V4_ADAPT_LANES or cols["A"] == cols["B"]:
+        raise ValueError("a V4 product and two separate frozen arm fields are required")
+    ids = tuple(product.policy_ids)
+    if (not ids or any(not isinstance(s, str) or not s for s in ids)
+            or len(set(ids)) != len(ids) or product.p0_policy not in ids):
+        raise ValueError("registered policy IDs must be unique and include P0 in the shared budget")
+    final_at = pd.Timestamp(product.final_cutoff)
+    if pd.isna(final_at) or final_at.tz is None:
+        raise ValueError("final_cutoff must be timezone-aware")
+    scoped = (*seasons, REFERENCE_SEASON) if include_ref else seasons
+    universe = _keyed(frame.loc[frame["season"].isin(scoped)]).copy()
+    labels = _keyed(product.outcomes.loc[product.outcomes["opportunity_key"].isin(universe.index)])
+    if set(universe.index) != set(labels.index) or set(universe) & set(labels):
+        raise ValueError("require one separate outcome per opportunity; no outcome field may reach selection")
+    universe["decision_at"] = _clock(universe, "decision_at")
+    universe = universe.sort_index().sort_values("decision_at", kind="stable")
+    ready = _clock(labels, "label_available_at").reindex(universe.index)
+    if (ready < universe["decision_at"]).any():
+        raise ValueError("label_available_at precedes the decision")
+    dev = universe.loc[universe["season"].isin(seasons)]
+    groups = [dev.loc[dev["season"].eq(s), "decision_at"] for s in seasons]
+    if any(g.empty for g in groups) or any(a.max() >= b.min() for a, b in zip(groups, groups[1:])):
+        raise ValueError("need all requested Dev seasons with non-overlapping chronological decision windows")
+    if final_at <= dev["decision_at"].max():
+        raise ValueError("final_cutoff must follow the final Dev decision")
+    reference = universe.loc[universe["season"].eq(REFERENCE_SEASON)]
+    if not reference.empty and final_at > reference["decision_at"].min():
+        raise ValueError("terminal policy must freeze before reference decisions")
+
+    def replay(rows, arm, policy_id):
+        # 同刻机会共同决策；标签、另一臂和后续时点的特征不入选单。
+        other = "B" if arm == "A" else "A"
+        available = rows.drop(columns=[cols[other]])
+        tickets: _Picks = {}
+        for _, batch in available.groupby("decision_at", sort=False):
+            selected = product.select(batch.copy(), cols[arm], policy_id)
+            if set(selected) != set(batch.index):
+                raise ValueError("missing/extra opportunity receipts; an evaluated no-action must be explicit")
+            for key, ticket_ids in selected.items():
+                if isinstance(ticket_ids, str) or not isinstance(ticket_ids, Sequence) or any(
+                    not isinstance(ticket_id, str) or not ticket_id for ticket_id in ticket_ids
+                ):
+                    raise ValueError("ticket IDs must be canonical non-empty strings")
+                if len(set(ticket_ids)) != len(ticket_ids):
+                    raise ValueError("duplicate ticket receipt within opportunity")
+                tickets[key] = tuple(sorted(ticket_ids))
+        return {
+            "policy_id": policy_id, "ticket_keys": tickets,
+            "metrics": dict(product.evaluate(labels.loc[list(rows.index)].copy(), tickets.copy())),
+        }
+
+    trials: dict[str, Any] = {}
+
+    def choose(past, outer, arm):
+        stage = outer or "terminal_dev"
+        cutoff = final_at if outer is None else dev.loc[dev["season"].eq(outer), "decision_at"].min()
+        history = dev.loc[dev["season"].isin(past)]
+        # 先等完整同刻批次成熟再选策，避免只截取批次部分合法机会改变选单。
+        ready_by_batch = ready.loc[history.index].groupby(history["decision_at"]).transform("max")
+        warm = history.loc[ready_by_batch.lt(cutoff)]
+        if warm.empty:
+            raise ValueError(f"{stage}: no prior mature Dev opportunity strictly before cutoff")
+        tried = []
+        winner, best = product.p0_policy, None
+        for policy_id in ids:
+            result = replay(warm, arm, policy_id)
+            rank = product.rank(result["metrics"])
+            if rank is not None:
+                if not isinstance(rank, tuple) or not rank or any(
+                    not isinstance(x, (int, float, np.integer, np.floating)) or not np.isfinite(x)
+                    for x in rank
+                ):
+                    raise ValueError("product rank must be a finite non-empty tuple or None")
+                rank = tuple(x.item() if isinstance(x, np.generic) else x for x in rank)
+                if best is not None and len(rank) != len(best):
+                    raise ValueError("product rank dimensions must be constant")
+                if best is None or rank > best:
+                    winner, best = policy_id, rank
+            tried.append({"policy_id": policy_id, "rank": rank})
+        trials.setdefault(stage, {})[arm] = {
+            "cutoff": cutoff.isoformat(), "mature_keys": sorted(warm.index), "trials": tried,
+            "status": "CHOSEN" if best is not None else "INSUFFICIENT_EVIDENCE_FROZEN_P0",
+        }
+        return winner
+
+    folds = []
+    for outer, policies in _forward_choices(seasons, warmup, choose):
+        if outer is None:
+            break
+        fold = dev.loc[dev["season"].eq(outer)]
+        fixed = {arm: replay(fold, arm, product.p0_policy) for arm in _ARMS}
+        adapted = {arm: (fixed[arm] if pid == product.p0_policy else replay(fold, arm, pid))
+                   for arm, pid in policies.items()}
+        folds.append({"season": outer, "fixed": fixed, "adapted": adapted,
+                      "cnr": _ticket_delta(adapted["A"]["ticket_keys"], adapted["B"]["ticket_keys"])})
+
+    # Dev 指纹含实际预算、逐机会票键及冻结终态；不含 26/27 结果。
+    receipt = {"lane": lane, "equal_budget_k": len(ids), "dev_seasons": list(seasons),
+               "folds": folds, "budget_receipts": trials, "final_dev_policies": policies}
+    receipt["dev_decision_hash"] = _decision_digest(receipt)
+    receipt["ref_2627"] = None
+    registered = {arm: dict(product.loo.get(pid, {})) for arm, pid in policies.items()}
+    loo_status = "BLOCKED_NO_REFERENCE" if reference.empty else "DIAGNOSTIC_ONLY"
+    receipt["loo_frozen"] = {
+        "status": loo_status if any(registered.values()) else "NOT_REGISTERED",
+        "registered": registered,
+    }
+    if not reference.empty:
+        fixed = {arm: replay(reference, arm, product.p0_policy) for arm in _ARMS}
+        terminal = {arm: (fixed[arm] if pid == product.p0_policy else replay(reference, arm, pid))
+                    for arm, pid in policies.items()}
+        receipt["ref_2627"] = {
+            "status": "STRESS_ONLY", "fixed": fixed, "adapted": terminal,
+            "cnr": _ticket_delta(terminal["A"]["ticket_keys"], terminal["B"]["ticket_keys"]),
+        }
+        # 只对已冻结策略做单插件消融；与同一臂的完全配方按机会+票键拆账。
+        ablations: dict[str, Any] = {arm: {} for arm in _ARMS}
+        for arm, variants in registered.items():
+            full = terminal[arm]["ticket_keys"]
+            for name, ablated in variants.items():
+                result = replay(reference, arm, ablated)
+                ablations[arm][name] = {**result, **_ticket_delta(full, result["ticket_keys"])}
+        receipt["loo_frozen"]["ablations"] = ablations
+    return receipt
+
+
+def check_reference_placebo(frame, *, product: ProductReplay, stress_outcomes: pd.DataFrame, **kwargs):
+    """只替换完整 26/27 标签，实际重跑并核对 Dev 搜索收据、票键和终态。"""
+    stress_keys = set(frame.loc[frame["season"].eq(REFERENCE_SEASON), "opportunity_key"])
+    old = _keyed(product.outcomes.loc[product.outcomes["opportunity_key"].isin(stress_keys)]).sort_index()
+    changed = _keyed(stress_outcomes).sort_index()
+    if (not stress_keys or set(old.index) != stress_keys or set(changed.index) != stress_keys
+            or list(changed.columns) != list(old.columns) or changed.equals(old)
+            or not changed["label_available_at"].equals(old["label_available_at"])):
+        raise ValueError("placebo must perturb labels for the same complete stress universe without changing clocks")
+    baseline = run_nested_policy_adapt(frame, product=product, include_ref_2627=True, **kwargs)
+    dev_labels = product.outcomes.loc[~product.outcomes["opportunity_key"].isin(stress_keys)]
+    perturbed = run_nested_policy_adapt(
+        frame, product=replace(product, outcomes=pd.concat([dev_labels, stress_outcomes], ignore_index=True)),
+        include_ref_2627=True, **kwargs,
+    )
+    if baseline["dev_decision_hash"] != perturbed["dev_decision_hash"]:
+        raise ValueError("stress-only placebo changed Dev decisions")
+    return {"dev_invariant": True, "dev_decision_hash": baseline["dev_decision_hash"],
+            "stress_metrics_changed": baseline["ref_2627"] != perturbed["ref_2627"]}
 
 
 def evaluate_frozen_reference_season(
@@ -446,8 +664,8 @@ def evaluate_frozen_reference_season(
     reference_season: str = REFERENCE_SEASON,
 ) -> dict[str, Any] | None:
     """在 Dev 候选与策略完全冻结后，对参考季（26/27）执行独立只读压力评估（绝不参与任何决策）。"""
-    elig = filter_eligible_candidates(frame, pool="all_20", min_season_round=5, min_hk=0.76)
-    ref_df = elig.loc[elig["season"].astype(str).eq(str(reference_season))].copy()
+    ref = frame.loc[frame["season"].astype(str).eq(str(reference_season))]
+    ref_df = filter_eligible_candidates(ref, pool="all_20", min_season_round=5, min_hk=0.76)
     if ref_df.empty:
         return None
     return {
@@ -463,25 +681,42 @@ def run_nested_policy_adapt(
     *,
     score_a_col: str,
     score_b_col: str,
-    grid: Sequence[PolicyCandidate],
-    p0: PolicyCandidate,
+    grid: Sequence[PolicyCandidate] | None = None,
+    p0: PolicyCandidate | None = None,
     watchlist_markets: frozenset[str] = frozenset(),
-    dev_seasons: Sequence[str] = DEV_SEASONS,
+    dev_seasons: Sequence[str] | None = None,
     warmup_seasons: int = 1,
     lane: str = "big5_live",
     include_ref_2627: bool = False,
     prepared: bool = False,
+    product: ProductReplay | None = None,
 ) -> dict[str, Any]:
     """A/B 严格等预算嵌套滚动前向策略适配（按季外推，默认完全隔离 26/27 参考季）。
 
     输出完整四策略臂：A/P0、B/P0、A/P_A*、B/P_B* 及 B* 相对 A* 的 C/N/R 逐键差异。
-    只有调用方显式传入 include_ref_2627=True 时，才在 Dev 完全冻结后读取 26/27 压力季。
+    只有调用方显式传入 include_ref_2627=True 时，才对 26/27 应用冻结策略。
+    product 提供五线严格重放合同；不传时保留临场/早盘 legacy 返回形状。
     """
-    dev_seasons = _validate_dev_seasons(dev_seasons)
-    if warmup_seasons < 1:
+    allowed = V4_DEV_SEASONS if product is not None else DEV_SEASONS
+    dev_seasons = _validate_dev_seasons(allowed if dev_seasons is None else dev_seasons, allowed=allowed)
+    if not isinstance(warmup_seasons, (int, np.integer)) or isinstance(warmup_seasons, bool) or warmup_seasons < 1:
         raise ValueError("at least one prior Dev season is required for policy adaptation")
-    elig = frame if prepared else filter_eligible_candidates(frame, pool="all_20", min_season_round=5, min_hk=0.76)
-    dev = elig.loc[elig["season"].astype(str).isin(dev_seasons)].copy()
+    if warmup_seasons >= len(dev_seasons):
+        raise ValueError("warmup must leave at least one Dev outer fold")
+    if product is not None:
+        if grid is not None or p0 is not None or prepared or watchlist_markets:
+            raise ValueError("product replay cannot be combined with legacy selector arguments")
+        return _product_forward(
+            frame, product=product, cols={"A": score_a_col, "B": score_b_col},
+            seasons=dev_seasons, warmup=warmup_seasons, lane=lane, include_ref=include_ref_2627,
+        )
+    if lane not in SUPPORTED_ADAPT_LANES or not grid or p0 is None:
+        raise ValueError("legacy adaptation requires a Big5 lane, policy grid and P0")
+    if len({candidate.policy_id for candidate in grid}) != len(grid):
+        raise ValueError("policy IDs must be unique")
+    dev = frame.loc[frame["season"].astype(str).isin(dev_seasons)].copy()
+    if not prepared:
+        dev = filter_eligible_candidates(dev, pool="all_20", min_season_round=5, min_hk=0.76)
     ordered_seasons = [str(s) for s in dev_seasons if (dev["season"].astype(str) == str(s)).any()]
     if len(ordered_seasons) <= warmup_seasons:
         raise ValueError("有效 Dev 赛季数不足，无法执行嵌套前向策略适配")
@@ -495,20 +730,24 @@ def run_nested_policy_adapt(
     a_adapt_parts: list[pd.DataFrame] = []
     b_adapt_parts: list[pd.DataFrame] = []
     fold_choices: list[dict[str, str]] = []
-    for idx in range(warmup_seasons, len(ordered_seasons)):
-        past_seasons = ordered_seasons[:idx]
-        cur_season = ordered_seasons[idx]
-        inner_df = dev.loc[dev["season"].astype(str).isin(past_seasons)]
+    score_cols = {"A": score_a_col, "B": score_b_col}
+
+    def choose(past, outer, arm):
+        inner_df = dev.loc[dev["season"].astype(str).isin(past)]
+        return _choose_inner_policy(
+            inner_df, score_col=score_cols[arm], grid=grid, p0=p0,
+            watchlist_markets=watchlist_markets, lane=lane,
+        )
+
+    for cur_season, policies in _forward_choices(ordered_seasons, warmup_seasons, choose):
+        pa_star, pb_star = policies["A"], policies["B"]
+        if cur_season is None:
+            break
         cur_df = dev.loc[dev["season"].astype(str).eq(cur_season)]
-        pa_star = _choose_inner_policy(
-            inner_df, score_col=score_a_col, grid=grid, p0=p0, watchlist_markets=watchlist_markets, lane=lane
-        )
-        pb_star = _choose_inner_policy(
-            inner_df, score_col=score_b_col, grid=grid, p0=p0, watchlist_markets=watchlist_markets, lane=lane
-        )
         fold_choices.append({"season": cur_season, "A_policy": pa_star.policy_id, "B_policy": pb_star.policy_id})
         a_adapt_parts.append(_select_with_candidate(cur_df, score_col=score_a_col, cand=pa_star, watchlist_markets=watchlist_markets))
         b_adapt_parts.append(_select_with_candidate(cur_df, score_col=score_b_col, cand=pb_star, watchlist_markets=watchlist_markets))
+    pa_final, pb_final = pa_star, pb_star
 
     a_star_picks = pd.concat(a_adapt_parts, ignore_index=True) if a_adapt_parts else outer_df.iloc[:0].copy()
     b_star_picks = pd.concat(b_adapt_parts, ignore_index=True) if b_adapt_parts else outer_df.iloc[:0].copy()
@@ -545,9 +784,6 @@ def run_nested_policy_adapt(
     dev_decision_hash = hashlib.sha256(
         json.dumps(dev_payload, ensure_ascii=False, sort_keys=True).encode("utf-8")
     ).hexdigest()
-
-    pa_final = _choose_inner_policy(dev, score_col=score_a_col, grid=grid, p0=p0, watchlist_markets=watchlist_markets, lane=lane)
-    pb_final = _choose_inner_policy(dev, score_col=score_b_col, grid=grid, p0=p0, watchlist_markets=watchlist_markets, lane=lane)
 
     ref_2627: dict[str, Any] | None = None
     if include_ref_2627:
