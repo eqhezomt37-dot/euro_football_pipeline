@@ -6,7 +6,14 @@
     "highest_evidence_status": "UNIT_PASS",
     "execution": {
       "run_enabled": false,
-      "m3_01_prerequisites": ["COV", "H07", "R1"]
+      "m3_01_prerequisites": ["COV", "H07", "R1"],
+      "required_code_gates": ["M2.06", "M2.07", "M2.08"],
+      "registered_non_blocking_exceptions": [
+        "M0.08_floor_150min_proxy",
+        "M2.01_ecs_host_unobserved",
+        "M2.03_no_historical_revision_ledger",
+        "M2.04_no_historical_fixture_revisions"
+      ]
     },
     "data": {
       "id_dtype": "int64",
@@ -26,12 +33,15 @@
         "promotion_allowed": false
       },
       "market_admission": {
+        "admission_rule": "per_league_market_legal_quote",
+        "earliest_season_role": "default_reference_only_not_hard_drop",
         "earliest_season_by_market": {
           "goals": "2019-20",
           "corners": "2019-20",
           "cards": "2022-23"
         },
         "requires": ["legal_quote", "causal_features", "mature_label"],
+        "comparison_denominator": "common_valid_fixtures_only",
         "permanent_missing": "mask",
         "synthetic_quote_allowed": false
       },

@@ -253,6 +253,18 @@ class FittedRun:
     _scale: Scale = field(repr=False)
     _calibrate: Calibrate | None = field(repr=False)
 
+    def save_artifacts(self, directory) -> Mapping[Component, Mapping[str, str]]:
+        """将已注册的原生模型族逐个写成可校验 artifact。"""
+        from pathlib import Path
+        from .model_adapters import save_deterministic_artifact
+
+        root = Path(directory)
+        result = {}
+        for component, _view, predictor in self._models:
+            filename = f"{component[0]}__{component[1]}.json"
+            result[component] = save_deterministic_artifact(predictor, root / filename)
+        return MappingProxyType(result)
+
 
 def _check_snapshot(snapshot: Snapshot, recipe: Recipe, phase: Phase, expected_sha: str) -> str:
     if snapshot.scope != recipe.scope or snapshot.phase != phase:

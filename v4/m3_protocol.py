@@ -30,8 +30,18 @@ _SCHEMA = {
         "version": "v4_m3_preregistration_v1",
         "status": "PREREGISTRATION_ONLY",
         "highest_evidence_status": "UNIT_PASS",
-        # 骨架不能启动实验；B1 待真实覆盖、协议和 R1 合同全部退出。
-        "execution": {"run_enabled": False, "m3_01_prerequisites": ("COV", "H07", "R1")},
+        # 骨架不能启动实验；显式区分必过代码实活门禁与已登记不挡 M3.01 的历史外部例外。
+        "execution": {
+            "run_enabled": False,
+            "m3_01_prerequisites": ("COV", "H07", "R1"),
+            "required_code_gates": ("M2.06", "M2.07", "M2.08"),
+            "registered_non_blocking_exceptions": (
+                "M0.08_floor_150min_proxy",
+                "M2.01_ecs_host_unobserved",
+                "M2.03_no_historical_revision_ledger",
+                "M2.04_no_historical_fixture_revisions",
+            ),
+        },
         "data": {
             "id_dtype": "int64",
             "timezone": "UTC",
@@ -49,9 +59,13 @@ _SCHEMA = {
                 "selection_allowed": False,
                 "promotion_allowed": False,
             },
+            # 准入按 (league, market) 存在真实 legal_quote 判定；earliest_season_by_market 仅作默认参考，不因全局年份一刀切丢弃早期已有真盘的联赛；双臂对比强制共同有效分母。
             "market_admission": {
+                "admission_rule": "per_league_market_legal_quote",
+                "earliest_season_role": "default_reference_only_not_hard_drop",
                 "earliest_season_by_market": dict(zip(MARKETS, ("2019-20", "2019-20", "2022-23"), strict=True)),
                 "requires": ("legal_quote", "causal_features", "mature_label"),
+                "comparison_denominator": "common_valid_fixtures_only",
                 "permanent_missing": "mask",
                 "synthetic_quote_allowed": False,
             },

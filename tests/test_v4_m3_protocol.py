@@ -24,7 +24,10 @@ def test_default_protocol_keeps_reports_and_thresholds_separate():
     assert protocol["data"]["v34_comparison_seasons"] == list(DEV_SEASONS[1:])
     assert protocol["data"]["warmup_season"] == "2021-22"
     assert protocol["data"]["stress"]["season"] == STRESS_SEASON
+    assert protocol["data"]["market_admission"]["admission_rule"] == "per_league_market_legal_quote"
+    assert protocol["data"]["market_admission"]["earliest_season_role"] == "default_reference_only_not_hard_drop"
     assert protocol["data"]["market_admission"]["earliest_season_by_market"]["cards"] == "2022-23"
+    assert protocol["data"]["market_admission"]["comparison_denominator"] == "common_valid_fixtures_only"
     assert protocol["decision"]["coverage_watch"] == {
         "relative_total": 0.90,
         "relative_single_season": 0.80,
@@ -32,7 +35,17 @@ def test_default_protocol_keeps_reports_and_thresholds_separate():
     }
     assert protocol["decision"]["final_threshold_lock"]["values"] is None
     assert protocol["highest_evidence_status"] == "UNIT_PASS"
-    assert protocol["execution"] == {"run_enabled": False, "m3_01_prerequisites": ["COV", "H07", "R1"]}
+    assert protocol["execution"] == {
+        "run_enabled": False,
+        "m3_01_prerequisites": ["COV", "H07", "R1"],
+        "required_code_gates": ["M2.06", "M2.07", "M2.08"],
+        "registered_non_blocking_exceptions": [
+            "M0.08_floor_150min_proxy",
+            "M2.01_ecs_host_unobserved",
+            "M2.03_no_historical_revision_ledger",
+            "M2.04_no_historical_fixture_revisions",
+        ],
+    }
 
 
 @pytest.mark.parametrize("action", ["fit", "tuning", "selection", "promotion"])
@@ -86,12 +99,16 @@ def test_group_rejects_overbudget_baseline_reordering_and_duplicate_ids(arms, me
     [
         (("execution", "run_enabled"), True),
         (("execution", "m3_01_prerequisites"), ["COV", "R1"]),
+        (("execution", "required_code_gates"), ["M2.06", "M2.07"]),
+        (("execution", "registered_non_blocking_exceptions"), ["M0.08_floor_150min_proxy"]),
         (("screen", "max_arms"), 7),
         (("screen", "max_finalists"), 3),
         (("screen", "finalist_seeds"), True),
         (("screen", "seed_selection_allowed"), True),
         (("reporting", "strata"), ["big5", "cup", "league"]),
         (("data", "stress", "tuning_allowed"), 0),
+        (("data", "market_admission", "admission_rule"), "global_year_hard_drop"),
+        (("data", "market_admission", "comparison_denominator"), "all_rows"),
         (("data", "market_admission", "permanent_missing"), "impute"),
         (("data", "market_admission", "synthetic_quote_allowed"), True),
         (("data", "training_scope", "expanded_domain"), "default"),
