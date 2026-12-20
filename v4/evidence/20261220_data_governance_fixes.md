@@ -29,6 +29,15 @@
 - 历史单窗 760 行 slice 的成熟时间是 `kickoff_plus_150min_proxy`，不得冒充真实完赛或结算观测。现有验证确认凭证可穿过 `prepare_fold`，边界测试覆盖真实观测型早于代理时间与错误代理值拒绝。
 - 回归：`tests/test_v4_feature_registry.py`、`tests/test_v4_sample_recipe.py`；状态 `PASS`（契约与历史代理来源标记）。若上游没有 `actual_end_at` 或 `observed_settlement`，字段不推造真实来源。
 
+## 附加离线资产与物理边界核实（非五大角球资产 / 法甲 3 场 / 乌龙场 / PitchAPI）
+
+- **非五大 7 联赛 + 欧战 `corner_overlay`（`PASS`）**：基于主库存量 `titan_corner_odds` 与刚补入的 `26/27` 缺口行离线导出至 `D:\euro_football_pipeline\output\v4\corner_overlay_20261220_nonbig5\nonbig5_corner_overlay_all.parquet`，共 **18,712 行 / 6,638 个 `fixture_id`**（显式 `Int64`，含 `26/27` 34 行，标记 `decision_snapshot_eligible=false`）。
+- **离线提取 `titan_corner_odds.raw_json.half_ou` Open 初盘（`PASS`）**：零爬虫扫描 15,958 条存量 Titan 记录，离线输出 `titan_half_ou_open.parquet` 共 **25,889 行**（13,248 行已关联 `fixture_id`，2,929 行缺映射保留空 ID）。
+- **乌龙场 `4267814228` 显式排除（`PASS`）**：`fixtures.raw_json` 将 `Arsenal – Man Utd` 错标为西甲（`league.id=4212821298`），已作为源赛事标签矛盾例外记入 `manifest.json` 并从非五大/西甲资产中排除。
+- **`25/26` 法甲 3 场漏行（`PARTIAL` / 诚实未硬写）**：ESPN `746677` / `746679` / `746681` 在主库缺少对应的 5Dollar `fixture_id` 与完整权威字段，按禁止编造主键红线未硬写；`746714` 保持 `STATUS_ABANDONED` 不动。
+- **`26/27` 球探非五大/欧战缺口补拉（`PARTIAL`）**：筛出 91 场缺盘口，成功补入并关联 **7 场**（已清掉越界英冠 28 行）；另 19 场无唯一 Titan 赛程匹配，65 场因本机 Chrome/Edge 无头上下文启动失败中止。SQLite `quick_check` 为 `ok`。
+- **PitchAPI `22/23–23/24` 德/意/法/西甲 4 场抽查（确认永久物理缺失）**：`m_0LYoBI`（德甲）、`m_3LuS7m`（意甲）、`m_0gM5ZR`（法甲）、`m_0j8Wng`（西甲）调用 `/matches/{id}/advanced` 均返回 `HTTP 404 ANALYTICS_UNAVAILABLE`，维持缺失掩码口径、不跑全量。
+
 ## 安全边界与回归
 
 - 主库均以只读 URI 连接；临时运行文件在用户指定 scratch。未编辑 `active.json`、未将验证数据写回 SQLite、未推送。
