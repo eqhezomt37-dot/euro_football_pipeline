@@ -23,6 +23,16 @@
 - 复用命令使用新 ID `m107-reuse-check-20261220` 与 `--reuse-from m107-reuse-src-20261220`，被 fail-closed 拒绝：工作树代码身份为 dirty，原因 `reuse requires a clean and known code SHA`。不移走保留证据来绕过门禁。拒绝收据在 `output/v4/m107-reuse-check-20261220/`。
 - 复用正向路径未通过；没有独立运行过期时间情境。合入回归里的 manifest 用例已覆盖篡改/缺失 artifact、策略版本陈旧和非 `COMPLETED` 收据拒绝。该项不能记 `PASS`。
 
+### M1.07 追加：清洁复用命令实测
+
+- 2026-12-20 在 `57c8436` 上按四个线程变量均为 `1` 执行：
+  - `python -B -u -m v4 screen --track early --asset-root D:\euro_football_pipeline --run-id m107-reuse-clean-src-20261220`
+  - `python -B -u -m v4 screen --track early --asset-root D:\euro_football_pipeline --run-id m107-reuse-clean-dst-20261220 --reuse-from m107-reuse-clean-src-20261220`
+- Source 目录 `output/v4/m107-reuse-clean-src-20261220/`：Early 36/36 窗，终态 `COMPLETED`，屏幕结果仍标记 `SCREEN_ONLY_NOT_PROMOTABLE`。`manifest.terminal.json` 文件 SHA-256 `c99cff9c7612cb0a1e2310e75b2a6ea5e80b33dd25fdc23b45811faa4a1ae8a4`；`summary.json` `bdf040ef4405576ee7ec47ba500c469f12899da194a3e1210fc3a8091b9c6e51`；`report.md` `48c79ee0050f7258c7521bfd5a980a47c28f6ad124ac51d8c534762a3e87234b`。终态 manifest 的语义 SHA-256 为 `ce796335ddfbfaff4b2803da01e42aeb8ceff96156711401c6697a1825c1f1c1`。
+- Destination 目录 `output/v4/m107-reuse-clean-dst-20261220/`：终态 `BLOCKED`，原因为 `ValueError: reuse requires a clean and known code SHA`。`manifest.terminal.json` 文件 SHA-256 `cb80370e57cdac554098d55bfc4c67a239673b42ee2de3550dce5fd1b725748a`；`summary.json` `8d6d147ad6b074c58b7c6270a5500d492b0bef71ae2990a39a2b4b1612b4a5ee`；`report.md` `3d5afb359d1febeeaedcdf5e2ef8b8260a17505bb22b85395c7acdbf37c58eea`。拒绝 manifest 语义 SHA-256 为 `16978cc22d5d16dbb58a90a302e76a53fb57e01bc436f6bad114d8ef5c39b5c3`。
+- 源、目的 `versions.code_sha` 均为 `57c84365341ac87955118128cfcaa23982a6d514+DIRTY`。`v4/__main__.py::_code_identity()` 通过 `git status --porcelain` 判断 dirty；运行前/后工作树唯一状态项是用户要求保留的未跟踪 `docs/数据表结构与样本全览.cache.json`。因此本次门禁将该文件视为 dirty 输入。文件未读取内容、未修改、未纳入提交；没有绕过门禁。
+- 本轮正向复用结论仍为 `BLOCKED`。欲正向验收需用户自行清理或迁出该工作树 dirty 项后重新执行；当前授权明确禁止触碰此文件，本轮不作处理。
+
 ## ④ M1.01 / M1.04 / 轨道 C：`PARTIAL`
 
 - [公式字典](20261220_m101_formula_dict.md)所列旧桥平注 ROI 与 `v4/eval_protocol.py` 的委派关系、Top-K 固定 `head(K)`、配对逐行差均值 bootstrap 口径一致；Top-K 短配不会自动拒绝。真价分账要求显式 `price_origin == "observed"`，未知来源不能默认归真价。

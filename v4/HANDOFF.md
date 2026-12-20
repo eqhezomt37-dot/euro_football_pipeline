@@ -270,3 +270,10 @@ python -B -u -m v4 screen --track live_j1 --run-id r2-live-first
 - M0.06 Early 结算仍为 47/47、188 项差异 0；选单重放和 Live 仍受完整档案字段/键阻塞。完整字段缺口、ECS 补采解除条件与真实子集见 [生产 A/A 报告](evidence/20261219_m06_production_aa.md)。
 - 禁止事项均未触碰：未改 `active.json`、生产 SQLite、冻结底表，未启动 M2 改造、未 `git push`。根目录忽略 cache 文件保持原状；本机一次性分析脚本已清理。
 - 待人类拍板：是否提交当前 V4 检查点（是否推送另行决策）；根工作区 `sync_titan_corner.py` 等 3 个未提交改动是否处理；TM 25 个未映射俱乐部；25/26 法甲异常及相关源差额后续处置。TM/法甲事项均未在本轮改写。
+
+### 2026-12-20 · M1.07 Early 收据复用门禁复核
+
+- 按授权使用 run ID `m107-reuse-clean-src-20261220` 完成 Early 36/36 窗，源 manifest 终态 `COMPLETED`；再用 `m107-reuse-clean-dst-20261220 --reuse-from m107-reuse-clean-src-20261220` 验证复用，结果 `BLOCKED`，错误为 `reuse requires a clean and known code SHA`，未绕过门禁。
+- 两份 manifest 的 `code_sha` 均为 `57c84365341ac87955118128cfcaa23982a6d514+DIRTY`。`_code_identity()` 以 `git status --porcelain` 判定工作树状态；当时唯一未跟踪项是用户要求保留的 `docs/数据表结构与样本全览.cache.json`，因此源收据被标 dirty。文件未读取内容、未修改、未纳入提交。
+- Source manifest / summary / report 文件 SHA-256：`c99cff9c7612cb0a1e2310e75b2a6ea5e80b33dd25fdc23b45811faa4a1ae8a4` / `bdf040ef4405576ee7ec47ba500c469f12899da194a3e1210fc3a8091b9c6e51` / `48c79ee0050f7258c7521bfd5a980a47c28f6ad124ac51d8c534762a3e87234b`。Destination 拒绝收据 / summary / report 文件 SHA-256：`cb80370e57cdac554098d55bfc4c67a239673b42ee2de3550dce5fd1b725748a` / `8d6d147ad6b074c58b7c6270a5500d492b0bef71ae2990a39a2b4b1612b4a5ee` / `3d5afb359d1febeeaedcdf5e2ef8b8260a17505bb22b85395c7acdbf37c58eea`。完整上下文见 [Dot 本机验收报告](evidence/20261220_dot_local_verification.md)。
+- M1.07 正向复用仍未通过，需在不含该 dirty 项的工作树另行验收。未触碰生产、冻结资产或 `active.json`。
