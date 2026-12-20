@@ -8,6 +8,7 @@ from pathlib import Path
 from scripts.render_v4_board import (
     connect_evidence,
     decision_cards,
+    filter_project_tasks,
     get_monitor_data,
     node_status,
     parse_evidence,
@@ -75,6 +76,17 @@ class RenderV4BoardTests(unittest.TestCase):
         cards = decision_cards(read_text(HANDOFF_PATH), read_text(PLAN_PATH))
         prereg = next(card for card in cards if "M3 启动前六条预注册规矩" in card["title"])
         self.assertEqual(prereg["badge"], "已拍板")
+
+    def test_filter_project_tasks_excludes_daemon_noise_and_labels_project_scripts(self):
+        sample_items = [
+            {"ProcessId": 1, "Name": "codex-windows-sandbox-service.exe", "CommandLine": "codex-windows-sandbox-service.exe --app-server"},
+            {"ProcessId": 2, "Name": "node.exe", "CommandLine": "node antigravity-ide bridge-daemon.mjs --statsig_gates"},
+            {"ProcessId": 3, "Name": "python.exe", "CommandLine": "python -B -u scripts/render_v4_board.py --serve --port 8765"},
+            {"ProcessId": 4, "Name": "python.exe", "CommandLine": "python -B -u -m pytest -p no:cacheprovider tests/test_v4_m3_protocol.py"},
+        ]
+        filtered = filter_project_tasks(sample_items)
+        self.assertEqual([t["pid"] for t in filtered], [4])
+        self.assertEqual(filtered[0]["label"], "无缓存测试回归")
 
     def test_monitor_data_structure_is_readonly_and_complete(self):
         git = get_git_data()

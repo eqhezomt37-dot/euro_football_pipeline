@@ -164,14 +164,71 @@ def _format_duration(seconds: float) -> str:
     return f"{secs}s"
 
 
+NOISE_PROCESS_RE = re.compile(
+    r"codex-windows-sandbox-service|antigravity|app-server|statsig_gates|bridge-daemon|codex-ctl|Get-CimInstance\s+Win32_Process|render_v4_board\.py\s+--serve",
+    re.I,
+)
+PROJECT_TASK_RE = re.compile(
+    r"euro_football_pipeline|\\v4\\|/v4/|-m\s+v4\b|\\model\\|/model/|\\scripts\\|/scripts/|\\tests\\|/tests/|pytest|track_[a-z0-9_]+_tmp",
+    re.I,
+)
+
+
+def _task_label(cmd: str) -> str:
+    """为本机项目任务生成简短中文标签，避免命令行噪声堆砌。"""
+    low = cmd.lower()
+    if "pytest" in low or "unittest" in low:
+        return "无缓存测试回归"
+    if "features_asof" in low or "track_m206" in low:
+        return "M2.06 先截断特征任务"
+    if "sample_recipe" in low or "track_m207" in low:
+        return "M2.07 JC/ZC 配方任务"
+    if "-m v4" in low or "\\v4\\" in low or "/v4/" in low:
+        return "V4 模块任务"
+    if "\\model\\" in low or "/model/" in low:
+        return "模型/特征脚本"
+    if "\\scripts\\" in low or "/scripts/" in low:
+        return "项目辅助脚本"
+    return "项目 Python 任务"
+
+
+def filter_project_tasks(items: list[dict], *, now: datetime | None = None, limit: int = 12) -> list[dict]:
+    """过滤底座守护进程，只保留涉及本项目代码/脚本的运行任务。"""
+    ref_now = now or datetime.now().astimezone()
+    tasks: list[dict] = []
+    for item in items:
+        cmd = str(item.get("CommandLine") or item.get("Name") or "").strip()
+        if not cmd or NOISE_PROCESS_RE.search(cmd) or not PROJECT_TASK_RE.search(cmd):
+            continue
+        summary = re.sub(r"\s+", " ", cmd)
+        if len(summary) > 100:
+            summary = summary[:97] + "..."
+        elapsed = "未知"
+        created = item.get("CreationDate")
+        if isinstance(created, str):
+            m = re.search(r"/Date\((\d+)\)/", created)
+            if m:
+                start_dt = datetime.fromtimestamp(int(m.group(1)) / 1000.0).astimezone()
+                elapsed = _format_duration((ref_now - start_dt).total_seconds())
+        tasks.append({
+            "pid": item.get("ProcessId", "-"),
+            "label": _task_label(cmd),
+            "elapsed": elapsed,
+            "summary": summary,
+        })
+        if len(tasks) >= limit:
+            break
+    return tasks
+
+
 def get_running_tasks(limit: int = 12) -> list[dict]:
-    """只读扫描本机 Python / Codex 相关运行进程（短超时安全回退）。"""
+    """只读扫描本机正在运行的项目 Python 任务（剔除底座与 IDE 守护进程）。"""
     if os.name != "nt":
         return []
     ps_script = (
         "$self=$PID;"
         "Get-CimInstance Win32_Process | Where-Object { "
-        "$_.ProcessId -ne $self -and ($_.Name -match '^(python|codex)' -or $_.CommandLine -match 'codex-ctl|bridge-daemon|codex app-server') "
+        "$_.ProcessId -ne $self -and $_.Name -match '^python' "
         "} | Select-Object ProcessId, Name, CreationDate, CommandLine | ConvertTo-Json -Compress"
     )
     try:
@@ -191,28 +248,7 @@ def get_running_tasks(limit: int = 12) -> list[dict]:
         items = parsed if isinstance(parsed, list) else [parsed]
     except (OSError, subprocess.SubprocessError, ValueError):
         return []
-
-    now = datetime.now().astimezone()
-    tasks: list[dict] = []
-    for item in items:
-        cmd = str(item.get("CommandLine") or item.get("Name") or "").strip()
-        if not cmd or "Get-CimInstance Win32_Process" in cmd:
-            continue
-        # 压缩过长命令行，仅保留核心摘要，避免页面撑爆。
-        summary = re.sub(r"\s+", " ", cmd)
-        if len(summary) > 120:
-            summary = summary[:117] + "..."
-        elapsed = "未知"
-        created = item.get("CreationDate")
-        if isinstance(created, str):
-            m = re.search(r"/Date\((\d+)\)/", created)
-            if m:
-                start_dt = datetime.fromtimestamp(int(m.group(1)) / 1000.0).astimezone()
-                elapsed = _format_duration((now - start_dt).total_seconds())
-        tasks.append({"pid": item.get("ProcessId", "-"), "name": str(item.get("Name") or ""), "elapsed": elapsed, "summary": summary})
-        if len(tasks) >= limit:
-            break
-    return tasks
+    return filter_project_tasks(items, limit=limit)
 
 
 def get_recent_outputs(limit: int = 10) -> list[dict]:
@@ -341,9 +377,9 @@ def render_html(
 
     mon = monitor or {"tasks": [], "recent_outputs": [], "dirty_files": [], "remote_branches": []}
     tasks_html = "".join(
-        f'<tr><td><code>{esc(t["pid"])}</code></td><td>{esc(t["elapsed"])}</td><td><code>{esc(t["summary"])}</code></td></tr>'
+        f'<tr><td><code>{esc(t["pid"])}</code></td><td><span class="tag">{esc(t.get("label", "项目任务"))}</span></td><td>{esc(t["elapsed"])}</td><td><code>{esc(t["summary"])}</code></td></tr>'
         for t in mon.get("tasks", [])
-    ) or '<tr><td colspan="3" class="muted">当前无运行中的 Python / Codex 任务</td></tr>'
+    ) or '<tr><td colspan="4" class="muted">当前无项目任务在跑</td></tr>'
     outputs_html = "".join(
         f'<tr><td><code>{esc(o["path"])}</code></td><td>{esc(o["size"])}</td><td>{esc(o["mtime"])}</td></tr>'
         for o in mon.get("recent_outputs", [])
@@ -364,7 +400,7 @@ def render_html(
 <section class="row"><article class="card"><label>执行节点</label><strong>{len(nodes)}</strong><small>M0–M4 全部节点</small></article>{''.join(f'<article class="card"><label>{status}</label><strong>{totals[status]}</strong><small>节点状态统计</small></article>' for status in statuses)}</section>
 <div class="guard"><span>生产 main 未触碰 · HEAD {esc(git['main_head'])}</span><span>active.json 冻结</span><span>26/27 禁调参</span></div><section class="stage-summary">{''.join(stage_select)}</section>
 <section class="decision-zone"><h2>◆ 待你拍板</h2><div class="decisions">{decisions_html}</div></section>
-<section class="monitor-zone"><h2>◆ 全局监控 <small>只读本机进程、收据动态、脏文件与已 fetch 远端分支</small></h2><div class="monitor-grid"><article class="panel"><h3>本机 Python / Codex 运行任务</h3><table><thead><tr><th>PID</th><th>时长</th><th>命令摘要</th></tr></thead><tbody>{tasks_html}</tbody></table></article><article class="panel"><h3>output/v4/ 最近收据与日志</h3><table><thead><tr><th>文件</th><th>大小</th><th>更新时间</th></tr></thead><tbody>{outputs_html}</tbody></table></article><article class="panel"><h3>当前分支脏文件（{len(dirty_list)} 项）</h3><ul>{dirty_html}</ul></article><article class="panel"><h3>已 fetch 远端分支最新提交</h3><table><thead><tr><th>分支</th><th>提交时间</th><th>最新提交</th></tr></thead><tbody>{remotes_html}</tbody></table></article></div></section>
+<section class="monitor-zone"><h2>◆ 全局监控 <small>只读本机进程、收据动态、脏文件与已 fetch 远端分支</small></h2><div class="monitor-grid"><article class="panel"><h3>本机项目运行任务</h3><table><thead><tr><th>PID</th><th>类型</th><th>时长</th><th>命令摘要</th></tr></thead><tbody>{tasks_html}</tbody></table></article><article class="panel"><h3>output/v4/ 最近收据与日志</h3><table><thead><tr><th>文件</th><th>大小</th><th>更新时间</th></tr></thead><tbody>{outputs_html}</tbody></table></article><article class="panel"><h3>当前分支脏文件（{len(dirty_list)} 项）</h3><ul>{dirty_html}</ul></article><article class="panel"><h3>已 fetch 远端分支最新提交</h3><table><thead><tr><th>分支</th><th>提交时间</th><th>最新提交</th></tr></thead><tbody>{remotes_html}</tbody></table></article></div></section>
 <div class="tools"><button id="expand">全部展开</button><button id="collapse">全部收起</button><label for="filter">按状态筛选：</label><select id="filter"><option value="全部">全部</option>{''.join(f'<option>{status}</option>' for status in statuses)}</select></div><section class="stages">{''.join(stage_cards)}</section>
 <section class="bottom"><article class="panel"><h2>证据总览 <small>{len(evidence)} 个 Markdown 文件 · {len(evidence_groups)} 个分组</small></h2><table><thead><tr><th>文件</th><th>分组</th><th>索引状态</th><th>修改时间</th></tr></thead><tbody>{evidence_html}</tbody></table></article><article class="panel"><h2>工作区与最近提交</h2><div class="workspaces"><p>V4：<b>{esc(git['v4_branch'])}</b> · {esc(git['v4_head'])} · <span class="safe">{'干净' if git['v4_clean'] else '有改动'}</span></p><p>基线目录：<b>{esc(git['v35_branch'])}</b> · {esc(git['v35_head'])}</p><p>生产边界：main {esc(git['main_head'])} · active.json 未触碰</p><p>V4 git status --short：<code>{esc(git['v4_status'])}</code></p><h3>最近 10 条提交</h3><ul>{commits}</ul></div></article></section>
 </main><script>const stages=[...document.querySelectorAll('.stage')];document.querySelector('#expand').onclick=()=>stages.forEach(x=>x.open=true);document.querySelector('#collapse').onclick=()=>stages.forEach(x=>x.open=false);document.querySelector('#filter').onchange=e=>{{const value=e.target.value;document.querySelectorAll('.node').forEach(n=>n.hidden=value!=='全部'&&n.dataset.status!==value);stages.forEach(s=>{{const visible=[...s.querySelectorAll('.node')].some(n=>!n.hidden);s.hidden=!visible&&value!=='全部'}})}};document.querySelector('#refresh-now').onclick=()=>location.reload();const autoBtn=document.querySelector('#auto-refresh');let autoTimer=null;function setAuto(on){{if(autoTimer){{clearInterval(autoTimer);autoTimer=null}}if(on){{sessionStorage.setItem('v4_board_auto','1');autoBtn.textContent='5s 自动刷新：开';autoBtn.classList.add('active');autoTimer=setInterval(()=>location.reload(),5000)}}else{{sessionStorage.removeItem('v4_board_auto');autoBtn.textContent='5s 自动刷新：关';autoBtn.classList.remove('active')}}}}autoBtn.onclick=()=>setAuto(!autoTimer);if(sessionStorage.getItem('v4_board_auto')==='1')setAuto(true);</script></body></html>'''
