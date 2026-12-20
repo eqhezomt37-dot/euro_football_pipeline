@@ -82,6 +82,7 @@
 | `EXP-V35-RESEARCH-RESET` | 2026-12-15 | `engineering` | `verified_clean` / `E3` | `supported` | `NOT_APPLICABLE` / `MATCH` / `INCUMBENT` | 5041 | 65.55 | 12.82 | [摘要](../../research/audits/V35_RESEARCH_RESET/20261215_reset/MASTER_REPORT.md) |
 | `EXP-V4-M302-ARCH-FINALIST` | 2026-12-20 | `big5_dual_or_multi` | `verified_clean` / `E3` | `supported` | `IMPROVES` / `NOT_TESTED` / `RESEARCH_ONLY` | 6866 | 65.10 |  | [摘要](../../v4/evidence/20261220_m302_arch_screen_and_finalist.md) |
 | `EXP-V4-M303-FEATURE-ABLATION` | 2026-12-20 | `big5_dual_or_multi` | `verified_clean` / `E3` | `supported` | `IMPROVES` / `NOT_TESTED` / `RESEARCH_ONLY` | 6866 | 66.58 |  | [摘要](../../v4/evidence/20261220_m303_feature_ablation.md) |
+| `EXP-V4-M305-HISTORY-EXPANDED` | 2026-12-20 | `big5_dual_or_multi` | `verified_clean` / `E3` | `supported` | `IMPROVES` / `NOT_TESTED` / `RESEARCH_ONLY` | 6864 | 63.00 |  | [摘要](../../v4/evidence/20261220_m305_expanded_and_history.md) |
 
 ## 发现索引
 
