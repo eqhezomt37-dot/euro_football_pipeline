@@ -1,16 +1,16 @@
 # V4 重构接手手册
 
-## 当前接手入口（2026-12-19）
+## 当前接手入口（2026-12-20）
 
-**先读 [详细执行手册](EXECUTION_PLAN.md)**：逐节点工作、前置、验收、决策覆盖及Persistent循环。再读根/V4 AGENTS、DECISIONS、MASTER_PLAN、ARCHITECTURE。以下旧检查点保留历史证据，不作为当前状态。
+**先读 [详细执行手册](EXECUTION_PLAN.md)**：逐节点前置、验收合同、决策覆盖及 Persistent 循环。再读根/V4 AGENTS、DECISIONS、MASTER_PLAN、ARCHITECTURE。全部 32 份 V4 实证文件见[证据索引](evidence/README.md)；旧检查点保留原始记录，当前状态以本入口和对应最新证据为准。
 
-当前：M0.01–M0.05、M0.07 已验证；M0.06 `PARTIAL`（早盘 47 条结算、稳选 2 单、竞彩 1 张双腿票及传足 26183 已复验），M0.08 四季同键报价、特征、标签联合准入未完成。M1 `UNIT_PASS`，尚待真实五线验收。Dot 的公共合同、评估指标与传足策略已合入；五大扣罚顺序及临场客角空场补漏已补合成边界测试。本机最小输入和只读命令见[验收清单](evidence/20261219_m06_m08_local_acceptance.md)。补录 99 场/990 条不等于通过覆盖；R2 远端仅有摘要，不代替本地完整回执。
+**当前基线**：分支 `refactor/v4-clean-architecture`，HEAD `6b2e6de355ec3e7d8dca94fe86d2dfc45533e368`。2026-12-20 最终无缓存回归 **321 passed + 42 subtests passed**；`python -B -u -m v4 doctor` 为 `CONFIG_OK_ONLY`。相关记录见本文件底部 `2026-12-20` M2 下半场及 M2.01 交接。
 
-**最新 M0.08 检查点**：五大 22/23–25/26 的 20 个联赛赛季、10 个 Bet365 市场已完成 19:00 与 T-20 历史重建核查。与既有逐笔库存矩阵的行数和非空数全部一致。真实生产快照、逐玩法标签和特征联合覆盖及杯赛准入仍待核实。见[四季历史时点覆盖](evidence/20261219_dev_clock_coverage.md)与[报价、特征、标签联键试点](evidence/20261219_dev_join_coverage.md)。
+**阶段状态**：M0.01–M0.05、M0.07 `PASS`；M0.06 `PARTIAL/BLOCKED`（Early 47/47 结算重算一致、188 项差异 0，但缺完整同波次候选与资格输入；Live 缺完整档案）；M0.08 `PARTIAL`（四季×10 市场矩阵已建，99 列身份、逐特征可用时间及标签真实成熟来源仍缺证，150 分钟代理不构成准入）。M1.01/M1.04 `PARTIAL`（公式与已有子集核对完成，完整真实五线分母未闭合）；M1.02/M1.03 合同和边界回归已落地，尚未通过完整五线 A/A；M1.05 `UNIT_PASS`、M1.06 `BLOCKED`（缺真实完整机会池）；M1.07 清洁工作树复用 `PASS`；M1.08 未退出。M2.01 本机配置与入口 `PASS`、ECS 宿主机运行态 `PARTIAL`；M2.02 抽样展开 `PASS`；M2.03 `PARTIAL`（缺真实权威修订事件）；M2.04 `PARTIAL`（实际决策时钟及赛程版本链缺证）；M2.05 单窗等价 `PASS`、全量迁移 `PARTIAL`；M2.06/M2.07 `PARTIAL`（真实成熟来源、逐列血缘及配方证据未闭合）；M2.08 `PARTIAL`（分数/概率相同但模型文件 SHA 不同）；M2.09 三窗续跑与复用门禁 `PASS`；M2.10 待办。不得将这些局部 `PASS` 汇总成阶段 `VERIFIED`。
 
-**最新 M1.07 检查点**：真实离线 screen 已接每轴开始与终态收据。Early 和 Live J1 均跑完 36 窗、5 个冻结方案，fit_count=0，原生分数最大误差为 0。报告、配置和终态收据的 SHA-256 核验一致。代码基线为 582c1a3，运行时工作树标为 dirty。逐窗资产路径与复用校验待补，两轨保留 LEGACY_PROOF_INCOMPLETE。
+**下一步入口**：先完成 M0.08 COV 的特征时点与标签成熟来源闭环，以及 M0.06 / M1.01–M1.08 真实五线 A/A 和剩余交接；再按执行手册完成 M2.10 全链路退出。只有 COV、H07 与 R1 必要门禁全部通过，才进入 M3.01 新协议基线；M3/M4 目前均为待办。不得将四季底表矩阵、150 分钟代理或局部单测当作 M3 前置通过。
 
-更新日期：2026-12-19（北京时间）。本文件是 `refactor/v4-clean-architecture` 分支的接手入口。先读根目录 [AGENTS.md](../AGENTS.md)、[V4 AGENTS](AGENTS.md)、[总计划](MASTER_PLAN.md)、[决策](DECISIONS.md)，再读本文件与 [V4 架构迁移契约](ARCHITECTURE.md) 及 [ADR-008](../docs/decisions/ADR-008_V4双轨五线与公平策略适配.md)。线上现役、历史决策、已否决实验与补库原始记录见 [根交接手册](../HANDOFF.md) 和 [评估规范](../docs/模型评估与实验规范.md)。本文件只维护 V4 增量任务。
+更新日期：2026-12-20（北京时间）。本文件是 `refactor/v4-clean-architecture` 分支的接手入口。先读根目录 [AGENTS.md](../AGENTS.md)、[V4 AGENTS](AGENTS.md)、[总计划](MASTER_PLAN.md)、[决策](DECISIONS.md)，再读本文件与 [V4 架构迁移契约](ARCHITECTURE.md) 及 [ADR-008](../docs/decisions/ADR-008_V4双轨五线与公平策略适配.md)。线上现役、历史决策、已否决实验与补库原始记录见 [根交接手册](../HANDOFF.md) 和 [评估规范](../docs/模型评估与实验规范.md)。本文件只维护 V4 增量任务。
 
 ## 1. 接手目标和分支边界
 
@@ -297,6 +297,7 @@ python -B -u -m v4 screen --track live_j1 --run-id r2-live-first
 
 ### 2026-12-20 · M2.01 本机配置与部署入口收口
 
+- 本段对应 HEAD `6b2e6de355ec3e7d8dca94fe86d2dfc45533e368`（`docs(v4): complete M2.01 local config evidence`）；前序 `53c724a`（`docs(v4): record non-big5 corner overlay, half_ou open, and PitchAPI 404 checks`）补记非五大角球资产与 PitchAPI 4/4 `advanced` 404 实证。
 - 只读核实主仓 `.env` 指定键名状态；来源矩阵 37 个唯一仓库链接路径在 V4 工作树和主仓 checkout 均存在。脱敏回流样本中 Early 5 行、Live 15 行的 `lineup_source` / `quote_origin` 结构及允许来源标签与矩阵相符。
 - M2.01 判定为**本机配置与入口 `PASS` / ECS 宿主机运行态 `PARTIAL`**：本机无 systemd/cron 单元副本，ECS 实际单元、环境文件和启用状态仍需远端核验。未读写 SQLite、未运行采集、未触碰 `active.json` 或隔离角球目录，未调参或推送。
 - 细节与仅变量名/布尔状态的记录见 [M2 下半场本机验收](evidence/20261220_m2_part2_local_verification.md) 和 [M2.01 来源矩阵](evidence/20261220_m201_source_matrix.md)。
