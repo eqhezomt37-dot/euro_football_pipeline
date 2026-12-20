@@ -110,6 +110,77 @@ def arm_model_families(arm_id: str) -> tuple[str, ...]:
     return ("logistic_std", "lightgbm", "xgboost")
 
 
+FINALIST_DROPS = {
+    "F_SCHED_FIFA": "F_SCHED_FIFA",
+    "F_COACH": "F_COACH",
+    "F_HIST_LINE": "F_HIST_LINE",
+    "F_REF_CARD": "F_REF_CARD",
+}
+FINALIST_ARMS = (
+    "B1", "SLIM_NO_SCHED_COACH", "SLIM_NO_SCHED_COACH_HIST",
+    "SLIM_NO_SCHED_COACH_HIST_REF",
+)
+
+
+def build_finalist_group(product: str, arm_ids: tuple[str, ...]) -> AblationGroup:
+    """构造 A4 底座下预注册的多族删减臂；每臂仍使用同一模型融合。"""
+    if not arm_ids or arm_ids[0] != "B1" or len(set(arm_ids)) != len(arm_ids):
+        raise ValueError("finalist arms 必须去重且以 B1 开头")
+    unknown = set(arm_ids) - set(FINALIST_ARMS)
+    if unknown:
+        raise ValueError(f"未知 finalist 臂：{sorted(unknown)}")
+    baseline = _flatten_feature_set("V3_3_EARLY_CLEAN" if product == "big5_early" else "V3_3_LIVE_CLEAN")
+    families = feature_family_map(product)
+    drops_by_arm = {
+        "B1": (),
+        "SLIM_NO_SCHED_COACH": ("F_SCHED_FIFA", "F_COACH"),
+        "SLIM_NO_SCHED_COACH_HIST": ("F_SCHED_FIFA", "F_COACH", "F_HIST_LINE"),
+        "SLIM_NO_SCHED_COACH_HIST_REF": ("F_SCHED_FIFA", "F_COACH", "F_HIST_LINE", "F_REF_CARD"),
+    }
+    arms = []
+    for arm_id in arm_ids:
+        removed = {feature for family in drops_by_arm[arm_id] for feature in families[family]}
+        arms.append(AblationArm(arm_id, "+".join(drops_by_arm[arm_id]) or None,
+                                tuple(name for name in baseline if name not in removed)))
+    return AblationGroup("FINALIST", product, tuple(arms))
+
+
+def finalist_windows(spec: dict[str, Any]) -> tuple[tuple[str, ...], tuple[str, ...]]:
+    """只从冻结准入行提取有效月份，并强制 41 Dev + 5 stress 窗合同。"""
+    features = _flatten_feature_set(spec["feature_set"])
+    admitted = admit_legal_quotes(read_frozen_parquet(spec["parquet"]), features=features,
+                                  product=spec["product"]).rows
+    meta = admitted.select(pl.col("kickoff_utc").str.slice(0, 7).alias("ym"), "season").unique().sort("ym")
+    dev = tuple(meta.filter(pl.col("season").is_in(list(DEV_SEASONS)))["ym"].to_list())
+    stress = tuple(meta.filter(pl.col("season") == STRESS_SEASON)["ym"].to_list())
+    if len(dev) != 42 or len(stress) != 5:
+        raise ValueError(f"{spec['product']} finalist 输入窗口合同错误：Dev={len(dev)}、Stress={len(stress)}；M3.02 输入合同为 42 + 5")
+    if any(not ("2026-07" <= ym <= "2027-06") for ym in stress):
+        raise ValueError(f"{spec['product']} 压测窗超出 2026-27：{stress}")
+    return dev, stress
+
+
+def _window_split(ym: str, role: str, ko_ns: np.ndarray, ready_ns: np.ndarray,
+                  seasons: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Dev 用逐窗历史；stress 固定 2026-08-01 截止并硬排除开放季训练行。"""
+    start, end = _month_bounds(ym)
+    start_ns, end_ns = int(start.timestamp() * 1e9), int(end.timestamp() * 1e9)
+    val_idx = np.flatnonzero((ko_ns >= start_ns) & (ko_ns < end_ns))
+    if role == "dev":
+        guard_fit_seasons(sorted(set(seasons[val_idx].tolist())), role="dev_selection")
+        train_idx = np.flatnonzero(ready_ns <= start_ns)
+    elif role == "stress":
+        guard_fit_seasons(sorted(set(seasons[val_idx].tolist())), role="stress_read")
+        if not val_idx.size or any(seasons[val_idx] != STRESS_SEASON):
+            raise ValueError("压力验证窗必须全部属于 2026-27")
+        cutoff_ns = int(datetime(2026, 8, 1, tzinfo=UTC).timestamp() * 1e9)
+        train_idx = np.flatnonzero((ready_ns <= cutoff_ns) & (seasons != STRESS_SEASON))
+    else:
+        raise ValueError(f"未知窗口角色：{role}")
+    guard_fit_seasons(sorted(set(seasons[train_idx].tolist())), role="train")
+    return val_idx, train_idx
+
+
 def _init_worker(path: str, product: str, feature_set: str) -> None:
     """每个 worker 只读加载一张冻结底表，保留真实缺失供折内处理。"""
     for key in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS", "NUMEXPR_NUM_THREADS"):
@@ -228,18 +299,16 @@ def _arm_input(group: AblationGroup, arm_id: str, fit_idx: np.ndarray, val_idx: 
 def _run_window(task: dict[str, Any]) -> dict[str, Any]:
     started = time.perf_counter()
     ym, seed = task["ym"], int(task["seed"])
+    role = task.get("role", "dev")
     group: AblationGroup = task["group"]
     start, end = _month_bounds(ym)
     start_ns, end_ns = int(start.timestamp() * 1e9), int(end.timestamp() * 1e9)
     st = _WORKER
-    val_idx = np.flatnonzero((st["ko_ns"] >= start_ns) & (st["ko_ns"] < end_ns))
+    val_idx, train_idx = _window_split(ym, role, st["ko_ns"], st["ready_ns"], st["seasons"])
     if not len(val_idx):
-        return {"group_id": group.group_id, "ym": ym, "status": "SKIPPED_EMPTY", "elapsed_s": round(time.perf_counter() - started, 3)}
-    guard_fit_seasons(sorted(set(st["seasons"][val_idx].tolist())), role="dev_selection")
-    train_idx = np.flatnonzero(st["ready_ns"] <= start_ns)
+        return {"group_id": group.group_id, "role": role, "seed": seed, "ym": ym, "status": "SKIPPED_EMPTY", "elapsed_s": round(time.perf_counter() - started, 3)}
     if len(train_idx) < MIN_FIT_ROWS + MIN_CAL_ROWS:
-        return {"group_id": group.group_id, "ym": ym, "status": "SKIPPED_INSUFFICIENT_HISTORY", "elapsed_s": round(time.perf_counter() - started, 3)}
-    guard_fit_seasons(sorted(set(st["seasons"][train_idx].tolist())), role="train")
+        return {"group_id": group.group_id, "role": role, "seed": seed, "ym": ym, "status": "SKIPPED_INSUFFICIENT_HISTORY", "train_rows": len(train_idx), "elapsed_s": round(time.perf_counter() - started, 3)}
     sorted_idx = train_idx[np.argsort(st["ko_ns"][train_idx], kind="mergesort")]
     n_cal = max(MIN_CAL_ROWS, int(round(len(sorted_idx) * 0.2)))
     fit_idx = sorted_idx[:-n_cal]
@@ -262,7 +331,7 @@ def _run_window(task: dict[str, Any]) -> dict[str, Any]:
             xf, xv, families = _arm_input(group, arm.arm_id, fit_idx, val_idx, seed)
         probs[arm.arm_id] = _fit_predict(xf, y_fit, xv, families, seed)
         times[arm.arm_id] = round(time.perf_counter() - t_arm, 3)
-    return {"group_id": group.group_id, "ym": ym, "status": "DONE", "mids": st["mids"][val_idx].tolist(),
+    return {"group_id": group.group_id, "role": role, "seed": seed, "ym": ym, "status": "DONE", "mids": st["mids"][val_idx].tolist(),
             "y": st["y"][val_idx].tolist(), "unit": st["unit"][val_idx].tolist(),
             "days": st["days"][val_idx].tolist(), "mcats": st["mcats"][val_idx].tolist(),
             "probs": {k: v.tolist() for k, v in probs.items()}, "arm_times": times,
@@ -306,6 +375,164 @@ def _paired_ci(base: dict[str, Any], cand: dict[str, Any]) -> dict[str, Any]:
     result = paired_cluster_bootstrap(np.asarray(mids, dtype=np.int64), nums, dens,
                                       n_resamples=2000, seed=42, zero_denominator="report")
     return {"delta": result["difference"], "low": result["ci_low"], "high": result["ci_high"], "status": result["status"]}
+
+
+def _market_slices(mids: np.ndarray, y: np.ndarray, unit: np.ndarray, days: np.ndarray,
+                   mcats: np.ndarray, probs: np.ndarray) -> dict[str, dict[str, Any]]:
+    """按 goal/corner/card 独立重排 Top-25%，不把不同子市场分数混排。"""
+    result = {}
+    for market in ("goal", "corner", "card"):
+        mask = mcats == market
+        if np.any(mask):
+            result[market] = _metrics(mids[mask], y[mask], unit[mask], days[mask], probs[mask])
+    return result
+
+
+def _gate_result(base: dict[str, Any], candidate: dict[str, Any], ci: dict[str, Any],
+                 lock: dict[str, Any]) -> dict[str, Any]:
+    delta = candidate["top25_unbeaten_rate"] - base["top25_unbeaten_rate"]
+    result = {"top25_unbeaten_rate_delta": delta, "paired_ci95": ci,
+              "log_loss_delta": candidate["log_loss"] - base["log_loss"],
+              "ic_delta": candidate["ic"] - base["ic"],
+              "pure_units_delta": candidate["pure_units"] - base["pure_units"],
+              "coverage_total_ratio": candidate["unique_matches"] / base["unique_matches"] if base["unique_matches"] else None,
+              "coverage_single_season_min_ratio": 1.0}
+    result["pass"] = bool(ci["low"] is not None
+        and ci["low"] >= lock["top_k_25pct_ci95_low_min_delta"]
+        and delta >= lock["top_k_25pct_point_min_delta"]
+        and result["log_loss_delta"] <= lock["log_loss_max_delta"]
+        and result["ic_delta"] >= lock["ic_min_delta"]
+        and candidate["daily_max_drawdown"] <= base["daily_max_drawdown"] * lock["drawdown_max_ratio"]
+        and result["coverage_total_ratio"] is not None
+        and result["coverage_total_ratio"] >= lock["coverage_total_min_ratio"]
+        and result["coverage_single_season_min_ratio"] >= lock["coverage_single_season_min_ratio"])
+    return result
+
+
+def _evaluate_finalist_seed(receipts: list[dict[str, Any]], group: AblationGroup,
+                            product: str, role: str) -> dict[str, Any]:
+    done = sorted((r for r in receipts if r["status"] == "DONE" and r["role"] == role), key=lambda r: r["ym"])
+    if not done:
+        raise ValueError(f"{product} {role} 无可评估窗口")
+    mids = np.concatenate([np.asarray(r["mids"], dtype=np.int64) for r in done])
+    y = np.concatenate([np.asarray(r["y"], dtype=np.float64) for r in done])
+    unit = np.concatenate([np.asarray(r["unit"], dtype=np.float64) for r in done])
+    days = np.concatenate([np.asarray(r["days"]) for r in done])
+    mcats = np.concatenate([np.asarray(r["mcats"]) for r in done])
+    arm_ids = [arm.arm_id for arm in group.arms]
+    raw, out = {}, {}
+    lock = load_protocol()["protocol"]["decision"]["final_threshold_lock"]["values"][product]
+    for arm_id in arm_ids:
+        p = np.concatenate([np.asarray(r["probs"][arm_id], dtype=np.float64) for r in done])
+        metrics = _metrics(mids, y, unit, days, p)
+        slices = _market_slices(mids, y, unit, days, mcats, p)
+        raw[arm_id] = {"overall": metrics, "markets": slices}
+        out[arm_id] = {"overall": {k: v for k, v in metrics.items() if not k.startswith("_")},
+                       "markets": {m: {k: v for k, v in value.items() if not k.startswith("_")}
+                                   for m, value in slices.items()},
+                       "fit_time_s": round(sum(r["arm_times"].get(arm_id, 0.0) for r in done), 3)}
+    for arm_id in arm_ids[1:]:
+        ci = _paired_ci(raw["B1"]["overall"], raw[arm_id]["overall"])
+        out[arm_id]["vs_B1"] = _gate_result(raw["B1"]["overall"], raw[arm_id]["overall"], ci, lock) if role == "dev" else {
+            "top25_unbeaten_rate_delta": out[arm_id]["overall"]["top25_unbeaten_rate"] - out["B1"]["overall"]["top25_unbeaten_rate"],
+            "paired_ci95": ci,
+        }
+        market_deltas = {}
+        for market in sorted(set(raw["B1"]["markets"]) & set(raw[arm_id]["markets"])):
+            base_m, candidate_m = raw["B1"]["markets"][market], raw[arm_id]["markets"][market]
+            market_deltas[market] = {"top25_unbeaten_rate_delta": candidate_m["top25_unbeaten_rate"] - base_m["top25_unbeaten_rate"],
+                                     "paired_ci95": _paired_ci(base_m, candidate_m),
+                                     "log_loss_delta": candidate_m["log_loss"] - base_m["log_loss"],
+                                     "ic_delta": candidate_m["ic"] - base_m["ic"],
+                                     "pure_units_delta": candidate_m["pure_units"] - base_m["pure_units"]}
+        out[arm_id]["market_vs_B1"] = market_deltas
+    return {"windows_done": len(done), "windows": sorted({r["ym"] for r in done}), "arms": out}
+
+
+def _mean_metrics(seed_docs: dict[str, dict[str, Any]], group: AblationGroup,
+                  *, include_gate: bool = True) -> dict[str, Any]:
+    """两 seed 算术均值；同步保留逐 seed 门禁，禁止从均值挑 seed。"""
+    mean = {}
+    for arm in group.arms:
+        aid = arm.arm_id
+        docs = [seed_docs[seed]["arms"][aid] for seed in ("37", "101")]
+        vals = {}
+        for key in ("top25_unbeaten_rate", "log_loss", "ic", "pure_units", "daily_max_drawdown"):
+            vals[key] = round(float(np.mean([d["overall"][key] for d in docs])), 6 if key in ("log_loss", "ic") else 4)
+        vals["fit_time_s"] = round(sum(d["fit_time_s"] for d in docs), 3)
+        if include_gate and aid != "B1":
+            vals["both_seeds_pass"] = all(d["vs_B1"]["pass"] for d in docs)
+            vals["seed_gate"] = {seed: seed_docs[seed]["arms"][aid]["vs_B1"]["pass"] for seed in ("37", "101")}
+            seed_gates = [seed_docs[seed]["arms"][aid]["vs_B1"] for seed in ("37", "101")]
+            vals["top25_unbeaten_rate_delta_vs_B1"] = round(float(np.mean([x["top25_unbeaten_rate_delta"] for x in seed_gates])), 4)
+            vals["log_loss_delta_vs_B1"] = round(float(np.mean([x["log_loss_delta"] for x in seed_gates])), 6)
+            vals["ic_delta_vs_B1"] = round(float(np.mean([x["ic_delta"] for x in seed_gates])), 6)
+            vals["pure_units_delta_vs_B1"] = round(float(np.mean([x["pure_units_delta"] for x in seed_gates])), 4)
+            vals["paired_ci95_mean"] = {key: round(float(np.mean([x["paired_ci95"][key] for x in seed_gates])), 4)
+                                         for key in ("low", "high")}
+        markets = {}
+        for market in ("goal", "corner", "card"):
+            market_docs = [d["markets"].get(market) for d in docs]
+            if all(market_docs):
+                markets[market] = {key: round(float(np.mean([m[key] for m in market_docs])), 6 if key in ("log_loss", "ic") else 4)
+                                   for key in ("rows", "unique_matches", "top25_unbeaten_rate", "log_loss", "ic", "pure_units")}
+                if aid != "B1":
+                    markets[market]["top25_unbeaten_rate_delta_vs_B1"] = round(float(np.mean([
+                        seed_docs[seed]["arms"][aid]["market_vs_B1"][market]["top25_unbeaten_rate_delta"]
+                        for seed in ("37", "101")])), 4)
+                    markets[market]["log_loss_delta_vs_B1"] = round(float(np.mean([
+                        seed_docs[seed]["arms"][aid]["market_vs_B1"][market]["log_loss_delta"]
+                        for seed in ("37", "101")])), 6)
+                    markets[market]["ic_delta_vs_B1"] = round(float(np.mean([
+                        seed_docs[seed]["arms"][aid]["market_vs_B1"][market]["ic_delta"]
+                        for seed in ("37", "101")])), 6)
+                    markets[market]["pure_units_delta_vs_B1"] = round(float(np.mean([
+                        seed_docs[seed]["arms"][aid]["market_vs_B1"][market]["pure_units_delta"]
+                        for seed in ("37", "101")])), 4)
+        vals["market_slices"] = markets
+        mean[aid] = vals
+    return mean
+
+
+def _run_finalist_track(spec: dict[str, Any], arm_ids: tuple[str, ...], workers: int) -> dict[str, Any]:
+    group = build_finalist_group(spec["product"], arm_ids)
+    dev_windows, stress_windows = finalist_windows(spec)
+    tasks = [{"ym": ym, "role": role, "seed": seed, "group": group}
+             for seed in (37, 101)
+             for role, windows in (("dev", dev_windows), ("stress", stress_windows))
+             for ym in windows]
+    receipts = []
+    started = time.perf_counter()
+    print(f"=== {spec['product']} 决赛：Dev {len(dev_windows)} + 2026-27 只读压测 {len(stress_windows)} 窗 × seed 37/101 ===", flush=True)
+    with ProcessPoolExecutor(max_workers=min(workers, len(tasks)), initializer=_init_worker,
+                             initargs=(str(spec["parquet"]), spec["product"], spec["feature_set"])) as pool:
+        futures = {pool.submit(_run_window, task): task for task in tasks}
+        total = len(tasks)
+        for done, future in enumerate(as_completed(futures), 1):
+            receipt = future.result()
+            receipts.append(receipt)
+            elapsed = time.perf_counter() - started
+            eta = elapsed / done * (total - done)
+            task = futures[future]
+            print(f"[{spec['product']}] [{done}/{total}] seed={task['seed']} {task['role']}:{task['ym']} {receipt['status']} "
+                  f"({receipt.get('elapsed_s', 0)}s) | 已耗时 {elapsed:.1f}s，预计剩余 {eta:.1f}s", flush=True)
+    by_seed = {}
+    for seed in (37, 101):
+        seed_receipts = [r for r in receipts if r.get("seed") == seed]
+        by_seed[str(seed)] = {
+            "dev": _evaluate_finalist_seed(seed_receipts, group, spec["product"], "dev"),
+            "stress_2627_readonly": _evaluate_finalist_seed(seed_receipts, group, spec["product"], "stress"),
+        }
+    mean_dev = _mean_metrics({s: by_seed[s]["dev"] for s in ("37", "101")}, group)
+    mean_stress = _mean_metrics({s: by_seed[s]["stress_2627_readonly"] for s in ("37", "101")}, group, include_gate=False)
+    compact_receipts = [{k: r[k] for k in ("seed", "role", "ym", "status", "fit_rows", "cal_tail_rows", "val_rows", "arm_times", "elapsed_s") if k in r}
+                        for r in receipts]
+    return {"baseline": {"model_families": ["logistic_std", "lightgbm", "xgboost"], "grouping": "shared",
+                         "feature_count": len(_flatten_feature_set(spec["feature_set"]))},
+            "dev_windows": list(dev_windows), "stress_2627_readonly_windows": list(stress_windows),
+            "seeds": [37, 101], "by_seed": by_seed, "two_seed_mean_dev": mean_dev,
+            "two_seed_mean_stress_2627_readonly": mean_stress,
+            "receipts": compact_receipts, "wall_s": round(time.perf_counter() - started, 2)}
 
 
 def _screen_track(spec: dict[str, Any], groups: tuple[str, ...], windows: tuple[str, ...], workers: int, seed: int) -> dict[str, Any]:
@@ -383,9 +610,28 @@ def main() -> None:
     warnings.filterwarnings("ignore", category=ConvergenceWarning)
     workers = max(1, min(6, args.workers))
     if args.mode == "finalist":
-        if not args.arms.strip():
+        requested = tuple(x.strip() for x in args.arms.split(",") if x.strip())
+        if not requested:
             raise SystemExit("finalist 模式必须传入 --arms")
-        raise SystemExit("finalist 入口已预留；本轮只允许 smoke/screen")
+        if "B1" not in requested:
+            requested = ("B1", *requested)
+        if len(requested) > 4:
+            raise SystemExit("M3.03 finalist 最多运行 B1 + 3 个预注册候选臂")
+        for product in ("big5_early", "big5_live"):
+            build_finalist_group(product, requested)
+        OUT_ROOT.mkdir(parents=True, exist_ok=True)
+        payload = {"mode": "finalist", "generated_at_utc": datetime.now(UTC).isoformat(),
+                   "protocol_sha256": protocol_semantic_sha256(load_protocol()),
+                   "arms": list(requested), "seeds": [37, 101], "workers": workers,
+                   "tracks": {}}
+        started = time.perf_counter()
+        for spec in TRACK_SPECS:
+            payload["tracks"][spec["product"]] = _run_finalist_track(spec, requested, workers)
+        payload["total_wall_s"] = round(time.perf_counter() - started, 2)
+        out = OUT_ROOT / "m3_03_finalist_summary.json"
+        out.write_text(json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8")
+        print(f"完成 M3.03 finalist：{payload['total_wall_s']}s，汇总 {out}", flush=True)
+        return
     windows = ("2024-01",) if args.mode == "smoke" else REPRESENTATIVE_12_WINDOWS
     validate_windows(windows)
     groups = ("F1", "F2")

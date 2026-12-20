@@ -37,6 +37,7 @@
 | [20261220_m301_step_a_smoke.md](20261220_m301_step_a_smoke.md) | 2026-12-20 | M3.01 Step A 双轨单窗端到端冒烟与耗时 Profiling（Early 11.9s / Live 25.8s，续跑 0 fit，复现 0.0） | 历史快照（已被下方 M3.01 Step B 五线全量 B1 实证覆盖） |
 | [20261220_m301_b1_five_lines.md](20261220_m301_b1_five_lines.md) | 2026-12-20 | M3.01 Step B 五线冻结 B1 基线全量实证（Early/Live 94 窗 167.3s + WW/JC/ZC 1.7s）与非劣效门槛锁定提案 | 当前最新有效（M3.01 `PASS`，门槛已锁入协议） |
 | [20261220_m302_arch_screen_and_finalist.md](20261220_m302_arch_screen_and_finalist.md) | 2026-12-20 | M3.02 五线架构初筛（12 代表窗）与全量 47 窗 × 双 seed 决赛四者对照（`B1/A2/A4/A5` + 市场分组 + 三副线） | 当前最新有效（M3.02 `PASS`） |
+| [20261220_m303_feature_ablation.md](20261220_m303_feature_ablation.md) | 2026-12-20 | M3.03 五大主线特征家族消融（12 窗快筛 + 41 窗双 seed 决赛 + `goal/corner/card` 分市场切片 + `26/27` 压测） | 当前最新有效（待用户拍板锁配方） |
 | [20261220_v4_perf_audit.md](20261220_v4_perf_audit.md) | 2026-12-20 | V4 24 文件全链路无损提速静态审计 Top 5 | 当前最新有效 |
 | [20261220_m201_source_matrix.md](20261220_m201_source_matrix.md) | 2026-12-20 | M2.01 来源与运行责任静态矩阵 | 当前最新有效（ECS 宿主机运行态 PARTIAL） |
 

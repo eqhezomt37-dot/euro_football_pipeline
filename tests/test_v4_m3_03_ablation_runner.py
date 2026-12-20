@@ -4,8 +4,11 @@ import pytest
 from v4.m3_03_ablation_runner import (
     FAMILIES_EARLY,
     FAMILIES_LIVE,
+    _market_slices,
+    _window_split,
     arm_model_families,
     build_group,
+    build_finalist_group,
     feature_family_map,
     validate_windows,
 )
@@ -57,3 +60,43 @@ def test_ctrl_xgb_only_uses_full_features_and_single_adapter(product, group_id):
     control = next(arm for arm in group.arms if arm.arm_id == "CTRL_XGB_ONLY")
     assert control.features == baseline
     assert arm_model_families("CTRL_XGB_ONLY") == ("xgboost",)
+
+
+@pytest.mark.parametrize("product,expected", (
+    ("big5_early", (43, 34, 24, 17)),
+    ("big5_live", (54, 45, 37, 30)),
+))
+def test_finalist_feature_counts_and_drop_sets(product, expected):
+    arms = ("B1", "SLIM_NO_SCHED_COACH", "SLIM_NO_SCHED_COACH_HIST",
+            "SLIM_NO_SCHED_COACH_HIST_REF")
+    group = build_finalist_group(product, arms)
+    assert tuple(len(arm.features) for arm in group.arms) == expected
+    baseline = set(group.arms[0].features)
+    for previous, current in zip(group.arms, group.arms[1:]):
+        assert set(current.features) < set(previous.features)
+        assert set(previous.features) - set(current.features) <= baseline
+    assert len({arm.features for arm in group.arms}) == 4
+
+
+def test_stress_window_is_read_only_for_training():
+    ko = pl.Series(["2026-07-15T10:00:00Z", "2025-08-15T10:00:00Z", "2026-10-15T10:00:00Z"]).str.to_datetime(time_zone="UTC").dt.epoch("ns").to_numpy()
+    ready = ko + 150 * 60 * 1_000_000_000
+    seasons = __import__("numpy").array(["2026-27", "2025-26", "2026-27"])
+    val_idx, train_idx = _window_split("2026-10", "stress", ko, ready, seasons)
+    assert val_idx.tolist() == [2]
+    assert train_idx.tolist() == [1]
+
+
+def test_market_slice_metrics_are_aggregated_separately():
+    import numpy as np
+
+    mids = np.array([1, 2, 1, 2, 1, 2], dtype=np.int64)
+    y = np.array([1, 0, 0, 1, 1, 0], dtype=np.float64)
+    unit = np.array([1, -1, -1, 1, 1, -1], dtype=np.float64)
+    days = np.array(["d1", "d2"] * 3)
+    mcats = np.array(["goal", "goal", "corner", "corner", "card", "card"])
+    probs = np.array([0.8, 0.2, 0.4, 0.7, 0.9, 0.1])
+    sliced = _market_slices(mids, y, unit, days, mcats, probs)
+    assert set(sliced) == {"goal", "corner", "card"}
+    assert all(sliced[market]["rows"] == 2 and sliced[market]["unique_matches"] == 2 for market in sliced)
+    assert sliced["card"]["top25_unbeaten_rate"] == 1.0
