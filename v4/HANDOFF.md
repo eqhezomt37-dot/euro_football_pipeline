@@ -24,7 +24,11 @@
 - **M3.01 五线冻结 B1 基线 `PASS`**（见 [M3.01 五线实证](evidence/20261220_m301_b1_five_lines.md)）：
   - **五大主线 94 窗全量（167.27s，6 进程无损提速）**：`big5_early` Dev 四季（41 窗，115,984 行 / 6,807 场）不败率 **54.45%**（95% CI `[54.33%, 54.57%]`）、Top-25% **61.93%**、纯收益 **+50.5u**、回撤 **33.5u**；`big5_live`（`closing_J1_proxy_not_true_T20`，278,874 行 / 6,866 场）不败率 **53.43%**（95% CI `[53.35%, 53.51%]`）、Top-25% **60.84%**、纯收益 **+364.5u**、回撤 **33.0u**；`2026-27` 5 窗严格独立只读压测。
   - **三条副线全量（1.67s）**：`ww_win_dd` 选单 2,080 命中率 **62.36%**、有效命中日率 **84.31%**；`jc_big5_2x1`（主尺 `returns → stability`）选单 44 票净收益 **-773.8 元**（V3.4 三季 +370.8 元）；`zc_leadgen`（无未来滚存）RJ9 272 黄金期命中率 **5.51%** / 最长不中 43 期、SFC14 243 黄金期命中率 **2.47%** / 最长不中 89 期。
-- **下一步入口**：M3.01 五线冻结 B1 已全部交卷，等待用户拍板「非劣效边界与覆盖下限精确阈值锁定提案」，锁定后立即启动 **M3.02（架构价值初筛）**（采用代表性 6–12 窗快筛 + 入围者全量双 seed）。
+- **M3.02 五线架构价值初筛与全量双 Seed 决赛复核 `PASS`**（见 [M3.02 实证](evidence/20261220_m302_arch_screen_and_finalist.md)）：
+  - **已锁入预注册门槛**：五线精确非劣效与覆盖下限已锁入 [v4/configs/m3_preregistration.yaml](configs/m3_preregistration.yaml) 与 [v4/m3_protocol.py](m3_protocol.py)（`locked_after_m3_01`）。
+  - **五大主线全量 47 窗 × 双 seed（`37` & `101`）决赛**：**`A4_STD_LGBM_XGB`（折内标准化 Logistic + LightGBM + XGBoost，全市场共享）** 唯一在 Early & Live 双轨 × 双 seed 全部通过门禁（Early Top-25% **68.92%** vs B1 64.04%，+4.88pp；Live Top-25% **65.10%** vs B1 62.00%，+3.10pp，回撤 13.0u 与 B1 持平；全面压倒 `A5_STD_5FAMILY` 且快 2 倍）。`A2_LGBM_ONLY` 早盘极强（69.92%，快 6 倍）保留作早盘备选，Live 因回撤翻倍（25.5u）淘汰；`A5_STD_5FAMILY`（含 CatBoost）及全部 3 个市场拆分方案正式淘汰。
+  - **三条副线独立晋级**：`ww_win_dd` 与 `zc_leadgen(RJ9)` 晋级 **`A4_BLEND_LIN_LGBM`**，`jc_big5_2x1`（主尺 `returns → stability`）晋级 **`A1_LOGIT_C01`**（净收益翻正至 `+226.2 元`）。
+- **下一步入口**：等待用户确认 M3.02 架构锁定结论并启动 **M3.03（特征家族消融与缺口掩码验证）**（同时可合入云端 Dot 5 轨下游工具包）。
 
 更新日期：2026-12-20（北京时间）。本文件是 `refactor/v4-clean-architecture` 分支的接手入口。先读根目录 [AGENTS.md](../AGENTS.md)、[V4 AGENTS](AGENTS.md)、[总计划](MASTER_PLAN.md)、[决策](DECISIONS.md)，再读本文件与 [V4 架构迁移契约](ARCHITECTURE.md) 及 [ADR-008](../docs/decisions/ADR-008_V4双轨五线与公平策略适配.md)。线上现役、历史决策、已否决实验与补库原始记录见 [根交接手册](../HANDOFF.md) 和 [评估规范](../docs/模型评估与实验规范.md)。本文件只维护 V4 增量任务。
 

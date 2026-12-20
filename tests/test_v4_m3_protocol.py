@@ -33,7 +33,13 @@ def test_default_protocol_keeps_reports_and_thresholds_separate():
         "relative_single_season": 0.80,
         "action": "WARN",
     }
-    assert protocol["decision"]["final_threshold_lock"]["values"] is None
+    assert protocol["decision"]["final_threshold_lock"]["status"] == "locked_after_m3_01"
+    locked = protocol["decision"]["final_threshold_lock"]["values"]
+    assert locked["big5_early"]["top_k_25pct_ci95_low_min_delta"] == -0.005
+    assert locked["big5_live"]["drawdown_max_ratio"] == 1.15
+    assert locked["ww_win_dd"]["hit_rate_ci95_low_min_delta"] == -0.01
+    assert locked["jc_big5_2x1"]["net_return_min_delta_cny"] == -1000.0
+    assert locked["zc_leadgen"]["longest_no_win_streak_max_delta"] == 5
     assert protocol["highest_evidence_status"] == "UNIT_PASS"
     assert protocol["execution"] == {
         "run_enabled": False,
@@ -118,6 +124,7 @@ def test_group_rejects_overbudget_baseline_reordering_and_duplicate_ids(arms, me
         (("decision", "metric_weights"), {"accuracy": 0.3, "stability": 0.2, "returns": 0.5}),
         (("decision", "metric_weights"), {"accuracy": -1}),
         (("decision", "final_threshold_lock", "values"), {"max_hit_rate_drop": 0.02}),
+        (("decision", "final_threshold_lock", "status"), "unlocked"),
         (("products", "zc_leadgen", "future_rollover_allowed"), True),
     ],
 )

@@ -87,7 +87,47 @@ _SCHEMA = {
             "priority": ("accuracy", "stability", "returns"),
             "metric_weights": None,
             "coverage_watch": {"relative_total": 0.90, "relative_single_season": 0.80, "action": "WARN"},
-            "final_threshold_lock": {"after": "M3.01", "status": "pending_b1", "values": None},
+            "final_threshold_lock": {
+                "after": "M3.01",
+                "status": "locked_after_m3_01",
+                "values": {
+                    "big5_early": {
+                        "top_k_25pct_ci95_low_min_delta": -0.005,
+                        "top_k_25pct_point_min_delta": -0.002,
+                        "log_loss_max_delta": 0.001,
+                        "ic_min_delta": -0.005,
+                        "drawdown_max_ratio": 1.15,
+                        "coverage_total_min_ratio": 0.9,
+                        "coverage_single_season_min_ratio": 0.8,
+                    },
+                    "big5_live": {
+                        "top_k_25pct_ci95_low_min_delta": -0.005,
+                        "top_k_25pct_point_min_delta": -0.002,
+                        "log_loss_max_delta": 0.001,
+                        "ic_min_delta": -0.005,
+                        "drawdown_max_ratio": 1.15,
+                        "coverage_total_min_ratio": 0.9,
+                        "coverage_single_season_min_ratio": 0.8,
+                    },
+                    "ww_win_dd": {
+                        "hit_rate_ci95_low_min_delta": -0.01,
+                        "winning_active_day_rate_min_delta": -0.015,
+                        "coverage_total_min_ratio": 0.9,
+                        "coverage_single_season_min_ratio": 0.8,
+                    },
+                    "jc_big5_2x1": {
+                        "net_return_min_delta_cny": -1000.0,
+                        "drawdown_max_ratio": 1.15,
+                        "coverage_total_min_ratio": 0.9,
+                        "coverage_single_season_min_ratio": 0.8,
+                    },
+                    "zc_leadgen": {
+                        "golden_hit_rate_min_delta": -0.005,
+                        "longest_no_win_streak_max_delta": 5,
+                        "cost_per_winning_issue_max_ratio": 1.1,
+                    },
+                },
+            },
         },
         "products": {
             "big5_early": {
