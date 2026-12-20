@@ -254,3 +254,19 @@ python -B -u -m v4 screen --track live_j1 --run-id r2-live-first
 - Live J1 本地目录为 output/v4/m107-live-j1-receipt-20261219/live_j1/，终态收据 SHA-256 为 8e6fc2512c6ea019ec408348f7d1465c7b74c01a322fa81e34e3425eb3547db5。
 - 通过现有 screen 入口以两轨各自的原始冻结资产完成无训练重放。两轨终态均为 COMPLETED，验证了报告哈希和 L1 拒绝晋级门禁。生产选单 A/A 及 M1 阶段验收继续按独立门禁执行。
 - 本轮无缓存定向回归 136 项通过，另有 35 个子用例通过；BeautifulSoup 仍有两条既有解析器弃用警告。
+
+### 2026-12-20 · 本机依赖、V4 全套单测与 M0.06/M0.08 只读复核
+
+- **依赖及单测**：按 `v4/requirements.txt` 安装 `polars==1.44.2` 到本机默认 `D:\Anaconda\python.exe`。以四个线程环境变量均为 `1`、`python -B -u` 和 pytest cache provider 关闭运行全部 `tests/test_v4_*.py`（含 `test_v4_odds.py`）：**89 passed、35 subtests passed**。`python -B -u -m v4 doctor` 返回 `CONFIG_OK_ONLY`。未改业务代码。
+- **M0.08**：新增[四季联键矩阵](evidence/20261220_dev_join_matrix.md)，只读扫描两张指定 Parquet 与 `data/europe_football.sqlite3`，形成 200 个五大×赛季×市场切片。矩阵分别记录双轨行/场、基键交集、精确盘口线交集、早盘 observed 且报价不晚于决策点、99 数值候选字段完整数与缺失字段、标签字段值相对下季早盘首个截点、报价年龄 P50/P90/P95/max。`1x2` 在两张底表均无行；21/22 主库有五大 1,758 场 finished 记录，但底表无 21/22 样本；25/26 杯赛/欧战在主库另有 league_id，未混进 Big5 矩阵。跨轨同线交集和 150 分钟成熟代理均不作为 M0.08 通过证据。
+- **M0.06**：更新[生产 A/A 报告](evidence/20261219_m06_production_aa.md)。回流档案包含 Early 6 波次 3,400 行、Live 6 波次 2,960 行 `_scores.csv`；两轨候选字段均缺完整资格/过滤上下文、原评分各阶段和稳定确认顺序。12-08 至 12-10 没有候选分数快照。不能补成任何一波完整策略输入，故 Early 选单回放仍 BLOCKED（结算 47/47、188 项 0 差异不变），Live 仍 BLOCKED；WW/JC/ZC 已复放子集范围不变。报告列出 ECS 下一次补采的字段和同波次解除条件。
+- **边界与状态**：本轮未写 SQLite、未改底表/冻结阈值/生产代码，未做 M1.06 `auto_adapt` 云端纯代码任务，也未提交或推送。M0.06 不得标 VERIFIED；M0.08 仍未通过，逐特征可用时间及实际标签成熟来源证明缺失。
+
+### 2026-12-20 · Dot M1 交付合入与本机真数据验收
+
+- Dot 轨道 A–E 的 5 个提交已快进合入，当前 HEAD `c0d9300`；没有合并冲突、提交或推送。按 `v4/requirements.txt` 使用本机 `polars==1.44.2`。
+- 全套 `tests/test_v4_*.py` 无缓存回归：**132 passed、42 subtests passed**；`python -B -u -m v4 doctor` 返回 `CONFIG_OK_ONLY`。
+- 新增 [Dot 本机验收报告](evidence/20261220_dot_local_verification.md)。轨道 D M0.08 为 `PARTIAL`：99 项旧试点列身份未知，目标历史 3,802 次使用仅可按 150 分钟代理计数，缺实际成熟来源证明；轨道 A M1.06 为 `BLOCKED`：回流候选缺全资格、原始评分阶段及稳定顺序；轨道 B M1.07 为 `PARTIAL`：Early screen 36 窗完成，但 reuse 因 dirty code SHA 被拒，未证明正向复用；轨道 C M1.01/M1.04 为 `PARTIAL`：已存真实子集核对一致，但缺全候选同波次机会和完整配对分母；轨道 E M2 隔离复现 `PASS`（仅 SYNC01 现状和一个冻结窗口的 Pandas/Polars 对账，不代表 M2 实施）。
+- M0.06 Early 结算仍为 47/47、188 项差异 0；选单重放和 Live 仍受完整档案字段/键阻塞。完整字段缺口、ECS 补采解除条件与真实子集见 [生产 A/A 报告](evidence/20261219_m06_production_aa.md)。
+- 禁止事项均未触碰：未改 `active.json`、生产 SQLite、冻结底表，未启动 M2 改造、未 `git push`。根目录忽略 cache 文件保持原状；本机一次性分析脚本已清理。
+- 待人类拍板：是否提交当前 V4 检查点（是否推送另行决策）；根工作区 `sync_titan_corner.py` 等 3 个未提交改动是否处理；TM 25 个未映射俱乐部；25/26 法甲异常及相关源差额后续处置。TM/法甲事项均未在本轮改写。

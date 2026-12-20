@@ -76,3 +76,13 @@ output/studio_feed/snapshots/ 有 10 个目标 CSV：
 - Big5 Early 47 条结算全部重算一致，初次检查仅覆盖其中 22 条。Big5 Early 的选单重放、Big5 Live、WW、JC、ZC 均未达到全量生产档案 A/A 条件。
 - 五线总状态：Early PARTIAL；Live BLOCKED；WW（现有可复放子集 2 单）PARTIAL；JC（现有可复放子集 1 张双腿票）PARTIAL；ZC（26183 VERIFIED、26182 BLOCKED）PARTIAL。本报告不以 OOF、预测模型重建或其他期号候选补齐生产证据。
 - 完成全五线 M0.06 的必要下一步是按各线解除条件保存完整的同键、同决策时点输入／正式票面及已成熟官方结果，再逐键、逐票复放；证据补齐前不宣称 M0.06 VERIFIED。
+
+## 4. 2026-12-20 本机回流档案字段复核
+
+- 复核范围：只读检查 `output/v4/m0-06-ecs-return/` 全部快照、其 README、工作树内已冻结模型资产清单，以及 `data/europe_football.sqlite3`。SQLite 使用 `mode=ro`；没有从底表或冻结模型反向拼造生产候选。
+- 本地 `snapshots/` 有 Early 和 Live 各 6 份 `_scores.csv`（销售日 12-05、12-06、12-07、12-11、12-12、12-13），合计 Early 3,400 行、Live 2,960 行。其余 12-08 至 12-10 主 CSV 是空表头，没有候选行级分数文件。
+- `_scores.csv` 的共同字段只有 `match_id, fixture_id, kickoff_utc, league, home_team, away_team, market, market_key, side_tag, line, hk_odds, score, quote_origin, crown_quote_text, pinnacle_quote_text`；部分批次另有 `lineup_fallback`、`lineup_source`、`league_card_drift_delta`、`card_drift_breaker_status`、`card_drift_breaker_reason`。没有 `round_no`（日期主 CSV 的 `season_round` 不能补候选 CSV 的该字段）、`pool_tag`、`mcat`、`kind`、`is_star`、全候选资格/过滤状态、拒绝原因、原始评分阶段列、zpen/peer 计算输入、稳定 rank 或确认顺序。
+- 日期主 CSV 有 `round_no` 的近似字段 `season_round`、部分资格/信号字段及 `decision_time_utc`，但只保存最终输出行，不能代表未入选候选。Early/Live 的分数 CSV `score` 是 serving 后的策略分数；不能据此恢复扣 zpen 前分数或再次扣分。主 CSV 也不能证明每个分数候选与官方 `v2_decisions` 的同源 5Dollar `match_id` 一一对应；导出使用的 ESPN ID 需要显式映射回执。
+- 因此，现有回流档案**不能补出任一五大 Early 或 Live 波次的同波次完整全候选策略输入**。没有符合完整输入条件的波次可做 M0.06 selector 只读重放。已有 12-12 WW/JC 与 ZC 26183 的逐键复放结果仍只限各自已有完整存档子集；它们不补五大 Early/Live。
+- **Early 状态：** 47/47 主库结算复算仍为 188 项 0 差异；全候选选单回放仍 `BLOCKED`，总状态 `PARTIAL`。**Live 状态：** 缺生产决策/结算键和同波次完整候选输入，仍 `BLOCKED`。
+- **ECS 补采解除条件：** 每条轨道至少回流一个固定销售日/决策波次的不可变全候选快照，并附 run/snapshot ID、UTC 决策时点、同源 `match_id`/fixture 别名映射、报价/盘口身份、`round_no` 与池/市场/来源资格字段、候选纳入及剔除理由、策略版本/阈值、原评分与各阶段分数（注明 zpen 前后及 serving `score_policy`）、稳定候选 rank/确认顺序、正式/参考/观察单与发布理由；另需同波次 Live 自身输入（不能借用 Early）。补齐主库决策/正式票面键和已成熟常规时间结算后，先校验 SHA 与逐键连接，再仅对该波次重放并逐键登记候选、分数阶段、排序、最终选择及结算。达到该条件前不升级 M0.06。
