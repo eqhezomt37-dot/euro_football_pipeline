@@ -11,7 +11,7 @@ from v4.feature_registry import (
 from v4.sample_recipe import Sample, SampleRecipe, SampleWindow, prepare_fold
 
 
-def _sample(fixture_id, day, *, source=LabelReadySource.KICKOFF_PLUS_150MIN_PROXY, ready_offset=150):
+def _sample(fixture_id, day, *, source=LabelReadySource.FLOOR_150MIN_PROXY, ready_offset=150):
     decision = datetime(2024, 12, day, 16, 40, tzinfo=timezone.utc)
     kickoff = decision + timedelta(minutes=20)
     context = DecisionContext("big5_live", "live_t20", fixture_id, decision, f"snap-{day}",
@@ -40,7 +40,7 @@ def _fold():
 def test_proxy_ready_source_is_preserved_and_requires_exact_150_minutes():
     registry, recipe, train, validation = _fold()
     prepared, _ = prepare_fold((train,), (validation,), recipe=recipe, registry=registry)
-    assert prepared[0].sample.label_ready_source is LabelReadySource.KICKOFF_PLUS_150MIN_PROXY
+    assert prepared[0].sample.label_ready_source is LabelReadySource.FLOOR_150MIN_PROXY
     mislabeled = _sample(3_100_000_001, 2, ready_offset=151)
     with pytest.raises(ValueError, match="proxy label maturity"):
         prepare_fold((mislabeled,), (validation,), recipe=recipe, registry=registry)
@@ -49,6 +49,15 @@ def test_proxy_ready_source_is_preserved_and_requires_exact_150_minutes():
 def test_unknown_label_ready_source_fails_closed():
     registry, recipe, train, validation = _fold()
     mislabeled = Sample(train.key, train.context, train.season, train.features, train.settlement,
-                        train.label_ready, "kickoff_plus_150min_proxy", train.label_source)
+                        train.label_ready, LabelReadySource.UNKNOWN, train.label_source)
     with pytest.raises(ValueError, match="maturity evidence"):
         prepare_fold((mislabeled,), (validation,), recipe=recipe, registry=registry)
+
+
+def test_explicit_end_source_is_preserved_without_proxy_relabeling():
+    registry, recipe, train, validation = _fold()
+    explicit = Sample(train.key, train.context, train.season, train.features, train.settlement,
+                      train.context.kickoff_at + timedelta(minutes=151),
+                      LabelReadySource.EXPLICIT_END_TS, train.label_source)
+    prepared, _ = prepare_fold((explicit,), (validation,), recipe=recipe, registry=registry)
+    assert prepared[0].sample.label_ready_source is LabelReadySource.EXPLICIT_END_TS

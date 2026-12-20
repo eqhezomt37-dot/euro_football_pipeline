@@ -158,12 +158,16 @@ def prepare_fold(train: Sequence[Sample], validation: Sequence[Sample], *,
             ready = utc_time(row.label_ready, "label_ready")
             if (not isinstance(row.label_ready_source, LabelReadySource)
                     or not isinstance(row.label_source, str) or not row.label_source.strip()
+                    or row.label_ready_source is LabelReadySource.UNKNOWN
                     or ready < ctx.kickoff_at
                     or not label_before_cutoff(ready, cutoff)):
                 raise ValueError("label has no valid maturity evidence strictly before its cutoff")
-            if (row.label_ready_source is LabelReadySource.KICKOFF_PLUS_150MIN_PROXY
+            if (row.label_ready_source is LabelReadySource.FLOOR_150MIN_PROXY
                     and ready != history_ready_at(ctx.kickoff_at)):
-                raise ValueError("proxy label maturity must equal kickoff plus 150 minutes")
+                raise ValueError("floor proxy label maturity must equal kickoff plus 150 minutes")
+            if (row.label_ready_source is LabelReadySource.EXPLICIT_END_TS
+                    and ready < history_ready_at(ctx.kickoff_at)):
+                raise ValueError("explicit label maturity cannot precede the kickoff plus 150-minute floor")
 
             target = five_state_target(row.settlement)
             features = registry.validate(recipe.features, row.features, ctx)
@@ -180,7 +184,7 @@ def prepare_fold(train: Sequence[Sample], validation: Sequence[Sample], *,
             weight = 2.0 ** (-age_days / recipe.weights.half_life_days)
         if recipe.weights.balance_fixtures:
             weight /= counts[ctx.fixture_id]
-        if weight <= 0:
-            raise ValueError("decay produced a zero training weight")
+        if not isfinite(weight) or weight <= 0:
+            raise ValueError("decay produced an invalid training weight")
         weighted.append(PreparedSample(row.sample, row.features, row.target, weight))
     return tuple(weighted), prepared[1]

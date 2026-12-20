@@ -4,9 +4,13 @@ from __future__ import annotations
 import argparse
 from datetime import datetime
 from html import escape
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import json
+import os
 from pathlib import Path
 import re
 import subprocess
+from urllib.parse import unquote
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -31,17 +35,36 @@ def clean_text(value: str) -> str:
     return re.sub(r"\s+", " ", value).strip(" -*")
 
 
+LEADING_STATUS_RE = re.compile(
+    r"^\s*`?(BLOCKED|PARTIAL|DEFERRED|PASS|VERIFIED|UNIT_PASS|FAILED)`?"
+    r"(?:\s*/\s*`?(BLOCKED|PARTIAL|DEFERRED|PASS|VERIFIED|UNIT_PASS|FAILED)`?)?",
+    re.I,
+)
+
+
 def node_status(snapshot: str) -> str:
-    """只根据节点交接快照归一状态；缺少明确信号时保持待办。"""
-    text = snapshot.upper()
-    if "BLOCKED" in text:
+    """优先匹配快照开头的显式状态标签，避免正文引用误抢判。"""
+    raw = snapshot.strip()
+    if not raw:
+        return "待办"
+    leading = LEADING_STATUS_RE.match(raw)
+    if leading:
+        tokens = {tok.upper() for tok in leading.groups() if tok}
+        if tokens & {"BLOCKED", "FAILED"}:
+            return "BLOCKED"
+        if tokens & {"PARTIAL", "DEFERRED"}:
+            return "PARTIAL"
+        if tokens & {"PASS", "VERIFIED", "UNIT_PASS"}:
+            return "PASS"
+
+    # 开头无显式状态标签时，剔除“不标/不能标 VERIFIED”等否定表述后再保守回退。
+    cleaned = re.sub(r"不(?:能)?标[^\n。；]*?(?:VERIFIED|PASS)", "", raw, flags=re.I).upper()
+    if "BLOCKED" in cleaned or "FAILED" in cleaned:
         return "BLOCKED"
-    if "PARTIAL" in text or "DEFERRED" in text:
+    if "PARTIAL" in cleaned or "DEFERRED" in cleaned:
         return "PARTIAL"
-    if "PASS" in text or "VERIFIED" in text or "UNIT_PASS" in text:
+    if "PASS" in cleaned or "VERIFIED" in cleaned or "UNIT_PASS" in cleaned:
         return "PASS"
-    if "FAILED" in text:
-        return "BLOCKED"
     return "待办"
 
 
@@ -70,7 +93,7 @@ def parse_nodes(plan_text: str) -> list[dict]:
     return nodes
 
 
-def parse_evidence(index_text: str) -> list[dict]:
+def parse_evidence(index_text: str, *, live_mode: bool = False) -> list[dict]:
     """从证据索引读取分组和有效状态，并补上实际文件时间与本地链接。"""
     group = "其他"
     entries = {}
@@ -86,7 +109,8 @@ def parse_evidence(index_text: str) -> list[dict]:
     results = []
     for path in sorted(EVIDENCE_DIR.glob("*.md"), key=lambda item: item.name.lower()):
         details = entries.get(path.name, {"name": path.stem, "group": "未列入索引", "state": "索引未注明"})
-        results.append({**details, "path": path, "mtime": datetime.fromtimestamp(path.stat().st_mtime).astimezone().strftime("%Y-%m-%d %H:%M"), "url": path.resolve().as_uri()})
+        url = f"/evidence/{path.name}" if live_mode else path.resolve().as_uri()
+        results.append({**details, "path": path, "mtime": datetime.fromtimestamp(path.stat().st_mtime).astimezone().strftime("%Y-%m-%d %H:%M"), "url": url})
     return results
 
 
@@ -110,7 +134,7 @@ def git_run(path: Path, *args: str) -> str:
 
 def get_git_data() -> dict:
     """读取 V4、主仓 V3.5、V4 本地 main 分支与最近提交。"""
-    repo = ROOT.parent.parent
+    repo = ROOT.parent.parent if ROOT.parent.name == ".worktrees" else ROOT
     status = git_run(ROOT, "status", "--short")
     return {
         "v4_branch": git_run(ROOT, "branch", "--show-current"),
@@ -121,6 +145,130 @@ def get_git_data() -> dict:
         "v35_head": git_run(repo, "rev-parse", "--short", "HEAD"),
         "main_head": git_run(ROOT, "rev-parse", "--short", "main"),
         "commits": git_run(ROOT, "log", "-10", "--pretty=format:%h%x09%s").splitlines(),
+    }
+
+
+def _format_duration(seconds: float) -> str:
+    """将进程已运行秒数格式化为简短易读时长。"""
+    total = max(0, int(seconds))
+    hours, rem = divmod(total, 3600)
+    minutes, secs = divmod(rem, 60)
+    if hours:
+        return f"{hours}h{minutes:02d}m"
+    if minutes:
+        return f"{minutes}m{secs:02d}s"
+    return f"{secs}s"
+
+
+def get_running_tasks(limit: int = 12) -> list[dict]:
+    """只读扫描本机 Python / Codex 相关运行进程（短超时安全回退）。"""
+    if os.name != "nt":
+        return []
+    ps_script = (
+        "$self=$PID;"
+        "Get-CimInstance Win32_Process | Where-Object { "
+        "$_.ProcessId -ne $self -and ($_.Name -match '^(python|codex)' -or $_.CommandLine -match 'codex-ctl|bridge-daemon|codex app-server') "
+        "} | Select-Object ProcessId, Name, CreationDate, CommandLine | ConvertTo-Json -Compress"
+    )
+    try:
+        proc = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", ps_script],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=4,
+            check=False,
+        )
+        raw = proc.stdout.strip()
+        if not raw:
+            return []
+        parsed = json.loads(raw)
+        items = parsed if isinstance(parsed, list) else [parsed]
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return []
+
+    now = datetime.now().astimezone()
+    tasks: list[dict] = []
+    for item in items:
+        cmd = str(item.get("CommandLine") or item.get("Name") or "").strip()
+        if not cmd or "Get-CimInstance Win32_Process" in cmd:
+            continue
+        # 压缩过长命令行，仅保留核心摘要，避免页面撑爆。
+        summary = re.sub(r"\s+", " ", cmd)
+        if len(summary) > 120:
+            summary = summary[:117] + "..."
+        elapsed = "未知"
+        created = item.get("CreationDate")
+        if isinstance(created, str):
+            m = re.search(r"/Date\((\d+)\)/", created)
+            if m:
+                start_dt = datetime.fromtimestamp(int(m.group(1)) / 1000.0).astimezone()
+                elapsed = _format_duration((now - start_dt).total_seconds())
+        tasks.append({"pid": item.get("ProcessId", "-"), "name": str(item.get("Name") or ""), "elapsed": elapsed, "summary": summary})
+        if len(tasks) >= limit:
+            break
+    return tasks
+
+
+def get_recent_outputs(limit: int = 10) -> list[dict]:
+    """只读扫描 output/v4/ 下最近更新的收据与日志文件。"""
+    out_dir = ROOT / "output/v4"
+    if not out_dir.exists():
+        return []
+    files: list[tuple[float, Path]] = []
+    for path in out_dir.rglob("*"):
+        if path.is_file() and path.name != DEFAULT_OUT.name:
+            try:
+                files.append((path.stat().st_mtime, path))
+            except OSError:
+                continue
+    files.sort(key=lambda pair: pair[0], reverse=True)
+    rows: list[dict] = []
+    for mtime, path in files[:limit]:
+        try:
+            rel = path.relative_to(ROOT).as_posix()
+            size_kb = path.stat().st_size / 1024.0
+        except OSError:
+            continue
+        rows.append({
+            "path": rel,
+            "size": f"{size_kb:.1f} KB" if size_kb >= 1 else f"{path.stat().st_size} B",
+            "mtime": datetime.fromtimestamp(mtime).astimezone().strftime("%Y-%m-%d %H:%M:%S"),
+        })
+    return rows
+
+
+def get_remote_branches(limit: int = 12) -> list[dict]:
+    """只读读取本地已 fetch 的远端分支最新提交时间（不主动联网）。"""
+    raw = git_run(
+        ROOT,
+        "for-each-ref",
+        "--sort=-committerdate",
+        "--format=%(refname:short)%09%(committerdate:format:%Y-%m-%d %H:%M)%09%(objectname:short)%09%(subject)",
+        "refs/remotes/origin",
+    )
+    if not raw or raw == "不可读取":
+        return []
+    rows: list[dict] = []
+    for line in raw.splitlines():
+        parts = line.split("\t", 3)
+        if len(parts) < 4 or parts[0].endswith("/HEAD"):
+            continue
+        rows.append({"branch": parts[0], "date": parts[1], "sha": parts[2], "subject": parts[3]})
+        if len(rows) >= limit:
+            break
+    return rows
+
+
+def get_monitor_data(git: dict) -> dict:
+    """汇总只读全局监控数据：运行任务、输出动态、脏文件与已 fetch 远端分支。"""
+    dirty_lines = [] if git.get("v4_clean") else [line for line in str(git.get("v4_status", "")).splitlines() if line.strip()]
+    return {
+        "tasks": get_running_tasks(),
+        "recent_outputs": get_recent_outputs(),
+        "dirty_files": dirty_lines,
+        "remote_branches": get_remote_branches(),
     }
 
 
@@ -147,7 +295,15 @@ def esc(value: object) -> str:
     return escape(str(value), quote=True)
 
 
-def render_html(nodes: list[dict], evidence: list[dict], git: dict, decisions: list[dict]) -> str:
+def render_html(
+    nodes: list[dict],
+    evidence: list[dict],
+    git: dict,
+    decisions: list[dict],
+    monitor: dict | None = None,
+    *,
+    live_mode: bool = False,
+) -> str:
     """生成纯内联样式与原生脚本的单文件页面。"""
     statuses = ("PASS", "PARTIAL", "BLOCKED", "待办")
     stage_cards, stage_select = [], []
@@ -171,34 +327,108 @@ def render_html(nodes: list[dict], evidence: list[dict], git: dict, decisions: l
         evidence_groups.setdefault(item["group"], []).append(item)
     evidence_html = "".join(f'<tr><td><a href="{esc(item["url"])}">{esc(item["name"])}</a></td><td>{esc(group)}</td><td><span class="tag">{esc(item["state"])}</span></td><td>{esc(item["mtime"])}</td></tr>' for group, items in evidence_groups.items() for item in items)
     commits = "".join(f'<li><code>{esc(line.split(chr(9), 1)[0])}</code> {esc(line.split(chr(9), 1)[1] if chr(9) in line else "")}</li>' for line in git["commits"])
+
+    mon = monitor or {"tasks": [], "recent_outputs": [], "dirty_files": [], "remote_branches": []}
+    tasks_html = "".join(
+        f'<tr><td><code>{esc(t["pid"])}</code></td><td>{esc(t["elapsed"])}</td><td><code>{esc(t["summary"])}</code></td></tr>'
+        for t in mon.get("tasks", [])
+    ) or '<tr><td colspan="3" class="muted">当前无运行中的 Python / Codex 任务</td></tr>'
+    outputs_html = "".join(
+        f'<tr><td><code>{esc(o["path"])}</code></td><td>{esc(o["size"])}</td><td>{esc(o["mtime"])}</td></tr>'
+        for o in mon.get("recent_outputs", [])
+    ) or '<tr><td colspan="3" class="muted">暂无 output/v4/ 收据或日志</td></tr>'
+    remotes_html = "".join(
+        f'<tr><td><code>{esc(r["branch"])}</code></td><td>{esc(r["date"])}</td><td><code>{esc(r["sha"])}</code> {esc(r["subject"])}</td></tr>'
+        for r in mon.get("remote_branches", [])
+    ) or '<tr><td colspan="3" class="muted">无已 fetch 远端分支记录</td></tr>'
+    dirty_list = mon.get("dirty_files", [])
+    dirty_html = "".join(f'<li><code>{esc(line)}</code></li>' for line in dirty_list) or '<li class="muted">当前分支工作树干净</li>'
+    mode_tag = "实时服务模式（127.0.0.1 只读）" if live_mode else "静态导出模式"
     generated = datetime.now().astimezone().strftime("%Y-%m-%d %H:%M:%S %Z")
     return f'''<!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>V4 总控看板</title>
 <style>
-:root{{--ink:#172033;--muted:#68758a;--paper:#f3f6fb;--card:#fff;--line:#e3e9f2;--blue:#3158d5;--green:#13865c;--amber:#bd7410;--red:#bf4249}}*{{box-sizing:border-box}}body{{margin:0;background:var(--paper);color:var(--ink);font:15px/1.55 "Segoe UI",Arial,"Microsoft YaHei",sans-serif}}a{{color:#3158c5;overflow-wrap:anywhere}}header{{padding:26px max(calc((100vw - 1240px)/2),24px);background:linear-gradient(120deg,#172947,#2d4f86);color:#fff}}header h1{{margin:0 0 4px;font-size:27px}}header p{{margin:3px 0;color:#d9e3f3}}main{{max-width:1240px;margin:22px auto;padding:0 22px}}.row{{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}}.card,.stage,.decision,.panel{{background:var(--card);border:1px solid var(--line);border-radius:13px;box-shadow:0 4px 14px #253b5c0b}}.card{{padding:15px}}.card label{{color:var(--muted);font-size:13px}}.card strong{{display:block;font-size:29px;line-height:1.3}}.card small{{color:var(--muted)}}.guard{{display:flex;gap:8px;flex-wrap:wrap;margin:15px 0}}.guard span{{border:1px solid #b7dacb;background:#eaf7f0;color:#176344;border-radius:99px;padding:5px 11px;font-weight:650}}h2{{margin:0;font-size:19px}}h2 small{{font-size:13px;color:var(--muted);font-weight:500}}.stage-summary{{display:flex;flex-wrap:wrap;gap:10px 20px;padding:13px 15px;color:var(--muted);font-size:13px}}.stage-summary b{{color:var(--ink)}}.decision-zone{{margin:24px 0;padding:19px;border:2px solid #e6ad42;border-radius:16px;background:linear-gradient(130deg,#fffaf0,#fff)}}.decision-zone h2{{color:#8a5104;margin-bottom:13px}}.decisions{{display:grid;grid-template-columns:repeat(2,1fr);gap:11px}}.decision{{padding:14px;border-color:#f0d9ad}}.decision span{{font-size:12px;color:#9b5b08;font-weight:700}}.decision h3{{margin:5px 0;font-size:16px}}.decision p{{margin:0;color:#596274}}.tools{{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:20px 0 10px}}button,select{{font:inherit;background:#fff;color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:8px 12px;cursor:pointer}}.stages{{display:grid;gap:10px}}.stage{{padding:0 15px}}.stage>summary{{list-style:none;cursor:pointer;display:flex;align-items:center;justify-content:space-between;padding:14px 0}}.stage>summary::-webkit-details-marker,.node summary::-webkit-details-marker{{display:none}}.meter{{height:6px;width:min(340px,48vw);background:#edf0f5;border-radius:8px;margin-top:7px;overflow:hidden}}.meter i{{display:block;height:100%;background:var(--green)}}.stage-count{{color:var(--muted);font-size:13px}}.node{{border-top:1px solid var(--line)}}.node summary{{list-style:none;padding:12px 2px;cursor:pointer;display:flex;align-items:center;gap:9px}}.node summary b{{font-family:ui-monospace,Consolas,monospace}}.chev{{margin-left:auto;color:var(--muted)}}.node[open] .chev{{transform:rotate(180deg)}}.node-body{{padding:0 12px 12px 61px;color:#485369}}.node-body p{{margin:6px 0}}.node-body a{{margin-right:10px}}.badge{{min-width:72px;text-align:center;border-radius:99px;padding:2px 8px;font-size:12px;font-weight:700}}.badge.PASS{{background:#e5f5ec;color:#116b46}}.badge.PARTIAL{{background:#fff2d9;color:#95600b}}.badge.BLOCKED{{background:#fde8e9;color:#a8323b}}.badge.待办{{background:#edf0f5;color:#637086}}.bottom{{display:grid;grid-template-columns:1.25fr .75fr;gap:14px;margin:22px 0}}.panel{{padding:16px;overflow:auto}}.panel h2{{margin-bottom:12px}}table{{border-collapse:collapse;width:100%;font-size:13px}}td,th{{border-bottom:1px solid var(--line);text-align:left;padding:8px}}th{{color:var(--muted)}}.tag{{display:inline-block;border-radius:5px;background:#edf2fb;padding:2px 7px}}.workspaces p{{margin:8px 0}}ul{{padding-left:19px;margin:8px 0}}li{{margin:5px 0}}code{{font-family:Consolas,monospace;color:#34415b}}.safe{{color:var(--green);font-weight:700}}@media(max-width:760px){{.row{{grid-template-columns:repeat(2,1fr)}}.decisions,.bottom{{grid-template-columns:1fr}}header{{padding:20px}}main{{padding:0 12px}}.node-body{{padding-left:8px}}}}
-</style></head><body><header><h1>V4 总控看板</h1><p>生成时间：{esc(generated)} · 来源：EXECUTION_PLAN、HANDOFF、证据索引与 Git</p><p>V4：<b>{esc(git['v4_branch'])}</b> · HEAD <b>{esc(git['v4_head'])}</b> · 主仓 V3.5：{esc(git['v35_branch'])} / {esc(git['v35_head'])}</p></header><main>
+:root{{--ink:#172033;--muted:#68758a;--paper:#f3f6fb;--card:#fff;--line:#e3e9f2;--blue:#3158d5;--green:#13865c;--amber:#bd7410;--red:#bf4249}}*{{box-sizing:border-box}}body{{margin:0;background:var(--paper);color:var(--ink);font:15px/1.55 "Segoe UI",Arial,"Microsoft YaHei",sans-serif}}a{{color:#3158c5;overflow-wrap:anywhere}}header{{padding:24px max(calc((100vw - 1240px)/2),24px);background:linear-gradient(120deg,#172947,#2d4f86);color:#fff;display:flex;justify-content:space-between;align-items:flex-start;gap:16px;flex-wrap:wrap}}header h1{{margin:0 0 4px;font-size:27px}}header p{{margin:3px 0;color:#d9e3f3}}.header-actions{{display:flex;gap:8px;align-items:center;flex-wrap:wrap}}.header-actions button{{background:#ffffff1a;color:#fff;border:1px solid #ffffff44;border-radius:8px;padding:7px 12px;cursor:pointer;font:inherit;font-size:13px}}.header-actions button.active{{background:#13865c;border-color:#7ce2b8}}.mode-pill{{font-size:12px;background:#0f1d34;border:1px solid #49699e;border-radius:99px;padding:4px 10px;color:#cfe0ff}}main{{max-width:1240px;margin:22px auto;padding:0 22px}}.row{{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}}.card,.stage,.decision,.panel{{background:var(--card);border:1px solid var(--line);border-radius:13px;box-shadow:0 4px 14px #253b5c0b}}.card{{padding:15px}}.card label{{color:var(--muted);font-size:13px}}.card strong{{display:block;font-size:29px;line-height:1.3}}.card small{{color:var(--muted)}}.guard{{display:flex;gap:8px;flex-wrap:wrap;margin:15px 0}}.guard span{{border:1px solid #b7dacb;background:#eaf7f0;color:#176344;border-radius:99px;padding:5px 11px;font-weight:650}}h2{{margin:0;font-size:19px}}h2 small{{font-size:13px;color:var(--muted);font-weight:500}}.stage-summary{{display:flex;flex-wrap:wrap;gap:10px 20px;padding:13px 15px;color:var(--muted);font-size:13px}}.stage-summary b{{color:var(--ink)}}.decision-zone{{margin:24px 0;padding:19px;border:2px solid #e6ad42;border-radius:16px;background:linear-gradient(130deg,#fffaf0,#fff)}}.decision-zone h2{{color:#8a5104;margin-bottom:13px}}.decisions{{display:grid;grid-template-columns:repeat(2,1fr);gap:11px}}.decision{{padding:14px;border-color:#f0d9ad}}.decision span{{font-size:12px;color:#9b5b08;font-weight:700}}.decision h3{{margin:5px 0;font-size:16px}}.decision p{{margin:0;color:#596274}}.monitor-zone{{margin:22px 0}}.monitor-grid{{display:grid;grid-template-columns:repeat(2,1fr);gap:14px;margin-top:12px}}.tools{{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:20px 0 10px}}button,select{{font:inherit;background:#fff;color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:8px 12px;cursor:pointer}}.stages{{display:grid;gap:10px}}.stage{{padding:0 15px}}.stage>summary{{list-style:none;cursor:pointer;display:flex;align-items:center;justify-content:space-between;padding:14px 0}}.stage>summary::-webkit-details-marker,.node summary::-webkit-details-marker{{display:none}}.meter{{height:6px;width:min(340px,48vw);background:#edf0f5;border-radius:8px;margin-top:7px;overflow:hidden}}.meter i{{display:block;height:100%;background:var(--green)}}.stage-count{{color:var(--muted);font-size:13px}}.node{{border-top:1px solid var(--line)}}.node summary{{list-style:none;padding:12px 2px;cursor:pointer;display:flex;align-items:center;gap:9px}}.node summary b{{font-family:ui-monospace,Consolas,monospace}}.chev{{margin-left:auto;color:var(--muted)}}.node[open] .chev{{transform:rotate(180deg)}}.node-body{{padding:0 12px 12px 61px;color:#485369}}.node-body p{{margin:6px 0}}.node-body a{{margin-right:10px}}.badge{{min-width:72px;text-align:center;border-radius:99px;padding:2px 8px;font-size:12px;font-weight:700}}.badge.PASS{{background:#e5f5ec;color:#116b46}}.badge.PARTIAL{{background:#fff2d9;color:#95600b}}.badge.BLOCKED{{background:#fde8e9;color:#a8323b}}.badge.待办{{background:#edf0f5;color:#637086}}.bottom{{display:grid;grid-template-columns:1.25fr .75fr;gap:14px;margin:22px 0}}.panel{{padding:16px;overflow:auto}}.panel h2,.panel h3{{margin:0 0 10px}}table{{border-collapse:collapse;width:100%;font-size:13px}}td,th{{border-bottom:1px solid var(--line);text-align:left;padding:7px}}th{{color:var(--muted)}}.tag{{display:inline-block;border-radius:5px;background:#edf2fb;padding:2px 7px}}.muted{{color:var(--muted)}}.workspaces p{{margin:8px 0}}ul{{padding-left:19px;margin:8px 0}}li{{margin:5px 0}}code{{font-family:Consolas,monospace;color:#34415b;word-break:break-all}}.safe{{color:var(--green);font-weight:700}}@media(max-width:760px){{.row{{grid-template-columns:repeat(2,1fr)}}.decisions,.bottom,.monitor-grid{{grid-template-columns:1fr}}header{{padding:20px}}main{{padding:0 12px}}.node-body{{padding-left:8px}}}}
+</style></head><body><header><div><h1>V4 总控看板</h1><p>生成时间：{esc(generated)} · 来源：EXECUTION_PLAN、HANDOFF、证据索引与 Git</p><p>V4：<b>{esc(git['v4_branch'])}</b> · HEAD <b>{esc(git['v4_head'])}</b> · 主仓基线：{esc(git['v35_branch'])} / {esc(git['v35_head'])}</p></div><div class="header-actions"><span class="mode-pill">{esc(mode_tag)}</span><button id="refresh-now" type="button">手动刷新</button><button id="auto-refresh" type="button">5s 自动刷新：关</button></div></header><main>
 <section class="row"><article class="card"><label>执行节点</label><strong>{len(nodes)}</strong><small>M0–M4 全部节点</small></article>{''.join(f'<article class="card"><label>{status}</label><strong>{totals[status]}</strong><small>节点状态统计</small></article>' for status in statuses)}</section>
 <div class="guard"><span>生产 main 未触碰 · HEAD {esc(git['main_head'])}</span><span>active.json 冻结</span><span>26/27 禁调参</span></div><section class="stage-summary">{''.join(stage_select)}</section>
 <section class="decision-zone"><h2>◆ 待你拍板</h2><div class="decisions">{decisions_html}</div></section>
+<section class="monitor-zone"><h2>◆ 全局监控 <small>只读本机进程、收据动态、脏文件与已 fetch 远端分支</small></h2><div class="monitor-grid"><article class="panel"><h3>本机 Python / Codex 运行任务</h3><table><thead><tr><th>PID</th><th>时长</th><th>命令摘要</th></tr></thead><tbody>{tasks_html}</tbody></table></article><article class="panel"><h3>output/v4/ 最近收据与日志</h3><table><thead><tr><th>文件</th><th>大小</th><th>更新时间</th></tr></thead><tbody>{outputs_html}</tbody></table></article><article class="panel"><h3>当前分支脏文件（{len(dirty_list)} 项）</h3><ul>{dirty_html}</ul></article><article class="panel"><h3>已 fetch 远端分支最新提交</h3><table><thead><tr><th>分支</th><th>提交时间</th><th>最新提交</th></tr></thead><tbody>{remotes_html}</tbody></table></article></div></section>
 <div class="tools"><button id="expand">全部展开</button><button id="collapse">全部收起</button><label for="filter">按状态筛选：</label><select id="filter"><option value="全部">全部</option>{''.join(f'<option>{status}</option>' for status in statuses)}</select></div><section class="stages">{''.join(stage_cards)}</section>
-<section class="bottom"><article class="panel"><h2>证据总览 <small>{len(evidence)} 个 Markdown 文件 · {len(evidence_groups)} 个分组</small></h2><table><thead><tr><th>文件</th><th>分组</th><th>索引状态</th><th>修改时间</th></tr></thead><tbody>{evidence_html}</tbody></table></article><article class="panel"><h2>工作区与最近提交</h2><div class="workspaces"><p>V4：<b>{esc(git['v4_branch'])}</b> · {esc(git['v4_head'])} · <span class="safe">{'干净' if git['v4_clean'] else '有改动'}</span></p><p>V3.5 主仓：<b>{esc(git['v35_branch'])}</b> · {esc(git['v35_head'])}</p><p>生产边界：main {esc(git['main_head'])} · active.json 未触碰</p><p>V4 git status --short：<code>{esc(git['v4_status'])}</code></p><h3>最近 10 条提交</h3><ul>{commits}</ul></div></article></section>
-</main><script>const stages=[...document.querySelectorAll('.stage')];document.querySelector('#expand').onclick=()=>stages.forEach(x=>x.open=true);document.querySelector('#collapse').onclick=()=>stages.forEach(x=>x.open=false);document.querySelector('#filter').onchange=e=>{{const value=e.target.value;document.querySelectorAll('.node').forEach(n=>n.hidden=value!=='全部'&&n.dataset.status!==value);stages.forEach(s=>{{const visible=[...s.querySelectorAll('.node')].some(n=>!n.hidden);s.hidden=!visible&&value!=='全部'}})}};</script></body></html>'''
+<section class="bottom"><article class="panel"><h2>证据总览 <small>{len(evidence)} 个 Markdown 文件 · {len(evidence_groups)} 个分组</small></h2><table><thead><tr><th>文件</th><th>分组</th><th>索引状态</th><th>修改时间</th></tr></thead><tbody>{evidence_html}</tbody></table></article><article class="panel"><h2>工作区与最近提交</h2><div class="workspaces"><p>V4：<b>{esc(git['v4_branch'])}</b> · {esc(git['v4_head'])} · <span class="safe">{'干净' if git['v4_clean'] else '有改动'}</span></p><p>基线目录：<b>{esc(git['v35_branch'])}</b> · {esc(git['v35_head'])}</p><p>生产边界：main {esc(git['main_head'])} · active.json 未触碰</p><p>V4 git status --short：<code>{esc(git['v4_status'])}</code></p><h3>最近 10 条提交</h3><ul>{commits}</ul></div></article></section>
+</main><script>const stages=[...document.querySelectorAll('.stage')];document.querySelector('#expand').onclick=()=>stages.forEach(x=>x.open=true);document.querySelector('#collapse').onclick=()=>stages.forEach(x=>x.open=false);document.querySelector('#filter').onchange=e=>{{const value=e.target.value;document.querySelectorAll('.node').forEach(n=>n.hidden=value!=='全部'&&n.dataset.status!==value);stages.forEach(s=>{{const visible=[...s.querySelectorAll('.node')].some(n=>!n.hidden);s.hidden=!visible&&value!=='全部'}})}};document.querySelector('#refresh-now').onclick=()=>location.reload();const autoBtn=document.querySelector('#auto-refresh');let autoTimer=null;function setAuto(on){{if(autoTimer){{clearInterval(autoTimer);autoTimer=null}}if(on){{sessionStorage.setItem('v4_board_auto','1');autoBtn.textContent='5s 自动刷新：开';autoBtn.classList.add('active');autoTimer=setInterval(()=>location.reload(),5000)}}else{{sessionStorage.removeItem('v4_board_auto');autoBtn.textContent='5s 自动刷新：关';autoBtn.classList.remove('active')}}}}autoBtn.onclick=()=>setAuto(!autoTimer);if(sessionStorage.getItem('v4_board_auto')==='1')setAuto(true);</script></body></html>'''
+
+
+def build_board_html(*, live_mode: bool = False) -> tuple[str, list[dict]]:
+    """实时读取仓库 Markdown、Git 与只读监控数据，组装看板 HTML。"""
+    plan_text = read_text(PLAN_PATH)
+    handoff_text = read_text(HANDOFF_PATH)
+    nodes = parse_nodes(plan_text)
+    evidence = parse_evidence(read_text(EVIDENCE_INDEX), live_mode=live_mode)
+    connect_evidence(nodes, evidence)
+    git = get_git_data()
+    decisions = decision_cards(handoff_text, plan_text)
+    monitor = get_monitor_data(git)
+    return render_html(nodes, evidence, git, decisions, monitor=monitor, live_mode=live_mode), nodes
+
+
+def serve_board(port: int) -> None:
+    """启动仅绑定 127.0.0.1 的本地只读实时看板服务。"""
+    evidence_root = EVIDENCE_DIR.resolve()
+
+    class BoardHandler(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:  # noqa: N802
+            path = unquote(self.path.split("?", 1)[0])
+            if path in ("/", "/index.html"):
+                body, _ = build_board_html(live_mode=True)
+                data = body.encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+                return
+            if path.startswith("/evidence/"):
+                name = Path(path.removeprefix("/evidence/")).name
+                target = (evidence_root / name).resolve()
+                if target.parent == evidence_root and target.is_file() and target.suffix.lower() == ".md":
+                    data = target.read_bytes()
+                    self.send_response(200)
+                    self.send_header("Content-Type", "text/plain; charset=utf-8")
+                    self.send_header("Cache-Control", "no-store")
+                    self.send_header("Content-Length", str(len(data)))
+                    self.end_headers()
+                    self.wfile.write(data)
+                    return
+            self.send_error(404, "Not Found")
+
+        def log_message(self, format: str, *args: object) -> None:
+            return
+
+    server = ThreadingHTTPServer(("127.0.0.1", port), BoardHandler)
+    print(f"V4 本地只读实时看板已启动：127.0.0.1:{port}（按 Ctrl+C 退出）", flush=True)
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        server.server_close()
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", type=Path, default=DEFAULT_OUT, help="看板 HTML 输出路径")
+    parser.add_argument("--serve", action="store_true", help="启动 127.0.0.1 本地只读实时看板服务")
+    parser.add_argument("--port", type=int, default=8765, help="--serve 监听端口（默认 8765）")
     args = parser.parse_args()
-    plan_text = read_text(PLAN_PATH)
-    handoff_text = read_text(HANDOFF_PATH)
-    nodes = parse_nodes(plan_text)
-    evidence = parse_evidence(read_text(EVIDENCE_INDEX))
-    connect_evidence(nodes, evidence)
-    git = get_git_data()
-    decisions = decision_cards(handoff_text, plan_text)
+    if args.serve:
+        serve_board(args.port)
+        return
+    html, nodes = build_board_html(live_mode=False)
     output = args.out.expanduser().resolve()
     output.parent.mkdir(parents=True, exist_ok=True)
-    output.write_text(render_html(nodes, evidence, git, decisions), encoding="utf-8")
+    output.write_text(html, encoding="utf-8")
     print(f"已生成：{output}")
     print("节点统计：" + "，".join(f"M{i}={sum(node['stage'] == f'M{i}' for node in nodes)}" for i in range(5)))
 

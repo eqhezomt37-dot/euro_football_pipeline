@@ -9,7 +9,8 @@ import pytest
 from v4.clock import DecisionContext, ScheduleVersion
 from v4.contracts import CandidateKey
 from v4.feature_registry import (
-    FeatureRegistry, FeatureSpec, FeatureStage, FeatureValue, LabelReadySource, MissingPolicy, SourceEvidence,
+    FeatureRegistry, FeatureSpec, FeatureStage, FeatureValue, FeatureValueStatus, LabelReadySource,
+    MissingPolicy, SourceEvidence,
 )
 from v4.sample_recipe import (
     Sample, SampleRecipe, SampleWindow, WeightRecipe, five_state_target, prepare_fold,
@@ -39,7 +40,7 @@ def _sample(fixture_id, day, *, season="2024-25", side="over", result="半赢"):
                                   available_at=decision_at, decision_at=decision_at, kickoff_at=kickoff,
                                   market="goal_line", period="full", direction=side, target="total", line=2.75)
     return Sample(key, ctx, season, {"prior_form": _feature(decision_at)}, result,
-                  kickoff + timedelta(hours=3), LabelReadySource.OBSERVED_SETTLEMENT,
+                  kickoff + timedelta(hours=3), LabelReadySource.EXPLICIT_END_TS,
                   f"result-proof-{day}")
 
 
@@ -130,11 +131,16 @@ def test_label_just_before_cutoff_is_legal_but_equal_or_later_is_not(fold):
     for bad in (cutoff.astimezone(utc8), cutoff + one):
         with pytest.raises(ValueError, match="maturity"):
             prepare_fold((replace(train, label_ready=bad),), (test,), recipe=recipe, registry=registry)
-    actual_end_before_proxy = replace(
+    explicit_below_floor = replace(
         train, label_ready=train.context.kickoff_at + timedelta(minutes=149),
     )
-    assert (prepare_fold((actual_end_before_proxy,), (test,), recipe=recipe, registry=registry)[0][0]
-            .sample.label_ready_source is LabelReadySource.OBSERVED_SETTLEMENT)
+    with pytest.raises(ValueError, match="150-minute floor"):
+        prepare_fold((explicit_below_floor,), (test,), recipe=recipe, registry=registry)
+    explicit_at_floor = replace(
+        train, label_ready=train.context.kickoff_at + timedelta(minutes=150),
+    )
+    assert (prepare_fold((explicit_at_floor,), (test,), recipe=recipe, registry=registry)[0][0]
+            .sample.label_ready_source is LabelReadySource.EXPLICIT_END_TS)
 
 
 def test_late_held_out_label_cannot_enter_early_report(fold):
@@ -225,6 +231,35 @@ def test_allow_null_still_needs_source_identity(fold, need_time):
             registry.validate(("fallback",), explicit, train.context)
     else:
         assert registry.validate(("fallback",), explicit, train.context) == (None,)
+
+
+def test_audit_separates_real_null_from_missing_provenance(fold):
+    registry, _, train, _ = fold
+    registry.register(_spec("known_null", missing=MissingPolicy.ALLOW_NULL))
+    registry.register(_spec("missing_proof", missing=MissingPolicy.ALLOW_NULL))
+    evidence = train.features["prior_form"].evidence
+    values = {
+        "known_null": FeatureValue(None, evidence),
+        "missing_proof": FeatureValue(None),
+    }
+    audit = registry.audit(("known_null", "missing_proof"), values, train.context)
+    assert audit.statuses["known_null"] is FeatureValueStatus.MISSING_VALUE
+    assert audit.statuses["missing_proof"] is FeatureValueStatus.MISSING_PROVENANCE
+    assert audit.counts[FeatureValueStatus.MISSING_VALUE] == 1
+    assert audit.counts[FeatureValueStatus.MISSING_PROVENANCE] == 1
+    with pytest.raises(ValueError, match="source evidence"):
+        registry.validate(("known_null", "missing_proof"), values, train.context)
+
+
+def test_audit_reports_missing_available_time_separately(fold):
+    registry, _, train, _ = fold
+    value = FeatureValue(None, tuple(replace(e, available_at=None)
+                                     for e in train.features["prior_form"].evidence))
+    audit = registry.audit(("prior_form",), {"prior_form": value}, train.context)
+    assert audit.statuses["prior_form"] is FeatureValueStatus.MISSING_AVAILABLE_AT
+    assert audit.counts[FeatureValueStatus.MISSING_AVAILABLE_AT] == 1
+    with pytest.raises(ValueError, match="available_at"):
+        registry.validate(("prior_form",), {"prior_form": value}, train.context)
 
 
 def test_future_season_cannot_be_admitted_even_with_valid_past_dates(fold):

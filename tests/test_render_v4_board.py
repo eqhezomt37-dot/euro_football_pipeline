@@ -8,6 +8,8 @@ from pathlib import Path
 from scripts.render_v4_board import (
     connect_evidence,
     decision_cards,
+    get_monitor_data,
+    node_status,
     parse_evidence,
     parse_nodes,
     read_text,
@@ -52,6 +54,27 @@ class RenderV4BoardTests(unittest.TestCase):
         escaped = render_html([sample], [], {"v4_branch": "b", "v4_head": "h", "v4_clean": True, "v4_status": "干净", "v35_branch": "v35", "v35_head": "h", "main_head": "m", "commits": []}, decisions)
         self.assertIn("特殊 &lt;标题&gt; &amp; &quot;引号&quot;", escaped)
         self.assertNotIn("特殊 <标题>", escaped)
+        self.assertIn("全局监控", escaped)
+        self.assertIn("手动刷新", escaped)
+        self.assertIn("5s 自动刷新", escaped)
+
+    def test_node_status_prefers_leading_tag_over_body_mentions(self):
+        self.assertEqual(node_status("PASS：已精读 79 份报告；13 类缺陷映射为 8 COVERED / 4 PARTIAL / 1 MISSING。"), "PASS")
+        self.assertEqual(node_status("PARTIAL/BLOCKED：Early 47/47 一致，但缺全候选输入。"), "BLOCKED")
+        self.assertEqual(node_status("BLOCKED / 待退出：仍有实证缺口。"), "BLOCKED")
+        self.assertEqual(node_status("合同实现已合入；保留未完成，不标 VERIFIED。"), "待办")
+        nodes = {node["id"]: node["status"] for node in parse_nodes(read_text(PLAN_PATH))}
+        self.assertEqual(nodes["M0.03"], "PASS")
+        self.assertEqual(nodes["M0.06"], "BLOCKED")
+
+    def test_monitor_data_structure_is_readonly_and_complete(self):
+        git = get_git_data()
+        mon = get_monitor_data(git)
+        self.assertEqual(set(mon.keys()), {"tasks", "recent_outputs", "dirty_files", "remote_branches"})
+        self.assertIsInstance(mon["tasks"], list)
+        self.assertIsInstance(mon["recent_outputs"], list)
+        self.assertIsInstance(mon["dirty_files"], list)
+        self.assertIsInstance(mon["remote_branches"], list)
 
 
 if __name__ == "__main__":

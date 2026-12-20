@@ -4,10 +4,15 @@
 
 **先读 [详细执行手册](EXECUTION_PLAN.md)**：逐节点前置、验收合同、决策覆盖及 Persistent 循环。再读根/V4 AGENTS、DECISIONS、MASTER_PLAN、ARCHITECTURE。全部 32 份 V4 实证文件见[证据索引](evidence/README.md)；旧检查点保留原始记录，当前状态以本入口和对应最新证据为准。
 
-**当前基线**：默认工作目录 `D:\euro_football_pipeline\.worktrees\v4`（分支 `refactor/v4-clean-architecture`；根目录 `D:\euro_football_pipeline` V3.5 与 `main`、`active.json` 保持冻结不动）。最新无缓存回归 **321 passed + 42 subtests passed**（加看板单测 2 passed、文档契约 10 passed）；`python -B -u -m v4 doctor` 为 `CONFIG_OK_ONLY`。
+**当前基线**：实际检出目录 `D:\euro_football_pipeline`（分支 `refactor/v4-clean-architecture`；`main` 与 `active.json` 保持冻结不动）。最新无缓存回归 **367 passed + 42 subtests passed**（含看板 4 passed、文档契约 10 passed）；`python -B -u -m v4 doctor` 为 `CONFIG_OK_ONLY`。
 
 **总控看板与本轮收官结果**：
-- **单页可视化总控看板**：双击打开 `D:\euro_football_pipeline\.worktrees\v4\output\v4\v4_board.html`（由 `python -B -u scripts/render_v4_board.py` 动态读取 `EXECUTION_PLAN.md`、`evidence/` 与 Git 刷新，41 节点：`PASS=9 / PARTIAL=12 / BLOCKED=4 / 待办=16`）。
+- **单页可视化总控看板**：支持静态打开 `D:\euro_football_pipeline\output\v4\v4_board.html` 与本地只读实时模式 `python -B -u scripts/render_v4_board.py --serve`（仅监听 `127.0.0.1:8765`，含手动刷新 / 5s 自动刷新与本机进程/收据/脏文件/已 fetch 远端分支只读全局监控）；已修复 `node_status()` 正文误判 Bug（M0.03 归回 `PASS`）。
+- **M3 前三轨本机真数据收口**（见 [三轨收口实证](evidence/20261220_m2_pre_m3_closure.md)）：
+  - **M2.05 Polars 72 窗全量等价 `PASS`**：Early 36 窗 + Live proxy 36 窗（每轨 217,140 行，排除 `26/27`）逐窗主键、顺序、类型、Null 与数值全一致，最大误差 `0.0`；Polars 读入快 8.8–13.7 倍、内存省 41–44%。
+  - **M2.02 赔率展开扩样 `PASS`**：五大四季 103 场、10 市场、16,517 条 tick（含 30 个 `> 2^31` 大 ID）行数完全守恒，UTC/四分之一盘/冲突与开球标记全过。
+  - **M2.06/M2.07 显式成熟来源与多窗配方**：`v4/sample_recipe.py`、`v4/feature_registry.py` 已显式区分 `explicit_end_ts` / `floor_150min_proxy` / `unknown` 及缺失 vs 缺证据，6 个代表月窗全部通过键唯一、三折隔离与因果门禁；实测 `V3_3_EARLY_CLEAN` / `V3_3_LIVE_CLEAN` 为 43 / 54 个唯一列并完成逐列因果代理边界表。
+  - **M1 冻结 36 窗真数据集成**：Early / Live J1 标准 15 列、Top-K 双账隔离、Nested Forward + 季级 LOO 及 `26/27` 篡改隔离（Dev 0 变化）全部通过；M0.06 在线生产全候选仍受 ECS 回流阻塞保持 `BLOCKED`，M2.08 模型字节复现因缺生产序列化器保持 `BLOCKED`。
 - **非五大角球资产与 `26/27` 补拉**：`26/27` 91 场缺口中唯一匹配 72 场，已补入 **60/72**（本轮新增 53 场，剩余 12 场 `network_error` 熔断止损，19 场无唯一 Titan 匹配留空）；`D:\euro_football_pipeline\output\v4\corner_overlay_20261220_nonbig5\` 已重建（`corner_overlay` **18,998 行**、`titan_half_ou_open` **26,026 行**，排除乌龙场 `4267814228`；SQLite `quick_check=ok`）。
 - **线上「全维足球」近 30 天黄牌小/客队牌小高黑只读排查**：未发现 `Derived_Star` 双泊松推导/方向/港水 Bug，五大联赛近 30 天场均黄牌 `3.85` 未抬头；低水 `0.76` 门禁与 `card_drift_breaker=null` 均为现役配置（历史消融误拦好单已关闭）；20/22（91%）牌盘占比偏高属短期结构集中，本机缺近 30 天 ECS `live/prod` 明细未定性漂移（严禁拿 `26/27` 调参）。
 - **四方协作分工**：侧边对话负责与用户沟通分派；主对话负责总控验收与决策把关；本地 Codex（`gpt-6-luna`，`high`）负责有本地数据/主库/资产依赖的重活；云端 Dot（`GPT-6.2 Sol Ultra`，5–6 轨并行）负责无本地数据依赖的纯代码与协议架子。
