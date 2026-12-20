@@ -60,12 +60,21 @@ class RenderV4BoardTests(unittest.TestCase):
 
     def test_node_status_prefers_leading_tag_over_body_mentions(self):
         self.assertEqual(node_status("PASS：已精读 79 份报告；13 类缺陷映射为 8 COVERED / 4 PARTIAL / 1 MISSING。"), "PASS")
+        self.assertEqual(node_status("UNIT_PASS：策略接口及边界回归已合入；真实五线 A/A 仍未完成。"), "UNIT_PASS")
         self.assertEqual(node_status("PARTIAL/BLOCKED：Early 47/47 一致，但缺全候选输入。"), "BLOCKED")
         self.assertEqual(node_status("BLOCKED / 待退出：仍有实证缺口。"), "BLOCKED")
         self.assertEqual(node_status("合同实现已合入；保留未完成，不标 VERIFIED。"), "待办")
         nodes = {node["id"]: node["status"] for node in parse_nodes(read_text(PLAN_PATH))}
         self.assertEqual(nodes["M0.03"], "PASS")
         self.assertEqual(nodes["M0.06"], "BLOCKED")
+        self.assertEqual(nodes["M1.02"], "UNIT_PASS")
+        self.assertEqual(nodes["M1.05"], "UNIT_PASS")
+        self.assertEqual(nodes["M1.07"], "PASS")
+
+    def test_decided_m3_preregistration_is_marked_decided_not_pending(self):
+        cards = decision_cards(read_text(HANDOFF_PATH), read_text(PLAN_PATH))
+        prereg = next(card for card in cards if "M3 启动前六条预注册规矩" in card["title"])
+        self.assertEqual(prereg["badge"], "已拍板")
 
     def test_monitor_data_structure_is_readonly_and_complete(self):
         git = get_git_data()

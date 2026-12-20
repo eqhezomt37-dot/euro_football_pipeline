@@ -43,7 +43,7 @@ LEADING_STATUS_RE = re.compile(
 
 
 def node_status(snapshot: str) -> str:
-    """优先匹配快照开头的显式状态标签，避免正文引用误抢判。"""
+    """优先匹配快照开头的显式状态标签，且严格区分 PASS 与 UNIT_PASS。"""
     raw = snapshot.strip()
     if not raw:
         return "待办"
@@ -54,7 +54,9 @@ def node_status(snapshot: str) -> str:
             return "BLOCKED"
         if tokens & {"PARTIAL", "DEFERRED"}:
             return "PARTIAL"
-        if tokens & {"PASS", "VERIFIED", "UNIT_PASS"}:
+        if "UNIT_PASS" in tokens:
+            return "UNIT_PASS"
+        if tokens & {"PASS", "VERIFIED"}:
             return "PASS"
 
     # 开头无显式状态标签时，剔除“不标/不能标 VERIFIED”等否定表述后再保守回退。
@@ -63,7 +65,9 @@ def node_status(snapshot: str) -> str:
         return "BLOCKED"
     if "PARTIAL" in cleaned or "DEFERRED" in cleaned:
         return "PARTIAL"
-    if "PASS" in cleaned or "VERIFIED" in cleaned or "UNIT_PASS" in cleaned:
+    if "UNIT_PASS" in cleaned:
+        return "UNIT_PASS"
+    if "PASS" in cleaned or "VERIFIED" in cleaned:
         return "PASS"
     return "待办"
 
@@ -273,20 +277,24 @@ def get_monitor_data(git: dict) -> dict:
 
 
 def decision_cards(handoff: str, plan: str) -> list[dict]:
-    """从交接记录与执行合同提炼启动前需人类确认的明确事项。"""
+    """从交接记录与执行合同提炼已拍板项与仍待人类确认的明确门禁。"""
     cards = []
-    protocol = re.search(r"精确非劣效阈值、各线覆盖护栏、计算成本目标与四季 Dev 协议[^。]*。", handoff)
-    prereg = ["评估主尺与指标定义", "精确非劣效阈值", "五线覆盖护栏", "计算成本目标", "四季 Dev 协议", "配对抽样单位与不确定性口径"]
-    # 六项作为待预注册清单展示，依据 HANDOFF §6 / DECISIONS D151–D154 的当前未决描述。
-    source = clean_text(protocol.group(0)) if protocol else "HANDOFF 要求正式实验前冻结评估协议与成本目标。"
-    cards.append({"title": "M3 启动前六条预注册规矩", "body": "；".join(prereg) + "。当前依据：" + source})
+    prereg_locked = ("M3 防穷举 6 条预注册规矩" in handoff and "已拍板" in handoff) or "m3_preregistration.yaml" in handoff
+    if prereg_locked:
+        cards.append({
+            "badge": "已拍板",
+            "title": "M3 启动前六条预注册规矩",
+            "body": "用户已拍板锁定（Dev 分层、4–6 臂预算、北极星与 90%/80% 观察线、五线独立主尺、三波次顺序）；云端 Dot 6 轨架子（d966b1c）已合入并验证 224 passed。精确非劣效与覆盖阈值待 M3.01 B1 重建后一次性锁死。",
+        })
+    else:
+        protocol = re.search(r"精确非劣效阈值、各线覆盖护栏、计算成本目标与四季 Dev 协议[^。]*。", handoff)
+        prereg = ["评估主尺与指标定义", "精确非劣效阈值", "五线覆盖护栏", "计算成本目标", "四季 Dev 协议", "配对抽样单位与不确定性口径"]
+        source = clean_text(protocol.group(0)) if protocol else "HANDOFF 要求正式实验前冻结评估协议与成本目标。"
+        cards.append({"badge": "待确认", "title": "M3 启动前六条预注册规矩", "body": "；".join(prereg) + "。当前依据：" + source})
     gate = re.search(r"只有 COV、H07 与 R1 必要门禁全部通过，才进入 M3\.01[^。]*。", handoff)
-    cards.append({"title": "是否确认 M3 启动", "body": clean_text(gate.group(0)) if gate else "M3.01 前置为 COV、H07、R1；任一未通过则保持待办。"})
+    cards.append({"badge": "待确认", "title": "是否确认 M3.01 正式开跑", "body": clean_text(gate.group(0)) if gate else "M3.01 前置为 COV、H07、R1；当前正收口 M2.06 统一先截断特征与 M2.07 JC/ZC 目标。"})
     partial = re.search(r"M0\.08 `PARTIAL`[^。]*。", handoff)
-    cards.append({"title": "外部边界仍为 PARTIAL 时是否按现状推进", "body": clean_text(partial.group(0)) if partial else "HANDOFF 记录 M0.08 COV 仍未通过；请确认按现状推进或先补齐证据。"})
-    m3 = re.search(r"### M3 新协议研究(.*?)(?=\n### M4 )", plan, re.S)
-    if m3:
-        cards.append({"title": "M3 范围提醒", "body": "M3 以新协议研究为范围；节点合同与前置见 EXECUTION_PLAN。"})
+    cards.append({"badge": "待确认", "title": "外部/历史代理边界是否作为 M3.01 显式前提放行", "body": clean_text(partial.group(0)) if partial else "M0.06 ECS 在线全候选、M2.01 ECS 运行态与历史 150min/ESPN 代理边界仍待确认放行口径。"})
     return cards
 
 
@@ -305,14 +313,14 @@ def render_html(
     live_mode: bool = False,
 ) -> str:
     """生成纯内联样式与原生脚本的单文件页面。"""
-    statuses = ("PASS", "PARTIAL", "BLOCKED", "待办")
+    statuses = ("PASS", "UNIT_PASS", "PARTIAL", "BLOCKED", "待办")
     stage_cards, stage_select = [], []
     totals = {status: sum(node["status"] == status for node in nodes) for status in statuses}
     for stage in (f"M{i}" for i in range(5)):
         rows = [node for node in nodes if node["stage"] == stage]
         counts = {status: sum(node["status"] == status for node in rows) for status in statuses}
         passed = counts["PASS"]
-        stage_select.append(f'<span><b>{stage}</b> {passed}/{len(rows)} PASS · {counts["PARTIAL"]} 部分 · {counts["BLOCKED"]} 阻塞 · {counts["待办"]} 待办</span>')
+        stage_select.append(f'<span><b>{stage}</b> {passed}/{len(rows)} PASS · {counts["UNIT_PASS"]} 单测 · {counts["PARTIAL"]} 部分 · {counts["BLOCKED"]} 阻塞 · {counts["待办"]} 待办</span>')
         progress = round(passed / len(rows) * 100) if rows else 0
         node_html = []
         for node in rows:
@@ -321,7 +329,10 @@ def render_html(
             node_html.append(f'''<details class="node" data-status="{esc(node['status'])}"><summary><span class="badge {esc(node['status'])}">{esc(node['status'])}</span><b>{esc(node['id'])}</b> {esc(node['title'])}<span class="chev">⌄</span></summary><div class="node-body"><p><b>一句话说明</b>　{esc(node['summary'] or '暂无执行摘要')}</p><p><b>决策</b>　{esc(node['decisions'] or '未标注')}</p><p><b>前置</b>　{esc(node['prerequisites'] or '未标注')}</p><p><b>交接快照</b>　{esc(node['snapshot'])}</p><p><b>相关证据</b>　{links or '暂无匹配证据文件'}</p></div></details>''')
         stage_cards.append(f'''<details class="stage" open><summary><div><h2>{stage} <small>{len(rows)} 个节点</small></h2><div class="meter"><i style="width:{progress}%"></i></div></div><span class="stage-count">{passed}/{len(rows)} PASS</span></summary><div class="stage-nodes">{''.join(node_html)}</div></details>''')
 
-    decisions_html = "".join(f'<article class="decision"><span>待确认</span><h3>{esc(card["title"])}</h3><p>{esc(card["body"])}</p></article>' for card in decisions)
+    decisions_html = "".join(
+        f'<article class="decision{" decided" if card.get("badge") == "已拍板" else ""}"><span>{esc(card.get("badge", "待确认"))}</span><h3>{esc(card["title"])}</h3><p>{esc(card["body"])}</p></article>'
+        for card in decisions
+    )
     evidence_groups = {}
     for item in evidence:
         evidence_groups.setdefault(item["group"], []).append(item)
@@ -348,7 +359,7 @@ def render_html(
     return f'''<!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>V4 总控看板</title>
 <style>
-:root{{--ink:#172033;--muted:#68758a;--paper:#f3f6fb;--card:#fff;--line:#e3e9f2;--blue:#3158d5;--green:#13865c;--amber:#bd7410;--red:#bf4249}}*{{box-sizing:border-box}}body{{margin:0;background:var(--paper);color:var(--ink);font:15px/1.55 "Segoe UI",Arial,"Microsoft YaHei",sans-serif}}a{{color:#3158c5;overflow-wrap:anywhere}}header{{padding:24px max(calc((100vw - 1240px)/2),24px);background:linear-gradient(120deg,#172947,#2d4f86);color:#fff;display:flex;justify-content:space-between;align-items:flex-start;gap:16px;flex-wrap:wrap}}header h1{{margin:0 0 4px;font-size:27px}}header p{{margin:3px 0;color:#d9e3f3}}.header-actions{{display:flex;gap:8px;align-items:center;flex-wrap:wrap}}.header-actions button{{background:#ffffff1a;color:#fff;border:1px solid #ffffff44;border-radius:8px;padding:7px 12px;cursor:pointer;font:inherit;font-size:13px}}.header-actions button.active{{background:#13865c;border-color:#7ce2b8}}.mode-pill{{font-size:12px;background:#0f1d34;border:1px solid #49699e;border-radius:99px;padding:4px 10px;color:#cfe0ff}}main{{max-width:1240px;margin:22px auto;padding:0 22px}}.row{{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}}.card,.stage,.decision,.panel{{background:var(--card);border:1px solid var(--line);border-radius:13px;box-shadow:0 4px 14px #253b5c0b}}.card{{padding:15px}}.card label{{color:var(--muted);font-size:13px}}.card strong{{display:block;font-size:29px;line-height:1.3}}.card small{{color:var(--muted)}}.guard{{display:flex;gap:8px;flex-wrap:wrap;margin:15px 0}}.guard span{{border:1px solid #b7dacb;background:#eaf7f0;color:#176344;border-radius:99px;padding:5px 11px;font-weight:650}}h2{{margin:0;font-size:19px}}h2 small{{font-size:13px;color:var(--muted);font-weight:500}}.stage-summary{{display:flex;flex-wrap:wrap;gap:10px 20px;padding:13px 15px;color:var(--muted);font-size:13px}}.stage-summary b{{color:var(--ink)}}.decision-zone{{margin:24px 0;padding:19px;border:2px solid #e6ad42;border-radius:16px;background:linear-gradient(130deg,#fffaf0,#fff)}}.decision-zone h2{{color:#8a5104;margin-bottom:13px}}.decisions{{display:grid;grid-template-columns:repeat(2,1fr);gap:11px}}.decision{{padding:14px;border-color:#f0d9ad}}.decision span{{font-size:12px;color:#9b5b08;font-weight:700}}.decision h3{{margin:5px 0;font-size:16px}}.decision p{{margin:0;color:#596274}}.monitor-zone{{margin:22px 0}}.monitor-grid{{display:grid;grid-template-columns:repeat(2,1fr);gap:14px;margin-top:12px}}.tools{{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:20px 0 10px}}button,select{{font:inherit;background:#fff;color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:8px 12px;cursor:pointer}}.stages{{display:grid;gap:10px}}.stage{{padding:0 15px}}.stage>summary{{list-style:none;cursor:pointer;display:flex;align-items:center;justify-content:space-between;padding:14px 0}}.stage>summary::-webkit-details-marker,.node summary::-webkit-details-marker{{display:none}}.meter{{height:6px;width:min(340px,48vw);background:#edf0f5;border-radius:8px;margin-top:7px;overflow:hidden}}.meter i{{display:block;height:100%;background:var(--green)}}.stage-count{{color:var(--muted);font-size:13px}}.node{{border-top:1px solid var(--line)}}.node summary{{list-style:none;padding:12px 2px;cursor:pointer;display:flex;align-items:center;gap:9px}}.node summary b{{font-family:ui-monospace,Consolas,monospace}}.chev{{margin-left:auto;color:var(--muted)}}.node[open] .chev{{transform:rotate(180deg)}}.node-body{{padding:0 12px 12px 61px;color:#485369}}.node-body p{{margin:6px 0}}.node-body a{{margin-right:10px}}.badge{{min-width:72px;text-align:center;border-radius:99px;padding:2px 8px;font-size:12px;font-weight:700}}.badge.PASS{{background:#e5f5ec;color:#116b46}}.badge.PARTIAL{{background:#fff2d9;color:#95600b}}.badge.BLOCKED{{background:#fde8e9;color:#a8323b}}.badge.待办{{background:#edf0f5;color:#637086}}.bottom{{display:grid;grid-template-columns:1.25fr .75fr;gap:14px;margin:22px 0}}.panel{{padding:16px;overflow:auto}}.panel h2,.panel h3{{margin:0 0 10px}}table{{border-collapse:collapse;width:100%;font-size:13px}}td,th{{border-bottom:1px solid var(--line);text-align:left;padding:7px}}th{{color:var(--muted)}}.tag{{display:inline-block;border-radius:5px;background:#edf2fb;padding:2px 7px}}.muted{{color:var(--muted)}}.workspaces p{{margin:8px 0}}ul{{padding-left:19px;margin:8px 0}}li{{margin:5px 0}}code{{font-family:Consolas,monospace;color:#34415b;word-break:break-all}}.safe{{color:var(--green);font-weight:700}}@media(max-width:760px){{.row{{grid-template-columns:repeat(2,1fr)}}.decisions,.bottom,.monitor-grid{{grid-template-columns:1fr}}header{{padding:20px}}main{{padding:0 12px}}.node-body{{padding-left:8px}}}}
+:root{{--ink:#172033;--muted:#68758a;--paper:#f3f6fb;--card:#fff;--line:#e3e9f2;--blue:#3158d5;--green:#13865c;--amber:#bd7410;--red:#bf4249}}*{{box-sizing:border-box}}body{{margin:0;background:var(--paper);color:var(--ink);font:15px/1.55 "Segoe UI",Arial,"Microsoft YaHei",sans-serif}}a{{color:#3158c5;overflow-wrap:anywhere}}header{{padding:24px max(calc((100vw - 1240px)/2),24px);background:linear-gradient(120deg,#172947,#2d4f86);color:#fff;display:flex;justify-content:space-between;align-items:flex-start;gap:16px;flex-wrap:wrap}}header h1{{margin:0 0 4px;font-size:27px}}header p{{margin:3px 0;color:#d9e3f3}}.header-actions{{display:flex;gap:8px;align-items:center;flex-wrap:wrap}}.header-actions button{{background:#ffffff1a;color:#fff;border:1px solid #ffffff44;border-radius:8px;padding:7px 12px;cursor:pointer;font:inherit;font-size:13px}}.header-actions button.active{{background:#13865c;border-color:#7ce2b8}}.mode-pill{{font-size:12px;background:#0f1d34;border:1px solid #49699e;border-radius:99px;padding:4px 10px;color:#cfe0ff}}main{{max-width:1240px;margin:22px auto;padding:0 22px}}.row{{display:grid;grid-template-columns:repeat(6,1fr);gap:12px}}.card,.stage,.decision,.panel{{background:var(--card);border:1px solid var(--line);border-radius:13px;box-shadow:0 4px 14px #253b5c0b}}.card{{padding:15px}}.card label{{color:var(--muted);font-size:13px}}.card strong{{display:block;font-size:29px;line-height:1.3}}.card small{{color:var(--muted)}}.guard{{display:flex;gap:8px;flex-wrap:wrap;margin:15px 0}}.guard span{{border:1px solid #b7dacb;background:#eaf7f0;color:#176344;border-radius:99px;padding:5px 11px;font-weight:650}}h2{{margin:0;font-size:19px}}h2 small{{font-size:13px;color:var(--muted);font-weight:500}}.stage-summary{{display:flex;flex-wrap:wrap;gap:10px 20px;padding:13px 15px;color:var(--muted);font-size:13px}}.stage-summary b{{color:var(--ink)}}.decision-zone{{margin:24px 0;padding:19px;border:2px solid #e6ad42;border-radius:16px;background:linear-gradient(130deg,#fffaf0,#fff)}}.decision-zone h2{{color:#8a5104;margin-bottom:13px}}.decisions{{display:grid;grid-template-columns:repeat(2,1fr);gap:11px}}.decision{{padding:14px;border-color:#f0d9ad}}.decision.decided{{border-color:#b7dacb;background:#f4fbf7}}.decision span{{font-size:12px;color:#9b5b08;font-weight:700}}.decision.decided span{{color:#116b46}}.decision h3{{margin:5px 0;font-size:16px}}.decision p{{margin:0;color:#596274}}.monitor-zone{{margin:22px 0}}.monitor-grid{{display:grid;grid-template-columns:repeat(2,1fr);gap:14px;margin-top:12px}}.tools{{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:20px 0 10px}}button,select{{font:inherit;background:#fff;color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:8px 12px;cursor:pointer}}.stages{{display:grid;gap:10px}}.stage{{padding:0 15px}}.stage>summary{{list-style:none;cursor:pointer;display:flex;align-items:center;justify-content:space-between;padding:14px 0}}.stage>summary::-webkit-details-marker,.node summary::-webkit-details-marker{{display:none}}.meter{{height:6px;width:min(340px,48vw);background:#edf0f5;border-radius:8px;margin-top:7px;overflow:hidden}}.meter i{{display:block;height:100%;background:var(--green)}}.stage-count{{color:var(--muted);font-size:13px}}.node{{border-top:1px solid var(--line)}}.node summary{{list-style:none;padding:12px 2px;cursor:pointer;display:flex;align-items:center;gap:9px}}.node summary b{{font-family:ui-monospace,Consolas,monospace}}.chev{{margin-left:auto;color:var(--muted)}}.node[open] .chev{{transform:rotate(180deg)}}.node-body{{padding:0 12px 12px 61px;color:#485369}}.node-body p{{margin:6px 0}}.node-body a{{margin-right:10px}}.badge{{min-width:72px;text-align:center;border-radius:99px;padding:2px 8px;font-size:12px;font-weight:700}}.badge.PASS{{background:#e5f5ec;color:#116b46}}.badge.UNIT_PASS{{background:#e6efff;color:#274ba8}}.badge.PARTIAL{{background:#fff2d9;color:#95600b}}.badge.BLOCKED{{background:#fde8e9;color:#a8323b}}.badge.待办{{background:#edf0f5;color:#637086}}.bottom{{display:grid;grid-template-columns:1.25fr .75fr;gap:14px;margin:22px 0}}.panel{{padding:16px;overflow:auto}}.panel h2,.panel h3{{margin:0 0 10px}}table{{border-collapse:collapse;width:100%;font-size:13px}}td,th{{border-bottom:1px solid var(--line);text-align:left;padding:7px}}th{{color:var(--muted)}}.tag{{display:inline-block;border-radius:5px;background:#edf2fb;padding:2px 7px}}.muted{{color:var(--muted)}}.workspaces p{{margin:8px 0}}ul{{padding-left:19px;margin:8px 0}}li{{margin:5px 0}}code{{font-family:Consolas,monospace;color:#34415b;word-break:break-all}}.safe{{color:var(--green);font-weight:700}}@media(max-width:760px){{.row{{grid-template-columns:repeat(2,1fr)}}.decisions,.bottom,.monitor-grid{{grid-template-columns:1fr}}header{{padding:20px}}main{{padding:0 12px}}.node-body{{padding-left:8px}}}}
 </style></head><body><header><div><h1>V4 总控看板</h1><p>生成时间：{esc(generated)} · 来源：EXECUTION_PLAN、HANDOFF、证据索引与 Git</p><p>V4：<b>{esc(git['v4_branch'])}</b> · HEAD <b>{esc(git['v4_head'])}</b> · 主仓基线：{esc(git['v35_branch'])} / {esc(git['v35_head'])}</p></div><div class="header-actions"><span class="mode-pill">{esc(mode_tag)}</span><button id="refresh-now" type="button">手动刷新</button><button id="auto-refresh" type="button">5s 自动刷新：关</button></div></header><main>
 <section class="row"><article class="card"><label>执行节点</label><strong>{len(nodes)}</strong><small>M0–M4 全部节点</small></article>{''.join(f'<article class="card"><label>{status}</label><strong>{totals[status]}</strong><small>节点状态统计</small></article>' for status in statuses)}</section>
 <div class="guard"><span>生产 main 未触碰 · HEAD {esc(git['main_head'])}</span><span>active.json 冻结</span><span>26/27 禁调参</span></div><section class="stage-summary">{''.join(stage_select)}</section>
