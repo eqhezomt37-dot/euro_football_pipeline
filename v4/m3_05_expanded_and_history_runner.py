@@ -505,9 +505,32 @@ def _run_cadence_and_cal(workers: int) -> None:
     _dump(ROOT / "output/v4/m3_05_history/m3_05_cadence_36m_summary.json", cadence_doc)
 
 
+def _append_live_3m_cal(workers: int) -> None:
+    """将 Live H_36M_NONE_3M 双 seed 含 cal_tail 追加进 locked_with_cal.parquet。"""
+    target = RAW_DIR / "big5_live_locked_with_cal.parquet"
+    existing = pl.read_parquet(target)
+    if "H_36M_NONE_3M" in set(existing["arm_id"].unique().to_list()):
+        print("H_36M_NONE_3M 已存在，跳过", flush=True)
+        return
+    features = _features(LIVE_PATH)
+    dev, stress = _windows(LIVE_PATH, features)
+    new_rows = []
+    for seed in (37, 101):
+        tasks = [{"role": role, "seed": seed, "months": block, "arm": (36, None, 3), "arm_id": "H_36M_NONE_3M",
+                  "group_id": "big5", "eval_domain": ["big5"], "emit_cal_tail": True}
+                 for role, months in (("dev", dev), ("stress", stress))
+                 for block in _blocks(months, 3)]
+        done = _run_tasks(tasks, LIVE_PATH, features, workers, f"append live/H_36M_NONE_3M/s{seed}")
+        new_rows.extend(r for d in done for r in d["predictions"])
+    add_df = pl.DataFrame(new_rows).with_columns(pl.col("match_id").cast(pl.Int64))
+    merged = pl.concat([existing, add_df.select(existing.columns)], how="vertical")
+    merged.write_parquet(target, compression="zstd")
+    print(f"已追加 H_36M_NONE_3M，总行数={merged.height}", flush=True)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--mode", choices=("expanded", "m305_screen", "m305_finalist", "cadence_and_cal", "all"), required=True)
+    parser.add_argument("--mode", choices=("expanded", "m305_screen", "m305_finalist", "cadence_and_cal", "append_live_3m", "all"), required=True)
     parser.add_argument("--workers", type=int, default=10)
     args = parser.parse_args()
     _set_env()
@@ -522,6 +545,8 @@ def main() -> None:
         _run_finalist(args.workers)
     if args.mode == "cadence_and_cal":
         _run_cadence_and_cal(args.workers)
+    if args.mode == "append_live_3m":
+        _append_live_3m_cal(args.workers)
 
 
 if __name__ == "__main__":

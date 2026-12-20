@@ -40,6 +40,7 @@
 | [20261220_m303_feature_ablation.md](20261220_m303_feature_ablation.md) | 2026-12-20 | M3.03 五大主线特征家族消融（12 窗快筛 + 41 窗双 seed 决赛 + `goal/corner/card` 分市场切片 + `26/27` 压测） | 当前最新有效（已拍板锁定 17/30 维） |
 | [20261220_m305_expanded_and_history.md](20261220_m305_expanded_and_history.md) | 2026-12-20 | M3.05 纯血五大历史权重周期（41 窗双 seed 决赛）与全生态扩池 6 组独立基线（对齐 `y_unb` 口径） | 当前最新有效（已拍板锁定） |
 | [20261220_m306_and_pre_freeze_controls.md](20261220_m306_and_pre_freeze_controls.md) | 2026-12-20 | M3.05 连续月重训快检 + `cal_tail` 落盘、M3.06 真 T-20 vs J0/J1/J2/J3 及 TGT/老特征/扩池三强 4 项前置对照 | 当前最新有效 |
+| [20261220_m307_to_m311_finalist_freeze.md](20261220_m307_to_m311_finalist_freeze.md) | 2026-12-20 | M3.07 零重训校准融合、M3.08 策略水门、M3.09 早临联动、M3.10 三副线真实票规与官方浮动奖金、M3.11 五线决赛冻结 | 当前最新有效（M3 收官，待最终拍板进 M4） |
 | [20261220_v4_perf_audit.md](20261220_v4_perf_audit.md) | 2026-12-20 | V4 24 文件全链路无损提速静态审计 Top 5 | 当前最新有效 |
 | [20261220_m201_source_matrix.md](20261220_m201_source_matrix.md) | 2026-12-20 | M2.01 来源与运行责任静态矩阵 | 当前最新有效（ECS 宿主机运行态 PARTIAL） |
 
