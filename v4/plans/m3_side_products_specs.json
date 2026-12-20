@@ -1,0 +1,101 @@
+{
+  "schema": 1,
+  "status": "PREREGISTRATION_ONLY",
+  "constraints": {
+    "id_dtype": "int64",
+    "timezone": "UTC",
+    "legal_train_start": "2019-20",
+    "warmup_season": "2021-22",
+    "dev_seasons": ["2022-23", "2023-24", "2024-25", "2025-26"],
+    "comparison_seasons": ["2023-24", "2024-25", "2025-26"],
+    "stress": {
+      "season": "2026-27",
+      "role": "exposure_only",
+      "tuning_allowed": false,
+      "selection_allowed": false,
+      "promotion_allowed": false
+    },
+    "slices": ["big5", "non_big5", "cup", "league", "quarter"],
+    "min_screen_arms": 4,
+    "max_screen_arms": 6,
+    "max_finalists_per_group": 2,
+    "fixed_first_arm": "B1",
+    "cartesian_grid": false,
+    "same_eligible_keys_and_budget_per_group": true,
+    "shared_feature_inputs_do_not_share_heads_or_thresholds": true,
+    "universal_score": false
+  },
+  "groups": [
+    {
+      "group_id": "m310_ww_win_dd",
+      "stage": "M3.10",
+      "lane_id": "ww_win_dd",
+      "prerequisites": ["Q018", "ww_win_dd:B1"],
+      "clock": "early_1900",
+      "clock_contract": "北京时间 19:00 是计划锚点；按实际冻结快照证明，只取不晚于该决策时点、带来源身份的输入。",
+      "grain": {"opportunity": "fixture", "decision": "single_ticket", "settlement": "settled_valid_single_ticket", "paired_block": "sales_day_bjt"},
+      "feature_candidate": {"feature_set_id": "ww_jc_shared_early_19_candidate", "feature_count": 19, "candidate_only": true, "freeze_names_order_and_hash_before_fit": true},
+      "primary_metrics": ["settled_ticket_hit_rate", "sales_day_hit_stability"],
+      "diagnostics": ["win_vs_double_draw_by_option", "no_pick_days", "observed_vs_estimated_price_coverage", "same_scope_ticket_net_return_audit_only"],
+      "notes": "胜和双平分别报告；双平按方向区分 90 分钟净胜球 0/+1 或 0/-1。估价与实价分列，缺价不补成零；研究票级回报不能替代命中率与日稳定性，不进入前台。",
+      "arms": [
+        {"arm_id": "B1", "change": "none", "recipe": "独立重建 WW 胜/双平基线；现役 ww_ensemble_55f/选择规则为对账对象，保留 WW 合法 CatBoost。"},
+        {"arm_id": "WW02", "change": "feature_set_only", "recipe": "按早盘快照比较共享 19 特征候选；WW 头、准入、胜/双平选择和预算不变。"},
+        {"arm_id": "WW03", "change": "target_only", "recipe": "用独立的胜项与双平事件目标；沿用 B1 特征、样本和决策规则。"},
+        {"arm_id": "WW04", "change": "target_only", "recipe": "用方向净胜球分布，至少分出 ≤-2/-1/0/+1/≥+2 并映射成合法胜/双平概率；不从 WDL 聚合值臆造一球差。"}
+      ]
+    },
+    {
+      "group_id": "m310_jc_ticket",
+      "stage": "M3.10",
+      "lane_id": "jc_big5_2x1",
+      "prerequisites": ["Q019", "jc_big5_2x1:B1"],
+      "clock": "early_1900",
+      "clock_contract": "北京时间 19:00 是计划锚点；使用本线冻结的合规票面、两腿及实价，不使用事后价格。",
+      "grain": {"opportunity": "eligible_two_distinct_fixture_ticket", "decision": "whole_2x1_ticket", "settlement": "settled_whole_ticket", "paired_block": "sales_day_bjt"},
+      "feature_candidate": {"feature_set_id": "ww_jc_shared_early_19_candidate", "feature_count": 19, "candidate_only": true, "freeze_names_order_and_hash_before_fit": true},
+      "ticket": {"legs": 2, "distinct_fixtures": true, "stake_cents": 100000, "cash_basis": "published_gross_minus_whole_ticket_stake", "drawdown_grain": "whole_ticket_net_aggregated_by_sales_day_bjt", "split_stake_across_legs": false},
+      "primary_metrics": ["fixed_budget_ticket_net_return", "sales_day_ticket_drawdown"],
+      "diagnostics": ["whole_ticket_hit_rate", "settled_official_ticket_count", "mean_ticket_decimal_odds", "pending_and_unknown_payout_separate"],
+      "notes": "本金每组模拟 ¥1000，整票按官方派彩结算；命中率独立展示且不得用收益掩盖准度或回撤退化。不把任一腿的盈亏当成一张票；本线不复用 WW / Big5 的输出或门槛。",
+      "arms": [
+        {"arm_id": "B1", "change": "none", "recipe": "按 JC 独立线性基线重建，现役 jc_linear_55f + 规则 B 为对账对象；两腿必须不同比赛。"},
+        {"arm_id": "JC02", "change": "feature_set_only", "recipe": "按早盘快照比较共享 19 特征候选；JC 线性头、两腿准入、票面和预算不变。"},
+        {"arm_id": "JC03", "change": "target_only", "recipe": "比较直接预测整张 2×1 票全中，以固定的合法两腿和整票标签为共同范围。"},
+        {"arm_id": "JC04", "change": "ticket_ranking_only", "recipe": "保留 B1 预测、候选票对、日预算与产品风险护栏；只比较按整票命中概率排序。"}
+      ]
+    },
+    {
+      "group_id": "m310_zc_issue",
+      "stage": "M3.10",
+      "lane_id": "zc_leadgen",
+      "prerequisites": ["Q020", "Q021", "zc_leadgen:B1"],
+      "clock": "sale_end_minus_180m",
+      "clock_contract": "以冻结的官方期次截售 UTC 时间减 180 分钟；保留完整 14 场原始位置，缺时点、缺报价不回填。",
+      "sale_end_offset_minutes": 180,
+      "grain": {"opportunity": "eligible_issue_per_play", "decision": "issue_and_play", "settlement": "settled_issue_per_play", "paired_block": "draw_num"},
+      "decision_input_fields": ["draw_num", "slot_ordered_probabilities", "frozen_play_budget_and_thresholds"],
+      "rollover_contract": {
+        "selection_allowed": false,
+        "scoring_allowed": false,
+        "future_rollover_action": "ignore",
+        "audit_requires_prior_issue_and_draw_available_by_cutoff": true,
+        "known_amount_role": "post_decision_accounting_only",
+        "missing_time": "unknown_no_backfill"
+      },
+      "plays": {
+        "rj9": {"label": "任9", "head_scope": "rj9_lightweight_independent", "budget": "frozen_per_play_B1_budget_same_for_all_arms", "settlement_unit": "draw_num:rj9"},
+        "sfc14": {"label": "任14", "head_scope": "sfc14_lightweight_independent", "budget": "frozen_per_play_B1_budget_same_for_all_arms", "settlement_unit": "draw_num:sfc14"}
+      },
+      "primary_metrics": ["golden_window_winning_issue_rate", "longest_nonwinning_issue_streak", "cost_per_winning_issue"],
+      "diagnostics": ["eligible_vs_issued_vs_mature_issue_count_by_play", "official_payout_and_base_prize_separately", "known_win_with_unknown_cash", "cancelled_vs_unresolved_slots"],
+      "notes": "9/15–5/10 黄金季，同期同预算；任9/任14 独立冻结配方、预算、阈值、分母和回执。原号码位、官方取消和未出结果分开；已有未来滚存污染的历史结论不可重新启用。",
+      "arms": [
+        {"arm_id": "B1", "change": "none", "recipe": "独立重建 ZC 轻量 5 特征基线并与 zc_linear_5f 对账；两玩法按各自规则、预算和门槛作账。"},
+        {"arm_id": "ZC02", "change": "target_only", "recipe": "验证独立轻量 WDL 头，按冻结 14 位输入、同一期次及各玩法预算比较。"},
+        {"arm_id": "ZC03", "change": "target_only", "recipe": "验证独立轻量有序净胜球头，把合法分布映射为 WDL 后使用原选择器。"},
+        {"arm_id": "ZC04", "change": "target_only", "recipe": "验证独立轻量比分分布头，先汇总为 WDL；不使用任何派彩、奖池或滚存给当期打分。"}
+      ]
+    }
+  ]
+}
