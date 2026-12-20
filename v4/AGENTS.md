@@ -6,7 +6,7 @@
 
 - 用户授权Persistent后，以 [执行手册](EXECUTION_PLAN.md) 的节点合同和 [HANDOFF](HANDOFF.md) 的实际证据选择下一任务；不再自行缩减任务范围。执行手册是现有H/Q/R/S的实施视图，不建平行账本。阶段退出必须核对全部必要门禁。
 
-- 接手 V4 先读 [总计划](MASTER_PLAN.md)、[决策契约](DECISIONS.md)、[架构](ARCHITECTURE.md)、[交接](HANDOFF.md)。四者分别负责计划、已确认约束、架构、实施证据；线上事实仍查仓库根 HANDOFF.md / active.json。决策确认不等于实施或验收；旧研究规范与 V4 新协议冲突时记录并请求确认，不自行降门槛。
+- 接手 V4 先读 [总计划](MASTER_PLAN.md)、[决策契约](DECISIONS.md)、[架构](ARCHITECTURE.md)、[交接](HANDOFF.md) 与 [研究发现与淘汰清单](FINDINGS.md)。五者分别负责计划、已确认约束、架构、实施证据、已证实结论与淘汰坑位；V3.4 现役 `docs/` 保持只读至 M4 上线，线上事实仍查仓库根 HANDOFF.md / active.json。决策确认不等于实施或验收；旧研究规范与 V4 新协议冲突时记录并请求确认，不自行降门槛。
 
 ## V02 V4 设计讨论闭环
 

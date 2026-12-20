@@ -80,6 +80,7 @@
 | `EXP-V35-W12-POLICY-AUDIT` | 2026-12-15 | `big5_early` | `verified_clean` / `E3` | `inconclusive` | `INCONCLUSIVE` / `ADAPTED_FAIL` / `RESEARCH_ONLY` | 5041 | 64.85 | 12.82 | [摘要](../../research/experiments/EXP-V35-W12-POLICY-AUDIT/report.md) |
 | `EXP-V35-M1M2-POLICY-AUDIT` | 2026-12-15 | `big5_live` | `verified_clean` / `E3` | `rejected` | `NO_MATERIAL_GAIN` / `ADAPTED_FAIL` / `ADR_CLOSED` | 5041 | 64.87 | 10.22 | [摘要](../../research/experiments/EXP-V35-M1M2-POLICY-AUDIT/report.md) |
 | `EXP-V35-RESEARCH-RESET` | 2026-12-15 | `engineering` | `verified_clean` / `E3` | `supported` | `NOT_APPLICABLE` / `MATCH` / `INCUMBENT` | 5041 | 65.55 | 12.82 | [摘要](../../research/audits/V35_RESEARCH_RESET/20261215_reset/MASTER_REPORT.md) |
+| `EXP-V4-M302-ARCH-FINALIST` | 2026-12-20 | `big5_dual_or_multi` | `verified_clean` / `E3` | `supported` | `IMPROVES` / `NOT_TESTED` / `RESEARCH_ONLY` | 6866 | 65.10 |  | [摘要](../../v4/evidence/20261220_m302_arch_screen_and_finalist.md) |
 
 ## 发现索引
 
