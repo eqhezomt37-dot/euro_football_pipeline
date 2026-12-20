@@ -1,0 +1,244 @@
+{
+  "schema": 1,
+  "status": "PREREGISTRATION_ONLY",
+  "execution_allowed": false,
+  "references": [
+    "v4/plans/architecture_screen.json",
+    "v4/EXECUTION_PLAN.md",
+    "v4/DECISIONS.md",
+    "v4/products.json",
+    "v4/evidence/20261219_full_data_gap_and_titan_audit.md",
+    "v4/evidence/20261220_data_governance_fixes.md",
+    "docs/数据已知事实与例外台账.md"
+  ],
+  "constraints": {
+    "id_dtype": "int64",
+    "timezone": "UTC",
+    "product_clocks": {
+      "big5_early": "early_1900",
+      "big5_live": "live_t20",
+      "ww_win_dd": "early_1900",
+      "jc_big5_2x1": "early_1900",
+      "zc_leadgen": "sale_end_minus_180m"
+    },
+    "time_contract": [
+      "按各产品独立快照做 source/capture/available_at 证明；迟跑不移动决策时点",
+      "训练仅用在该窗训练截止前成熟的历史；缺少时点证明不得用当前值或赛后值回填",
+      "早盘保留 19:00 锚点与实际冻结身份；历史终盘与 J1 不冒充真实 T-20"
+    ],
+    "train_history_start": "2019-20",
+    "warmup_season": "2021-22",
+    "dev_seasons": ["2022-23", "2023-24", "2024-25", "2025-26"],
+    "comparison_seasons": ["2023-24", "2024-25", "2025-26"],
+    "stress": {
+      "season": "2026-27",
+      "tuning_allowed": false,
+      "selection_allowed": false,
+      "promotion_allowed": false
+    },
+    "slices": ["big5", "non_big5", "cup", "league"],
+    "card_eligibility_start": "2022-23",
+    "market_quote_policy": "observed_legal_only",
+    "missing_market_policy": "mask_no_synthetic_line",
+    "baseline": "frozen_product_b1",
+    "group_budget": {
+      "kind": "equal_budget",
+      "min_arms": 4,
+      "max_arms": 6,
+      "max_finalists": 2,
+      "allow_cartesian_product": false
+    },
+    "before_execution": [
+      "M3.01 锁定各产品 B1 配方、合法窗口与训练/评估样本身份；旧 architecture_screen 只提供代表臂线索，不继承旧成绩或队列",
+      "先复查现有 Question 反证和永久否决项（含粗混训、Big5 旧 CatBoost 负例等），缺证据的方向暂缓；这些组不构成执行或解除禁令的授权",
+      "在每个组内预锁同窗、同评价键、同 seed 与同搜索/训练预算，并留逐臂 fit 与资源收据；不可比较的组不递补臂、不降低门禁、不选赛后最优",
+      "B1 是每产品各自冻结配方且不随候选改变；若候选与 B1 语义相同，运行前去重并重审 4–6 臂，不用复制基线凑预算",
+      "先报告纯预测，再看固定策略和同预算公平适配；准确→稳定→收益，不造综合分，快筛不永久否决"
+    ]
+  },
+  "missing_patterns": [
+    {
+      "source": "PitchAPI",
+      "field_group": "historical_context",
+      "seasons": ["2019-20", "2020-21"],
+      "scope": "上游历史无记录的赛事范围",
+      "evidence": "v4/evidence/20261219_full_data_gap_and_titan_audit.md",
+      "policy": "permanent_missing_mask"
+    },
+    {
+      "source": "PitchAPI",
+      "field_group": "advanced",
+      "seasons": ["2022-23", "2023-24"],
+      "scope": "按已证实 404 的联赛/端点；德意法西甲等，基础 stats 与已覆盖赛事不一刀切",
+      "evidence": "v4/evidence/20261220_data_governance_fixes.md",
+      "policy": "permanent_missing_mask"
+    }
+  ],
+  "groups": [
+    {
+      "group_id": "ARCH_VIEW_FAMILY",
+      "stage": "M3.02",
+      "products": ["big5_early", "big5_live"],
+      "questions": ["Q003", "Q004", "Q005"],
+      "variable": "view_family_recipe",
+      "activation": ["M3.01", "history_audit"],
+      "fixed": ["feature_set", "target", "legal_keys", "policy", "training_budget"],
+      "report": ["同一融合底座逐一量独立贡献与互补贡献；历史 slim 候选不是冻结冠军", "slim4 与 linear/tree 变体共用同一视角集，只隔离族变化"],
+      "arms": [
+        {"arm_id": "B1", "level": "frozen_b1"},
+        {"arm_id": "VF_SLIM4", "level": "slim4", "views": ["L3c", "L7d", "Lfh", "L1c"], "family_mode": "frozen_b1"},
+        {"arm_id": "VF_SLIM3", "level": "slim3", "views": ["L3c", "L7d", "L1c"], "family_mode": "frozen_b1"},
+        {"arm_id": "VF_SINGLE_CATEGORY", "level": "single_category", "views": ["L3c"], "family_mode": "frozen_b1"},
+        {"arm_id": "VF_SLIM4_LINEAR_TREE", "level": "slim4_linear_tree", "views": ["L3c", "L7d", "Lfh", "L1c"], "families": ["lin_reg", "lgb_reg", "lgb_cls"]}
+      ]
+    },
+    {
+      "group_id": "ARCH_TASK_SHARING",
+      "stage": "M3.02",
+      "products": ["big5_early", "big5_live", "ww_win_dd", "jc_big5_2x1", "zc_leadgen"],
+      "questions": ["Q015"],
+      "variable": "sharing_scope",
+      "activation": ["M3.01", "causal_input_identity", "prior_sh_stage_evidence"],
+      "fixed": ["product_targets", "product_clocks", "legal_keys", "training_budget"],
+      "report": ["从每线独立 B1 开始，按 SH1→SH4 过证据门再扩；SH1 等价不意味着共享预测权重", "分玩法/产品报告负迁移和样本失衡；任何跨产品试验不共享冻结、策略、冠军或发布指针"],
+      "arms": [
+        {"arm_id": "B1", "level": "frozen_b1"},
+        {"arm_id": "SH1_FEATURES", "level": "feature_compute_only"},
+        {"arm_id": "SH2_HEADS", "level": "same_task_trunk_separate_heads", "requires": ["SH1_FEATURES"]},
+        {"arm_id": "SH3_MARKETS", "level": "goals_corners_cards", "requires": ["SH2_HEADS"]},
+        {"arm_id": "SH4_PRODUCTS", "level": "cross_product_candidate", "requires": ["SH3_MARKETS", "clock_leakage_and_task_balance_check"]}
+      ]
+    },
+    {
+      "group_id": "ARCH_MARKET_GROUPING",
+      "stage": "M3.02",
+      "products": ["big5_early", "big5_live"],
+      "questions": ["Q015"],
+      "variable": "market_grouping",
+      "activation": ["M3.01", "common_market_eligibility"],
+      "fixed": ["feature_set", "target", "legal_keys", "fusion_policy", "training_budget"],
+      "report": ["共享、独立、混合均对同一合法市场键评估；稀疏角/牌不能靠球盘总分掩盖", "B1 按现役配方引用；若与 GR 候选重合则先重审分组"],
+      "arms": [
+        {"arm_id": "B1", "level": "frozen_b1"},
+        {"arm_id": "GR_SHARED", "level": "shared_goals_corners_cards"},
+        {"arm_id": "GR_INDEPENDENT", "level": "separate_goals_corners_cards"},
+        {"arm_id": "GR_MIXED", "level": "shared_trunk_with_market_heads"}
+      ]
+    },
+    {
+      "group_id": "ARCH_TRAIN_DOMAIN",
+      "stage": "M3.02",
+      "products": ["big5_early", "big5_live"],
+      "questions": ["Q016"],
+      "variable": "train_domains",
+      "activation": ["M3.01", "adr_006_007_scope_confirmed", "qualified_domain_by_market", "dual_domain_protocol"],
+      "fixed": ["architecture", "feature_set", "target", "big5_evaluation_keys", "sample_and_fit_budget", "seed", "windows"],
+      "report": ["所有域先按玩法、真盘、时钟与成熟标签逐窗准入；只变训练域，不变共同 Big5 评价机会或策略", "以同预算替换样本，预先声明分域配额与抽样；另报非五大及杯赛分层，不混总分；无足量合法输入就暂缓", "不默认复活 M1/M2 粗混；合法受控候选也不是改生产或扩大采集的授权"],
+      "arms": [
+        {"arm_id": "B1", "level": "frozen_b1", "domains": ["big5"]},
+        {"arm_id": "DOM_NONBIG5", "level": "add_non_big5_leagues", "domains": ["big5", "non_big5"], "requires": ["non_big5_eligibility"]},
+        {"arm_id": "DOM_CUP", "level": "add_cup", "domains": ["big5", "cup"], "requires": ["cup_eligibility"]},
+        {"arm_id": "DOM_BOTH", "level": "add_non_big5_leagues_and_cup", "domains": ["big5", "non_big5", "cup"], "requires": ["non_big5_eligibility", "cup_eligibility"]}
+      ]
+    },
+    {
+      "group_id": "ARCH_TARGET",
+      "stage": "M3.02",
+      "products": ["big5_early", "big5_live"],
+      "questions": ["Q015"],
+      "variable": "target_form",
+      "activation": ["M3.01", "same_settlement_mapping"],
+      "fixed": ["feature_set", "fit_budget", "common_quote_keys", "policy", "cutoffs"],
+      "report": ["先比较直接不败、比赛结果分布、融合能否统一映射到真实合法结算；扩展合法结果单报，不冒充共同报价", "五/三状态、盈利及 unit 回归待代表筛选证据后另预注册，不加到同组网格"],
+      "arms": [
+        {"arm_id": "B1", "level": "frozen_b1"},
+        {"arm_id": "TGT_UNBEATEN", "level": "direct_unbeaten"},
+        {"arm_id": "TGT_DISTRIBUTION", "level": "result_distribution"},
+        {"arm_id": "TGT_FUSION", "level": "direct_distribution_fusion"}
+      ]
+    },
+    {
+      "group_id": "FEATURE_FAMILY_ABLATION",
+      "stage": "M3.03",
+      "products": ["big5_early", "big5_live"],
+      "questions": ["Q001", "Q002"],
+      "variable": "disabled_family",
+      "activation": ["M3.02", "historical_value_audit", "family_registration"],
+      "fixed": ["frozen_architecture", "legal_keys", "clock", "target", "training_budget"],
+      "report": ["每臂只拿掉一个族，从已有配方选列，不复制公式；单族价值看局部、固定策略、同预算产品证据，不按重要性单独淘汰", "列依赖若跨族，预先登记受影响列；无法隔离的臂不强跑"],
+      "arms": [
+        {"arm_id": "B1", "level": "frozen_b1"},
+        {"arm_id": "ABL_F02", "level": "drop_f02_market_movement"},
+        {"arm_id": "ABL_F07", "level": "drop_f07_strength"},
+        {"arm_id": "ABL_F10", "level": "drop_f10_lineup"},
+        {"arm_id": "ABL_F13", "level": "drop_f13_micro_stats"}
+      ]
+    },
+    {
+      "group_id": "FEATURE_SCOPE",
+      "stage": "M3.03",
+      "products": ["big5_early", "big5_live"],
+      "questions": ["Q001"],
+      "variable": "feature_scope",
+      "activation": ["M3.02", "marginal_gain_evidence", "family_registration"],
+      "fixed": ["frozen_architecture", "legal_keys", "clock", "target", "training_budget"],
+      "report": ["公共集默认；只检验专属化类型是否值得，不先找局部最好特征组合"],
+      "arms": [
+        {"arm_id": "B1", "level": "frozen_b1"},
+        {"arm_id": "SC_CORE_FAMILY", "level": "common_core_plus_family"},
+        {"arm_id": "SC_VIEW_FAMILY", "level": "view_family_specific"},
+        {"arm_id": "SC_MARKET", "level": "common_core_plus_market"}
+      ]
+    },
+    {
+      "group_id": "FEATURE_PITCH_MISSING",
+      "stage": "M3.03",
+      "products": ["big5_early", "big5_live"],
+      "questions": ["Q001"],
+      "variable": "pitch_feature_scope",
+      "activation": ["M3.02", "source_by_league_season_receipt", "evidence_at_cutoff"],
+      "fixed": ["frozen_architecture", "legal_keys", "clock", "target", "training_budget"],
+      "report": ["永久缺失保留缺失掩码；观测到零与未观测分开；无合法报价的行不能靠掩码加入市场训练", "各臂保持共同评价键；有值必须可溯源且合法，不能把删行后的较容易样本和 B1 混比"],
+      "arms": [
+        {"arm_id": "B1", "level": "frozen_b1"},
+        {"arm_id": "MISS_PITCH_OMIT", "level": "omit_pitch_family", "keep_source_audit_mask": true},
+        {"arm_id": "MISS_PITCH_BASIC", "level": "basic_only_with_missing_mask", "keep_source_audit_mask": true},
+        {"arm_id": "MISS_PITCH_ADVANCED", "level": "basic_plus_observed_advanced_with_missing_mask", "keep_source_audit_mask": true}
+      ]
+    },
+    {
+      "group_id": "FEATURE_STANDINGS",
+      "stage": "M3.03",
+      "products": ["big5_early", "big5_live"],
+      "questions": ["Q001"],
+      "variable": "standings_clock_mode",
+      "activation": ["M3.02", "round_freeze_and_reschedule_receipt"],
+      "fixed": ["frozen_architecture", "legal_keys", "clock", "target", "training_budget", "four_D94_formula_definitions"],
+      "report": ["主对照 A 精确时点与 B 轮次冻结，保持四项公式不变；不上升到日冻结", "轮次号不能作为可见时点；补赛与顺延按真实可用时间；非劣效优先 B，另看差异场与赛季末"],
+      "arms": [
+        {"arm_id": "B1", "level": "frozen_b1"},
+        {"arm_id": "ST_EXACT", "level": "A_exact_as_of"},
+        {"arm_id": "ST_ROUND", "level": "B_round_freeze"},
+        {"arm_id": "ST_OMIT", "level": "leave_standings_out_diagnostic", "diagnostic_only": true}
+      ]
+    },
+    {
+      "group_id": "FEATURE_ODDS",
+      "stage": "M3.03",
+      "products": ["big5_early", "big5_live"],
+      "questions": ["Q002", "Q015"],
+      "variable": "odds_feature_family",
+      "activation": ["M3.02", "same_clock_observed_quote_identity", "od04_to_od08_history_audit"],
+      "fixed": ["frozen_architecture", "legal_keys", "clock", "target", "training_budget"],
+      "report": ["OD04 盘口年龄与 OD05 陈旧风险逐市场报告；OD06 只用冻结前变化，OD07 看 25/26 后记录降频和漂移", "OD08 角/牌对照要求独立真实同刻源，不采购、不把 opening/closing、跨庄择优或代理盘当真盘"],
+      "arms": [
+        {"arm_id": "B1", "level": "frozen_b1"},
+        {"arm_id": "OD_AGE", "level": "od04_quote_age"},
+        {"arm_id": "OD_STALE", "level": "od05_market_staleness", "diagnostic_only": true},
+        {"arm_id": "OD_TREND", "level": "od06_pre_cutoff_trend"},
+        {"arm_id": "OD_DRIFT", "level": "od07_recording_and_distribution_drift", "diagnostic_only": true},
+        {"arm_id": "OD_SOURCE", "level": "od08_independent_same_time_source", "diagnostic_only": true, "requires": ["licensed_existing_causal_corner_or_card_source"]}
+      ]
+    }
+  ]
+}
