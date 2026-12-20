@@ -34,6 +34,8 @@
 | [20261220_m2_part2_local_verification.md](20261220_m2_part2_local_verification.md) | 2026-12-20 | M2.01/02/08/09 与 M1.07 清洁复用 | 历史快照（后续 12-20 三轨收口报告补充 M2.02/05/06/07/08） |
 | [20261220_m2_pre_m3_closure.md](20261220_m2_pre_m3_closure.md) | 2026-12-20 | M2.05 72 窗 Polars、M2.02 103 场扩样、M2.06/07 成熟来源与 M1 冻结 36 窗集成 | 当前最新有效（M2.08 已由下方实证闭合） |
 | [20261220_m208_adapter_repro.md](20261220_m208_adapter_repro.md) | 2026-12-20 | M2.08 五族单线程适配器与确定性序列化（英超 760 行三季切片 0.0 复现误差） | 当前最新有效 |
+| [20261220_m301_step_a_smoke.md](20261220_m301_step_a_smoke.md) | 2026-12-20 | M3.01 Step A 双轨单窗端到端冒烟与耗时 Profiling（Early 11.9s / Live 25.8s，续跑 0 fit，复现 0.0） | 当前最新有效（`SMOKE_STEP_A_ONLY`） |
+| [20261220_v4_perf_audit.md](20261220_v4_perf_audit.md) | 2026-12-20 | V4 24 文件全链路无损提速静态审计 Top 5 | 当前最新有效 |
 | [20261220_m201_source_matrix.md](20261220_m201_source_matrix.md) | 2026-12-20 | M2.01 来源与运行责任静态矩阵 | 当前最新有效（ECS 宿主机运行态 PARTIAL） |
 
 ## 数据治理与覆盖

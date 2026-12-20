@@ -21,7 +21,8 @@
 
 **阶段状态**：M0.01–M0.05、M0.07 `PASS`，M0.08 登记为 `已知例外`（150min 终场代理，不挡 M3.01），M0.06 `BLOCKED`（缺完整生产同波次候选档案）。M1.07 `PASS`，M1.02/M1.05 `UNIT_PASS`，M1.01/M1.03/M1.04/M1.06/M1.08 `PARTIAL`（冻结 36 窗主线集成通过，五线全候选完整 A/A 待 M3.01 后闭环）。M2.02、M2.05（72 窗）、M2.07（五线配方）、M2.08（五族适配器与确定性序列化）、M2.09（三窗续跑）均 `PASS`；M2.06 `PARTIAL`（先截断核心已落地，部分细分源合同待补）；M2.01/M2.03/M2.04 登记为 `已知例外`（不挡 M3.01）；M2.10 待全链路最终退出。不得将局部 `PASS` 汇总成阶段 `VERIFIED`。
 
-**下一步入口**：M3.01 前的全部代码实活（M2.06 核心、M2.07 五线配方、M2.08 确定性适配器）与预注册口径对齐均已收口，已满足按预注册合同启动 **M3.01 新协议 B1 基线重建** 的条件；待用户拍板启动方案后按三波次顺序推进 M3.01–M3.11（`2026-27` 严格仅压测，严禁训练/调参）。
+- **M3.01 Step A 单窗端到端冒烟 `PASS` + 云端 Dot 5 轨合入**：新增 [v4/m3_b1_pipeline.py](m3_b1_pipeline.py) 真实串联 `m3_protocol` / `polars_ops` / `features_asof` / `sample_recipe` / `engine` + 三族原生适配器 / `executor` 断点续跑 / `m3_eval_cards` 双账评估卡；Early & Live `2024-10` 单窗实测全过（单次 11.9s / 25.8s，续跑 `fit_calls=0`，独立复现 `0.0`，`2026-27` 计数 0，见 [Step A 实证](evidence/20261220_m301_step_a_smoke.md)）。云端 Dot 5 轨（`fast_bootstrap`、`m3_wave_spec`、`m3_postprocess`、`release_guard`、`v4_perf_audit`）零冲突合入。
+- **下一步入口**：M3.01 Step A 冒烟与全链路耗时 profiling 已交卷，等待用户确认放行 **M3.01 Step B**（先五大主线 Early+Live 48 窗 B1，再 WW/JC/ZC 三副线 B1，6 进程并发预计合计 8–13 分钟）。
 
 更新日期：2026-12-20（北京时间）。本文件是 `refactor/v4-clean-architecture` 分支的接手入口。先读根目录 [AGENTS.md](../AGENTS.md)、[V4 AGENTS](AGENTS.md)、[总计划](MASTER_PLAN.md)、[决策](DECISIONS.md)，再读本文件与 [V4 架构迁移契约](ARCHITECTURE.md) 及 [ADR-008](../docs/decisions/ADR-008_V4双轨五线与公平策略适配.md)。线上现役、历史决策、已否决实验与补库原始记录见 [根交接手册](../HANDOFF.md) 和 [评估规范](../docs/模型评估与实验规范.md)。本文件只维护 V4 增量任务。
 
