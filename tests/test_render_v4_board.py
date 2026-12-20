@@ -6,6 +6,7 @@ import unittest
 from pathlib import Path
 
 from scripts.render_v4_board import (
+    connect_evidence,
     decision_cards,
     parse_evidence,
     parse_nodes,
@@ -21,15 +22,21 @@ from scripts.render_v4_board import (
 class RenderV4BoardTests(unittest.TestCase):
     def test_real_plan_contains_all_stages(self):
         nodes = parse_nodes(read_text(PLAN_PATH))
+        connect_evidence(nodes, parse_evidence(read_text(EVIDENCE_INDEX)))
         self.assertTrue(nodes)
         self.assertEqual({node["stage"] for node in nodes}, {f"M{i}" for i in range(5)})
         self.assertGreaterEqual(len(nodes), 40)
+        self.assertTrue(any(node["status"] == "PASS" for node in nodes))
+        self.assertTrue(any(node["status"] == "PARTIAL" for node in nodes))
+        self.assertTrue(any(node["status"] == "BLOCKED" for node in nodes))
+        self.assertTrue(any(node["evidence"] for node in nodes))
         for stage in (f"M{i}" for i in range(5)):
             self.assertTrue(any(node["stage"] == stage for node in nodes))
 
     def test_render_writes_self_contained_escaped_html(self):
         nodes = parse_nodes(read_text(PLAN_PATH))
         evidence = parse_evidence(read_text(EVIDENCE_INDEX))
+        connect_evidence(nodes, evidence)
         decisions = decision_cards(read_text(HANDOFF_PATH), read_text(PLAN_PATH))
         with tempfile.TemporaryDirectory() as temp_dir:
             target = Path(temp_dir) / "board.html"

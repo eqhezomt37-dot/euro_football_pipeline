@@ -53,7 +53,8 @@ def parse_nodes(plan_text: str) -> list[dict]:
         body = plan_text[match.end():matches[index + 1].start() if index + 1 < len(matches) else len(plan_text)]
         fields = {}
         for label in ("决策", "前置", "执行", "交接快照"):
-            found = re.search(rf"^- \*\*{label}：\*\*\s*(.*?)(?=\n- \*\*|\n\n####|\Z)", body, re.M | re.S)
+            date_label = r"(?:（[^）]*）)?" if label == "交接快照" else ""
+            found = re.search(rf"^- \*\*{label}{date_label}：\*\*\s*(.*?)(?=\n- \*\*|\n\n####|\Z)", body, re.M | re.S)
             fields[label] = clean_text(found.group(1)) if found else ""
         snapshot = fields["交接快照"]
         # 执行计划中的“待办”或“待退出”也明确归入待办，不推断阶段完成。
