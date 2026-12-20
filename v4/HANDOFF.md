@@ -12,8 +12,8 @@
 - **M3 前三轨本机真数据收口**（见 [三轨收口实证](evidence/20261220_m2_pre_m3_closure.md)）：
   - **M2.05 Polars 72 窗全量等价 `PASS`**：Early 36 窗 + Live proxy 36 窗（每轨 217,140 行，排除 `26/27`）逐窗主键、顺序、类型、Null 与数值全一致，最大误差 `0.0`；Polars 读入快 8.8–13.7 倍、内存省 41–44%。
   - **M2.02 赔率展开扩样 `PASS`**：五大四季 103 场、10 市场、16,517 条 tick（含 30 个 `> 2^31` 大 ID）行数完全守恒，UTC/四分之一盘/冲突与开球标记全过。
-  - **M2.06/M2.07 显式成熟来源与多窗配方**：`v4/sample_recipe.py`、`v4/feature_registry.py` 已显式区分 `explicit_end_ts` / `floor_150min_proxy` / `unknown` 及缺失 vs 缺证据，6 个代表月窗全部通过键唯一、三折隔离与因果门禁；实测 `V3_3_EARLY_CLEAN` / `V3_3_LIVE_CLEAN` 为 43 / 54 个唯一列并完成逐列因果代理边界表。
-  - **M1 冻结 36 窗真数据集成**：Early / Live J1 标准 15 列、Top-K 双账隔离、Nested Forward + 季级 LOO 及 `26/27` 篡改隔离（Dev 0 变化）全部通过；M0.06 在线生产全候选仍受 ECS 回流阻塞保持 `BLOCKED`，M2.08 模型字节复现因缺生产序列化器保持 `BLOCKED`。
+  - **M2.06/M2.07 先截断特征核心与五线目标配方**：`v4/features_asof.py` 已落地统一按 `cutoff_1900_utc` 先截断再计算核心（120 场英超实测排除 70 场滞后完赛影响，换帅/FIFA 退回 T-1 标 `KNOWN_ARCHIVE_PROXY`）；`v4/sample_recipe.py` 已补齐显式 `label_ready_source`、`prepare_jc_fold` 与 `prepare_zc_fold`（隔离未来滚存），12-12 JC 实票与 ZC 26183 期 14 场对账一致。
+  - **M1 冻结 36 窗真数据集成**：Early / Live J1 标准 15 列、Top-K 双账隔离、Nested Forward + 季级 LOO 及 `26/27` 篡改隔离（Dev 0 变化）全部通过；历史/外部不可逆例外（`M0.08`/`M2.01`/`M2.03`/`M2.04`）已在看板单列「已知例外」不挡进 M3；当前挡在 M3.01 前的最后 1 件实活为 **M2.08 真实模型族适配器与确定性序列化**。
 - **非五大角球资产与 `26/27` 补拉**：`26/27` 91 场缺口中唯一匹配 72 场，已补入 **60/72**（本轮新增 53 场，剩余 12 场 `network_error` 熔断止损，19 场无唯一 Titan 匹配留空）；`D:\euro_football_pipeline\output\v4\corner_overlay_20261220_nonbig5\` 已重建（`corner_overlay` **18,998 行**、`titan_half_ou_open` **26,026 行**，排除乌龙场 `4267814228`；SQLite `quick_check=ok`）。
 - **线上「全维足球」近 30 天黄牌小/客队牌小高黑只读排查**：未发现 `Derived_Star` 双泊松推导/方向/港水 Bug，五大联赛近 30 天场均黄牌 `3.85` 未抬头；低水 `0.76` 门禁与 `card_drift_breaker=null` 均为现役配置（历史消融误拦好单已关闭）；20/22（91%）牌盘占比偏高属短期结构集中，本机缺近 30 天 ECS `live/prod` 明细未定性漂移（严禁拿 `26/27` 调参）。
 - **四方协作分工**：侧边对话负责与用户沟通分派；主对话负责总控验收与决策把关；本地 Codex（`gpt-6-luna`，`high`）负责有本地数据/主库/资产依赖的重活；云端 Dot（`GPT-6.2 Sol Ultra`，5–6 轨并行）负责无本地数据依赖的纯代码与协议架子。

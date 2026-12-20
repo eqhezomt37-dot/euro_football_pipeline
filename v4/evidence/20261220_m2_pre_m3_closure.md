@@ -36,3 +36,13 @@
 - **M2.02 赔率展开分层扩样（PASS）**：
   - 只读抽样五大联赛 × 四季（22/23–25/26）共 **103 场、10 个来源市场、1,030 组比赛-市场对、16,517 条 tick**（含 30 个 `> 2^31` 大 `fixture_id`）。
   - 展开行数 `16,517 / 16,517` 完全守恒、无静默丢行、`Int64` 无溢出、UTC 转换 `16,517/16,517` 一致、14,868 条四分之一盘精度无损、同刻异价（`1x2` 56 行、`goalline` 2 行）与开球后/滚球标记准确。
+
+## 4. 续补双轨：M2.06 先截断特征核心与 M2.07 JC/ZC 目标配方
+
+- **M2.06 先截断再计算核心（`v4/features_asof.py` + `tests/test_v4_features_asof.py`）**：
+  - 落实 `kickoff_utc + 150min <= decision_at` 强制先截断门禁（Polars `Int64` + UTC），输出 `label_ready_source = "floor_150min_proxy"`；换帅/FIFA 六列按 `recorded_at <= decision_at - 1 day` 保守截断并显式标注 `KNOWN_ARCHIVE_PROXY`（留待 M3.03 消融）；未来注入测试 0 变化（3 passed）。
+  - 120 场英超（2023-24 / 2024-25，排除 `26/27`）只读实测检出 70 场在旧底表开球时点前存在 `kickoff + 150min > cutoff_1900_utc` 的完赛记录被新路径排除；`ev11_h1_ratio_edge`、`ev11_late_push_edge`、`sos_edge_all`、`sandwich_euro_dir` 的完整源字段合同待后续补齐。
+- **M2.07 JC 整票与 ZC 期级目标配方（`v4/sample_recipe.py` + `tests/test_v4_sample_recipe.py`）**：
+  - 新增 `prepare_jc_fold`（双腿 `max` 成熟、实赔净收益 `odds1 * odds2 - 1.0`、跨折同场隔离、大 `Int64` 校验）与 `prepare_zc_fold`（14 场期级 `max` 成熟、截售前 3h、强制隔离未来滚存字段），11/11 测试全过。
+  - 真数据验证：12-12 真实 JC 票与 `settle_jc_ticket` 一致（`lost / -1.0u`）；ZC 26183 期 14 场与归档一致（任 14 命中 `11/14`）；本机主库无 `zc_issues` 表已如实注明。
+- **联合无缓存回归**：本轮新增 + M3 六轨 + 看板 + 文档契约共 **276 passed in 5.56s**，`v4 doctor` 为 `CONFIG_OK_ONLY`，无缓存残留。

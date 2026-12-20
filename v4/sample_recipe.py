@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from collections import Counter
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from math import isfinite
 from numbers import Integral
 from pathlib import Path
@@ -97,6 +97,190 @@ class PreparedSample:
     features: tuple[object, ...]
     target: str
     weight: float | None  # 验证集没有训练权重
+
+
+@dataclass(frozen=True)
+class JCLeg:
+    """JC 一腿的权威赛果、赔率与标签成熟凭证。"""
+
+    fixture_id: int
+    result: str
+    odds: float
+    label_ready: datetime
+    label_ready_source: LabelReadySource
+
+
+@dataclass(frozen=True)
+class JCTicketSample:
+    """JC 整票目标：两腿全中才按组合赔率派彩。"""
+
+    ticket_id: str
+    legs: tuple[JCLeg, JCLeg]
+
+    @property
+    def ticket_label_ready(self) -> datetime:
+        return max(utc_time(leg.label_ready, "leg label_ready") for leg in self.legs)
+
+    @property
+    def label_ready_source(self) -> LabelReadySource:
+        # 整票成熟证据须覆盖最晚一腿；来源枚举不表示具体结束时间的大小。
+        latest = self.ticket_label_ready
+        sources = {leg.label_ready_source for leg in self.legs
+                   if utc_time(leg.label_ready, "leg label_ready") == latest}
+        if LabelReadySource.UNKNOWN in sources:
+            return LabelReadySource.UNKNOWN
+        if LabelReadySource.EXPLICIT_END_TS in sources:
+            return LabelReadySource.EXPLICIT_END_TS
+        return LabelReadySource.FLOOR_150MIN_PROXY
+
+    @property
+    def target(self) -> str:
+        return "won" if all(leg.result == "won" for leg in self.legs) else "lost"
+
+    @property
+    def pnl_u(self) -> float:
+        if self.target == "lost":
+            return -1.0
+        return self.legs[0].odds * self.legs[1].odds - 1.0
+
+
+@dataclass(frozen=True)
+class ZCRollover:
+    """决策时已知的上一期奖池；以来源期成熟时间证明因果可见性。"""
+
+    source_issue_id: str
+    source_sale_end_utc: datetime
+    known_at: datetime
+    value: float
+
+
+@dataclass(frozen=True)
+class ZCMatchSample:
+    fixture_id: int
+    result: str  # 官方 90 分钟赛果：3/1/0
+    label_ready: datetime
+    label_ready_source: LabelReadySource
+
+
+@dataclass(frozen=True)
+class ZCIssueSample:
+    """ZC 一整期 14 场；本期结果与决策特征分开保存。"""
+
+    issue_id: str
+    sale_end_utc: datetime
+    decision_at: datetime
+    matches: tuple[ZCMatchSample, ...]
+    features: Mapping[str, object]
+    rollover: ZCRollover | None = None
+
+    @property
+    def issue_label_ready(self) -> datetime:
+        return max(utc_time(match.label_ready, "match label_ready") for match in self.matches)
+
+
+def _valid_fixture_id(value: object) -> bool:
+    return (not isinstance(value, bool) and isinstance(value, Integral)
+            and 0 < value < 2**63)
+
+
+def _valid_ready(ready: datetime, source: LabelReadySource, cutoff: datetime) -> None:
+    ready_utc = utc_time(ready, "label_ready")
+    if not isinstance(source, LabelReadySource) or source is LabelReadySource.UNKNOWN:
+        raise ValueError("unknown label maturity source cannot enter training")
+    if ready_utc >= cutoff:
+        raise ValueError("label maturity must be strictly before train cutoff")
+
+
+def prepare_jc_fold(train: Sequence[JCTicketSample], validation: Sequence[JCTicketSample], *,
+                    train_cutoff_utc: datetime) -> tuple[tuple[JCTicketSample, ...], tuple[JCTicketSample, ...]]:
+    """校验 JC 整票成熟度与所有腿的跨折隔离；保留票级收益。"""
+    if not train or not validation:
+        raise ValueError("both train and validation require evidence")
+    cutoff = utc_time(train_cutoff_utc, "train_cutoff_utc")
+    train_ids = {leg.fixture_id for ticket in train for leg in ticket.legs}
+    validation_ids = {leg.fixture_id for ticket in validation for leg in ticket.legs}
+    if train_ids & validation_ids:
+        raise ValueError("same JC fixture appears in train and validation")
+    for ticket in (*train, *validation):
+        if (not isinstance(ticket.ticket_id, str) or not ticket.ticket_id.strip()
+                or len(ticket.legs) != 2):
+            raise ValueError("JC ticket requires an identity and exactly two legs")
+        if ticket.legs[0].fixture_id == ticket.legs[1].fixture_id:
+            raise ValueError("JC ticket legs must refer to distinct fixtures")
+        for leg in ticket.legs:
+            if (not _valid_fixture_id(leg.fixture_id) or leg.result not in {"won", "lost"}
+                    or isinstance(leg.odds, bool) or not isinstance(leg.odds, (int, float))
+                    or not isfinite(leg.odds) or leg.odds <= 1):
+                raise ValueError("invalid JC leg identity, result or odds")
+    for ticket in train:
+        for leg in ticket.legs:
+            _valid_ready(leg.label_ready, leg.label_ready_source, cutoff)
+        _valid_ready(ticket.ticket_label_ready, ticket.label_ready_source, cutoff)
+    return tuple(train), tuple(validation)
+
+
+_ZC_FORBIDDEN_FEATURES = frozenset({
+    "rollover_pool", "jackpot_after_issue", "pool_after_issue", "current_issue_rollover",
+    "future_rollover", "future_jackpot",
+})
+
+
+def _has_rollover_field(value: object) -> bool:
+    """递归拦截任何层级的本期或未来奖池字段，避免藏入复合特征。"""
+    if isinstance(value, Mapping):
+        for name, item in value.items():
+            key = str(name).casefold().replace("-", "_").replace(" ", "_")
+            if (key in _ZC_FORBIDDEN_FEATURES or "rollover" in key or "jackpot" in key
+                    or ("pool" in key and any(flag in key for flag in ("after", "current", "future")))):
+                return True
+            if _has_rollover_field(item):
+                return True
+    elif isinstance(value, (tuple, list)):
+        return any(_has_rollover_field(item) for item in value)
+    return False
+
+
+def prepare_zc_fold(train: Sequence[ZCIssueSample], validation: Sequence[ZCIssueSample], *,
+                    train_cutoff_utc: datetime) -> tuple[tuple[ZCIssueSample, ...], tuple[ZCIssueSample, ...]]:
+    """校验 ZC 整期样本、截售前三小时与上一期滚存的因果可见性。"""
+    if not train or not validation:
+        raise ValueError("both train and validation require evidence")
+    cutoff = utc_time(train_cutoff_utc, "train_cutoff_utc")
+    if {row.issue_id for row in train} & {row.issue_id for row in validation}:
+        raise ValueError("same ZC issue appears in train and validation")
+    train_ids = {match.fixture_id for issue in train for match in issue.matches}
+    validation_ids = {match.fixture_id for issue in validation for match in issue.matches}
+    if train_ids & validation_ids:
+        raise ValueError("same ZC fixture appears in train and validation")
+    for issue in (*train, *validation):
+        sale_end = utc_time(issue.sale_end_utc, "sale_end_utc")
+        decision = utc_time(issue.decision_at, "decision_at")
+        if decision > sale_end - timedelta(hours=3):
+            raise ValueError("ZC decision must be no later than sale end minus 3 hours")
+        if len(issue.matches) != 14:
+            raise ValueError("ZC issue requires exactly 14 matches")
+        ids = [match.fixture_id for match in issue.matches]
+        if any(not _valid_fixture_id(fixture_id) for fixture_id in ids) or len(set(ids)) != 14:
+            raise ValueError("ZC issue requires 14 distinct positive Int64 fixture IDs")
+        if any(match.result not in {"3", "1", "0"} for match in issue.matches):
+            raise ValueError("ZC labels must be official 90-minute 3/1/0 results")
+        if _has_rollover_field(issue.features):
+            raise ValueError("current or future rollover fields cannot be ZC features")
+        if issue.rollover is not None:
+            known_at = utc_time(issue.rollover.known_at, "rollover known_at")
+            source_sale_end = utc_time(issue.rollover.source_sale_end_utc, "rollover source sale end")
+            if (issue.rollover.source_issue_id == issue.issue_id or source_sale_end > decision
+                    or known_at > decision or isinstance(issue.rollover.value, bool)
+                    or not isinstance(issue.rollover.value, (int, float))
+                    or not isfinite(issue.rollover.value)
+                    or issue.rollover.value < 0):
+                raise ValueError("ZC rollover must come from a previous issue known by decision_at")
+        if issue in train:
+            for match in issue.matches:
+                _valid_ready(match.label_ready, match.label_ready_source, cutoff)
+            if issue.issue_label_ready >= cutoff:
+                raise ValueError("ZC issue maturity must be strictly before train cutoff")
+    return tuple(train), tuple(validation)
 
 
 def prepare_fold(train: Sequence[Sample], validation: Sequence[Sample], *,

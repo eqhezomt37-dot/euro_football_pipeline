@@ -71,6 +71,10 @@ class RenderV4BoardTests(unittest.TestCase):
         self.assertEqual(nodes["M1.02"], "UNIT_PASS")
         self.assertEqual(nodes["M1.05"], "UNIT_PASS")
         self.assertEqual(nodes["M1.07"], "PASS")
+        self.assertEqual(nodes["M0.08"], "已知例外")
+        self.assertEqual(nodes["M2.01"], "已知例外")
+        m08 = next(node for node in parse_nodes(read_text(PLAN_PATH)) if node["id"] == "M0.08")
+        self.assertNotIn("### M1", m08["snapshot"])
 
     def test_decided_m3_preregistration_is_marked_decided_not_pending(self):
         cards = decision_cards(read_text(HANDOFF_PATH), read_text(PLAN_PATH))
