@@ -1,5 +1,7 @@
 """M1 静态合同：不导入业务模块，不连接数据库；新文档合入后自动开验。"""
 import ast
+from graphlib import TopologicalSorter
+from importlib.util import resolve_name
 import json
 import re
 from pathlib import Path
@@ -26,8 +28,11 @@ IDS = {"match_id", "fixture_id"}
 
 
 def test_historical_inventory():
-    actual = {p.stem for p in V4.glob("m[34]_*.py")}
-    assert actual == HISTORICAL, f"新增={actual - HISTORICAL}, 缺失={HISTORICAL - actual}"
+    expected = {("legacy" if name.startswith("m3_") else "release") + "/" + name + ".py"
+                for name in HISTORICAL}
+    actual = {p.relative_to(V4).as_posix() for p in V4.rglob("m[34]_*.py")}
+    assert actual == expected, f"新增={actual - expected}, 缺失={expected - actual}"
+    assert {p.name for p in V4.glob("*.py")} == {"__init__.py", "__main__.py"}
 
 
 def _has_id(node, aliases):
@@ -155,7 +160,7 @@ def test_ast_examples(src, expected):
 def test_core_red_lines():
     errors = [(str(p.relative_to(V4)), line, code)
               for p in sorted(V4.rglob("*.py"))
-              if p.relative_to(V4).with_suffix("").as_posix() not in HISTORICAL
+              if p.relative_to(V4).parts[0] != "legacy"
               for line, code in scan_source(p.read_text(encoding="utf-8-sig"))]
     assert not errors, errors
 
@@ -257,72 +262,55 @@ def test_repository_phase2_documents():
     assert not errors, errors
 
 
-# M1 架构依赖方向红线（不搬文件，先用 AST 锁死依赖边界，留待 M2 锁死后按清晰一级目录归位）
-LOWER_LAYER_MODULES = frozenset({
-    "contracts", "clock", "odds", "odds_expand", "polars_ops", "all20_pool", "events", "assets",
-})
-UPPER_LAYER_MODULES = frozenset({
-    "engine", "model_adapters", "policy", "eval_protocol", "research_base",
-    "champion_big5_parity", "champion_addons_parity", "champion_zc_parity",
-    "production_aa_verifier", "replay", "executor",
-})
-# 核心不依赖历史脚本；不保留循环依赖例外。
-FROZEN_CORE_TO_LEGACY_EDGES = frozenset()
-FROZEN_CYCLE_PAIRS = frozenset()
+# 入口只做编排；除 executor 已有的共享时钟校验外，目录依赖只向下。
+LAYERS = ("infrastructure", "data", "prediction", "products", "bases", "verification", "release")
+CLOCK_EDGE = ("v4.infrastructure.executor", "v4.data.clock")
+
+
+def _v4_imports(source, package, modules):
+    """绝对/相对、直接/别名、from package import module 均还原为同一个模块名。"""
+    deps = set()
+    for node in ast.walk(ast.parse(source)):
+        if isinstance(node, ast.Import):
+            deps.update(alias.name for alias in node.names)
+        elif isinstance(node, ast.ImportFrom):
+            base = resolve_name("." * node.level + (node.module or ""), package)
+            for alias in node.names:
+                child = f"{base}.{alias.name}"
+                deps.add(child if child in modules else base)
+    return {d for d in deps if d == "v4" or d.startswith("v4.")}
 
 
 def test_v4_import_layer_boundaries():
-    assert not FROZEN_CORE_TO_LEGACY_EDGES and not FROZEN_CYCLE_PAIRS
-    core_files = sorted(p for p in V4.glob("*.py") if not p.name.startswith(("m3_", "m4_")))
-    core_names = {p.stem for p in core_files}
-    legacy_names = {p.stem for p in V4.glob("*.py") if p.name.startswith(("m3_", "m4_"))}
+    files = {}
+    for path in V4.rglob("*.py"):
+        module = ".".join(path.relative_to(V4.parent).with_suffix("").parts).removesuffix(".__init__")
+        files[module] = path
+    graph = {}
+    for module, path in files.items():
+        if module == "v4.legacy" or module.startswith("v4.legacy."):
+            continue
+        package = module if path.name == "__init__.py" else module.rpartition(".")[0]
+        deps = _v4_imports(path.read_text(encoding="utf-8-sig"), package, files)
+        assert deps <= files.keys(), (module, deps - files.keys())
+        graph[module] = deps
+        for dep in deps:
+            assert dep != "v4.legacy" and not dep.startswith("v4.legacy."), (module, dep)
+            if module not in ("v4", "v4.__main__") and dep != "v4":
+                assert dep != "v4.__main__", (module, dep)
+                # 唯一跨层依赖保留执行窗口的真实时钟/赛季隔离；不豁免其参与环检测。
+                if (module, dep) != CLOCK_EDGE:
+                    assert LAYERS.index(dep.split(".")[1]) <= LAYERS.index(module.split(".")[1]), (module, dep)
+    # 含局部 import、任意长度的环、自环；不能用目录内允许互调跳过环检查。
+    tuple(TopologicalSorter(graph).static_order())
 
-    graph: dict[str, set[str]] = {}
-    legacy_edges: set[tuple[str, str]] = set()
-    layer_violations: list[tuple[str, str]] = []
 
-    for path in core_files:
-        tree = ast.parse(path.read_text(encoding="utf-8-sig"), filename=str(path))
-        deps: set[str] = set()
-        for node in ast.walk(tree):
-            if isinstance(node, ast.ImportFrom):
-                if (node.level == 1 and not node.module) or node.module == "v4":
-                    deps.update(alias.name for alias in node.names)
-                elif node.level == 1 and node.module:
-                    deps.add(node.module.split(".")[0])
-                elif node.module and node.module.startswith("v4."):
-                    deps.add(node.module.split(".")[1])
-            elif isinstance(node, ast.Import):
-                for alias in node.names:
-                    if alias.name.startswith("v4."):
-                        deps.add(alias.name.split(".")[1])
-        graph[path.stem] = deps & core_names
-        for dep in deps & legacy_names:
-            legacy_edges.add((path.stem, dep))
-        if path.stem in LOWER_LAYER_MODULES:
-            for dep in sorted(deps & UPPER_LAYER_MODULES):
-                layer_violations.append((path.stem, dep))
-
-    assert not layer_violations, f"禁止底层(L0-L2)反向导入上层模块: {layer_violations}"
-    new_legacy = sorted(legacy_edges - FROZEN_CORE_TO_LEGACY_EDGES)
-    assert not new_legacy, f"禁止新增核心模块对历史 m3_/m4_ 脚本的依赖: {new_legacy}"
-
-    # 栈上的回边即循环，不仅限于两个文件互相导入。
-    visited, active, found_cycles = set(), set(), set()
-
-    def dfs(node: str, trail: list[str]) -> None:
-        visited.add(node)
-        active.add(node)
-        for nxt in sorted(graph.get(node, ())):
-            if nxt in active:
-                found_cycles.add(frozenset(trail[trail.index(nxt):]))
-            elif nxt not in visited:
-                dfs(nxt, trail + [nxt])
-        active.remove(node)
-
-    for node in sorted(graph):
-        if node not in visited:
-            dfs(node, [node])
-
-    new_cycles = [sorted(c) for c in found_cycles - FROZEN_CYCLE_PAIRS]
-    assert not new_cycles, f"禁止新增核心模块循环依赖: {new_cycles}"
+@pytest.mark.parametrize("statement", [
+    "import v4.legacy.m3_protocol as proto",
+    "from v4.legacy import m3_protocol as proto",
+    "from ..legacy.m3_protocol import PRODUCTS",
+    "from ..legacy import m3_protocol",
+])
+def test_ast_recognizes_legacy_imports(statement):
+    target = "v4.legacy.m3_protocol"
+    assert _v4_imports(statement, "v4.data", {target}) == {target}
