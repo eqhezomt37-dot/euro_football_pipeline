@@ -191,3 +191,60 @@ class CandidateKey:
                 raise ValueError("盘口必须是有限的四分之一刻度")
         return cls(int(fixture_id), clock, decision_at.astimezone(timezone.utc),
                    market, period, direction, target, ticks)
+
+
+def validate_product_recipes(recipes: dict) -> None:
+    """验证五线配方清单；仅验结构与身份，不代替冻结包字节/预测结果的逐键复刻。
+
+    以产品名为键，值声明 clock、predictor、model_id、feature_cols、key_dtypes；
+    副线另声明 target / n_classes。model_id 是该线实际绑定的包或模型版本身份。
+    """
+    from collections.abc import Mapping
+    import numpy as np
+    import polars as pl
+    from model.heads.goal_margin import WW_55_COLS
+    from .clock import _PRODUCT_CLOCK
+
+    if not isinstance(recipes, Mapping) or set(recipes) != set(_PRODUCT_CLOCK):
+        raise ValueError("必须逐一声明全部五条独立产品线")
+    model_ids = set()
+    for product, clock in _PRODUCT_CLOCK.items():
+        recipe = recipes[product]
+        if not isinstance(recipe, Mapping) or recipe.get("clock") != clock:
+            raise ValueError(f"{product}: clock 与产品不匹配")
+        # 各线可共享公共特征，但不能共用一个模型包或把 Early/Live 时钟互换。
+        model_id = recipe.get("model_id")
+        if (not isinstance(model_id, str) or not model_id.strip() or model_id != model_id.strip()
+                or model_id in model_ids):
+            raise ValueError(f"{product}: model_id 缺失或跨产品共用")
+        model_ids.add(model_id)
+        key_types = recipe.get("key_dtypes")
+        if not isinstance(key_types, Mapping) or not ({"match_id", "fixture_id"} & key_types.keys()):
+            raise ValueError(f"{product}: 缺少比赛键类型")
+        for name in {"match_id", "fixture_id"} & key_types.keys():
+            dtype = key_types[name]
+            if not (dtype is np.int64 or dtype is pl.Int64 or dtype == "int64"):
+                raise ValueError(f"{product}: {name} 必须显式为 int64")
+        cols = recipe.get("feature_cols")
+        if (not isinstance(cols, (tuple, list)) or not cols
+                or not all(isinstance(c, str) and c and c == c.strip() for c in cols)
+                or len(set(cols)) != len(cols)):
+            raise ValueError(f"{product}: feature_cols 须为有序非重复列名")
+        if product in ("ww_win_dd", "jc_big5_2x1"):
+            predictor = "ww_ensemble_55f" if product == "ww_win_dd" else "jc_linear_55f"
+            if tuple(cols) != tuple(WW_55_COLS):
+                raise ValueError(f"{product}: 需要现役有序 55F；16F 壳与错序列均不可用")
+            target = ("goal_margin", 7)
+        elif product == "zc_leadgen":
+            predictor = "zc_linear_5f"
+            if len(cols) != 5:
+                raise ValueError(f"{product}: 需要独立 5F")
+            target = ("1x2", 3)
+        else:
+            predictor = product
+            target = None  # 不把 Big5 新研究特征数或预测目标锁死。
+        if recipe.get("predictor") != predictor:
+            raise ValueError(f"{product}: predictor 不匹配")
+        if target is not None and (type(recipe.get("n_classes")) is not int
+                                   or (recipe.get("target"), recipe["n_classes"]) != target):
+            raise ValueError(f"{product}: target / n_classes 必须是 {target}")
