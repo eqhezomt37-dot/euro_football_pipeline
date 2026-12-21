@@ -38,6 +38,7 @@ KEEP＝可继承此条事实或合同；CONDITIONAL＝仅在所列分母/时点/
 | [20261220_m208_adapter_repro.md](20261220_m208_adapter_repro.md) | M2.08 五族单线程适配器与确定性序列化（英超 760 行三季切片 0.0 复现误差） | KEEP | 英超 760 行、五族单线程序列化误差 0.0 的复现合同；不证明模型优劣。 |
 | [20261220_v4_perf_audit.md](20261220_v4_perf_audit.md) | V4 24 文件全链路无损提速静态审计 Top 5 | DIAGNOSTIC_ONLY | 静态热点与加速上限是建议，非真实全链性能回执。 |
 | [20261220_m201_source_matrix.md](20261220_m201_source_matrix.md) | M2.01 来源与运行责任静态矩阵 | KEEP | 来源和运行责任按代码清单；ECS 部署实况未由此验证。 |
+| [20261222_m2_champion_base_p1_p2_p3_verification.md](20261222_m2_champion_base_p1_p2_p3_verification.md) | M2 Champion Base 五线 P1/P2/P3 真数据验收与源头分账回执 | KEEP | 五线 P1 全量零误差、P2 五线 `0.000e+00`、P3 分账与 M0.06/M0.08 诚实例外已落盘。 |
 
 ## 历史 M3 · 候选与失效裁决
 
