@@ -1,11 +1,13 @@
 {
   "format_note": "严格 JSON 子集 YAML，禁止行内注释",
   "protocol": {
-    "version": "v4_m3_preregistration_v1",
-    "status": "PREREGISTRATION_ONLY",
+    "version": "v4_m3_preregistration_phase2",
+    "status": "unfrozen_pending_m2_dual_base",
+    "prior_protocol": {"version": "v4_m3_preregistration_v1", "status": "PREREGISTRATION_ONLY", "commit": "cc5912c940e5406b1a4618bcdf1bb5b9bf140da2"},
     "highest_evidence_status": "UNIT_PASS",
     "execution": {
       "run_enabled": false,
+      "historical_scope": "下列 M3.01 前置与例外仅描述旧 B1，不覆盖现行 M0/M1 阻断项。",
       "m3_01_prerequisites": ["COV", "H07", "R1"],
       "required_code_gates": ["M2.06", "M2.07", "M2.08"],
       "registered_non_blocking_exceptions": [
@@ -27,6 +29,8 @@
       "stress": {
         "season": "2026-27",
         "role": "exposed_stress_only",
+        "read_only_stress_only": true,
+        "calibration_allowed": false,
         "fit_allowed": false,
         "tuning_allowed": false,
         "selection_allowed": false,
@@ -43,7 +47,9 @@
         "requires": ["legal_quote", "causal_features", "mature_label"],
         "comparison_denominator": "common_valid_fixtures_only",
         "permanent_missing": "mask",
-        "synthetic_quote_allowed": false
+        "synthetic_quote_allowed": false,
+        "research_pool": "ALL_20_without_BTTS",
+        "derived_price_policy": "禁伪造真实报价。Derived_Star 理论派生价单独保留来源，可按批准口径并入实水汇总；不视作真成交或真报价证明。"
       },
       "training_scope": {
         "baseline": "clean_b1_per_product",
@@ -55,6 +61,7 @@
       "cuts": ["season", "quarter", "market"]
     },
     "screen": {
+      "scope": "旧初筛预算与历史 M3.11 门禁，仅作档案；不得据此启动决赛。",
       "min_arms": 4,
       "max_arms": 6,
       "first_arm": "B1",
@@ -74,9 +81,11 @@
         "action": "WARN"
       },
       "final_threshold_lock": {
-        "after": "M3.01",
-        "status": "locked_after_m3_01",
-        "values": {
+        "after": "M2 双基座验收",
+        "status": "unfrozen_pending_m2_dual_base",
+        "values": null,
+        "historical_source": {"after": "M3.01", "status": "locked_after_m3_01", "scope": "旧 B1 同口径历史复现；不得作为现行晋级阈值"},
+        "historical_values": {
           "big5_early": {
             "top_k_25pct_ci95_low_min_delta": -0.005,
             "top_k_25pct_point_min_delta": -0.002,
@@ -117,25 +126,35 @@
     },
     "products": {
       "big5_early": {
+        "threshold_status": "unfrozen_pending_m2_dual_base",
         "clock": "early_1900",
         "unit": "selection",
         "prediction_diagnostics": ["ic", "rank_ic", "log_loss", "brier"],
         "decision_metrics": ["equal_coverage_top_k_unbeaten_rate", "pure_units", "daily_unit_drawdown"]
       },
       "big5_live": {
+        "threshold_status": "unfrozen_pending_m2_dual_base",
         "clock": "live_t20",
         "unit": "selection",
         "prediction_diagnostics": ["ic", "rank_ic", "log_loss", "brier"],
         "decision_metrics": ["equal_coverage_top_k_unbeaten_rate", "pure_units", "daily_unit_drawdown"]
       },
       "ww_win_dd": {
+        "threshold_status": "unfrozen_pending_m2_dual_base",
         "clock": "early_1900",
         "unit": "ticket",
         "targets": ["win", "double_draw"],
-        "decision_metrics": ["ticket_hit_rate", "winning_active_day_rate", "ticket_return"],
+        "decision_metrics": ["ticket_hit_rate", "hit_day_rate", "net_profitable_day_rate", "ticket_return"],
+        "stability_primary": "net_profitable_day_rate",
+        "stability_definitions": {
+          "hit_day_rate": "有至少一票命中的有效销售日 / 有已结算有效票的销售日；不是逐票命中率。旧 any-hit 为 84.31%。",
+          "net_profitable_day_rate": "当日结算净收益严格大于零的有效销售日 / 同一组有效销售日。按北京时间正午切日，先聚合当日全部票的实付净额；缺票款标 UNKNOWN 并报覆盖，不以 0 或 any-hit 代替。历史实测 51.66%。",
+          "legacy_field": "winning_active_day_rate 是历史口径；旧值和旧阈值不得迁为净盈利主尺"
+        },
         "return_scope": "research_only"
       },
       "jc_big5_2x1": {
+        "threshold_status": "unfrozen_pending_m2_dual_base",
         "clock": "early_1900",
         "unit": "2x1_ticket",
         "stake_cny": 1000,
@@ -144,6 +163,7 @@
         "diagnostics": ["ticket_hit_rate", "mean_ticket_decimal_odds"]
       },
       "zc_leadgen": {
+        "threshold_status": "unfrozen_pending_m2_dual_base",
         "clock": "sale_end_minus_180m",
         "unit": "settled_issue",
         "tracks": ["rj9", "sfc14"],
@@ -151,6 +171,7 @@
         "future_rollover_allowed": false
       }
     },
+    "waves_scope": "历史波次与旧 B1 门槛冻结作参考；不安排新实验或授予晋级，待 M2 双基座确认后重新锁档。",
     "waves": [
       [["M3.01"], ["M3.02"]],
       [["M3.03"], ["M3.05"], ["M3.04", "M3.06"]],
