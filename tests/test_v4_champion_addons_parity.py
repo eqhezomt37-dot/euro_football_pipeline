@@ -9,9 +9,8 @@ import pytest
 
 from model.heads.goal_margin import WW_55_COLS
 from v4.champion_addons_parity import (
-    WW, JC, compare_p2, export_55f, replay_p2, rescore_p1, settle_selected, summarize,
+    WW, JC, MatchResult, OfficialTicketCash, compare_p2, export_55f, replay_p2, rescore_p1, settle_selected, summarize,
 )
-from v4.m3_10_real_ticket_contract import MatchResult, OfficialTicketCash
 
 D = datetime(2025, 10, 11, 11, tzinfo=timezone.utc)
 LATER = D + timedelta(days=1)
@@ -192,3 +191,18 @@ def test_jc_refuses_shared_bundle_and_swapped_ticket_predictions():
     with pytest.raises(ValueError): export_55f(a,rec,JC)
     a["jc_inputs"][0]["p7_jc"] = list(reversed(P))
     with pytest.raises(ValueError): replay_p2(a,recipes(),JC,sporttery_batch=q)
+
+
+@pytest.mark.parametrize("score", [(0, 0), (1, 0), (0, 2), None])
+def test_core_ticket_receipts_match_archived_oracle(score):
+    from dataclasses import asdict
+    from v4 import champion_addons_parity as core
+    from v4 import m3_10_real_ticket_contract as archived
+
+    result = MatchResult(MID, LATER, score, cancelled=score is None)
+    common = dict(ticket_id=MID, season="2025-26", decision_at=D, as_of=LATER)
+    ww = dict(**common, leg=core.Leg(MID, "dd_home"), result=result, stake_cents=10000)
+    jc = dict(**common, legs=(core.Leg(MID, "had_h"), core.Leg(MID+1, "had_a")),
+              results=(result, MatchResult(MID+1, LATER, (0, 1))))
+    assert asdict(core.settle_ww(**ww)) == asdict(archived.settle_ww(**ww))
+    assert asdict(core.settle_jc(**jc)) == asdict(archived.settle_jc(**jc))

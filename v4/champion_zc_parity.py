@@ -1,22 +1,133 @@
 """传足 Champion 离线对账：P1 读冻结概率，P2 读独立 5F 与已冻结标尺。不读库、不训练、不出票。"""
 from __future__ import annotations
 
+from collections import defaultdict
+from math import prod
+from typing import Iterable
 from dataclasses import asdict, dataclass
 from datetime import datetime, timedelta, timezone
 import re
 
 import numpy as np
 
-from .clock import fixture_int64, planned_cutoff, utc_time
-from .contracts import digest_json
-from .m3_10_real_ticket_contract import ZCDraw, ZCSlip, settle_zc
-from .policy import ZCPolicy, run_zc_policy, strict_policy_config
+from .clock import fixture_int64, planned_cutoff, ticket_dates, utc_time
+from .contracts import Settlement, digest_json, ticket_integer, ticket_scope
+from .policy import ZCPolicy, run_zc_policy, settle_zc_issue, strict_policy_config
 
+ZC = "zc_leadgen"
+ZC_UNIT_CENTS = 200
+ZC_GAMES, ZC_RESULTS = ("rj9", "sfc14"), ("3", "1", "0")
 CLOCK = "sale_end_minus_180m"
 # predict_addons.zc_features 的 X_z 按位置输出；这里命名，不另抄公式。
 FIVE = ("total_265_minus_line", "base_home_minus_elo", "blended_home_open_minus_now",
         "draw_now_minus_open", "home_1x2_minus_ahgl")
 BJT = timezone(timedelta(hours=8))
+
+
+@dataclass(frozen=True)
+class ZCSlip:
+    slip_id: np.int64
+    positions: tuple[int, ...]  # 官方 1–14 位，不按球队或排序重编号。
+    selections: tuple[tuple[str, ...], ...]
+    multiple: int = 1
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "slip_id", fixture_int64(self.slip_id))
+        positions = tuple(ticket_integer(p, "position", minimum=1) for p in self.positions)
+        choices = tuple(tuple(s) for s in self.selections)
+        if (len(positions) not in (9, 14) or len(positions) != len(choices)
+                or max(positions) > 14 or len(set(positions)) != len(positions)):
+            raise ValueError("ZC slip must bind 9 or 14 distinct official positions")
+        if any(not s or len(s) != len(set(s)) or not set(s) <= set(ZC_RESULTS) for s in choices):
+            raise ValueError("each position requires unique 3/1/0 selections")
+        object.__setattr__(self, "positions", positions)
+        object.__setattr__(self, "selections", choices)
+        object.__setattr__(self, "multiple", ticket_integer(self.multiple, "multiple", minimum=1))
+
+    @property
+    def paid_units(self) -> int:
+        return prod(map(len, self.selections)) * self.multiple
+
+
+@dataclass(frozen=True)
+class ZCDraw:
+    issue_id: np.int64
+    receipt_id: str
+    available_at: datetime
+    results: tuple[str | None, ...]
+    rj9_cents: int | None = None
+    sfc_first_cents: int | None = None
+    sfc_second_cents: int | None = None
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "issue_id", fixture_int64(self.issue_id))
+        if not isinstance(self.receipt_id, str) or not self.receipt_id or self.receipt_id != self.receipt_id.strip():
+            raise ValueError("receipt identity must be a canonical non-empty string")
+        object.__setattr__(self, "available_at", utc_time(self.available_at, "draw available_at"))
+        results = tuple(self.results)
+        if len(results) != 14 or any(r not in (*ZC_RESULTS, "*", None) for r in results):
+            raise ValueError("draw needs all 14 official slots; None is distinct from cancellation '*'")
+        object.__setattr__(self, "results", results)
+        for name in ("rj9_cents", "sfc_first_cents", "sfc_second_cents"):
+            if (amount := getattr(self, name)) is not None:
+                object.__setattr__(self, name, ticket_integer(amount, name))
+
+
+def settle_zc(*, issue_id: int, season: str, game: str, golden_issue: bool,
+              frozen_at: datetime, sale_end_at: datetime, as_of: datetime, budget_cents: int,
+              slips: Iterable[ZCSlip], draw: ZCDraw | None) -> Settlement:
+    """独立按期按玩法结算；复式和倍数按实际购买注计，预算必须在截止前冻结。"""
+    if game not in ZC_GAMES or type(golden_issue) is not bool:
+        raise ValueError("ZC requires registered game and explicit frozen golden-issue flag")
+    issue = fixture_int64(issue_id)
+    sale_end = utc_time(sale_end_at, "sale_end_at")
+    cutoff = planned_cutoff("sale_end_minus_180m", sale_end_at=sale_end)
+    frozen = utc_time(frozen_at, "frozen_at")
+    if frozen > cutoff:
+        raise ValueError("ticket and budget must be frozen by sale_end minus 180 minutes")
+    decision, reading, day = ticket_dates(cutoff, as_of)
+    slips = tuple(slips)
+    if (len(slips) > (4 if game == "rj9" else 1)
+            or len({s.slip_id for s in slips}) != len(slips)
+            or any(len(s.positions) != (9 if game == "rj9" else 14) for s in slips)):
+        raise ValueError("slip layout or identity does not match the registered track")
+    cap = ticket_integer(budget_cents, "budget_cents", minimum=1)
+    units = sum(s.paid_units for s in slips)
+    stake = units * ZC_UNIT_CENTS
+    if stake > cap:
+        raise ValueError("actual stake exceeds the frozen issue budget")
+    base = (ZC, issue, ticket_scope(season), day, decision)
+    fields = dict(zc_game=game, golden_issue=golden_issue, budget_cents=cap, paid_units=units)
+    if draw is not None and (draw.issue_id != issue or draw.available_at <= sale_end):
+        raise ValueError("draw evidence must come from this issue after sale closes")
+    if not slips:
+        return Settlement(*base, "NO_ACTION", None, 0, 0, **fields)
+    if draw is None or draw.available_at > reading or None in draw.results:
+        return Settlement(*base, "PENDING_RESULT", None, stake, None, **fields)
+
+    wins: dict[str, int] = defaultdict(int)
+    amounts = {"rj9": draw.rj9_cents, "first": draw.sfc_first_cents, "second": draw.sfc_second_cents}
+    for slip in slips:
+        if game == "rj9":
+            rj9 = {"selected_indices": [p - 1 for p in slip.positions],
+                   "slips": [{"selections": slip.selections}]}
+            hit = settle_zc_issue(draw.results, rj9, None)
+            wins["rj9"] += hit["rj9_hits"] * slip.multiple
+        else:
+            # 原算子按官方位置结算，不能使用输入票面的排列顺序。
+            by_position = dict(zip(slip.positions, slip.selections))
+            sfc = {"selections": [by_position[p] for p in range(1, 15)]}
+            hit = settle_zc_issue(draw.results, None, sfc)
+            wins["first"] += hit["sfc_first_hits"] * slip.multiple
+            wins["second"] += hit["sfc_second_hits"] * slip.multiple
+
+    # 缺中奖奖级不能当 0；官方 0 也不证明反事实试验有可核对的单注奖。
+    gross = None if any(n and not amounts[k] for k, n in wins.items()) else sum(
+        n * amounts[k] for k, n in wins.items() if n
+    )
+    return Settlement(*base, "SETTLED" if gross is not None else "PENDING_CASH",
+                      bool(sum(wins.values())), stake, gross, winning_units=tuple(wins.items()),
+                      evidence_id=draw.receipt_id, **fields)
 
 
 def _hash(value):

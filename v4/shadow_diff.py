@@ -17,7 +17,7 @@ from typing import Iterable
 import numpy as np
 
 from .clock import _PRODUCT_CLOCK, utc_time
-from .m3_protocol import PRODUCTS
+from .contracts import PRODUCTS
 
 
 _ZC_TRACKS = ("rj9", "sfc14")

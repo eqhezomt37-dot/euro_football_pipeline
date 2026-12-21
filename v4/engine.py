@@ -10,13 +10,11 @@ from datetime import datetime
 from math import isfinite
 from numbers import Integral, Real
 from types import MappingProxyType
-from typing import Callable, Literal, Mapping, Protocol, Sequence
+from typing import Callable, Literal, Mapping, Sequence
 
 from .clock import label_before_cutoff, utc_time
-from .contracts import digest_json
+from .contracts import Family, Matrix, Predictor, Scalar, Trainer, digest_json
 
-Scalar = int | float | str | None
-Matrix = tuple[tuple[Scalar, ...], ...]
 Scores = tuple[tuple[float, ...], ...]
 Component = tuple[str, str]  # (view, family)
 RawScores = Mapping[Component, Scores]
@@ -139,15 +137,6 @@ class Snapshot:
         })
 
 
-class Predictor(Protocol):
-    def __call__(self, features: Matrix, /) -> Sequence[Sequence[float]]: ...
-
-
-class Trainer(Protocol):
-    def __call__(self, features: Matrix, labels: tuple[Scalar, ...], weights: tuple[float, ...],
-                 /, *, seed: int) -> Predictor: ...
-
-
 @dataclass(frozen=True)
 class View:
     name: str
@@ -156,13 +145,6 @@ class View:
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "features", _names(self.features))
-
-
-@dataclass(frozen=True)
-class Family:
-    name: str
-    version: str
-    fit: Trainer
 
 
 # 标尺可以读取原始分量并处理已经融合的分值，不把现役公式硬编码成新默认。

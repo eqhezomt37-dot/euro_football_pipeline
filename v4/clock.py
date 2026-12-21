@@ -9,12 +9,8 @@ from numbers import Integral
 import numpy as np
 from typing import Iterable
 
-from .contracts import assert_asof
+from .contracts import _PRODUCT_CLOCK, assert_asof
 
-_PRODUCT_CLOCK = {
-    "big5_early": "early_1900", "ww_win_dd": "early_1900", "jc_big5_2x1": "early_1900",
-    "big5_live": "live_t20", "zc_leadgen": "sale_end_minus_180m",
-}
 # 北京销售时钟固定 UTC+08:00；计算当前 V4 时段不依赖机器本地时区。
 _BEIJING = timezone(timedelta(hours=8))
 _EVIDENCE_BY_USE = {
@@ -247,3 +243,11 @@ def history_ready_at(kickoff_at: datetime, explicit_ready_at: datetime | None = 
 def label_before_cutoff(ready_at: datetime, train_cutoff: datetime) -> bool:
     """D124：标签等于截点也未进入该次拟合；不能把 UTC 缺值作已成熟。"""
     return utc_time(ready_at, "ready_at") < utc_time(train_cutoff, "train_cutoff")
+
+
+def ticket_dates(decision_at: datetime, as_of: datetime) -> tuple[datetime, datetime, date]:
+    decision, reading = utc_time(decision_at, "decision_at"), utc_time(as_of, "as_of")
+    if reading < decision:
+        raise ValueError("as_of precedes ticket freeze")
+    # 北京销售日以北京时间 12:00 划分；时间比较全部用 UTC。
+    return decision, reading, (decision - timedelta(hours=4)).date()

@@ -6,10 +6,9 @@ import numpy as np
 import pytest
 
 from v4.champion_zc_parity import (
-    FIVE, FrozenIssue, Slot, predict_frozen_5f, reconcile, replay_p1, settle_plan,
+    FIVE, FrozenIssue, Slot, ZCDraw, predict_frozen_5f, reconcile, replay_p1, settle_plan,
 )
 from v4.contracts import digest_json
-from v4.m3_10_real_ticket_contract import ZCDraw
 from v4.policy import ZCPolicy
 
 
@@ -151,3 +150,19 @@ def test_sfc_one_miss_second_prize_and_missing_positions():
     assert row["gross_cents"] == 854
     winners[i] = None
     assert settle(p, official(f, results=tuple(winners)))[1]["status"] == "PENDING_RESULT"
+
+
+@pytest.mark.parametrize("prize", [None, 0, 12345])
+def test_core_issue_receipt_matches_archived_oracle(prize):
+    from dataclasses import asdict
+    from v4.champion_zc_parity import settle_zc
+    from v4.m3_10_real_ticket_contract import settle_zc as archived
+
+    f = issue()
+    p = plan(f)
+    for game, slips in (("rj9", p.rj9), ("sfc14", p.sfc14)):
+        kwargs = dict(issue_id=I, season="2025-26", game=game, golden_issue=True,
+                      frozen_at=p.frozen_at, sale_end_at=f.sale_end_at,
+                      as_of=f.sale_end_at + timedelta(days=1), budget_cents=400, slips=slips,
+                      draw=official(f, sfc_first_cents=prize, rj9_cents=prize))
+        assert asdict(settle_zc(**kwargs)) == asdict(archived(**kwargs))

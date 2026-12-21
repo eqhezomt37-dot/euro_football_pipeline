@@ -2,18 +2,63 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal
 from math import isfinite
-from numbers import Real
+from numbers import Integral, Real
 from typing import Literal
 
 import numpy as np
 
-from .clock import history_ready_at, utc_time
-from .m3_protocol import DEV_SEASONS, MARKETS, PRODUCTS, STRESS_SEASON, load_protocol
-from .m3_wave_spec import AdmittedKey, WaveGroup, WaveRow, admit_wave_rows
+from .clock import fixture_int64, guard_research_season, history_ready_at, utc_time
+from .contracts import DEV_SEASONS, PRODUCTS, STRESS_SEASON
+
+MARKETS = ("goals", "corners", "cards")
+# 固定可用历史范围；未锁定的实验方案不参与基础行准入或授权训练。
+_HISTORY = tuple(f"{y}-{(y + 1) % 100:02d}" for y in range(2019, int(STRESS_SEASON[:4])))
+
+
+@dataclass(frozen=True)
+class LegalQuote:
+    """上游冻结的真实报价身份证明，绑定到完整候选键和市场范围。"""
+
+    quote_id: str
+    candidate_id: str
+    fixture_id: int
+    league: str
+    market: str
+    available_at: datetime
+    route: Literal["observed", "legal_real_t20"]
+
+
+@dataclass(frozen=True)
+class WaveRow:
+    # candidate_id 由上游完整候选键产生，含时钟/玩法/方向/盘口等，不能只有赛果 ID。
+    candidate_id: str
+    fixture_id: int
+    league: str
+    market: str
+    season: str
+    decision_at: datetime
+    kickoff_at: datetime
+    legal_quote: LegalQuote | None
+    feature_available_at: datetime | None
+    label_ready_at: datetime | None
+
+
+@dataclass(frozen=True)
+class AdmittedKey:
+    fixture_id: np.int64
+    candidate_id: str
+    league: str
+    market: str
+    season: str
+    quote_id: str
+    decision_at: datetime
+    quote_available_at: datetime
+    quote_route: str
+
 
 Domain = Literal["big5", "non_big5", "cup", "uefa", "national"]
 Purpose = Literal["train", "calibration", "selection", "stress"]
@@ -36,8 +81,6 @@ _LEAGUES: dict[Domain, tuple[str, ...]] = {
     ),
 }
 _DOMAINS = {league: domain for domain, leagues in _LEAGUES.items() for league in leagues}
-# 这里只共用准入算子，不注册新的 M3.03 实验组，也不改变产品池或预算。
-_ADMISSION = WaveGroup("expanded_domain_contract", "M3.03", tuple(PRODUCTS), ())
 
 
 def classify_domain(league: str) -> Domain:
@@ -110,15 +153,18 @@ def admit_expanded_rows(
             or len(set(names)) != len(names)):
         raise ValueError("feature_names must be unique canonical columns")
     name_set = set(names)
-    gap_seasons: set[str] = set()
-    if permanent_gaps:
-        oldest = int(load_protocol()["protocol"]["data"]["legal_history_start"][:4])
-        gap_seasons = {f"{year}-{(year + 1) % 100:02d}" for year in range(oldest, int(STRESS_SEASON[:4]) + 1)}
+    permitted = {"train": _HISTORY, "calibration": _HISTORY, "selection": DEV_SEASONS,
+                 "stress": (STRESS_SEASON,)}[purpose]
+    seasons = set(declared_seasons)
+    if product not in PRODUCTS:
+        raise ValueError("未知产品")
+    if not seasons or len(seasons) != len(declared_seasons) or not seasons.issubset(permitted):
+        raise ValueError("声明赛季越界：2026-27 只可作独立压测")
     for scope, gap in permanent_gaps.items():
         if not isinstance(scope, tuple) or len(scope) != 4:
             raise ValueError("permanent gap must be scoped by (domain, league, market, season)")
         domain, league, market, season = scope
-        if not isinstance(season, str) or season not in gap_seasons:
+        if not isinstance(season, str) or season not in (*_HISTORY, STRESS_SEASON):
             raise ValueError("permanent gap season must be registered")
         if (domain != classify_domain(league) or market not in MARKETS
                 or not isinstance(gap, PermanentGap) or not isinstance(gap.features, frozenset)
@@ -127,7 +173,7 @@ def admit_expanded_rows(
             raise ValueError("permanent gap must be scoped and use registered features")
 
     cutoff = utc_time(label_cutoff, "label_cutoff")
-    normalized, payloads = [], {}
+    eligible, masked, seen = [], [], set()
     fixture_facts = {}
     for row in rows:
         wave = row.wave
@@ -157,28 +203,51 @@ def admit_expanded_rows(
         facts = (row.domain, wave.league, wave.season)
         if fixture_facts.setdefault(wave.fixture_id, facts) != facts:
             raise ValueError("fixture has inconsistent frozen competition or season")
-        # 时间下界不是标签证明；仅夹紧上游已提供的显式成熟时间。
+        if wave.season not in seasons:
+            raise ValueError("输入赛季越界：2026-27 只可作独立压测")
+        guard_research_season(role="read_only_stress" if purpose == "stress" else "evaluate",
+                              season=wave.season, fixture_at=kickoff)
+        fid = fixture_int64(wave.fixture_id)
+        cid = wave.candidate_id
+        if not isinstance(cid, str) or not cid or cid != cid.strip():
+            raise ValueError("候选身份无效")
+        if (fid, cid) in seen:
+            raise ValueError("重复候选，不允许悄悄重计分母")
+        seen.add((fid, cid))
+        decision = utc_time(wave.decision_at, "decision_at")
+        if decision >= kickoff:
+            raise ValueError("决策时点不早于开球")
+        # 即使缺盘也不能用赛前的自报时间伪造成熟赛果。
+        label = None
         if wave.label_ready_at is not None:
             reported = utc_time(wave.label_ready_at, "label_ready_at")
             if reported < kickoff:
                 raise ValueError("label maturity precedes kickoff")
-            wave = replace(wave, label_ready_at=history_ready_at(kickoff, reported))
-        normalized.append(wave)
-        payloads[(wave.fixture_id, wave.candidate_id)] = (scope, gap.no_legal_quote, values, masks)
+            label = history_ready_at(kickoff, reported)
 
-    # 校准的历史标签与训练共享严格截点及封闭赛季，保留独立用途标签。
-    admission = admit_wave_rows(normalized, group=_ADMISSION, product=product,
-                                purpose="train" if purpose == "calibration" else purpose,
-                                declared_seasons=declared_seasons, label_cutoff=cutoff)
-    eligible, masked = [], []
-    for key in admission.eligible:
-        scope, _, values, masks = payloads[(key.fixture_id, key.candidate_id)]
-        eligible.append(AdmittedFeatures(key, scope[0], values, masks))
-    for fixture_id, candidate_id, reason in admission.masked:
-        scope, missing_quote, _, _ = payloads[(fixture_id, candidate_id)]
-        if missing_quote and reason == "MISSING_LEGAL_QUOTE":
-            reason = "PERMANENTLY_MISSING_LEGAL_QUOTE"
-        masked.append(MaskedOpportunity(fixture_id, candidate_id, scope, reason))
+        quote = wave.legal_quote
+        if quote is None:
+            reason = "PERMANENTLY_MISSING_LEGAL_QUOTE" if gap.no_legal_quote else "MISSING_LEGAL_QUOTE"
+        else:
+            available = utc_time(quote.available_at, "quote.available_at")
+            if (not isinstance(quote.quote_id, str) or not quote.quote_id or quote.quote_id != quote.quote_id.strip()
+                    or isinstance(quote.fixture_id, bool) or not isinstance(quote.fixture_id, Integral)
+                    or (quote.fixture_id, quote.candidate_id, quote.league, quote.market) !=
+                    (fid, cid, wave.league, wave.market) or quote.route not in ("observed", "legal_real_t20")
+                    or available > decision):
+                raise ValueError("报价跨候选/联赛/玩法、时点不合法或属于非真盘代理")
+            if wave.feature_available_at is None or label is None:
+                reason = "MISSING_FEATURE_OR_LABEL_EVIDENCE"
+            elif utc_time(wave.feature_available_at, "feature_available_at") > decision:
+                raise ValueError("特征或标签时点非法")
+            elif label > cutoff or (purpose in ("train", "calibration") and label == cutoff):
+                reason = "LABEL_NOT_READY_AT_CUTOFF"
+            else:
+                key = AdmittedKey(fid, cid, wave.league, wave.market, wave.season,
+                                  quote.quote_id, decision, available, quote.route)
+                eligible.append(AdmittedFeatures(key, row.domain, values, masks))
+                continue
+        masked.append(MaskedOpportunity(fid, cid, scope, reason))
     return ExpandedAdmission(product, purpose, cutoff, names, tuple(eligible), tuple(masked))
 
 

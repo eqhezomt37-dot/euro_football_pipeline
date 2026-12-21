@@ -9,7 +9,7 @@ import re
 
 from .clock import utc_time
 from .contracts import digest_json
-from .m3_protocol import PRODUCTS
+from .contracts import PRODUCTS
 
 
 ARTIFACT_ROLES = frozenset(("code", "feature", "model", "calibration", "policy", "data", "evidence"))

@@ -7,13 +7,38 @@ import math
 import os
 from pathlib import Path
 import re
+import sys
 import tempfile
 from typing import Any, Mapping
 
 import yaml
 
 from .contracts import digest_file, digest_json
-from .m3_finalist_gate import CHECKS, Decision
+
+# 只登记晋级收据的格式，历史实验执行器不参与清单加载。
+CHECKS = (
+    "01 初筛与决赛预算",
+    "02 完整双 seed",
+    "03 稳定邻域",
+    "04 产品主尺 / 覆盖",
+    "05 Dev 与压测隔离",
+    "06 分层回执",
+)
+
+
+@dataclass(frozen=True)
+class Finding:
+    check: str
+    verdict: str
+    detail: str
+
+
+@dataclass(frozen=True)
+class Decision:
+    product: str
+    candidate: str
+    verdict: str
+    findings: tuple[Finding, ...]
 
 
 # D36 的 V01–V12 是互相独立的身份维度；未知/不适用必须显式写 N/A。
@@ -188,7 +213,9 @@ def build_run_manifest(*, run_id: str, research_level: str, product_id: str, clo
                        accounting_mode: str = _LEGACY_MODE, artifact_stage: str = "unreviewed",
                        finalist_gate: Decision | None = None) -> RunManifest:
     """校验运行字段并计算不含自身哈希的规范语义身份。"""
-    if finalist_gate is not None and not isinstance(finalist_gate, Decision):
+    # 历史脚本不能改：仅认可调用方已经载入的原 Decision 类，不导入脚本、不接受仿冒结构。
+    legacy = getattr(sys.modules.get(f"{__package__}.m3_finalist_gate"), "Decision", Decision)
+    if finalist_gate is not None and not isinstance(finalist_gate, (Decision, legacy)):
         raise ValueError("finalist_gate must be a Decision from assess_finalist")
     result = RunManifest(run_id, research_level, product_id, clock, seed, dict(environment),
                          status, dict(versions), dict(artifacts), dict(resources),

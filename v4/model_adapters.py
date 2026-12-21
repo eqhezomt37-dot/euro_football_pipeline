@@ -9,7 +9,7 @@ from pathlib import Path
 import numpy as np
 from sklearn.linear_model import LogisticRegression, Ridge
 
-from .engine import Family
+from .contracts import Family
 
 
 class NativePredictor:

@@ -34,6 +34,24 @@ class V4ManifestTest(unittest.TestCase):
         values.update(changes)
         return build_run_manifest(**values)
 
+    def test_same_shape_or_same_class_name_does_not_certify_finalist(self):
+        from dataclasses import dataclass
+        from v4.manifest import CHECKS, Finding
+        from v4.m3_finalist_gate import CHECKS as archived_checks
+
+        self.assertEqual(CHECKS, archived_checks)
+
+        @dataclass(frozen=True)
+        class Decision:
+            product: str
+            candidate: str
+            verdict: str
+            findings: tuple
+
+        fake = Decision("early", "id-6", "PASS", tuple(Finding(c, "PASS", "test") for c in CHECKS))
+        with self.assertRaisesRegex(ValueError, "must be a Decision"):
+            self.make_manifest(finalist_gate=fake)
+
     def test_build_write_read_and_semantic_hash(self):
         manifest = self.make_manifest()
         with TemporaryDirectory() as tmp:

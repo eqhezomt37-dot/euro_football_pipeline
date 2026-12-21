@@ -266,25 +266,14 @@ UPPER_LAYER_MODULES = frozenset({
     "champion_big5_parity", "champion_addons_parity", "champion_zc_parity",
     "production_aa_verifier", "replay", "executor",
 })
-# 历史遗留依赖冻结上限（M2 锁死后随目录归位清零，严禁新增任何新边）
-FROZEN_CORE_TO_LEGACY_EDGES = frozenset({
-    ("champion_addons_parity", "m3_10_real_ticket_contract"),
-    ("champion_addons_parity", "m3_protocol"),
-    ("champion_zc_parity", "m3_10_real_ticket_contract"),
-    ("expanded_domain_contract", "m3_protocol"),
-    ("expanded_domain_contract", "m3_wave_spec"),
-    ("manifest", "m3_finalist_gate"),
-    ("release_guard", "m3_protocol"),
-    ("shadow_diff", "m3_protocol"),
-})
-FROZEN_CYCLE_PAIRS = frozenset({
-    frozenset({"contracts", "clock"}),
-    frozenset({"engine", "model_adapters"}),
-})
+# 核心不依赖历史脚本；不保留循环依赖例外。
+FROZEN_CORE_TO_LEGACY_EDGES = frozenset()
+FROZEN_CYCLE_PAIRS = frozenset()
 
 
 def test_v4_import_layer_boundaries():
-    core_files = sorted(p for p in V4.glob("*.py") if not p.name.startswith(("m3_", "m4_", "__")))
+    assert not FROZEN_CORE_TO_LEGACY_EDGES and not FROZEN_CYCLE_PAIRS
+    core_files = sorted(p for p in V4.glob("*.py") if not p.name.startswith(("m3_", "m4_")))
     core_names = {p.stem for p in core_files}
     legacy_names = {p.stem for p in V4.glob("*.py") if p.name.startswith(("m3_", "m4_"))}
 
@@ -297,7 +286,9 @@ def test_v4_import_layer_boundaries():
         deps: set[str] = set()
         for node in ast.walk(tree):
             if isinstance(node, ast.ImportFrom):
-                if node.level == 1 and node.module:
+                if (node.level == 1 and not node.module) or node.module == "v4":
+                    deps.update(alias.name for alias in node.names)
+                elif node.level == 1 and node.module:
                     deps.add(node.module.split(".")[0])
                 elif node.module and node.module.startswith("v4."):
                     deps.add(node.module.split(".")[1])
@@ -305,7 +296,6 @@ def test_v4_import_layer_boundaries():
                 for alias in node.names:
                     if alias.name.startswith("v4."):
                         deps.add(alias.name.split(".")[1])
-        deps.discard(path.stem)
         graph[path.stem] = deps & core_names
         for dep in deps & legacy_names:
             legacy_edges.add((path.stem, dep))
@@ -317,7 +307,7 @@ def test_v4_import_layer_boundaries():
     new_legacy = sorted(legacy_edges - FROZEN_CORE_TO_LEGACY_EDGES)
     assert not new_legacy, f"禁止新增核心模块对历史 m3_/m4_ 脚本的依赖: {new_legacy}"
 
-    # 环检测：仅允许冻结登记的 2 对既有局部环，严禁新增任何循环依赖
+    # 栈上的回边即循环，不仅限于两个文件互相导入。
     visited, active, found_cycles = set(), set(), set()
 
     def dfs(node: str, trail: list[str]) -> None:

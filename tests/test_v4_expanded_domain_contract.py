@@ -5,13 +5,12 @@ import numpy as np
 import pytest
 
 from v4.expanded_domain_contract import (
-    ExpandedRow,
+    ExpandedRow, LegalQuote, WaveRow,
     PermanentGap,
     admit_expanded_rows,
     classify_domain,
     pair_common_denominator,
 )
-from v4.m3_wave_spec import LegalQuote, WaveRow
 
 UTC = timezone.utc
 ID = np.uint32(4_160_026_622)
@@ -210,3 +209,11 @@ def test_common_denominator_keeps_full_roster_and_rejects_same_count_quote_swap(
         pair_common_denominator(roster, [a], [a, replace(b, season="2026-27")])
     with pytest.raises(ValueError, match="重复候选"):
         admit([rows[0], rows[0]])
+
+
+@pytest.mark.parametrize("purpose", ["train", "calibration", "selection"])
+def test_exposed_date_cannot_hide_behind_dev_season(purpose):
+    row = make_row(season="2026-27")
+    disguised = replace(row, wave=replace(row.wave, season="2024-25"))
+    with pytest.raises(ValueError, match="stress-only"):
+        admit([disguised], purpose=purpose)

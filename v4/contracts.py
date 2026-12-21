@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from decimal import Decimal
 from hashlib import sha256
 import json
@@ -10,11 +10,23 @@ import math
 from numbers import Integral, Real
 from pathlib import Path
 import re
+from typing import Protocol, Sequence
+
+import numpy as np
+
+# 核心产品/赛季身份不取决于某次研究的预注册状态。
+_PRODUCT_CLOCK = {
+    "big5_early": "early_1900", "big5_live": "live_t20", "ww_win_dd": "early_1900",
+    "jc_big5_2x1": "early_1900", "zc_leadgen": "sale_end_minus_180m",
+}
+PRODUCTS = tuple(_PRODUCT_CLOCK)
 
 VIEWS = frozenset(("L6d", "L6c", "L3c", "L7d", "Lfh", "L1c"))
 FAMILIES = frozenset(("lin_reg", "cls_bt", "krr_nys", "lgb_reg", "xgb_reg", "lgb_cls"))
 DEV = ("2023-24", "2024-25", "2025-26")
 REFERENCE = "2026-27"
+DEV_SEASONS = ("2022-23", *DEV)
+STRESS_SEASON = REFERENCE
 TRACKS = frozenset(("early", "live_j1"))
 
 
@@ -200,10 +212,8 @@ def validate_product_recipes(recipes: dict) -> None:
     副线另声明 target / n_classes。model_id 是该线实际绑定的包或模型版本身份。
     """
     from collections.abc import Mapping
-    import numpy as np
     import polars as pl
     from model.heads.goal_margin import WW_55_COLS
-    from .clock import _PRODUCT_CLOCK
 
     if not isinstance(recipes, Mapping) or set(recipes) != set(_PRODUCT_CLOCK):
         raise ValueError("必须逐一声明全部五条独立产品线")
@@ -248,3 +258,69 @@ def validate_product_recipes(recipes: dict) -> None:
         if target is not None and (type(recipe.get("n_classes")) is not int
                                    or (recipe.get("target"), recipe["n_classes"]) != target):
             raise ValueError(f"{product}: target / n_classes 必须是 {target}")
+
+
+# 算法族只声明接口；引擎和原生适配器均可独立使用。
+Scalar = int | float | str | None
+Matrix = tuple[tuple[Scalar, ...], ...]
+
+
+class Predictor(Protocol):
+    def __call__(self, features: Matrix, /) -> Sequence[Sequence[float]]: ...
+
+
+class Trainer(Protocol):
+    def __call__(self, features: Matrix, labels: tuple[Scalar, ...], weights: tuple[float, ...],
+                 /, *, seed: int) -> Predictor: ...
+
+
+@dataclass(frozen=True)
+class Family:
+    name: str
+    version: str
+    fit: Trainer
+
+
+@dataclass(frozen=True)
+class Settlement:
+    product: str
+    unit_id: np.int64
+    scope: str
+    sales_day: date
+    decision_at: datetime
+    status: str
+    outcome: bool | None
+    stake_cents: int
+    gross_cents: int | None
+    event: str | None = None
+    true_quote: bool | None = None
+    quoted_gross_cents: int | None = None
+    zc_game: str | None = None
+    golden_issue: bool = False
+    budget_cents: int | None = None
+    paid_units: int = 0
+    winning_units: tuple[tuple[str, int], ...] = ()
+    evidence_id: str | None = None
+
+    @property
+    def net_cents(self) -> int | None:
+        return None if self.gross_cents is None else self.gross_cents - self.stake_cents
+
+    @property
+    def future_rollover_used(self) -> bool:
+        # 接口只吃本期比赛结果和本期官方单注奖金，无开奖或奖池字段可回流决策。
+        return False
+
+
+def ticket_integer(value: int, name: str, *, minimum: int = 0) -> int:
+    if isinstance(value, (bool, np.bool_)) or not isinstance(value, Integral) or value < minimum:
+        raise ValueError(f"{name} must be an integer >= {minimum}")
+    return int(value)
+
+
+def ticket_scope(season: str) -> str:
+    if season in DEV_SEASONS:
+        return "DEV"
+    if season == STRESS_SEASON:
+        return "STRESS_ONLY"
+    raise ValueError("receipt season must belong to frozen Dev or stress scope")

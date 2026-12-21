@@ -1,23 +1,30 @@
 """WW / JC 冻结副线的内存复刻。只接收调用方提供的档案，不读库、加载包或出票。"""
+from __future__ import annotations
+
 from collections import defaultdict
+from dataclasses import dataclass
+from fractions import Fraction
+from math import prod
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from hashlib import sha256
 import json
-from numbers import Real
+from numbers import Integral, Real
 import re
 
 import numpy as np
 
 from model.heads.goal_margin import WW_55_COLS
 from model.pipelines.predict_addons import BIG5_LEAGUES
-from .clock import fixture_int64, planned_cutoff, utc_time
-from .contracts import validate_product_recipes
+from .clock import fixture_int64, planned_cutoff, ticket_dates, utc_time
+from .contracts import DEV_SEASONS, STRESS_SEASON, Settlement, ticket_integer, ticket_scope, validate_product_recipes
 from .eval_protocol import ww_day_stability
-from .m3_10_real_ticket_contract import (JC, WW, Leg, Quote, settle_jc, settle_ww)
-from .policy import run_jc_policy, run_ww_policy, settle_ww_pick
-from .m3_protocol import DEV_SEASONS, STRESS_SEASON
+from .policy import run_jc_policy, run_ww_policy, settle_jc_ticket, settle_ww_pick
 
+WW, JC = "ww_win_dd", "jc_big5_2x1"
+JC_STAKE_CENTS = 100_000
+WW_OPTIONS = ("win_home", "win_away", "dd_home", "dd_away")
+JC_OPTIONS = ("had_h", "had_a", "hhad_h", "hhad_a", "double_draw")
 BJT = timezone(timedelta(hours=8))
 PRICES = ("had_h", "had_d", "had_a", "hhad_h", "hhad_d", "hhad_a")
 _MARKER = {JC: "jc", WW: "ww"}
@@ -178,6 +185,208 @@ def replay_p2(archive, recipes, product, *, sporttery_batch=None):
                 leg["frozen_quotes"] = tuple(Quote(f"{q['match_num_str']}:{k}:{q['snapshot_time_bjt']}", mid,
                     k, Decimal(str(q[k])), _time(q["snapshot_time_bjt"]), "observed") for k in fields)
     return manifest, tickets
+
+
+def _identity(value: str) -> None:
+    if not isinstance(value, str) or not value or value != value.strip():
+        raise ValueError("receipt identity must be a canonical non-empty string")
+
+
+@dataclass(frozen=True)
+class Quote:
+    receipt_id: str
+    fixture_id: np.int64
+    option: str
+    decimal_odds: Decimal
+    available_at: datetime
+    basis: str = "observed"
+
+    def __post_init__(self) -> None:
+        _identity(self.receipt_id)
+        object.__setattr__(self, "fixture_id", fixture_int64(self.fixture_id))
+        object.__setattr__(self, "available_at", utc_time(self.available_at, "quote available_at"))
+        if self.basis not in {"observed", "estimated"}:
+            raise ValueError("unknown price basis")
+        if not isinstance(self.decimal_odds, Decimal) or not self.decimal_odds.is_finite() or self.decimal_odds <= 1:
+            raise ValueError("decimal_odds must be a finite Decimal > 1")
+
+
+@dataclass(frozen=True)
+class Leg:
+    fixture_id: np.int64
+    option: str
+    goal_line: int = 0
+    quotes: tuple[Quote, ...] = ()
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "fixture_id", fixture_int64(self.fixture_id))
+        object.__setattr__(self, "quotes", tuple(self.quotes))
+
+    def true_prices(self, decision: datetime) -> tuple[Decimal, ...]:
+        expected = {"had_d", "hhad_d"} if self.option == "double_draw" else {self.option}
+        if (any(q.fixture_id != self.fixture_id or q.option not in expected for q in self.quotes)
+                or len({q.option for q in self.quotes}) != len(self.quotes)
+                or len({q.receipt_id for q in self.quotes}) != len(self.quotes)):
+            raise ValueError("quotes must bind the frozen leg and its underlying selections")
+        if any(q.available_at > decision for q in self.quotes):
+            raise ValueError("future quote cannot enter a frozen ticket")
+        if {q.option for q in self.quotes if q.basis == "observed"} != expected:
+            return ()
+        return tuple(q.decimal_odds for q in self.quotes)
+
+
+@dataclass(frozen=True)
+class MatchResult:
+    fixture_id: np.int64
+    available_at: datetime
+    score_90: tuple[int, int] | None = None
+    cancelled: bool = False
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "fixture_id", fixture_int64(self.fixture_id))
+        object.__setattr__(self, "available_at", utc_time(self.available_at, "result available_at"))
+        if type(self.cancelled) is not bool or self.cancelled == (self.score_90 is not None):
+            raise ValueError("match record must be an approved cancellation or a 90-minute score")
+        if self.score_90 is not None:
+            if len(self.score_90) != 2:
+                raise ValueError("score_90 must have two components")
+            object.__setattr__(self, "score_90", tuple(ticket_integer(x, "score") for x in self.score_90))
+
+
+@dataclass(frozen=True)
+class OfficialTicketCash:
+    ticket_id: np.int64
+    receipt_id: str
+    available_at: datetime
+    outcome: str
+    gross_cents: int
+
+    def __post_init__(self) -> None:
+        _identity(self.receipt_id)
+        object.__setattr__(self, "ticket_id", fixture_int64(self.ticket_id))
+        object.__setattr__(self, "available_at", utc_time(self.available_at, "cash available_at"))
+        object.__setattr__(self, "gross_cents", ticket_integer(self.gross_cents, "gross_cents"))
+        if self.outcome not in {"won", "lost", "void"}:
+            raise ValueError("invalid official ticket outcome")
+
+
+def _match(leg: Leg, result: MatchResult | None, decision: datetime, as_of: datetime) -> MatchResult | None:
+    if result is not None:
+        if result.fixture_id != leg.fixture_id:
+            raise ValueError("result belongs to a different fixture")
+        if result.available_at <= decision:
+            raise ValueError("ticket result was already known before decision")
+        if result.available_at <= as_of:
+            return result
+    return None
+
+
+def _quoted_gross(stake: int, prices: tuple[Decimal, ...]) -> int | None:
+    # 未提供庄家取整证据时只接受整分值，不能静默按自己的规则四舍五入。
+    amount = stake * prod(map(Fraction, prices))
+    return amount.numerator if amount.denominator == 1 else None
+
+
+def _visible_cash(cash: OfficialTicketCash | None, ticket_id: np.int64, decision: datetime,
+                  as_of: datetime) -> OfficialTicketCash | None:
+    if cash is None:
+        return None
+    if cash.ticket_id != ticket_id or cash.available_at <= decision:
+        raise ValueError("official gross must bind this ticket and postdate freeze")
+    return cash if cash.available_at <= as_of else None
+
+
+def _official_amount(cash: OfficialTicketCash, state: str, stake: int) -> int:
+    if cash.outcome != state:
+        raise ValueError("official outcome conflicts with the completed ticket")
+    expected = {"lost": 0, "void": stake}.get(state)
+    if ((expected is not None and cash.gross_cents != expected)
+            or (state == "won" and cash.gross_cents <= 0)):
+        raise ValueError("official gross conflicts with the ticket outcome")
+    return cash.gross_cents
+
+
+def settle_ww(*, ticket_id: int, season: str, leg: Leg, result: MatchResult | None,
+              stake_cents: int, decision_at: datetime, as_of: datetime,
+              cash: OfficialTicketCash | None = None) -> Settlement:
+    """胜/双平独立判断；估价不用于实付，取消不默认退款。"""
+    if leg.option not in WW_OPTIONS or leg.goal_line != 0:
+        raise ValueError("unsupported WW option")
+    decision, reading, day = ticket_dates(decision_at, as_of)
+    stake = ticket_integer(stake_cents, "stake_cents", minimum=1)
+    prices = leg.true_prices(decision)
+    current = _match(leg, result, decision, reading)
+    event = "win" if leg.option.startswith("win") else "double_draw"
+    ticket_id = fixture_int64(ticket_id)
+    base = (WW, ticket_id, ticket_scope(season), day, decision)
+    cash = _visible_cash(cash, ticket_id, decision, reading)
+    evidence = dict(event=event, true_quote=bool(prices))
+    if current is None:
+        return Settlement(*base, "PENDING_RESULT", None, stake, None, **evidence)
+    if cash is not None:
+        if cash.available_at < current.available_at:
+            raise ValueError("official cash precedes the known match result")
+        evidence["evidence_id"] = cash.receipt_id
+    if current.cancelled:
+        gross = _official_amount(cash, "void", stake) if cash is not None else None
+        return Settlement(*base, "VOID", None, stake, gross, **evidence)
+    # 仅复用现役分类，忽略它的浮点 pnl_u；没有真价也可核实胜/双平命中。
+    hit = settle_ww_pick({"option": leg.option, "display_odds": float("nan")},
+                         current.score_90)["result"] == "won"
+    if cash is not None:
+        gross = _official_amount(cash, "won" if hit else "lost", stake)
+    else:
+        gross = (_quoted_gross(stake, prices) if prices else None) if hit else 0
+    return Settlement(*base, "SETTLED" if gross is not None else "PENDING_CASH", hit,
+                      stake, gross, **evidence)
+
+
+def settle_jc(*, ticket_id: int, season: str, legs: tuple[Leg, Leg],
+              results: tuple[MatchResult | None, MatchResult | None],
+              decision_at: datetime, as_of: datetime, cash: OfficialTicketCash | None = None) -> Settlement:
+    """固定 ¥1000 整票；开奖回执的实付优先，真实报价乘积只是诊断。"""
+    ticket_id = fixture_int64(ticket_id)
+    decision, reading, day = ticket_dates(decision_at, as_of)
+    if len(legs) != 2 or len(results) != 2 or legs[0].fixture_id == legs[1].fixture_id:
+        raise ValueError("JC requires exactly two distinct fixture legs and corresponding results")
+    for leg in legs:
+        if (leg.option not in JC_OPTIONS or type(leg.goal_line) is bool
+                or not isinstance(leg.goal_line, Integral)
+                or leg.goal_line not in ((0,) if leg.option.startswith("had_") else (-1, 1))):
+            raise ValueError("unsupported JC leg option or line")
+    prices = tuple(leg.true_prices(decision) for leg in legs)
+    current = [_match(leg, result, decision, reading) for leg, result in zip(legs, results)]
+    cash = _visible_cash(cash, ticket_id, decision, reading)
+    base = (JC, ticket_id, ticket_scope(season), day, decision)
+    fields = {"true_quote": all(prices)}
+    if any(r is None for r in current):
+        return Settlement(*base, "PENDING_RESULT", None, JC_STAKE_CENTS, None, **fields)
+    if cash is not None and cash.available_at < max(r.available_at for r in current):
+        raise ValueError("official cash precedes the known match results")
+    if any(r.cancelled for r in current):
+        if cash is None:
+            return Settlement(*base, "PENDING_CASH", None, JC_STAKE_CENTS, None, **fields)
+        # 取消后降串、退款等规则只接受官方整票结算，不自定腿倍率。
+        state = cash.outcome
+    else:
+        state = settle_jc_ticket(
+            {"combined_odds": float("nan"), "legs": [
+                {"match_id": str(leg.fixture_id), "option": leg.option, "goal_line": leg.goal_line}
+                for leg in legs
+            ]},
+            {str(r.fixture_id): r.score_90 for r in current},
+        )["result"]
+        if state == "won" and all(len(p) == 1 for p in prices):
+            fields["quoted_gross_cents"] = _quoted_gross(JC_STAKE_CENTS, (prices[0][0], prices[1][0]))
+    if cash is not None:
+        gross = _official_amount(cash, state, JC_STAKE_CENTS)
+        fields["evidence_id"] = cash.receipt_id
+    else:
+        gross = 0 if state == "lost" else None
+    if state == "void":
+        return Settlement(*base, "VOID", None, JC_STAKE_CENTS, gross, **fields)
+    return Settlement(*base, "SETTLED" if gross is not None else "PENDING_CASH",
+                      state == "won", JC_STAKE_CENTS, gross, **fields)
 
 
 def settle_selected(product, ticket, *, ticket_id, season, results, decision_at, as_of,
