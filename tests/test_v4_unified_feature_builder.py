@@ -5,6 +5,10 @@ import numpy as np
 import pandas as pd
 import sqlite3
 
+import pytest
+
+from v4 import unified_feature_builder as builder
+
 from v4.unified_feature_builder import (
     LEAGUE_ID_TO_CANONICAL,
     PERMANENT_GAPS,
@@ -127,3 +131,78 @@ def test_labels_1x2_draw_and_asian_quarter_lines() -> None:
     settled = _labels(matches, quotes)
     assert settled["unit"].tolist() == [-1.0, 1.0, -1.0, -0.5, 0.5, -1.0, 0.5, -0.5]
     assert settled["y"].tolist() == [0.0, 1.0, 0.0, 0.0, 1.0, 0.0, 1.0, 0.0]
+
+
+@pytest.fixture
+def smoke_pair(monkeypatch):
+    """冻结表独立构造；故意使用 Windows int32 容不下的键。"""
+    ids = np.array([4_267_814_250, 4_267_814_251], dtype=np.int64)
+    actual = pd.DataFrame({"match_id": ids, "market": "goal_line", "direction": "over",
+                           "line": 2.5, "y": 1., "unit": 0.5,
+                           **dict.fromkeys(builder.FEATURES["live"], 0.4)})
+    frozen = actual.rename(columns={"market": "market_key", "direction": "side_tag", "y": "y_win"}).copy()
+    frozen["league"], frozen["season"] = "英超", list(builder.SMOKE_SEASONS)
+    monkeypatch.setattr(builder.pd, "read_parquet", lambda path, columns: frozen[columns].copy())
+    return actual, frozen
+
+
+def test_smoke_uses_declared_market_and_season_not_observed_intersection(smoke_pair):
+    actual, frozen = smoke_pair
+    # 窗外冻结键不是漏单，但窗内丢掉一整场不能缩分母。
+    frozen.loc[2] = frozen.iloc[0]
+    frozen.loc[2, "season"] = "2022-23"
+    assert builder._compare_frozen(actual, "early", actual.match_id)["matched_rows"] == 2
+    actual_only = actual.iloc[[1]].assign(direction="under")
+    drift = pd.concat([actual.iloc[:1], actual_only], ignore_index=True)
+    with pytest.raises(ValueError, match="actual_only=1, frozen_only=1"):
+        builder._compare_frozen(drift, "early", actual.match_id)
+    with pytest.raises(ValueError, match="actual_only=0, frozen_only=1"):
+        builder._compare_frozen(actual.iloc[:1], "early", actual.match_id.iloc[:1])
+
+
+@pytest.mark.parametrize("side", ["actual", "frozen"])
+def test_smoke_duplicate_either_side_blocks(smoke_pair, side):
+    actual, frozen = smoke_pair
+    frame = actual if side == "actual" else frozen
+    frame.loc[2] = frame.iloc[0]
+    with pytest.raises(ValueError, match=f"{side}: duplicate"):
+        builder._compare_frozen(actual, "live", actual.match_id)
+
+
+@pytest.mark.parametrize("mask", ["actual_all", "frozen_all", "row", "column"])
+def test_smoke_no_feature_evidence_blocks(smoke_pair, mask):
+    actual, frozen = smoke_pair
+    names = list(builder.FEATURES["early"])
+    if mask == "row":
+        actual.loc[0, names] = np.nan
+    elif mask == "column":
+        actual[names[0]] = frozen[names[0]] = np.nan
+    else:
+        (actual if mask == "actual_all" else frozen)[names] = np.nan
+    with pytest.raises(ValueError, match="feature"):
+        builder._compare_frozen(actual, "early", actual.match_id)
+
+
+@pytest.mark.parametrize("empty_track", ["early", "live", "both"])
+def test_smoke_never_skips_requested_empty_track(smoke_pair, monkeypatch, tmp_path, empty_track):
+    actual, frozen = smoke_pair
+    empty = actual.iloc[:0]
+    matches = frozen[["match_id", "season"]].assign(domain="big5", league_id=np.int64(4160026622))
+    conn = sqlite3.connect(":memory:")
+    monkeypatch.setattr(builder.sqlite3, "connect", lambda *args, **kwargs: conn)
+    monkeypatch.setattr(builder, "OUT_DIR", tmp_path)
+    monkeypatch.setattr(builder, "_load_matches", lambda conn: matches)
+    monkeypatch.setattr(builder, "_base_table", lambda conn, name, matches:
+                        empty if empty_track in (name, "both") else actual)
+    monkeypatch.setattr(builder, "_compute_features", lambda conn, table, matches, track: table)
+    with pytest.raises(RuntimeError, match="BLOCKED:.*frozen_only=2"):
+        builder.run("smoke", "both")
+
+
+def test_smoke_missing_input_not_evidence_of_no_opportunity(smoke_pair):
+    actual, frozen = smoke_pair
+    frozen["market_key"] = "btts"  # 有独立档案，且每场均只存在范围外的市场。
+    assert builder._compare_frozen(actual.iloc[:0], "early", actual.match_id)["status"] == "NO_OPPORTUNITY"
+    frozen.drop(index=1, inplace=True)
+    with pytest.raises(ValueError, match="missing fixture scope or frozen fixture evidence"):
+        builder._compare_frozen(actual.iloc[:0], "early", actual.match_id)
