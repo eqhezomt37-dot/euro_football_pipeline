@@ -124,6 +124,7 @@ class JCTicketSample:
 
     @property
     def ticket_label_ready(self) -> datetime:
+        # 保留原始标签到达时间；训练准入还须逐腿核验开球 + 150 分钟。
         return max(utc_time(leg.label_ready, "leg label_ready") for leg in self.legs)
 
     @property
@@ -220,6 +221,8 @@ def _valid_ready(ready: datetime, source: LabelReadySource, cutoff: datetime) ->
     ready_utc = utc_time(ready, "label_ready")
     if not isinstance(source, LabelReadySource) or source is LabelReadySource.UNKNOWN:
         raise ValueError("unknown label maturity source cannot enter training")
+    if source is LabelReadySource.FLOOR_150MIN_PROXY:
+        raise ValueError("floor proxy is not actual label maturity evidence for training")
     if ready_utc >= cutoff:
         raise ValueError("label maturity must be strictly before train cutoff")
 
@@ -253,8 +256,12 @@ def prepare_jc_fold(train: Sequence[JCTicketSample], validation: Sequence[JCTick
                 raise ValueError("invalid JC leg identity, result or odds")
     for ticket in train:
         for leg in ticket.legs:
-            _valid_ready(leg.label_ready, leg.label_ready_source, cutoff)
-        _valid_ready(ticket.ticket_label_ready, ticket.label_ready_source, cutoff)
+            # 到期是下限，不是到达凭证：必须有真实标签，并保留其原始来源。
+            if leg.kickoff_at is None:
+                raise ValueError("JC training requires kickoff_at for the 150-minute floor")
+            if utc_time(leg.label_ready) < utc_time(leg.kickoff_at):
+                raise ValueError("JC label maturity cannot precede kickoff")
+            _valid_ready(history_ready_at(leg.kickoff_at, leg.label_ready), leg.label_ready_source, cutoff)
     return tuple(train), tuple(validation)
 
 
@@ -321,10 +328,11 @@ def prepare_zc_fold(train: Sequence[ZCIssueSample], validation: Sequence[ZCIssue
                     or issue.rollover.value < 0):
                 raise ValueError("ZC rollover must come from a previous issue known by decision_at")
         if issue in train:
+            # 未来期即便声称已出赛果，也不能按它自报的成熟时间倒灌进历史。
+            if decision >= cutoff or sale_end >= cutoff:
+                raise ValueError("ZC decision and sale end must be strictly before train cutoff")
             for match in issue.matches:
                 _valid_ready(match.label_ready, match.label_ready_source, cutoff)
-            if issue.issue_label_ready >= cutoff:
-                raise ValueError("ZC issue maturity must be strictly before train cutoff")
     return tuple(train), tuple(validation)
 
 
