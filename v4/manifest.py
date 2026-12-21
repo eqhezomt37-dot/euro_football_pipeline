@@ -13,6 +13,7 @@ from typing import Any, Mapping
 import yaml
 
 from .contracts import digest_file, digest_json
+from .m3_finalist_gate import CHECKS, Decision
 
 
 # D36 的 V01–V12 是互相独立的身份维度；未知/不适用必须显式写 N/A。
@@ -23,6 +24,8 @@ VERSION_FIELDS = (
 )
 RESEARCH_LEVELS = frozenset(("L0", "L1", "L2", "L3", "L4"))
 RUN_STATUSES = frozenset(("RUNNING", "COMPLETED", "FAILED", "BLOCKED", "CANCELLED"))
+ACCOUNTING_MODES = frozenset(("historical_parity", "causal_fixed", "read_only_stress"))
+_LEGACY_MODE = "legacy_unspecified"
 _SHA256 = re.compile(r"^[0-9a-f]{64}$")
 
 
@@ -87,6 +90,9 @@ class RunManifest:
     resources: Mapping[str, Any]
     tuning_seasons: tuple[str, ...] = ()
     manifest_sha256: str = ""
+    accounting_mode: str = _LEGACY_MODE
+    artifact_stage: str = "unreviewed"
+    finalist_gate: Mapping[str, Any] | None = None
 
     def to_dict(self) -> dict[str, Any]:
         """提供可序列化副本；tuple 转为 JSON 数组。"""
@@ -99,12 +105,39 @@ def _identity_payload(manifest: Mapping[str, Any]) -> dict[str, Any]:
     return {key: value for key, value in manifest.items() if key != "manifest_sha256"}
 
 
+def _require_finalist_gate(value: Mapping[str, Any]) -> None:
+    """只接受本产品、本候选的六项 PASS 收据；单个状态字符串不算证据。"""
+    if value["research_level"] in {"L0", "L1"}:
+        raise ValueError("L0/L1 screening runs cannot be promoted")
+    if value["status"] != "COMPLETED":
+        raise ValueError("only COMPLETED runs can be promoted")
+    if any(_season_is_open(season) for season in value.get("tuning_seasons", ())):
+        raise ValueError("26/27 exposed tuning season cannot be used for promotion")
+    if value["accounting_mode"] not in {"historical_parity", "causal_fixed"}:
+        raise ValueError("finalist_gate requires an explicit non-stress accounting_mode")
+    gate = value["finalist_gate"]
+    if (not isinstance(gate, Mapping) or gate.get("verdict") != "PASS"
+            or gate.get("product") != value["product_id"]
+            or gate.get("candidate") != value["versions"]["model_recipe"]):
+        raise ValueError("missing or mismatched PASS finalist_gate")
+    rows = gate.get("findings")
+    if (not isinstance(rows, (list, tuple)) or not rows
+            or any(not isinstance(row, Mapping) or row.get("verdict") != "PASS"
+                   or row.get("check") not in CHECKS for row in rows)
+            or {row["check"] for row in rows} != set(CHECKS)):
+        raise ValueError("finalist_gate requires all six passing checks")
+
+
 def _validate_fields(manifest: Mapping[str, Any], *, require_sha: bool) -> None:
     required = {
         "run_id", "research_level", "product_id", "clock", "seed", "environment",
         "status", "versions", "artifacts", "resources", "manifest_sha256",
+        "accounting_mode", "artifact_stage", "finalist_gate",
     }
     missing = required - set(manifest)
+    unknown = set(manifest) - required - {"tuning_seasons"}
+    if unknown:
+        raise ValueError(f"unknown manifest fields: {sorted(unknown)}")
     if missing:
         raise ValueError(f"missing manifest fields: {sorted(missing)}")
     for field in ("run_id", "product_id", "clock"):
@@ -119,6 +152,9 @@ def _validate_fields(manifest: Mapping[str, Any], *, require_sha: bool) -> None:
     for field in ("environment", "resources"):
         if not isinstance(manifest[field], Mapping):
             raise ValueError(f"{field} must be an object")
+    # resources 是执行开销，不得在扩展字典里再塞第二份晋级状态/账本。
+    if {"accounting_mode", "artifact_stage", "frozen", "promoted", "finalist_gate"} & manifest["resources"].keys():
+        raise ValueError("reserved lifecycle fields in resources")
     versions = manifest["versions"]
     if not isinstance(versions, Mapping) or set(versions) != set(VERSION_FIELDS):
         raise ValueError("versions must contain exactly all V01–V12 fields")
@@ -133,6 +169,14 @@ def _validate_fields(manifest: Mapping[str, Any], *, require_sha: bool) -> None:
     seasons = manifest.get("tuning_seasons", ())
     if not isinstance(seasons, (list, tuple)) or any(not isinstance(item, str) for item in seasons):
         raise ValueError("tuning_seasons must be a list of season strings")
+    if manifest["accounting_mode"] not in (*ACCOUNTING_MODES, _LEGACY_MODE):
+        raise ValueError("invalid accounting_mode")
+    if manifest["artifact_stage"] not in ("unreviewed", "frozen", "promoted"):
+        raise ValueError("invalid artifact_stage")
+    if manifest["artifact_stage"] != "unreviewed":
+        if not artifacts:
+            raise ValueError("marked artifact requires artifact bytes identity")
+        _require_finalist_gate(manifest)
     if require_sha and not _SHA256.fullmatch(manifest["manifest_sha256"] or ""):
         raise ValueError("manifest_sha256 must be a lowercase SHA-256")
 
@@ -140,15 +184,27 @@ def _validate_fields(manifest: Mapping[str, Any], *, require_sha: bool) -> None:
 def build_run_manifest(*, run_id: str, research_level: str, product_id: str, clock: str,
                        seed: int, environment: Mapping[str, Any], status: str,
                        versions: Mapping[str, str], artifacts: Mapping[str, str],
-                       resources: Mapping[str, Any], tuning_seasons=()) -> RunManifest:
+                       resources: Mapping[str, Any], tuning_seasons=(),
+                       accounting_mode: str = _LEGACY_MODE, artifact_stage: str = "unreviewed",
+                       finalist_gate: Decision | None = None) -> RunManifest:
     """校验运行字段并计算不含自身哈希的规范语义身份。"""
+    if finalist_gate is not None and not isinstance(finalist_gate, Decision):
+        raise ValueError("finalist_gate must be a Decision from assess_finalist")
     result = RunManifest(run_id, research_level, product_id, clock, seed, dict(environment),
                          status, dict(versions), dict(artifacts), dict(resources),
-                         tuple(tuning_seasons), "")
+                         tuple(tuning_seasons), "", accounting_mode, artifact_stage,
+                         asdict(finalist_gate) if finalist_gate is not None else None)
     payload = result.to_dict()
     _validate_fields(payload, require_sha=False)
     payload["manifest_sha256"] = digest_json(_identity_payload(payload))
     return RunManifest(**{**asdict(result), "manifest_sha256": payload["manifest_sha256"]})
+
+
+def build_experiment_manifest(*, accounting_mode: str, **kwargs: Any) -> RunManifest:
+    """新实验与复刻必走显式账本；老调用的未声明收据不能冒充其中任何一个账本。"""
+    if accounting_mode not in ACCOUNTING_MODES:
+        raise ValueError("experiment manifest requires explicit accounting_mode")
+    return build_run_manifest(accounting_mode=accounting_mode, **kwargs)
 
 
 def validate_run_manifest(manifest: RunManifest | Mapping[str, Any]) -> dict[str, Any]:
@@ -173,7 +229,7 @@ def validate_reuse_manifest(manifest: Mapping[str, Any], expected: RunManifest,
     """只接受指定运行/轨道、干净代码和同输入的已完成筛选收据。"""
     value = validate_run_manifest(manifest)
     start = expected.to_dict()
-    for key in ("run_id", "research_level", "product_id", "clock", "seed", "environment"):
+    for key in ("run_id", "research_level", "product_id", "clock", "seed", "environment", "accounting_mode", "artifact_stage"):
         if value[key] != start[key]:
             raise ValueError(f"reuse manifest identity mismatch: {key}")
     if value["status"] != "COMPLETED" or value["resources"].get("track") != start["resources"]["track"]:
@@ -223,10 +279,5 @@ def _season_is_open(season: str) -> bool:
 def validate_promotion_eligibility(manifest: RunManifest | Mapping[str, Any]) -> dict[str, Any]:
     """D15 正式晋级门禁：快筛、暴露赛季、身份或状态不完整均拒绝。"""
     value = validate_run_manifest(manifest)
-    if value["research_level"] in {"L0", "L1"}:
-        raise ValueError("L0/L1 screening runs cannot be promoted")
-    if value["status"] != "COMPLETED":
-        raise ValueError("only COMPLETED runs can be promoted")
-    if any(_season_is_open(season) for season in value.get("tuning_seasons", ())):
-        raise ValueError("26/27 exposed tuning season cannot be used for promotion")
+    _require_finalist_gate(value)
     return value

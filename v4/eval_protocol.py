@@ -164,3 +164,85 @@ def coverage_funnel(eligible_keys: set, stages: dict[str, set]) -> dict[str, Any
         result[name] = {"count": len(keys), "per_100_eligible": 100 * len(keys) / n}
         previous = keys
     return {"status": "OK", "eligible": n, "stages": result}
+
+
+def _evaluation_keys(rows):
+    """同一产品、时钟、来源内比较；盘口是已冻结的键，不按赔率或邻近盘口模糊配对。"""
+    from numbers import Integral, Real
+
+    fields = ("match_id", "market", "line_key", "side")
+    values = (rows.loc[:, list(fields)].itertuples(index=False, name=None)
+              if hasattr(rows, "itertuples") else (tuple(row[key] for key in fields) for row in rows))
+    result = {}
+    for index, (mid, market, line, side) in enumerate(values):
+        if isinstance(mid, bool) or not isinstance(mid, Integral) or not 0 < int(mid) < 2**63:
+            raise ValueError("match_id must fit positive int64")
+        if not all(isinstance(s, str) and s and s == s.strip() for s in (market, side)):
+            raise ValueError("invalid market/side")
+        # 字符串键保留字面身份，数值键用精确分数，禁止浮点舍入后对上不同线。
+        if isinstance(line, str) and line and line == line.strip():
+            token = ("text", line)
+        elif not isinstance(line, bool) and isinstance(line, Real) and np.isfinite(line):
+            n, d = (int(line), 1) if isinstance(line, Integral) else line.as_integer_ratio()
+            token = ("number", n, d)
+        else:
+            raise ValueError("line_key must be explicit and finite")
+        key = (int(np.int64(mid)), market, token, side)
+        if key in result:
+            raise ValueError("duplicate exact key")
+        result[key] = index
+    if not result:
+        raise ValueError("empty comparison denominator")
+    return result
+
+
+def align_exact_keys(baseline, candidate, *, eligible=None, min_coverage=1.0,
+                     allow_low_coverage: bool = False) -> dict[str, Any]:
+    """返回共同有序行索引、身份及相对合法池的覆盖；任何两臂间的键差异均拒绝。"""
+    from .contracts import digest_json
+
+    if (type(allow_low_coverage) is not bool or isinstance(min_coverage, bool)
+            or not isinstance(min_coverage, (int, float)) or not 0 <= min_coverage <= 1):
+        raise ValueError("invalid coverage controls")
+    left, right = _evaluation_keys(baseline), _evaluation_keys(candidate)
+    if left.keys() != right.keys():
+        raise ValueError(f"exact key sets differ: baseline_only={len(left.keys()-right.keys())}, "
+                         f"candidate_only={len(right.keys()-left.keys())}")
+    universe = _evaluation_keys(eligible) if eligible is not None else left
+    if not left.keys() <= universe.keys():
+        raise ValueError("comparison contains ineligible keys")
+    ordered = sorted(left)
+    coverage = len(ordered) / len(universe)
+    if coverage < min_coverage and not allow_low_coverage:
+        raise ValueError("coverage below required minimum")
+    return {"key_set_hash": digest_json(ordered), "paired_rows": len(ordered),
+            "eligible_rows": len(universe), "coverage": coverage,
+            "dropped_rows": len(universe) - len(ordered),
+            "baseline_indices": np.asarray([left[k] for k in ordered], dtype=np.int64),
+            "candidate_indices": np.asarray([right[k] for k in ordered], dtype=np.int64)}
+
+
+def ww_day_stability(settled_tickets) -> dict[str, Any]:
+    """每张已结算 WW 票一行；sales_day 是调用方按北京时间正午切好的销售日，不是 UTC 日。"""
+    from datetime import date
+    from decimal import Decimal
+    from numbers import Real
+
+    days = {}
+    for ticket in settled_tickets:
+        day, hit, pnl = ticket["sales_day"], ticket["hit"], ticket["net_pnl"]
+        if not isinstance(day, str) or date.fromisoformat(day).isoformat() != day:
+            raise ValueError("sales_day must be YYYY-MM-DD")
+        if not isinstance(hit, (bool, np.bool_)) or isinstance(pnl, bool) or not isinstance(pnl, (Real, Decimal)):
+            raise ValueError("WW requires settled hit and net_pnl in one consistent unit")
+        # 十进制现金加总：平本日不能被二进制浮点误差变成净盈利日。
+        amount = Decimal(str(pnl))
+        if not amount.is_finite():
+            raise ValueError("WW net_pnl must be finite")
+        any_hit, total = days.get(day, (False, Decimal(0)))
+        days[day] = (any_hit or bool(hit), total + amount)
+    if not days:
+        raise ValueError("WW needs at least one settled sales day")
+    return {"active_days": len(days), "primary_metric": "net_profitable_day_rate",
+            "hit_day_rate": sum(hit for hit, _ in days.values()) / len(days),
+            "net_profitable_day_rate": sum(pnl > 0 for _, pnl in days.values()) / len(days)}

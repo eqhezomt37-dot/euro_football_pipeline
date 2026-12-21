@@ -40,6 +40,7 @@ ODDS_TICK_SCHEMA = {
     "market": pl.String,
     "period": pl.String,
     "source": pl.String,
+    "price_source": pl.String,  # 此入口仅展开供应商原始报价，不生成理论价。
     "bookmaker": pl.String,
     "recorded_at": UTC_US,
     "available_at": UTC_US,
@@ -193,6 +194,13 @@ def expand_5dollar_ticks(
         if bad_fixture is not None:
             flags.append("fixture_mismatch")
 
+        # 只给供应商原始报价贴 observed；传入的旧标记若表明是推算或未知，保留脏行但拒绝准入。
+        origin = "observed"
+        for item in (meta, tick):
+            if any(item[name] != "observed" for name in ("price_origin", "price_source") if name in item):
+                flags.append("price_source_mismatch")
+                origin = None
+                break
         at = _stamp(tick.get("recorded_at"))
         if at is None:
             flags.append("missing_recorded_at" if tick.get("recorded_at") is None else "invalid_recorded_at")
@@ -232,7 +240,7 @@ def expand_5dollar_ticks(
         record_key = digest_json([fixture, market, bookmaker, raw_json, envelope_error, _raw_json(contradictions)])
         rows.setdefault(record_key, {
             "fixture_id": fixture, "market": market_key, "period": period,
-            "source": "5dollar", "bookmaker": bookmaker, "recorded_at": at, "available_at": None,
+            "source": "5dollar", "price_source": origin, "bookmaker": bookmaker, "recorded_at": at, "available_at": None,
             "line_quarters": quarter, **prices, "source_quote_id": source_quote_id,
             "quote_key": slot, "record_key": record_key, "raw_tick_json": raw_json,
             "source_anomalies_json": _raw_json(anomalies) if anomalies else None,
@@ -307,3 +315,54 @@ def expand_5dollar_history(
     return pl.DataFrame(rows, schema=ODDS_TICK_SCHEMA, strict=True).sort(
         "recorded_at", "line_quarters", "record_key", nulls_last=True,
     )
+
+
+# 现役 build_big5_v2._emit_pair 里的英文 market_key，不依赖可能重命名的展示文案。
+_DERIVED_KEYS = frozenset(
+    f"{side}_{metric}_{period}" for side in ("home", "away")
+    for metric, period in (("goal", "ft"), ("goal", "h1"), ("corner", "ft"), ("corner", "h1"), ("card", "ft"))
+) | {"corner_asian_half"}  # 半场让角虽属于 Real_Asian 池，本合同中的价格仍是理论派生价。
+ALL_20_MARKETS = (_DERIVED_KEYS | {key for key, _, _, lined in _MARKETS.values() if lined})
+
+
+def validate_candidate_quotes(frame: pl.DataFrame, *, mode: str = "research_all_20") -> None:
+    """校验准入表（不是证实时点/可执行性的函数）。不筛掉坏行，不代填缺失来源。
+
+    market_key 为规范英文键；直接来自本模块的源表用 market。price_source 指价格
+    类别 observed / model_derived，不是 bookmaker。材料投影、连接后可再次调用以防丢标。
+    historical_parity 只放行额外的历史 BTTS，不改写历史水位或放宽来源证明。
+    """
+    if mode not in ("research_all_20", "historical_parity"):
+        raise ValueError("未知市场池模式")
+    key = "market_key" if "market_key" in frame.columns else "market"
+    if frame.schema.get(key) != pl.String or frame.schema.get("price_source") != pl.String:
+        raise ValueError("缺少规范市场键或 price_source 字符串来源")
+    id_cols = {"fixture_id", "match_id"} & set(frame.columns)
+    if not id_cols:
+        raise ValueError("须提供正 Int64 比赛键")
+    for col in id_cols:
+        if frame.schema[col] != pl.Int64 or frame[col].null_count() or (frame[col] <= 0).any():
+            raise ValueError(f"{col} 必须为非空正 Int64")
+    allowed = ALL_20_MARKETS if mode == "research_all_20" else ALL_20_MARKETS | {"btts"}
+    if frame[key].null_count() or not frame[key].is_in(sorted(allowed)).all():
+        raise ValueError(f"{mode}: 不允许此 market")
+    derived = pl.col(key).is_in(sorted(_DERIVED_KEYS))
+    source = pl.col("price_source")
+    expected = pl.when(derived).then(pl.lit("model_derived")).otherwise(pl.lit("observed"))
+    invalid = source.is_null() | (source != expected)
+    # 同时携带旧数据的分类列时不允许相互矛盾；绝不能把未知或推算价冒充真价。
+    if "price_origin" in frame.columns:
+        invalid |= pl.col("price_origin").is_null() | (pl.col("price_origin") != source)
+    if "pool_tag" in frame.columns:
+        expected_pool = (pl.when(pl.col(key) == "btts").then(pl.lit("BTTS_Pool"))
+                         .when(derived & (pl.col(key) != "corner_asian_half")).then(pl.lit("Derived_Star"))
+                         .otherwise(pl.lit("Real_Asian")))
+        invalid |= pl.col("pool_tag").is_null() | (pl.col("pool_tag") != expected_pool)
+    # 防止 market_key 被覆盖后，仍把明示为 BTTS 的旧展示名或玩法带入 ALL_20。
+    for alias in ("market", "kind"):
+        if alias != key and alias in frame.columns:
+            btts = pl.col(alias).str.to_lowercase().str.strip_chars().is_in(
+                ("btts", "双方进球", "both teams to score"))
+            invalid |= btts.fill_null(False) & (pl.col(key) != "btts")
+    if frame.select(invalid.any()).item():
+        raise ValueError("price_source / 历史来源或池标签与市场身份冲突")

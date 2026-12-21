@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from datetime import datetime
 from enum import StrEnum
 from pathlib import Path, PurePosixPath
 import re
@@ -9,6 +10,7 @@ import tempfile
 from types import MappingProxyType
 from typing import Callable, Mapping
 
+from .clock import fixture_int64, guard_research_season, utc_time, validate_research_role
 from .contracts import digest_file, digest_json, read_json
 from .manifest import (
     RunManifest, build_run_manifest, validate_artifact_bytes, validate_run_manifest,
@@ -36,15 +38,43 @@ def _name(value: str) -> str:
 
 
 @dataclass(frozen=True)
+class FixtureScope:
+    """按实际消费场次声明 UTC 开球与赛季；哈希只认证声明，不证明源表完备。"""
+
+    fixture_id: int
+    kickoff_at: datetime
+    season: str
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "fixture_id", fixture_int64(self.fixture_id))
+        object.__setattr__(self, "kickoff_at", utc_time(self.kickoff_at, "kickoff_at"))
+        if not isinstance(self.season, str) or not self.season:
+            raise ValueError("fixture scope requires a season identity")
+
+    def identity(self) -> tuple[int, str, str]:
+        # 仅在 JSON 边界转换；运算时仍用显式 Int64。
+        return int(self.fixture_id), self.kickoff_at.isoformat(), self.season
+
+
+@dataclass(frozen=True)
 class WindowSpec:
     """fit_inputs 是拟合和生成 RawOOF/标尺尾部实际消费的冻结文件。"""
 
     window_id: str
     fit_inputs: Mapping[str, str]
     evaluation_inputs: Mapping[str, str] = field(default_factory=dict)
+    fit_fixtures: tuple[FixtureScope, ...] = ()
+    evaluation_fixtures: tuple[FixtureScope, ...] = ()
 
     def __post_init__(self) -> None:
         _name(self.window_id)
+        for attr in ("fit_fixtures", "evaluation_fixtures"):
+            rows = tuple(getattr(self, attr))
+            if not all(isinstance(row, FixtureScope) for row in rows):
+                raise ValueError("expected FixtureScope declarations")
+            if len({row.fixture_id for row in rows}) != len(rows):
+                raise ValueError("duplicate fixture in window scope")
+            object.__setattr__(self, attr, rows)
         for attr in ("fit_inputs", "evaluation_inputs"):
             files = dict(getattr(self, attr))
             if attr == "fit_inputs" and not files:
@@ -63,6 +93,9 @@ class ResearchPlan:
     manifest: RunManifest
     windows: tuple[WindowSpec, ...]
     fit_code_sha256: str  # 拟合、预测原始分数、生成标尺尾部的代码内容身份。
+    role: str = "train"
+    # 只读压测只能取已有的、账本标记明确的历史拟合缓存，不能新生成。
+    frozen_fit_accounting_mode: str | None = None
 
 
 @dataclass(frozen=True)
@@ -83,21 +116,49 @@ def _read_plan(plan: ResearchPlan):
     _name(base["run_id"])
     if base["status"] != "RUNNING":
         raise ValueError("research declaration must be RUNNING")
-    if any(re.sub(r"\D", "", season) in {"2627", "202627", "20262027"}
-           for season in base["tuning_seasons"]):
-        raise ValueError("26/27 exposed season cannot be tuned")
+    # tuning_seasons 始终是选择用的数据；只读角色也不能把暴露季列在其中。
+    validate_research_role(plan.role)  # 在任何回调前检验角色
+    for season in base["tuning_seasons"]:
+        guard_research_season(role="select_params", season=season)
+    if "accounting_mode" in base and ((base["accounting_mode"] == "read_only_stress") != (plan.role == "read_only_stress")):
+        raise ValueError("read_only_stress accounting requires read_only_stress role")
+    if plan.role == "read_only_stress" and "accounting_mode" in base and plan.frozen_fit_accounting_mode is None:
+        raise ValueError("read_only_stress requires frozen fit accounting mode")
+    if plan.frozen_fit_accounting_mode is not None and (
+        plan.role != "read_only_stress" or plan.frozen_fit_accounting_mode not in
+        {"historical_parity", "causal_fixed", "legacy_unspecified"}
+    ):
+        raise ValueError("invalid read_only_stress frozen fit accounting mode")
     if not isinstance(plan.fit_code_sha256, str) or not _SHA.fullmatch(plan.fit_code_sha256):
         raise ValueError("fit_code_sha256 must identify the fit implementation")
     if any(base["versions"][name] == "N/A" for name in _FIT_VERSIONS):
         raise ValueError("fit dependencies cannot be N/A")
     windows = tuple(plan.windows)
+    for w in windows:
+        for row in w.fit_fixtures:
+            guard_research_season(role="train", season=row.season, fixture_at=row.kickoff_at)
+        for row in w.evaluation_fixtures:
+            guard_research_season(role=plan.role, season=row.season, fixture_at=row.kickoff_at)
+        if {r.fixture_id for r in w.fit_fixtures} & {r.fixture_id for r in w.evaluation_fixtures}:
+            raise ValueError("same fixture appears in executor fit and evaluation scopes")
+        # 已声明正式账本/新逐场清单时，不能缺一侧再退回旧季名豁免。
+        formal = base.get("accounting_mode") not in {None, "legacy_unspecified"}
+        if not (w.fit_fixtures and w.evaluation_fixtures) and (
+            formal or w.fit_fixtures or w.evaluation_fixtures or not base["tuning_seasons"]
+        ):
+            raise ValueError("declare both fixture scopes or legacy tuning seasons")
+        if plan.role == "read_only_stress" and not w.evaluation_fixtures:
+            raise ValueError("read_only_stress requires explicit evaluation fixture scope")
     ids = [_name(window.window_id) for window in windows]
     if not ids or len(ids) != len(set(ids)):
         raise ValueError("the ordered window plan must be nonempty and unique")
     # 不按目录数量猜视窗身份；同 run_id 禁止替换、调序或缩减声明。
     fingerprint = digest_json({
         "manifest_sha256": base["manifest_sha256"], "fit_code_sha256": plan.fit_code_sha256,
-        "windows": [(w.window_id, dict(w.fit_inputs), dict(w.evaluation_inputs)) for w in windows],
+        "role": plan.role, "frozen_fit_accounting_mode": plan.frozen_fit_accounting_mode,
+        "windows": [(w.window_id, dict(w.fit_inputs), dict(w.evaluation_inputs),
+                     [r.identity() for r in w.fit_fixtures], [r.identity() for r in w.evaluation_fixtures])
+                    for w in windows],
     })
     return base, windows, fingerprint
 
@@ -109,6 +170,9 @@ def _fit_key(plan: ResearchPlan, base: dict, spec: WindowSpec) -> str:
         "product_id": base["product_id"], "clock": base["clock"], "seed": base["seed"],
         "versions": {k: base["versions"][k] for k in _FIT_VERSIONS},
         "window": spec.window_id, "fit_inputs": dict(spec.fit_inputs),
+        "fit_fixtures": [r.identity() for r in spec.fit_fixtures],
+        "accounting_mode": plan.frozen_fit_accounting_mode or base.get("accounting_mode"),
+        "legacy_fit_seasons": list(base["tuning_seasons"]) if not spec.fit_fixtures else [],
     })
 
 
@@ -118,6 +182,7 @@ def _make_manifest(base: dict, status: str, resources: dict, artifacts=None) -> 
         product_id=base["product_id"], clock=base["clock"], seed=base["seed"],
         environment=base["environment"], versions=base["versions"], status=status,
         tuning_seasons=base["tuning_seasons"], artifacts=artifacts or {}, resources=resources,
+        **({"accounting_mode": base["accounting_mode"]} if "accounting_mode" in base else {}),
     )
 
 
@@ -125,7 +190,8 @@ def _check_manifest(path: Path, base: dict, identity: dict) -> dict:
     value = validate_run_manifest(read_json(path))
     keys = ("run_id", "research_level", "product_id", "clock", "seed", "environment",
             "versions", "tuning_seasons")
-    if (any(value[key] != base[key] for key in keys)
+    if (value.get("accounting_mode") != base.get("accounting_mode")
+            or any(value[key] != base[key] for key in keys)
             or any(value["resources"].get(k) != v for k, v in identity.items())):
         raise ValueError(f"manifest identity mismatch: {path}")
     return value
@@ -248,6 +314,10 @@ def run_windows(root: Path, plan: ResearchPlan, *, fit: Fit | None, evaluate: Ev
     """单写者执行；失败立即停止，重启只补未完成窗。fit=None 禁止自动训练。"""
     root = Path(root).resolve()
     base, windows, plan_sha = _read_plan(plan)
+    if plan.role == "read_only_stress" and fit is not None:
+        raise ValueError("read_only_stress forbids fitting; supply fit=None and a frozen cache")
+    fit_base = base if plan.frozen_fit_accounting_mode is None else dict(
+        base, accounting_mode=plan.frozen_fit_accounting_mode)
     run = root / "runs" / f"run-{base['run_id']}"
     declaration = run / "plan.json"
     declared = {
@@ -284,7 +354,7 @@ def run_windows(root: Path, plan: ResearchPlan, *, fit: Fit | None, evaluate: Ev
         write_run_manifest(_make_manifest(base, "RUNNING", dict(details, window_status=WindowStatus.RUNNING)), start)
         try:
             assets, fit_reused, fit_sha = _fit_files(
-                root, base, spec, key, plan.fit_code_sha256, None if done else fit,
+                root, fit_base, spec, key, plan.fit_code_sha256, None if done else fit,
             )
             details["fit_manifest_sha256"] = fit_sha
             if done:
@@ -301,7 +371,7 @@ def run_windows(root: Path, plan: ResearchPlan, *, fit: Fit | None, evaluate: Ev
                     _input_bytes(spec.fit_inputs)
                     _input_bytes(spec.evaluation_inputs)
                     _input_bytes(base["artifacts"])
-                    _, _, observed_sha = _fit_files(root, base, spec, key, plan.fit_code_sha256, None)
+                    _, _, observed_sha = _fit_files(root, fit_base, spec, key, plan.fit_code_sha256, None)
                     if observed_sha != fit_sha:
                         raise ValueError("fit receipt changed during evaluation")
                     staging.rename(attempt / "files")
