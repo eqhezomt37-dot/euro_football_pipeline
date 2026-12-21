@@ -21,6 +21,10 @@
 | M2.06 | 旧统一特征表不是 ALL_20 完整市场空间 | 按产品、时钟、来源对池子做键差集，区分真实与派生价，核比分方向及结算；不得把缩水池子成绩外推。 |
 | M1.01/.04/.07、M2.09/.10 | 公共评估与执行器尚未收敛，R1 全链路未退出 | 同一 executor/eval_protocol + manifest/replay 回放，核 36 窗身份、分母和独立结算；局部或单测只计本级。 |
 
+**M1 代码级硬校验与自动化契约测试退出门禁（每次流水线与提交必执行）**
+- **运行时硬卡点**：`clock` / `sample_recipe` / `executor` 底层强制隔离 `2026-27` 严禁进入训练、校准、选参或晋级（仅允许 `read_only_stress`）；`contracts` / `odds_expand` 强校验新研究 `ALL_20` 禁 BTTS、`Derived_Star` 必留 `price_source`、WW/JC 绑定独立 `55F` 七档与 ZC 绑定独立 `5F`；`eval_protocol` / `manifest` / `policy` 强制 exact-key 同分母主键哈希与覆盖率、`finalist_gate` 冻结晋级拒写、`accounting_mode` 双账本必填、WW 双报以 `net_profitable_day_rate` 为主尺，并收口策略隐式默认阈值。
+- **自动化契约测试（纯内存、无 DB、每次必跑）**：`tests/test_v4_m1_static_contracts.py`（锁定现有 31 个历史脚本白名单禁增 `m3_13+`、AST 巡检 `int64` 防溢出与只读 SQLite、跨文档状态一致性强校验）、`tests/test_v4_m1_clock_isolation.py`（`2026-27` 隔离、未来信息注入 0 变化、ZC 无未来滚存、`>2^31` `int64` 边界）、`tests/test_v4_m1_market_recipe_contracts.py`、`tests/test_v4_m1_eval_manifest_policy.py` 与 `tests/test_doc_contract.py`。
+
 **M2 双基座验收合同**（本机资产现状来自交接，非本轮云端复验）
 
 | 级别 | 输入 → 验收 | 解除条件 |
@@ -28,7 +32,7 @@
 | Champion P1：账本 | 冻结预测分、候选、票规、赔率 → 按线逐键复刻选单和结算 | Big5 Early / Live 独立；核候选、排序、选单或票/期和分账。Big5 Live 历史目标为 1,382 单、不败率 64.54%、纯 +287.5u、实水 +153.15u、实水 DD 10.01u（纯 DD 8.0u）。只对得上总数不算通过。 |
 | Champion P2：冻结底表 | 固定合法训练/预测底表、配方、分数标尺与锁包 → 重建逐窗预测，接 P1 | Big5 各有 36w / 72 parquet、冻结训练表和 S-tier sidecar；核输入 SHA、窗口、seed、分数和键。WW/JC/ZC 有历史 OOF，但缺 P2 冻结训练底表；从 predict_addons.py 导出原配方 55F/5F 再验。 |
 | Champion P3：源头回放 | 源快照、时钟、可用性与标签成熟 → 底表 → P2 → P1 | 有历史代理则保留原口径复刻账，另出严格因果修正账及键差；不可恢复的历史来源显式例外。 |
-| Research Base：稳定标尺 | Champion 复刻和 M1 合同明确后，锁定独立、可重放的研究基准版本 | 建议 LightGBM + Logistic + 因果审计后合法 Full + 36M/1M/无衰减/等权；最终配方及门槛待 M2 确认。单次挑战胜利不能改写旧基准。 |
+| Research Base：稳定标尺 | Champion 复刻和 M1 合同明确后，锁定独立、可重放的研究基准版本 | M2 建基座前先做 `3 模型 × 2 特征` 六格敏感性地图（LightGBM 主参考 + Logistic 异质参考 + XGBoost 挑战者 × 合法 Full/Slim）；初始参考配方建议为 `纯五大 ALL_20 + 合法 Full + TGT_UNB + 36M/1M/无衰减/等权`，WW/JC/ZC 独立建基座。组合改动须按版本化整体重验，不把局部增益直接相加；最终配方及门槛待 M2 确认。 |
 
 本机报告六个锁包与 prob_head_path 齐备，文件存在不等于五线通过。Big5 按 P1→P2→P3；WW/JC 先补 Rule B 所需 HAD/HHAD 赔率与选单输入，并各按其票规验 P1；ZC 先补独立期级票规/奖金。WW/JC 用独立 55F 七档，ZC 用独立 5F；三线再导出冻结底表以闭合 P2/P3。历史复刻不被新业务口径反向修改。
 
