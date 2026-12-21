@@ -58,3 +58,9 @@
 - [历史筛选计划](plans/architecture_screen.json) 与 [离线产品目录](products.json) 不是线上配置源。`python -B -m v4 doctor` 只检查配置/导入；`assets --track both --verify-hashes` 是资产身份预检；`screen --track both --run-id <新ID>` 只诊断现役冻结 OOF、cal-tail 与筛选对照，不能替代独立线上候选回执。不同逐窗资产、代码、输入、策略须留独立身份。
 - [M3 预注册配置](configs/m3_preregistration.yaml) 保留历史 waves、旧 B1 数值与来源，当前状态 `unfrozen_pending_m2_dual_base`；不得凭旧阈值晋级。旧 [严格读取器](m3_protocol.py) 比对原 schema 的所有键和值，必将拒绝解冻配置。这是待本机审阅的迁移阻塞，**不要跳过校验**；旧实验按基线提交连同旧配置复现，M2 双基座验收后才另行批准新协议及运行器接线。
 - 现役、生产、回滚包与历史 OOF 不改；阶段退出、真实资产证据与阻断项查 [HANDOFF](HANDOFF.md)。新基座的公共 A/A、合法特征来源、票级实际结算须本机补证；这次配置与文档验收最多 UNIT_PASS。
+
+## M2 黄金账本锁死后的物理目录归位蓝图（当前绝不提前搬迁）
+
+- **结构原则**：以 `v4/` 为起点，大部分代码只展开 1 层，仅确实需要独立组织的小模块展开第 2 层，绝不建单文件同名子目录或 3+ 层套娃；代码内部始终遵守 `/ponytail` 最小完备实现、不写多余包装层。
+- **目标一级目录**：`data/`（含必要二级如 `features/`）、`prediction/`、`products/`（按真实独立实现组织，不建空壳）、`bases/`（`champion/` + `research/`）、`infrastructure/`、`verification/`、`research/`、`release/`、`legacy/`（提纯后真正历史专属的 `m3_*` 入口）、`configs/`、`evidence/`。
+- **单向依赖红线**：`data` 禁调 `prediction`/`products`，`prediction` 禁调 `products`，公共模块禁调 `bases`，新工程禁调 `legacy`，无循环依赖；当前已由 `tests/test_v4_m1_static_contracts.py` 的 AST 依赖红线先行锁死，待 M2 黄金账本锁死后再按本蓝图做行为不变的分批归位。
