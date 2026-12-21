@@ -2,7 +2,7 @@ from datetime import datetime, timezone
 
 import polars as pl
 
-from v4.features_asof import build_asof_features, truncate_history
+from v4.data.features.features_asof import build_asof_features, truncate_history
 
 
 def _fixtures() -> pl.DataFrame:

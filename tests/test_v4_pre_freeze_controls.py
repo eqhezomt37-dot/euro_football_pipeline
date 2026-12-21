@@ -3,8 +3,8 @@ from __future__ import annotations
 
 import numpy as np
 
-from v4.m3_pre_freeze_controls import _unit_to_3cls, _unit_to_5cls
-from v4.m3_06_t20_runner import MARKET_MAP, _parse_utc
+from v4.legacy.m3_pre_freeze_controls import _unit_to_3cls, _unit_to_5cls
+from v4.legacy.m3_06_t20_runner import MARKET_MAP, _parse_utc
 
 
 def test_unit_to_multiclass_buckets_exact() -> None:

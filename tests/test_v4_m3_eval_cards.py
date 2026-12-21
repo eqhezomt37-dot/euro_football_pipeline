@@ -4,7 +4,7 @@ import json
 import numpy as np
 import pytest
 
-from v4.m3_eval_cards import DEV_SEASONS, _normalize, build_eval_card, render_eval_card
+from v4.legacy.m3_eval_cards import DEV_SEASONS, _normalize, build_eval_card, render_eval_card
 
 
 def row(idx, *, season="2022-23", day="2023-04-02", outcome=True, score=0.7,

@@ -4,9 +4,9 @@ import json
 
 import pytest
 
-from v4.contracts import digest_file, digest_json, read_json
-from v4.executor import ResearchPlan, WindowSpec, WindowStatus, run_windows, window_states
-from v4.manifest import VERSION_FIELDS, build_run_manifest
+from v4.infrastructure.contracts import digest_file, digest_json, read_json
+from v4.infrastructure.executor import ResearchPlan, WindowSpec, WindowStatus, run_windows, window_states
+from v4.infrastructure.manifest import VERSION_FIELDS, build_run_manifest
 
 
 def _plan(root, name="r1", *, policy="p0", seed=7, level="L2", windows=("w1", "w2", "w3"),

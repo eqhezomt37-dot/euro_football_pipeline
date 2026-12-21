@@ -5,11 +5,11 @@ from datetime import datetime, timedelta, timezone
 import numpy as np
 import pytest
 
-from v4.champion_zc_parity import (
+from v4.bases.champion.zc_parity import (
     FIVE, FrozenIssue, Slot, ZCDraw, predict_frozen_5f, reconcile, replay_p1, settle_plan,
 )
-from v4.contracts import digest_json
-from v4.policy import ZCPolicy
+from v4.infrastructure.contracts import digest_json
+from v4.products.policy import ZCPolicy
 
 
 T = datetime(2025, 10, 6, 13, tzinfo=timezone.utc)
@@ -155,8 +155,8 @@ def test_sfc_one_miss_second_prize_and_missing_positions():
 @pytest.mark.parametrize("prize", [None, 0, 12345])
 def test_core_issue_receipt_matches_archived_oracle(prize):
     from dataclasses import asdict
-    from v4.champion_zc_parity import settle_zc
-    from v4.m3_10_real_ticket_contract import settle_zc as archived
+    from v4.bases.champion.zc_parity import settle_zc
+    from v4.legacy.m3_10_real_ticket_contract import settle_zc as archived
 
     f = issue()
     p = plan(f)

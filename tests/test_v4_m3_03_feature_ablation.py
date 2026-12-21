@@ -4,7 +4,7 @@ from dataclasses import FrozenInstanceError
 import polars as pl
 import pytest
 
-from v4.m3_03_feature_ablation import fit_fold_scaler, register_ablation_group, transform_fold
+from v4.legacy.m3_03_feature_ablation import fit_fold_scaler, register_ablation_group, transform_fold
 
 
 FEATURES = ("form", "constant", "unseen", "partial")

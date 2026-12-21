@@ -6,18 +6,18 @@ import hashlib
 import polars as pl
 import pytest
 
-from v4.clock import DecisionContext, ScheduleVersion
-from v4.contracts import digest_file
-from v4.engine import Engine, FeatureRow, Label, Recipe, ScoreStages, Snapshot, View
-from v4.executor import ResearchPlan, WindowSpec, WindowStatus, run_windows
-from v4.feature_registry import FeatureRegistry, FeatureSpec, FeatureStage, FeatureValue, LabelReadySource, MissingPolicy, SourceEvidence
-from v4.m3_b1_pipeline import (
+from v4.data.clock import DecisionContext, ScheduleVersion
+from v4.infrastructure.contracts import digest_file
+from v4.prediction.engine import Engine, FeatureRow, Label, Recipe, ScoreStages, Snapshot, View
+from v4.infrastructure.executor import ResearchPlan, WindowSpec, WindowStatus, run_windows
+from v4.data.features.feature_registry import FeatureRegistry, FeatureSpec, FeatureStage, FeatureValue, LabelReadySource, MissingPolicy, SourceEvidence
+from v4.legacy.m3_b1_pipeline import (
     admit_legal_quotes, fit_and_verify, guard_fit_seasons, mature_labels,
     prepare_b1_fold, common_valid_fixtures,
 )
-from v4.manifest import VERSION_FIELDS, build_run_manifest
-from v4.sample_recipe import Sample, SampleRecipe, SampleWindow
-from v4.contracts import CandidateKey
+from v4.infrastructure.manifest import VERSION_FIELDS, build_run_manifest
+from v4.prediction.sample_recipe import Sample, SampleRecipe, SampleWindow
+from v4.infrastructure.contracts import CandidateKey
 
 UTC = timezone.utc
 
@@ -87,7 +87,7 @@ def _sample(fid: int, decision: datetime, season="2024-25"):
 
 
 def _fold_recipe():
-    from v4.sample_recipe import WeightRecipe
+    from v4.prediction.sample_recipe import WeightRecipe
     registry = FeatureRegistry()
     registry.register(FeatureSpec("x", "F01", ("src",), FeatureStage.MODEL, "fixture", "v1",
                                   missing=MissingPolicy.ALLOW_NULL))
@@ -118,7 +118,7 @@ def test_prepare_fold_rejects_same_fixture_and_stress_season():
 
 
 def test_engine_fit_serializes_deterministically_and_reloads_exactly(tmp_path):
-    from v4.model_adapters import LightGBMAdapter, LogisticAdapter, RidgeAdapter
+    from v4.prediction.model_adapters import LightGBMAdapter, LogisticAdapter, RidgeAdapter
 
     for adapter in (LogisticAdapter(), LightGBMAdapter(), RidgeAdapter()):
         _assert_engine_artifact_round_trip(adapter, tmp_path / adapter.name)
@@ -145,7 +145,7 @@ def _assert_engine_artifact_round_trip(adapter, tmp_path):
 
 
 def test_eval_card_keeps_prediction_and_decision_ledgers_separate():
-    from v4.m3_eval_cards import build_eval_card, render_eval_card
+    from v4.legacy.m3_eval_cards import build_eval_card, render_eval_card
 
     row = {
         "unit_id": 2**31 + 99, "opportunity_id": "fixture-1", "sales_day": "2024-10-10",

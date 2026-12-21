@@ -6,7 +6,7 @@ import unittest
 
 import polars as pl
 
-from v4.odds import standardize_corner_quotes
+from v4.data.odds import standardize_corner_quotes
 
 
 def primary_row(fixture_id=4_100_000_001, **markets):
@@ -121,7 +121,7 @@ class V4OddsTest(unittest.TestCase):
         self.assertEqual(standardize_corner_quotes([primary], [titan]).height, 0)
 
     def test_export_reads_one_big5_season_and_refuses_to_overwrite(self):
-        from v4.odds import export_corner_overlay
+        from v4.data.odds import export_corner_overlay
 
         with TemporaryDirectory() as tmp:
             database = f"{tmp}/source.sqlite3"
@@ -160,7 +160,7 @@ class V4OddsTest(unittest.TestCase):
                 export_corner_overlay(database, f"{tmp}/bad.parquet", "25/26", "英冠")
 
     def test_export_collapses_registered_duplicate_source_id_to_canonical_fixture(self):
-        from v4.odds import export_corner_overlay
+        from v4.data.odds import export_corner_overlay
 
         with TemporaryDirectory() as tmp:
             database = f"{tmp}/source.sqlite3"

@@ -7,8 +7,8 @@ import sys
 import unittest
 
 from model.pipelines.paths import baseline_oof_paths
-from v4.assets import inspect_assets
-from v4.contracts import digest_file, read_json
+from v4.infrastructure.assets import inspect_assets
+from v4.infrastructure.contracts import digest_file, read_json
 
 ROOT = Path(__file__).resolve().parents[1]
 

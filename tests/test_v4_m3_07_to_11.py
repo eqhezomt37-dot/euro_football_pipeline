@@ -3,8 +3,8 @@ from __future__ import annotations
 
 import numpy as np
 
-from v4.m3_07_09_zero_retrain_runner import _brier, _ece, _fit_platt, _fit_temperature
-from v4.m3_10_real_ticket_runner import _dd
+from v4.legacy.m3_07_09_zero_retrain_runner import _brier, _ece, _fit_platt, _fit_temperature
+from v4.legacy.m3_10_real_ticket_runner import _dd
 
 
 def test_platt_and_temperature_calibration_finite() -> None:

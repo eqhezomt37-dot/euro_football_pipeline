@@ -5,7 +5,7 @@ from random import Random
 
 import pytest
 
-from v4.engine import Engine, Family, FeatureRow, Label, Recipe, ScoreStages, Snapshot, View
+from v4.prediction.engine import Engine, Family, FeatureRow, Label, Recipe, ScoreStages, Snapshot, View
 
 
 T0 = datetime(2025, 1, 1, tzinfo=timezone.utc)

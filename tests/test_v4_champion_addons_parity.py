@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 
 from model.heads.goal_margin import WW_55_COLS
-from v4.champion_addons_parity import (
+from v4.bases.champion.addons_parity import (
     WW, JC, MatchResult, OfficialTicketCash, compare_p2, export_55f, replay_p2, rescore_p1, settle_selected, summarize,
 )
 
@@ -196,8 +196,8 @@ def test_jc_refuses_shared_bundle_and_swapped_ticket_predictions():
 @pytest.mark.parametrize("score", [(0, 0), (1, 0), (0, 2), None])
 def test_core_ticket_receipts_match_archived_oracle(score):
     from dataclasses import asdict
-    from v4 import champion_addons_parity as core
-    from v4 import m3_10_real_ticket_contract as archived
+    from v4.bases.champion import addons_parity as core
+    from v4.legacy import m3_10_real_ticket_contract as archived
 
     result = MatchResult(MID, LATER, score, cancelled=score is None)
     common = dict(ticket_id=MID, season="2025-26", decision_at=D, as_of=LATER)

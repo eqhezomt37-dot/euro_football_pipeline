@@ -12,8 +12,8 @@ import subprocess
 for key in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS", "NUMEXPR_NUM_THREADS"):
     os.environ[key] = "1"
 
-from v4.contracts import digest_file, digest_json, read_frozen_active, read_json, validate_plan
-from v4.manifest import (
+from v4.infrastructure.contracts import digest_file, digest_json, read_frozen_active, read_json, validate_plan
+from v4.infrastructure.manifest import (
     build_run_manifest, validate_artifact_bytes, validate_reuse_manifest, write_run_manifest,
 )
 
@@ -78,7 +78,7 @@ def _manifest(run_id, track, status, code_sha, plan_sha, active_sha, inputs,
 
 def _reuse_screen(source, track, expected, plan, asset_root):
     """仅从同一输出根的既有已完成诊断复用，失败时不静默重跑。"""
-    from v4.replay import validate_replay_assets
+    from v4.infrastructure.replay import validate_replay_assets
 
     terminal = source / track / "manifest.terminal.json"
     summary = source / "summary.json"
@@ -147,7 +147,7 @@ def main():
         return
     tracks = ("early", "live_j1") if args.track == "both" else (args.track,)
     if args.command == "assets":
-        from v4.assets import inspect_assets
+        from v4.infrastructure.assets import inspect_assets
         report = inspect_assets(asset_root, active, tracks, plan["expected_windows"], verify_hashes=args.verify_hashes)
         report["active_semantic_sha256"] = plan["active_semantic_sha256"]
         report["active_raw_sha256"] = active_raw_sha
@@ -196,7 +196,7 @@ def main():
                                          active_sha, inputs, environment)
                     row = _reuse_screen(source, track, expected, plan, asset_root)
                 else:
-                    from v4.replay import screen
+                    from v4.infrastructure.replay import screen
                     row = screen(track, arms, plan, active, asset_root=asset_root, progress=progress)
                 status = "COMPLETED"
                 receipt = row.get("receipts")

@@ -1,7 +1,7 @@
 import polars as pl
 import pytest
 
-from v4.m3_03_ablation_runner import (
+from v4.legacy.m3_03_ablation_runner import (
     FAMILIES_EARLY,
     FAMILIES_LIVE,
     _market_slices,
@@ -12,9 +12,9 @@ from v4.m3_03_ablation_runner import (
     feature_family_map,
     validate_windows,
 )
-from v4.m3_03_feature_ablation import fit_fold_scaler, transform_fold
-from v4.m3_b1_big5_runner import _flatten_feature_set
-from v4.m3_b1_pipeline import guard_fit_seasons
+from v4.legacy.m3_03_feature_ablation import fit_fold_scaler, transform_fold
+from v4.legacy.m3_b1_big5_runner import _flatten_feature_set
+from v4.legacy.m3_b1_pipeline import guard_fit_seasons
 
 
 def test_feature_families_are_complete_and_disjoint_for_both_tracks():

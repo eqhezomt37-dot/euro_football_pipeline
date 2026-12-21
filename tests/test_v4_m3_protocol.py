@@ -3,7 +3,7 @@ import json
 
 import pytest
 
-from v4.m3_protocol import (
+from v4.legacy.m3_protocol import (
     DEV_SEASONS,
     MARKETS,
     PRODUCTS,

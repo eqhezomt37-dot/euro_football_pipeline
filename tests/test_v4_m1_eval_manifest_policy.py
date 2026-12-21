@@ -7,12 +7,12 @@ from time import perf_counter
 import numpy as np
 import pytest
 
-from v4.contracts import digest_json
-from v4.eval_protocol import align_exact_keys, paired_block_bootstrap, ww_day_stability
-from v4.m3_finalist_gate import CHECKS, Decision, Finding
-from v4.manifest import (VERSION_FIELDS, build_experiment_manifest, build_run_manifest,
+from v4.infrastructure.contracts import digest_json
+from v4.infrastructure.eval_protocol import align_exact_keys, paired_block_bootstrap, ww_day_stability
+from v4.legacy.m3_finalist_gate import CHECKS, Decision, Finding
+from v4.infrastructure.manifest import (VERSION_FIELDS, build_experiment_manifest, build_run_manifest,
                          validate_promotion_eligibility, validate_reuse_manifest, write_run_manifest)
-from v4.policy import strict_policy_config
+from v4.products.policy import strict_policy_config
 
 
 def row_bootstrap(days, base, candidate, n_resamples, seed, confidence):

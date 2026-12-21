@@ -5,7 +5,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 
-from v4.contracts import assert_anchor, assert_asof, digest_file, read_frozen_active, read_json, validate_plan
+from v4.infrastructure.contracts import assert_anchor, assert_asof, digest_file, read_frozen_active, read_json, validate_plan
 
 ROOT = Path(__file__).resolve().parents[1]
 

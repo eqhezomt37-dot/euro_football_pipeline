@@ -3,8 +3,8 @@ from decimal import Decimal
 import polars as pl
 import pytest
 
-from v4.all20_pool import ALL_20_MARKETS, build_all20_pool, water_ledgers
-from v4.odds_expand import expand_5dollar_ticks
+from v4.data.all20_pool import ALL_20_MARKETS, build_all20_pool, water_ledgers
+from v4.data.odds_expand import expand_5dollar_ticks
 
 
 ID = 2**31 + 75

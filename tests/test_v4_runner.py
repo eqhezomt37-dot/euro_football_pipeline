@@ -7,9 +7,10 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from v4 import __main__ as runner, replay
-from v4.contracts import digest_file
-from v4.manifest import validate_run_manifest
+from v4 import __main__ as runner
+from v4.infrastructure import replay
+from v4.infrastructure.contracts import digest_file
+from v4.infrastructure.manifest import validate_run_manifest
 
 
 def _successful(track, *_args, **_kwargs):
@@ -30,7 +31,7 @@ def _successful(track, *_args, **_kwargs):
 
 def _invoke(monkeypatch, output_root, run_id, track, screen, *args):
     monkeypatch.setattr(runner, "OUTPUT_ROOT", output_root)
-    monkeypatch.setattr("v4.replay.screen", screen, raising=False)
+    monkeypatch.setattr("v4.infrastructure.replay.screen", screen, raising=False)
     monkeypatch.setattr(sys, "argv", ["v4", "screen", "--run-id", run_id, "--track", track, *args])
     runner.main()
 

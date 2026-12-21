@@ -6,7 +6,7 @@ import polars as pl
 from polars.testing import assert_frame_equal
 import pytest
 
-from v4.odds_expand import ODDS_TICK_SCHEMA, expand_5dollar_history, expand_5dollar_ticks
+from v4.data.odds_expand import ODDS_TICK_SCHEMA, expand_5dollar_history, expand_5dollar_ticks
 
 FID = 3_101_234_567
 AT = "2025-08-09T19:00:00+08:00"

@@ -6,8 +6,8 @@ import polars as pl
 import pytest
 
 from model.heads.goal_margin import WW_55_COLS
-from v4.contracts import validate_product_recipes
-from v4.odds_expand import ALL_20_MARKETS, expand_5dollar_ticks, validate_candidate_quotes
+from v4.infrastructure.contracts import validate_product_recipes
+from v4.data.odds_expand import ALL_20_MARKETS, expand_5dollar_ticks, validate_candidate_quotes
 
 NATIVE = {"asian_handicap", "goal_line", "asian_handicap_half", "goal_line_half",
           "corner_asian", "corner_line", "corner_line_half", "card_asian", "card_line"}

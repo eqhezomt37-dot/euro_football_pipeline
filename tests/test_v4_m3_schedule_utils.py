@@ -4,8 +4,8 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from v4.contracts import read_json
-from v4.m3_schedule_utils import (
+from v4.infrastructure.contracts import read_json
+from v4.legacy.m3_schedule_utils import (
     RetrainSlice, effective_sample_size, eligible_train_ids, exponential_weights,
     retrain_schedule,
 )

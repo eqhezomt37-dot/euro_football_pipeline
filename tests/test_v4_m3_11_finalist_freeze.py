@@ -4,10 +4,10 @@ from dataclasses import replace
 import numpy as np
 import pytest
 
-from v4.contracts import digest_json
-from v4.m3_finalist_gate import BIG5_SCOPE, JC, WW, ZC, GatePlan, Metrics, ScreenReceipt, SeasonUse, ThresholdLock
-from v4.m3_11_finalist_freeze import PairedRow, Result, ScopeRow, SeedRun, SliceLimit, freeze_finalist, scope_sha256
-from v4.m3_protocol import DEV_SEASONS, PRODUCTS
+from v4.infrastructure.contracts import digest_json
+from v4.legacy.m3_finalist_gate import BIG5_SCOPE, JC, WW, ZC, GatePlan, Metrics, ScreenReceipt, SeasonUse, ThresholdLock
+from v4.legacy.m3_11_finalist_freeze import PairedRow, Result, ScopeRow, SeedRun, SliceLimit, freeze_finalist, scope_sha256
+from v4.legacy.m3_protocol import DEV_SEASONS, PRODUCTS
 
 QUARTERS = ("2022-Q3", "2023-Q3", "2024-Q3", "2025-Q3")
 WIN = Result("WIN", 10.)

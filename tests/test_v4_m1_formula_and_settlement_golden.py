@@ -7,15 +7,15 @@ import pandas as pd
 import polars as pl
 import pytest
 
-from v4.eval_protocol import (
+from v4.infrastructure.eval_protocol import (
     evaluate_15col_bridge,
     paired_block_bootstrap,
     probability_diagnostics,
     score_diagnostics,
 )
-from v4.m3_eval_cards import build_eval_card
-from v4.odds import standardize_corner_quotes
-from v4.policy import settle_market_rows
+from v4.legacy.m3_eval_cards import build_eval_card
+from v4.data.odds import standardize_corner_quotes
+from v4.products.policy import settle_market_rows
 
 
 MATCH = np.int64(2**31 + 17)

@@ -6,8 +6,8 @@ import re
 import numpy as np
 import pytest
 
-from v4.m3_protocol import DEV_SEASONS, STRESS_SEASON
-from v4.m3_wave_spec import (
+from v4.legacy.m3_protocol import DEV_SEASONS, STRESS_SEASON
+from v4.legacy.m3_wave_spec import (
     LegalQuote,
     WaveHold,
     WaveRow,

@@ -6,7 +6,7 @@ from time import perf_counter
 import numpy as np
 import pytest
 
-from v4.fast_bootstrap import paired_cluster_bootstrap, summarize_groups
+from v4.infrastructure.fast_bootstrap import paired_cluster_bootstrap, summarize_groups
 
 
 def _reference_groups(keys, numerators, denominators):

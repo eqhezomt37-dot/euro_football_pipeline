@@ -4,14 +4,14 @@ from datetime import datetime, timedelta, timezone
 import numpy as np
 import pytest
 
-from v4.clock import _PRODUCT_CLOCK
-from v4.contracts import digest_json
-from v4.m4_03_shadow_gate import (
+from v4.data.clock import _PRODUCT_CLOCK
+from v4.infrastructure.contracts import digest_json
+from v4.release.m4_03_shadow_gate import (
     LaneApproval, LegalInput, Observed, RollbackDrill, ShadowWindow, approval_identity, audit_shadow,
     check_shadow_gate, drill_identity, window_identity,
 )
-from v4.release_guard import ARTIFACT_ROLES, Artifact, ReleaseLock, lock_identity
-from v4.shadow_diff import ShadowRow
+from v4.release.release_guard import ARTIFACT_ROLES, Artifact, ReleaseLock, lock_identity
+from v4.release.shadow_diff import ShadowRow
 
 
 def _case(product="big5_live", *, kind="research_upgrade"):
@@ -243,8 +243,8 @@ def test_review_before_window_and_drill_after_approval_fail_closed():
 
 def test_successful_receipt_is_compatible_with_existing_advisory_plan():
     from hashlib import sha256
-    from v4.m3_protocol import PRODUCTS
-    from v4.release_guard import ProductionPointer, RegistrySnapshot, plan_switch
+    from v4.legacy.m3_protocol import PRODUCTS
+    from v4.release.release_guard import ProductionPointer, RegistrySnapshot, plan_switch
 
     data = _case()
     # 用测试字节构造真正能通过既有校验器的锁包，再轨迹匹配锁包身份。无实际指针写入。

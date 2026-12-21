@@ -6,12 +6,12 @@ from inspect import signature
 import numpy as np
 import pytest
 
-from v4.clock import DecisionContext, ScheduleVersion, TimedRecord, guard_research_season, latest_asof
-from v4.contracts import CandidateKey, digest_file
-from v4.executor import FixtureScope, ResearchPlan, WindowSpec, run_windows
-from v4.feature_registry import FeatureRegistry, FeatureSpec, FeatureStage, FeatureValue, LabelReadySource, SourceEvidence
-from v4.manifest import VERSION_FIELDS, build_run_manifest
-from v4.sample_recipe import (JCLeg, JCTicketSample, Sample, SampleRecipe, SampleWindow, ZCIssueSample,
+from v4.data.clock import DecisionContext, ScheduleVersion, TimedRecord, guard_research_season, latest_asof
+from v4.infrastructure.contracts import CandidateKey, digest_file
+from v4.infrastructure.executor import FixtureScope, ResearchPlan, WindowSpec, run_windows
+from v4.data.features.feature_registry import FeatureRegistry, FeatureSpec, FeatureStage, FeatureValue, LabelReadySource, SourceEvidence
+from v4.infrastructure.manifest import VERSION_FIELDS, build_run_manifest
+from v4.prediction.sample_recipe import (JCLeg, JCTicketSample, Sample, SampleRecipe, SampleWindow, ZCIssueSample,
                               ZCMatchSample, ZCRollover, prepare_fold, prepare_jc_fold, prepare_zc_fold,
                               zc_results_asof)
 

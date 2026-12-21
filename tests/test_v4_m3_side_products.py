@@ -8,8 +8,8 @@ import pandas as pd
 import pytest
 
 from model.core.evaluation import drawdown_curve
-from v4.clock import planned_cutoff, utc_time
-from v4.policy import ZCPolicy, run_zc_policy, settle_jc_ticket, settle_ww_pick
+from v4.data.clock import planned_cutoff, utc_time
+from v4.products.policy import ZCPolicy, run_zc_policy, settle_jc_ticket, settle_ww_pick
 
 
 ROOT = Path(__file__).resolve().parents[1]

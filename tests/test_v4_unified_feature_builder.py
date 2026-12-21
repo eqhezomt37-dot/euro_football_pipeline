@@ -7,9 +7,9 @@ import sqlite3
 
 import pytest
 
-from v4 import unified_feature_builder as builder
+from v4.data.features import unified_feature_builder as builder
 
-from v4.unified_feature_builder import (
+from v4.data.features.unified_feature_builder import (
     LEAGUE_ID_TO_CANONICAL,
     PERMANENT_GAPS,
     _asof_history,

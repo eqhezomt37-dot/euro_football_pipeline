@@ -4,12 +4,12 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from v4.clock import DecisionContext, ScheduleVersion
-from v4.contracts import CandidateKey
-from v4.feature_registry import (
+from v4.data.clock import DecisionContext, ScheduleVersion
+from v4.infrastructure.contracts import CandidateKey
+from v4.data.features.feature_registry import (
     FeatureRegistry, FeatureSpec, FeatureStage, FeatureValue, LabelReadySource, SourceEvidence,
 )
-from v4.sample_recipe import (
+from v4.prediction.sample_recipe import (
     JCLeg, JCTicketSample, Sample, SampleRecipe, SampleWindow,
     ZCIssueSample, ZCMatchSample, ZCRollover,
     prepare_fold, prepare_jc_fold, prepare_zc_fold,

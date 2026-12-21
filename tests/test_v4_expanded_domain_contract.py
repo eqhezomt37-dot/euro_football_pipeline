@@ -4,7 +4,7 @@ from datetime import datetime, timedelta, timezone
 import numpy as np
 import pytest
 
-from v4.expanded_domain_contract import (
+from v4.data.expanded_domain_contract import (
     ExpandedRow, LegalQuote, WaveRow,
     PermanentGap,
     admit_expanded_rows,

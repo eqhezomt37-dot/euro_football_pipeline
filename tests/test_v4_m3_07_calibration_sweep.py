@@ -6,10 +6,10 @@ import numpy as np
 import pytest
 from scipy.special import expit
 
-from v4.engine import Engine, FeatureRow, Label, Snapshot
-from v4.eval_protocol import probability_diagnostics
-from v4.m3_07_calibration_sweep import CalibrationArm, CalibrationFold, run_calibration_sweep
-from v4.m3_postprocess import RawOOF
+from v4.prediction.engine import Engine, FeatureRow, Label, Snapshot
+from v4.infrastructure.eval_protocol import probability_diagnostics
+from v4.legacy.m3_07_calibration_sweep import CalibrationArm, CalibrationFold, run_calibration_sweep
+from v4.legacy.m3_postprocess import RawOOF
 
 MAIN = ("view", "linear")
 ALT = ("view", "tree")
