@@ -79,6 +79,51 @@ class ZCPolicy:
     rj9_gate: str = "multi_ticket"
 
 
+def strict_policy_config(product: str, thresholds: Mapping[str, Any]):
+    """新研究入口：每一条可调门槛均由调用者显式传入；旧产品编排仍可读原配方。"""
+    from numbers import Integral, Real
+
+    required = {
+        "big5_early": {"threshold", "min_hk", "zpen_gamma"},
+        "big5_live": {"threshold", "min_hk", "zpen_gamma", "away_corner_floor"},
+        "ww_win_dd": {"p_win_min", "ev_win_min", "odds_win_min", "odds_win_max",
+                      "p_dd_min", "ev_dd_est_min", "odds_dd_min", "odds_dd_max", "dd_max_haircut"},
+        "jc_big5_2x1": {"leg_min_odds", "ticket_min_odds", "ticket_max_odds", "p_min", "ev_min", "cap"},
+        "zc_leadgen": {"rj9_budget", "rj9_max_slips", "sfc14_budget", "rj9_top50_threshold",
+                       "sfc14_top50_threshold", "rj9_gate"},
+    }
+    if (product not in required or not isinstance(thresholds, Mapping)
+            or set(thresholds) != required[product]):
+        raise ValueError(f"{product}: missing or unexpected explicit threshold")
+    values = dict(thresholds)
+    for key, value in values.items():
+        if key == "rj9_gate":
+            if value not in ("multi_ticket", "single_ticket_h0"):
+                raise ValueError("unknown rj9_gate")
+            continue
+        if isinstance(value, bool) or not isinstance(value, Real) or not isfinite(value):
+            raise ValueError(f"non-finite or non-numeric threshold: {key}")
+        if key.startswith("p_") or key.endswith("_top50_threshold"):
+            if not 0 <= value <= 1:
+                raise ValueError(f"probability threshold outside [0,1]: {key}")
+        if key in {"rj9_budget", "sfc14_budget", "rj9_max_slips", "cap"}:
+            if not isinstance(value, Integral) or value <= 0:
+                raise ValueError(f"expected positive integer: {key}")
+        if key in {"min_hk", "zpen_gamma"} and value < 0 or "odds" in key and value < 1:
+            raise ValueError(f"invalid threshold: {key}")
+    # 顺序关系无法用单个数值范围检出，例如倒置的票面赔率区间。
+    for lower, upper in (("away_corner_floor", "threshold"), ("odds_win_min", "odds_win_max"),
+                         ("odds_dd_min", "odds_dd_max"), ("ticket_min_odds", "ticket_max_odds")):
+        if lower in values and values[lower] > values[upper]:
+            raise ValueError(f"{lower} exceeds {upper}")
+    if product == "ww_win_dd":
+        return WWPolicy(options=values)
+    if product == "jc_big5_2x1":
+        return JCPolicy(options=values)
+    return {"big5_early": Big5EarlyPolicy, "big5_live": Big5LivePolicy,
+            "zc_leadgen": ZCPolicy}[product](**values)
+
+
 def apply_eligibility_filter(
     frame: pd.DataFrame,
     *,
