@@ -209,10 +209,9 @@ def settle_market_rows(
         result = results.get(str(item.get("match_id", "")))
         if result is None:
             item["unit"] = None
-            settled.append(item)
-            continue
-        unit, metric, home, away = settle_contract_unit(result, item, item)
-        item.update(unit=unit, actual_metric_value=metric, actual_home_score=home, actual_away_score=away)
+        else:
+            unit, metric, home, away = settle_contract_unit(result, item, item)
+            item.update(unit=unit, actual_metric_value=metric, actual_home_score=home, actual_away_score=away)
         settled.append(item)
     return settled
 

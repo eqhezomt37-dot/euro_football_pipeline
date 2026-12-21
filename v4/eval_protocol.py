@@ -72,7 +72,7 @@ def probability_diagnostics(probabilities: Sequence[float], outcomes: Sequence[i
         raise ValueError("bins 必须为正整数")
     truth = truth.astype(np.int8)
     clipped = np.clip(prob, 1e-15, 1 - 1e-15)
-    bucket = np.minimum((prob * bins).astype(int), bins - 1)
+    bucket = np.minimum((prob * bins).astype(np.int64), bins - 1)
     ece = 0.0
     for idx in range(bins):
         mask = bucket == idx
@@ -98,21 +98,36 @@ def paired_block_bootstrap(sales_day: Sequence[Any], baseline: Sequence[float],
         raise ValueError("销售日不得缺失，配对指标必须为有限数值")
     if n_resamples < 1 or not 0 < confidence_level < 1:
         raise ValueError("重抽样次数须为正数，置信水平须在 (0, 1) 内")
-    # 用首见顺序固定销售日索引，避免依赖输入中的日字符串排序规则。
-    unique_days, day_codes = np.unique(days, return_inverse=True)
-    blocks = [np.flatnonzero(day_codes == idx) for idx in range(len(unique_days))]
+    # 延用 np.unique 的排序和同一 RNG 流；日块被抽中时，分子和分母一起重复。
+    unique_days, codes, day_cnt = np.unique(days, return_inverse=True, return_counts=True)
+    n_days = len(unique_days)
     difference = cand - base
+    # 稳定分段后按连续数组求和，避免超长销售日的逐行浮点累加漂移。
+    blocks = np.split(np.argsort(codes, kind="stable"), np.cumsum(day_cnt[:-1]))
     rng = np.random.default_rng(seed)
     draws = np.empty(n_resamples, dtype=float)
-    for draw_idx in range(n_resamples):
-        sampled_blocks = rng.integers(0, len(blocks), size=len(blocks))
-        rows = np.concatenate([blocks[idx] for idx in sampled_blocks])
-        draws[draw_idx] = float(difference[rows].mean())
+    # 按行分批，避免一次分配重抽样数 × 全部销售日的大矩阵。
+    batch = max(1, 1_000_000 // n_days)
+    # 极端尺度下浮点加法不可结合。保守估算三次成对求和的误差预算，
+    # 可能超出 1e-12 时保留旧逐行算术；不把两种累加顺序误称位级等价。
+    sum_depth = 16 + (n_days * int(day_cnt.max())).bit_length()
+    use_blocks = 3 * np.finfo(float).eps * sum_depth * np.max(np.abs(difference)) > 1e-12
+    if not use_blocks:
+        day_sum = np.array([difference[block].sum() for block in blocks])
+    for start in range(0, n_resamples, batch):
+        part = draws[start:start + batch]
+        sampled = rng.integers(0, n_days, size=(len(part), n_days))
+        if use_blocks:
+            for i, sample in enumerate(sampled):
+                part[i] = difference[np.concatenate([blocks[j] for j in sample])].mean()
+        else:
+            part[:] = day_sum[sampled].sum(axis=1) / day_cnt[sampled].sum(axis=1)
     tail = (1 - confidence_level) / 2
+    low, high = np.quantile(draws, (tail, 1 - tail))
     return {
         "difference_mean": float(difference.mean()),
-        "ci_low": float(np.quantile(draws, tail)),
-        "ci_high": float(np.quantile(draws, 1 - tail)),
+        "ci_low": float(low),
+        "ci_high": float(high),
         "confidence_level": float(confidence_level),
         "n_resamples": int(n_resamples),
         "seed": int(seed),

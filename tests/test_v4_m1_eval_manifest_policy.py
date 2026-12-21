@@ -2,16 +2,89 @@
 from dataclasses import replace
 from decimal import Decimal
 import json
+from time import perf_counter
 
 import numpy as np
 import pytest
 
 from v4.contracts import digest_json
-from v4.eval_protocol import align_exact_keys, ww_day_stability
+from v4.eval_protocol import align_exact_keys, paired_block_bootstrap, ww_day_stability
 from v4.m3_finalist_gate import CHECKS, Decision, Finding
 from v4.manifest import (VERSION_FIELDS, build_experiment_manifest, build_run_manifest,
                          validate_promotion_eligibility, validate_reuse_manifest, write_run_manifest)
 from v4.policy import strict_policy_config
+
+
+def row_bootstrap(days, base, candidate, n_resamples, seed, confidence):
+    """冻结旧参考：每次按销售日抽索引、拼回整块行，不使用日均值。"""
+    days, codes = np.unique(np.asarray(days, dtype=object), return_inverse=True)
+    blocks = [np.flatnonzero(codes == i) for i in range(len(days))]
+    delta = candidate - base
+    rng = np.random.default_rng(seed)
+    draws = []
+    for _ in range(n_resamples):
+        selected = rng.integers(0, len(days), size=len(days))
+        rows = np.concatenate([blocks[i] for i in selected])
+        draws.append(delta[rows].mean())
+    tail = (1 - confidence) / 2
+    return (delta.mean(), *np.quantile(draws, (tail, 1 - tail)))
+
+
+@pytest.mark.parametrize("day_sizes", [[43], [17, 1, 3, 41, 2], [5] * 11])
+def test_day_bootstrap_matches_row_oracle(day_sizes):
+    rng = np.random.default_rng(51)
+    days = rng.permutation(np.repeat(np.arange(len(day_sizes)), day_sizes))
+    base = rng.normal(size=len(days))
+    candidate = base + days + rng.normal(size=len(days))
+    expected = row_bootstrap(days, base, candidate, 123, 19, .81)
+    result = paired_block_bootstrap(days, base, candidate, n_resamples=123, seed=19, confidence_level=.81)
+    np.testing.assert_allclose([result[k] for k in ("difference_mean", "ci_low", "ci_high")],
+                               expected, atol=1e-12, rtol=0)
+
+
+def test_day_bootstrap_extreme_cancellation_retains_row_arithmetic():
+    days = np.tile([0, 1, 0, 1], 32)
+    base = np.zeros(len(days))
+    candidate = np.tile([1e16, 1., -1e16, 1.], 32)
+    expected = row_bootstrap(days, base, candidate, 83, 3, .45)
+    actual = paired_block_bootstrap(days, base, candidate, n_resamples=83, seed=3, confidence_level=.45)
+    np.testing.assert_array_equal([actual[k] for k in ("difference_mean", "ci_low", "ci_high")], expected)
+
+
+def test_large_single_day_does_not_drift_with_ticket_count():
+    # 顺序累加百万个 0.1 会产生超过 1e-12 的均值偏差。
+    days = np.zeros(1_000_000, dtype=np.int64)
+    base = np.zeros(len(days))
+    candidate = np.full(len(days), .1)
+    result = paired_block_bootstrap(days, base, candidate, n_resamples=2)
+    np.testing.assert_allclose([result["ci_low"], result["ci_high"]], candidate.mean(), atol=1e-12, rtol=0)
+
+
+def test_day_bootstrap_speed_and_equivalence():
+    # 非均匀销售日，跨向量化分批边界；预热后比较各自三次中位耗时。
+    rng = np.random.default_rng(81)
+    days = rng.permutation(np.repeat(np.arange(257), rng.integers(4, 30, size=257)))
+    base, candidate = rng.normal(size=(2, len(days)))
+
+    def optimized(draws):
+        report = paired_block_bootstrap(days, base, candidate, n_resamples=draws, seed=37)
+        return [report[k] for k in ("difference_mean", "ci_low", "ci_high")]
+
+    def measure(run):
+        run(4)
+        elapsed = []
+        for _ in range(3):
+            start = perf_counter()
+            value = run(4096)
+            elapsed.append(perf_counter() - start)
+        return np.median(elapsed), value
+
+    old, expected = measure(lambda draws: row_bootstrap(days, base, candidate, draws, 37, .95))
+    new, actual = measure(optimized)
+    np.testing.assert_allclose(actual, expected, atol=1e-12, rtol=0)
+    print(f"rows={len(days)}, days=257, draws=4096, old={old:.5f}s, new={new:.5f}s, "
+          f"speedup={old/new:.2f}x, max_error={np.max(np.abs(np.subtract(actual, expected))):.3g}")
+    assert old / new >= 10
 
 
 def key(mid, line=2.25):
