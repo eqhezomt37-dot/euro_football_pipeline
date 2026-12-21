@@ -255,3 +255,84 @@ def test_repository_phase2_documents():
     assert protocol["status"] == UNFROZEN
     errors = status_errors({n: (V4 / n).read_text(encoding="utf-8-sig") for n in DOCS}, cfg)
     assert not errors, errors
+
+
+# M1 架构依赖方向红线（不搬文件，先用 AST 锁死依赖边界，留待 M2 锁死后按清晰一级目录归位）
+LOWER_LAYER_MODULES = frozenset({
+    "contracts", "clock", "odds", "odds_expand", "polars_ops", "all20_pool", "events", "assets",
+})
+UPPER_LAYER_MODULES = frozenset({
+    "engine", "model_adapters", "policy", "eval_protocol", "research_base",
+    "champion_big5_parity", "champion_addons_parity", "champion_zc_parity",
+    "production_aa_verifier", "replay", "executor",
+})
+# 历史遗留依赖冻结上限（M2 锁死后随目录归位清零，严禁新增任何新边）
+FROZEN_CORE_TO_LEGACY_EDGES = frozenset({
+    ("champion_addons_parity", "m3_10_real_ticket_contract"),
+    ("champion_addons_parity", "m3_protocol"),
+    ("champion_zc_parity", "m3_10_real_ticket_contract"),
+    ("expanded_domain_contract", "m3_protocol"),
+    ("expanded_domain_contract", "m3_wave_spec"),
+    ("manifest", "m3_finalist_gate"),
+    ("release_guard", "m3_protocol"),
+    ("shadow_diff", "m3_protocol"),
+})
+FROZEN_CYCLE_PAIRS = frozenset({
+    frozenset({"contracts", "clock"}),
+    frozenset({"engine", "model_adapters"}),
+})
+
+
+def test_v4_import_layer_boundaries():
+    core_files = sorted(p for p in V4.glob("*.py") if not p.name.startswith(("m3_", "m4_", "__")))
+    core_names = {p.stem for p in core_files}
+    legacy_names = {p.stem for p in V4.glob("*.py") if p.name.startswith(("m3_", "m4_"))}
+
+    graph: dict[str, set[str]] = {}
+    legacy_edges: set[tuple[str, str]] = set()
+    layer_violations: list[tuple[str, str]] = []
+
+    for path in core_files:
+        tree = ast.parse(path.read_text(encoding="utf-8-sig"), filename=str(path))
+        deps: set[str] = set()
+        for node in ast.walk(tree):
+            if isinstance(node, ast.ImportFrom):
+                if node.level == 1 and node.module:
+                    deps.add(node.module.split(".")[0])
+                elif node.module and node.module.startswith("v4."):
+                    deps.add(node.module.split(".")[1])
+            elif isinstance(node, ast.Import):
+                for alias in node.names:
+                    if alias.name.startswith("v4."):
+                        deps.add(alias.name.split(".")[1])
+        deps.discard(path.stem)
+        graph[path.stem] = deps & core_names
+        for dep in deps & legacy_names:
+            legacy_edges.add((path.stem, dep))
+        if path.stem in LOWER_LAYER_MODULES:
+            for dep in sorted(deps & UPPER_LAYER_MODULES):
+                layer_violations.append((path.stem, dep))
+
+    assert not layer_violations, f"禁止底层(L0-L2)反向导入上层模块: {layer_violations}"
+    new_legacy = sorted(legacy_edges - FROZEN_CORE_TO_LEGACY_EDGES)
+    assert not new_legacy, f"禁止新增核心模块对历史 m3_/m4_ 脚本的依赖: {new_legacy}"
+
+    # 环检测：仅允许冻结登记的 2 对既有局部环，严禁新增任何循环依赖
+    visited, active, found_cycles = set(), set(), set()
+
+    def dfs(node: str, trail: list[str]) -> None:
+        visited.add(node)
+        active.add(node)
+        for nxt in sorted(graph.get(node, ())):
+            if nxt in active:
+                found_cycles.add(frozenset(trail[trail.index(nxt):]))
+            elif nxt not in visited:
+                dfs(nxt, trail + [nxt])
+        active.remove(node)
+
+    for node in sorted(graph):
+        if node not in visited:
+            dfs(node, [node])
+
+    new_cycles = [sorted(c) for c in found_cycles - FROZEN_CYCLE_PAIRS]
+    assert not new_cycles, f"禁止新增核心模块循环依赖: {new_cycles}"
