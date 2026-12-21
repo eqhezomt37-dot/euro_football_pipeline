@@ -3,7 +3,10 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta, timezone
+import re
 from numbers import Integral
+
+import numpy as np
 from typing import Iterable
 
 from .contracts import assert_asof
@@ -33,10 +36,46 @@ def _identity(value: str, name: str) -> None:
         raise ValueError(f"{name} must be a canonical non-empty string")
 
 
-def _fixture(value: int) -> int:
+def fixture_int64(value: int) -> np.int64:
     if isinstance(value, bool) or not isinstance(value, Integral) or not 0 < value < 2**63:
         raise ValueError("fixture_id must be a positive Int64")
-    return int(value)
+    return np.int64(value)
+
+
+# 比赛日按 UTC 判断；赛季标签与比赛日独立触发，不能用旧季标签洗掉新日期。
+STRESS_START = date(2026, 7, 1)
+_RESEARCH_ROLES = frozenset({"train", "fit", "calibrate", "tune", "evaluate",
+                             "select_params", "promote", "read_only_stress"})
+
+
+def validate_research_role(role: str) -> None:
+    if not isinstance(role, str) or role not in _RESEARCH_ROLES:
+        raise ValueError(f"unknown research role: {role!r}")
+
+
+def guard_research_season(*, role: str, season: str | None = None,
+                          fixture_at: datetime | date | None = None) -> None:
+    """公开研究入口。暴露样本只能只读；输入无时区或无身份不作过去样本。"""
+    validate_research_role(role)
+    if season is None and fixture_at is None:
+        raise ValueError("research requires season or fixture date evidence")
+    exposed = False
+    if season is not None:
+        match = re.fullmatch(r"([0-9]{2}|[0-9]{4})[-/]([0-9]{2}|[0-9]{4})", season) if isinstance(season, str) else None
+        if not match:
+            raise ValueError(f"invalid season: {season!r}")
+        start, end = match.groups()
+        year = int(start) + (2000 if len(start) == 2 else 0)
+        if int(end) != ((year + 1) % 100 if len(end) == 2 else year + 1):
+            raise ValueError(f"invalid consecutive season: {season!r}")
+        exposed = year >= 2026
+    if fixture_at is not None:
+        if not isinstance(fixture_at, date):
+            raise ValueError("fixture_at must be a date or timezone-aware datetime")
+        day = utc_time(fixture_at, "fixture_at").date() if isinstance(fixture_at, datetime) else fixture_at
+        exposed = exposed or day >= STRESS_START
+    if exposed and role != "read_only_stress":
+        raise ValueError("26/27 exposed season (2026-27 onward) is stress-only: use read_only_stress")
 
 
 def planned_cutoff(clock: str, *, sales_day: date | None = None,
@@ -72,7 +111,7 @@ class ScheduleVersion:
     def __post_init__(self) -> None:
         _identity(self.schedule_id, "schedule_id")
         source, available = _known_times(self.source_at, self.available_at)
-        object.__setattr__(self, "fixture_id", _fixture(self.fixture_id))
+        object.__setattr__(self, "fixture_id", fixture_int64(self.fixture_id))
         object.__setattr__(self, "source_at", source)
         object.__setattr__(self, "available_at", available)
         if self.kickoff_at is not None:
@@ -83,7 +122,7 @@ def schedule_asof(versions: Iterable[ScheduleVersion], *, fixture_id: int,
                   decision_at: datetime) -> ScheduleVersion:
     """选截止前已获知的最新赛程，不因事后改期或重复采回旧版本重写历史。"""
     cutoff = utc_time(decision_at, "decision_at")
-    fixture_id = _fixture(fixture_id)
+    fixture_id = fixture_int64(fixture_id)
     eligible = [row for row in versions if row.fixture_id == fixture_id and row.available_at <= cutoff]
     if not eligible:
         raise ValueError("no schedule version available by decision_at")
@@ -108,7 +147,7 @@ class DecisionContext:
         if _PRODUCT_CLOCK.get(self.product) != self.clock or self.clock not in _PRODUCT_CLOCK.values():
             raise ValueError("unknown or mismatched product clock")
         _identity(self.snapshot, "snapshot")
-        fixture_id = _fixture(self.fixture_id)
+        fixture_id = fixture_int64(self.fixture_id)
         decision_at = utc_time(self.decision_at, "decision_at")
         if (not isinstance(self.schedule, ScheduleVersion) or self.schedule.fixture_id != fixture_id
                 or self.schedule.kickoff_at is None):
@@ -171,7 +210,7 @@ class TimedRecord:
             object.__setattr__(self, "collected_at", collected)
         elif self.evidence == "T1":
             raise ValueError("T1 requires explicit collected_at")
-        object.__setattr__(self, "fixture_id", _fixture(self.fixture_id))
+        object.__setattr__(self, "fixture_id", fixture_int64(self.fixture_id))
         object.__setattr__(self, "source_at", source)
         object.__setattr__(self, "available_at", available)
 

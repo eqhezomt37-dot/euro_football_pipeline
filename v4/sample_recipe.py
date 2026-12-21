@@ -11,8 +11,8 @@ import re
 import sys
 from typing import Mapping, Sequence
 
-from .clock import DecisionContext, history_ready_at, label_before_cutoff, utc_time
-from .contracts import CandidateKey, DEV, REFERENCE
+from .clock import DecisionContext, guard_research_season, fixture_int64, history_ready_at, label_before_cutoff, utc_time
+from .contracts import CandidateKey, DEV
 from .feature_registry import FeatureRegistry, FeatureValue, LabelReadySource
 
 # 沿用现役结算状态；不重算盘口、赛事统计、真实赔率或票面收益。
@@ -108,6 +108,11 @@ class JCLeg:
     odds: float
     label_ready: datetime
     label_ready_source: LabelReadySource
+    season: str | None = None
+    kickoff_at: datetime | None = None
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "fixture_id", fixture_int64(self.fixture_id))
 
 
 @dataclass(frozen=True)
@@ -160,6 +165,11 @@ class ZCMatchSample:
     result: str  # 官方 90 分钟赛果：3/1/0
     label_ready: datetime
     label_ready_source: LabelReadySource
+    season: str | None = None
+    kickoff_at: datetime | None = None
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "fixture_id", fixture_int64(self.fixture_id))
 
 
 @dataclass(frozen=True)
@@ -178,6 +188,29 @@ class ZCIssueSample:
         return max(utc_time(match.label_ready, "match label_ready") for match in self.matches)
 
 
+def zc_results_asof(current: ZCIssueSample, history: Sequence[ZCIssueSample]
+                    ) -> dict[str, tuple[str, ...]]:
+    """将整期历史赛果投影为决策特征；本期、未截售和未成熟的整期永不进入。"""
+    cutoff = utc_time(current.decision_at, "decision_at")
+    if cutoff > utc_time(current.sale_end_utc, "sale_end_utc") - timedelta(hours=3):
+        raise ValueError("ZC decision must be no later than sale end minus 3 hours")
+    past = {}
+    for issue in history:
+        if issue.issue_id == current.issue_id or utc_time(issue.sale_end_utc) >= cutoff:
+            continue
+        if (len(issue.matches) != 14 or len({m.fixture_id for m in issue.matches}) != 14):
+            raise ValueError("past ZC issue requires 14 distinct matches")
+        if (any(not isinstance(m.label_ready_source, LabelReadySource)
+                or m.label_ready_source is LabelReadySource.UNKNOWN for m in issue.matches)
+                or issue.issue_label_ready >= cutoff):
+            continue
+        values = tuple(m.result for m in issue.matches)
+        if issue.issue_id in past or any(v not in {"3", "1", "0"} for v in values):
+            raise ValueError("duplicate or invalid past ZC issue results")
+        past[issue.issue_id] = values
+    return dict(sorted(past.items()))
+
+
 def _valid_fixture_id(value: object) -> bool:
     return (not isinstance(value, bool) and isinstance(value, Integral)
             and 0 < value < 2**63)
@@ -192,7 +225,7 @@ def _valid_ready(ready: datetime, source: LabelReadySource, cutoff: datetime) ->
 
 
 def prepare_jc_fold(train: Sequence[JCTicketSample], validation: Sequence[JCTicketSample], *,
-                    train_cutoff_utc: datetime) -> tuple[tuple[JCTicketSample, ...], tuple[JCTicketSample, ...]]:
+                    train_cutoff_utc: datetime, validation_role: str = "evaluate") -> tuple[tuple[JCTicketSample, ...], tuple[JCTicketSample, ...]]:
     """校验 JC 整票成熟度与所有腿的跨折隔离；保留票级收益。"""
     if not train or not validation:
         raise ValueError("both train and validation require evidence")
@@ -201,6 +234,12 @@ def prepare_jc_fold(train: Sequence[JCTicketSample], validation: Sequence[JCTick
     validation_ids = {leg.fixture_id for ticket in validation for leg in ticket.legs}
     if train_ids & validation_ids:
         raise ValueError("same JC fixture appears in train and validation")
+    for rows, role in ((train, "train"), (validation, validation_role)):
+        for ticket in rows:
+            for leg in ticket.legs:
+                # 老票没有开球元数据时，成熟日仅作保守上界，不当成实际开球证明。
+                guard_research_season(role=role, season=leg.season,
+                                      fixture_at=leg.kickoff_at or leg.label_ready)
     for ticket in (*train, *validation):
         if (not isinstance(ticket.ticket_id, str) or not ticket.ticket_id.strip()
                 or len(ticket.legs) != 2):
@@ -241,7 +280,7 @@ def _has_rollover_field(value: object) -> bool:
 
 
 def prepare_zc_fold(train: Sequence[ZCIssueSample], validation: Sequence[ZCIssueSample], *,
-                    train_cutoff_utc: datetime) -> tuple[tuple[ZCIssueSample, ...], tuple[ZCIssueSample, ...]]:
+                    train_cutoff_utc: datetime, validation_role: str = "evaluate") -> tuple[tuple[ZCIssueSample, ...], tuple[ZCIssueSample, ...]]:
     """校验 ZC 整期样本、截售前三小时与上一期滚存的因果可见性。"""
     if not train or not validation:
         raise ValueError("both train and validation require evidence")
@@ -252,6 +291,12 @@ def prepare_zc_fold(train: Sequence[ZCIssueSample], validation: Sequence[ZCIssue
     validation_ids = {match.fixture_id for issue in validation for match in issue.matches}
     if train_ids & validation_ids:
         raise ValueError("same ZC fixture appears in train and validation")
+    for rows, role in ((train, "train"), (validation, validation_role)):
+        for issue in rows:
+            guard_research_season(role=role, fixture_at=issue.sale_end_utc)
+            for match in issue.matches:
+                guard_research_season(role=role, season=match.season,
+                                      fixture_at=match.kickoff_at or match.label_ready)
     for issue in (*train, *validation):
         sale_end = utc_time(issue.sale_end_utc, "sale_end_utc")
         decision = utc_time(issue.decision_at, "decision_at")
@@ -269,8 +314,8 @@ def prepare_zc_fold(train: Sequence[ZCIssueSample], validation: Sequence[ZCIssue
         if issue.rollover is not None:
             known_at = utc_time(issue.rollover.known_at, "rollover known_at")
             source_sale_end = utc_time(issue.rollover.source_sale_end_utc, "rollover source sale end")
-            if (issue.rollover.source_issue_id == issue.issue_id or source_sale_end > decision
-                    or known_at > decision or isinstance(issue.rollover.value, bool)
+            if (issue.rollover.source_issue_id == issue.issue_id or source_sale_end >= decision
+                    or not source_sale_end <= known_at <= decision or isinstance(issue.rollover.value, bool)
                     or not isinstance(issue.rollover.value, (int, float))
                     or not isfinite(issue.rollover.value)
                     or issue.rollover.value < 0):
@@ -284,7 +329,7 @@ def prepare_zc_fold(train: Sequence[ZCIssueSample], validation: Sequence[ZCIssue
 
 
 def prepare_fold(train: Sequence[Sample], validation: Sequence[Sample], *,
-                 recipe: SampleRecipe, registry: FeatureRegistry
+                 recipe: SampleRecipe, registry: FeatureRegistry, validation_role: str = "evaluate"
                  ) -> tuple[tuple[PreparedSample, ...], tuple[PreparedSample, ...]]:
     """先核准整折再算权重；不把非法样本按低权重留在训练中。
 
@@ -324,11 +369,10 @@ def prepare_fold(train: Sequence[Sample], validation: Sequence[Sample], *,
                 raise ValueError("duplicate canonical sample key")
             seen.add(identity)
 
-            if row.season == REFERENCE:
-                raise ValueError("26/27 is stress-only, not a tuning fold")
+            role = "train" if fitting else validation_role
+            guard_research_season(role=role, season=row.season, fixture_at=ctx.kickoff_at)
             year = re.fullmatch(r"([0-9]{4})-([0-9]{2})", row.season) if isinstance(row.season, str) else None
-            if (not year or (int(year[1]) + 1) % 100 != int(year[2])
-                    or int(year[1]) > int(_DEV[-1][:4]) or (not fitting and row.season not in _DEV)):
+            if role != "read_only_stress" and (not year or (not fitting and row.season not in _DEV)):
                 raise ValueError("invalid season or outside the admitted Dev validation seasons")
 
             if fitting:
