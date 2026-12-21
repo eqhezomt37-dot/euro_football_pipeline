@@ -1,28 +1,44 @@
-# V4 研究发现与淘汰清单
+# V4 研究发现：哪些结论还能用
 
-本文件只记录 V4 新协议下**已证实结论**与**已淘汰坑位**（每条 1 句话 + 实证链接），供跨会话快速防忘；设计契约见 [DECISIONS.md](DECISIONS.md)，详细实证见 [evidence/](evidence/README.md)，实验总账见 [research/ledger.csv](../research/ledger.csv)。V3.4 现役 `docs/` 保持只读不动，待 M4 上线再归档替换。
+本页解释历史观察的适用边界，不发布冠军。当前状态见 [HANDOFF](HANDOFF.md)，实验合同见[执行手册](EXECUTION_PLAN.md)，D29 等约束见[决策索引](DECISIONS.md)。下文“本机实测”指主会话提供的已测值；本轮没有读取本机行级数据，也没有重跑。
 
-## 已证实结论
+## 一、条件性研究结论：保留信号，不冻结产品
 
-- **M3.01 五线 B1 基线与非劣效门槛锁定**：41 Dev 窗（`22/23–25/26`）按 `(league, market)` 真实 `legal_quote` 动态准入、`26/27` 严格只读压测，五线非劣效与覆盖门槛已锁入 [m3_preregistration.yaml](configs/m3_preregistration.yaml)（见 [M3.01 实证](evidence/20261220_m301_b1_five_lines.md)）。
-- **M3.02 五大主线全市场共享 `A4_STD_LGBM_XGB` 晋级**：折内标准化 Logistic + LightGBM + XGBoost 唯一在 Early（Top-25% `68.92%` / `+4.88pp`）与 Live（`65.10%` / `+3.10pp`，回撤 `13.0u` 持平 B1）双轨双 seed（`37`/`101`）全过门禁，全面压倒五族且快 `2×`（见 [M3.02 实证](evidence/20261220_m302_arch_screen_and_finalist.md)）。
-- **M3.02 早盘轻量对照 `A2_LGBM_ONLY` 保留**：Early 排序与收益双第一（`69.92%`，提速 `6×`），仅在 `big5_early` 保留作轻量对照（见 [M3.02 实证](evidence/20261220_m302_arch_screen_and_finalist.md)）。
-- **M3.02 三副线初筛晋级（待 M3.10 真票规复核）**：`ww_win_dd` 与 `zc_leadgen(RJ9)` 初筛晋级 `A4_BLEND_LIN_LGBM`，`jc_big5_2x1` 晋级强正则 `A1_LOGIT_C01`（`+226.2 元`翻正）；因初筛使用简化占位策略（ZC 固定 200/1,000 元假想奖金、JC 仅 44 票），须在 **M3.10** 切回真实票规与实付奖金后正式裁决（见 [M3.02 实证](evidence/20261220_m302_arch_screen_and_finalist.md)）。
-- **M3.03 五大主线特征家族消融 `PASS`（已正式锁定 `SLIM_NO_SCHED_COACH_HIST_REF`）**：用户已正式拍板锁定删除 4 组噪声特征族（`F_SCHED_FIFA` + `F_COACH` + `F_HIST_LINE` + `F_REF_CARD`）的 `SLIM_NO_SCHED_COACH_HIST_REF`（早盘 `17` 维、临场 `30` 维）作为 V4 正式特征配方；`B1` 全量特征（`43`/`54` 维）保留作 M3.11 轻量对照基准。41 窗双 seed 决赛中该配方在双轨全面压倒 B1——Early Top-25% `70.09%`（`+1.18pp`，回撤 `14.25→10.50u`，提速 `2×`）、Live Top-25% `66.58%`（`+1.49pp`，回撤 `13.00→10.25u`，提速 `1.5×`），两 seed 均值 CI 下界分别为 `-0.41pp`/`-0.46pp`；分市场切片证实删 `F_REF_CARD` 后 `goal/corner/card` 三市场 Top-25% 与收益全涨，仅 Early `card` 概率校准微退（`IC -0.0045`），`F_ODDS_XM` 与 `F_FUND_EV11` 为绝对核心必留（见 [M3.03 实证](evidence/20261220_m303_feature_ablation.md)）。
-- **M3.05 纯血五大历史权重周期与全生态扩池独立基线完成（已正式拍板锁定）**：用户已正式拍板：① Early 锁定 `H_36M_NONE_1M`（连续 41 窗 `1M/2M/3M` 复核完胜：`60.99% / +171.0u`），Live 双留 `H_36M_NONE_1M`（最稳）与 `H_24M_NONE_1M`（`+1.67pp / +251.5u`）进 M3.11，同时连续 41 窗发现 Live `H_36M_NONE_3M` 直接 PASS（`61.83% / +205.5u / DD 15.0u / 17 fits`）；淘汰 `H_ALL` 疫情老季与 `HL180`；② `non_big5_secondary`、`cup`、`uefa` 晋级扩池第一梯队独立域，`portugal_eredivisie` 淘汰，`national` 暂缓，五大坚持纯血独立训练；③ 锁定臂双 seed 含 `cal_tail` 完整 RawOOF 已落盘（见 [M3.05 实证](evidence/20261220_m305_expanded_and_history.md) 与 [M3.06 与前置对照实证](evidence/20261220_m306_and_pre_freeze_controls.md)）。
-- **M3.06 真 `T-20` vs `J0/J1/J2/J3` 与 4 项冻结前轻量对照完成**：① **TGT 目标函数**：双轨主线锁定 `TGT_UNB`（Live `TGT_3CLS_UNB` 点估计 `62.18% / +207.0u` 记备忘）；② **老特征小回检（36M 底座）**：Live 彻底无遗憾，Early 删 `F_REF_CARD` 无遗憾；③ **M3.06 真 T-20**（13,237 严配对 / 1,471 场）：角/牌盘临场极少变动（P50 龄 56–76h），证实不设角牌硬年龄门禁正确；`real_t20` 概率校准最优（LL `0.68900` / IC `0.05956`），无真 T-20 历史窗用 `j0` 或分市场经验残差 `j3`（`63.04% / +65.0u / DD 6.0u`）全面优于一刀切 `j1`（`61.41% / DD 11.0u`）；④ **扩池三强**：`live/non_big5_secondary` 加 `ADD_MASK_PLUS_LEAGUE_OH` 直接 PASS（`62.12% / +204.0u / DD 15.0u`），其余保持 `BASE`（见 [M3.06 与前置对照实证](evidence/20261220_m306_and_pre_freeze_controls.md)）。
-- **M3.07–M3.11 历史冻结卡已正式标 `HOLD`（仅作历史诊断记录，禁止作为进 M4 依据）**：经 P0-1 ~ P0-5 复核与云端 Dot 5 轨只读审计，确认旧 M3.06 存在联赛 ID 错位（仅覆盖英超）、旧 M3.08 存在跨季前视与单 seed 缺陷、旧 M3.10 16 维三分类壳子在 WW/JC/ZC 均存在规则失真、旧 M3.11 冻结卡未调用真门禁。当前已止损并按「先数据 → 再池子 → 再纯预测 → 最后策略」逐项重修重核；三副线明确放弃 16F 壳子，**WW/JC 回归现役独立 55F 七档架构、ZC 回归独立 5F 架构**（见 [P0 核查与步骤 1 实证](evidence/20261220_p0_reconciliation_and_step1_t20.md)）。
+| 对比与适用范围 | 可保留的发现 | 什么证据才能转为新体系结论 |
+| --- | --- | --- |
+| M3.02 架构；原协议五大子池 | [原双 seed 筛选](evidence/20261220_m302_arch_screen_and_finalist.md)中共享 A4 相对 B1 的 Early / Live Top-25% 高 4.88 / 3.10pp；A4 是有价值的挑战者，不是唯一冠军。Early 单树保留轻量角色；旧五族和市场拆分在旧预算下失利，不是永久否决。 | 先过 M2 双基座；固定窗、合法池、目标和执行预算，按产品配对比较，分别报告准度、稳定、实水及成本。 |
+| M3.03 与 M3.12 特征宽度；两个不同分母 | [旧消融](evidence/20261220_m303_feature_ablation.md)中 17/30 有轻量价值；但在 ALL_20、hk≥0.76、Top25、无 zpen/无策略的本机池子诊断中，Full 更强（下表）。**解除 17/30 锁定**，不是反向锁定 Full。 | [M3.12 runner](m3_12_all20_pool_runner.py)仅定义计算；本机需保存逐窗键与种子、来源、原始/派生价明细，比较同一分母，审计每一 Full 特征可用时点。 |
+| M3.05 记忆长度、重训与扩域 | [历史对照](evidence/20261220_m305_expanded_and_history.md)在精简六原生全场盘、纯五大训练及其独立扩域样本下支持 36M/1M 作起点，Live 的 24M/1M、36M/3M 可作替代臂；扩域分组的排序不等于混训能改善五大。 | 固定 ALL_20 来源、切点、特征与策略，剥离重训频率和域变化，一次只变一项；等量诊断不替代自然覆盖。 |
+| M3.06 真 T-20 与终盘代理 | [85aa7d6 修复](https://github.com/eqhezomt37-dot/euro_football_pipeline/commit/85aa7d6)统一联赛 ID 并锁定 Bet365。新分母下 J0 对 J1 配对 95% CI **[-0.94pp, +1.85pp]** 跨 0；**保留 J1，不宣布显著劣于 J0，也不证明等价**。 | 本机复核实际消费键、赛程版本、可用时点及缺辅助价处理。共同真实队列与终盘回退队列、预测排序与实盘策略分别记账。 |
+| M3.07–M3.09 算子 | [历史实验](evidence/20261220_m307_to_m311_finalist_freeze.md)支持把融合、cal-tail 标尺、概率校准、固定分数策略对照、早临配对作为可复用工具；能运行或局部 ECE 变好不等于产品晋级。 | 锁定 RawOOF 身份，按场隔离成熟 fit/cal/eval；阈值只用历史内窗，双 seed、完整同线报价与独立早盘快照复核，比较覆盖、稳定与分产品主尺。 |
 
-## 已淘汰坑位
+**M3.12 池子诊断**（不含策略，无新晋级门槛；以下两行分别在自己的同一切面内比）：
 
-- **五大主线 `A5_STD_5FAMILY`（含 CatBoost）正式淘汰**：Early 与 Live 指标均弱于 `A4_STD_LGBM_XGB`，Early seed 37 回撤达 `1.39×` 触发门禁且耗时翻倍（见 [M3.02 实证](evidence/20261220_m302_arch_screen_and_finalist.md)）。
-- **五大主线全部市场拆分方案（球/角/牌独立、球角+牌、球牌+角）正式淘汰**：12 代表窗在 Early/Live 均显著弱于全市场共享（Live 掉 `-4.66 ~ -5.52pp`、回撤超 `2×`），确认跨品类共享为强正则化器（见 [M3.02 实证](evidence/20261220_m302_arch_screen_and_finalist.md)）。
-- **临场单树 `A2_LGBM_ONLY` 与单线性 `A1_STD_LOGIT` 淘汰**：`A2_LGBM_ONLY` 在 Live 回撤翻倍（`25.5u` / `2.04×`）超门禁；单线性在双轨均欠拟合（见 [M3.02 实证](evidence/20261220_m302_arch_screen_and_finalist.md)）。
-- **副线单树模型（`A2_LGBM_3CLS` / `A3_XGB_3CLS`）淘汰**：在 WW、JC、ZC 三条副线上命中率、收益或覆盖均大幅落后线性/线树融合（见 [M3.02 实证](evidence/20261220_m302_arch_screen_and_finalist.md)）。
+| 切面 | a4_full：Top25 不败率 / 纯 / 实水 | a4_slim：Top25 不败率 / 纯 / 实水 |
+| --- | --- | --- |
+| Live，dev_4s_22_26 | 54F：61.25% / +189.0u / +25.12u | 30F：60.49% / +153.0u / -8.51u |
+| Early，dev_36w_23_26 | 43F：61.52% / +123.5u / -1.33u | 17F：60.60% / +77.5u / -45.58u |
 
-## 待补测与后续对齐备忘
+**M3.06 修复后的本机账本**：Big5 全量 exact-key 覆盖 74,850/77,920（96.1%）；其中记录丢弃 3,048 行盘口漂移，不把它写成全部未匹配数。`common_t20_only` 的有效评估为 73,288 行 / 6,864 场，不是上述全量覆盖分母。主账 J0 为 62.18% / +229.0u / DD 15.5u，J1 为 61.77% / +210.5u / DD 17.0u；real_t20 为 60.26% / +164.5u，J3 为 60.66% / +180.0u。[早期第 1 步报告](evidence/20261220_p0_reconciliation_and_step1_t20.md)记录较小队列，不能拿那张表替代修复结果。以上 M3.06/M3.12 数表不等于五线实盘或生产 A/A。
 
-- **单族 XGB 轻量补测（已完成 12 窗）**：Early 单族 XGB 强（`70.51%`），Live 严重失稳（`+26.5u` / DD `18.5u`），坐实 `A4_STD_LGBM_XGB` 融合在 Live 不可替代。
-- **M3.11 早盘双树无线性轻量对照备忘**：M3.03 特征定死后，在 **M3.11** 给 `big5_early` 单独加一组轻量对比：`A4_STD_LGBM_XGB` vs **`LGBM+XGB`（双树无线性）** vs **`A2_LGBM_ONLY` / `CTRL_XGB_ONLY`**，验证早盘能否在保留纯树爆发力的同时压住回撤。
-- **五大与全生态扩池两步走顺序**：① 先用现成五大冻结表把 M3.03 特征消融跑干净；② M3.03 后、进 M3.05（历史权重周期）前，基于 SQLite（42,539 场）按消融后的干净配方一次性构建全生态统一特征表（补齐 Big5 19/20–21/22 老季 + 五小/次级、葡超、荷甲、欧战、杯赛、国家队），按 `(domain, league, market)` 动态准入跑扩池独立基线，并支撑 M3.05 真测 48/60 月历史长度及「扩池是否帮五大」受控对照。
-- **收益口径锁定**：维持 `pure_units` 平注剥离水位看纯预测，实水 ROI 单独算账不混。
+采用 D29 多维记账：局部模型、子域或特征有效但产品暂不采用，仍是成果。有限 Pareto 池记录角色、代价、适用域、休眠和复验条件；不要以一次单指标胜负永久淘汰。新研究聚焦 ALL_20，不收 BTTS；保留 Derived_Star 价格来源，纯单位与实水分账。
+
+## 二、已撤销、失效或仅作诊断的结论
+
+| 旧主张 | 当前处置与原因 |
+| --- | --- |
+| M3.01 旧 B1 是永久研究标尺 | 撤销永久锁档。[B1 报告](evidence/20261220_m301_b1_five_lines.md)只作旧协议参照；各线旧门槛在[预注册配置](configs/m3_preregistration.yaml)留痕，M2 双基座确认后再锁。 |
+| 旧 6 盘比较代表 ALL_20，或 J1 应淘汰 | 撤销跨池与淘汰推论。六个全场原生盘不覆盖半场和派生盘；历史代理与真 T-20 分列，J1 结论以上述修复后 CI 为准。 |
+| M3.08 水门、M3.09 早临臂可直接采用或淘汰 | 撤销晋级：旧 M3.08 前视阈值/单 seed，裸不败概率与现役策略分不等价；旧 M3.09 不能用回溯双时钟交集冒充早盘已冻结选单。[旧零重训报告](evidence/20261220_m307_to_m311_finalist_freeze.md)只留下待复验信号，不把低水高命中当实水收益。 |
+| M3.10 16F/三分类简化路线给出副线赢家 | 撤销该壳及其对五线冻卡的支持，恢复 WW、JC 各自独立 55F 七档，ZC 独立 5F。WW 区分胜/真双平：历史 `hit_day_rate` 84.31%（661/784，至少中一票），`net_profitable_day_rate` 51.66%（405/784，当日净收益为正），后者才是稳定主尺。JC 按 2×1 整票实赔/日回撤，ZC 按截售时点、期级预算与官方浮动奖金，隔离未来滚存。[指标复核](evidence/20261220_p0_reconciliation_and_step1_t20.md)；票规输入与 P2 底表见[交接](HANDOFF.md)。 |
+| M3.11 冻结卡足以启动 M4 | **HOLD，撤销放行结论**：旧卡未执行真实逐线晋级门禁；候选、时钟、双 seed 与票规缺证。2026-27 永久是已暴露只读压测，不得用于训练、选参及晋级。不得从旧卡创建发布指针。 |
+
+[research/ledger.csv](../research/ledger.csv) **原表不动**。以下 5 条 `EXP-V4-*` 都是历史实验记录：其向新体系晋级的状态一律 **HOLD**，不改写当时测得的数值或原栏位。
+
+| 实验 ID | 历史范围；当前可用部分 |
+| --- | --- |
+| `EXP-V4-M302-ARCH-FINALIST` | [架构筛选](evidence/20261220_m302_arch_screen_and_finalist.md)：在原输入和预算解释 A4 优势；不能冻结新冠军。 |
+| `EXP-V4-M303-FEATURE-ABLATION` | [特征消融](evidence/20261220_m303_feature_ablation.md)：旧池可提示特征成本；不把瘦身锁带入 ALL_20。 |
+| `EXP-V4-M305-HISTORY-EXPANDED` | [记忆与扩域](evidence/20261220_m305_expanded_and_history.md)：限旧窗口和准入，不把域排序当混训收益。 |
+| `EXP-V4-M306-PRE-FREEZE-CTRL` | [冻结前对照](evidence/20261220_m306_and_pre_freeze_controls.md)：旧小队列与辅助特征检查；J1 裁决由修复后的共同键证据取代。 |
+| `EXP-V4-M307-M311-FREEZE` | [旧冻结卡](evidence/20261220_m307_to_m311_finalist_freeze.md)：保留诊断和算子，不保留五线冠军或上线资格。 |
