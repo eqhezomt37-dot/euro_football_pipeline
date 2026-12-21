@@ -1,4 +1,5 @@
 """M2 标签成熟来源凭证不被代理时间值覆盖。"""
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -69,12 +70,12 @@ def test_explicit_end_source_is_preserved_without_proxy_relabeling():
 
 def _jc_ticket(ticket_id, first_id, second_id, *, ready1=10, ready2=20,
                source1=LabelReadySource.EXPLICIT_END_TS,
-               source2=LabelReadySource.FLOOR_150MIN_PROXY,
+               source2=LabelReadySource.EXPLICIT_END_TS,
                result1="won", result2="won", odds1=1.39, odds2=1.83):
     base = datetime(2024, 12, 2, 12, tzinfo=timezone.utc)
     return JCTicketSample(ticket_id, (
-        JCLeg(first_id, result1, odds1, base + timedelta(hours=ready1), source1),
-        JCLeg(second_id, result2, odds2, base + timedelta(hours=ready2), source2),
+        JCLeg(first_id, result1, odds1, base + timedelta(hours=ready1), source1, kickoff_at=base),
+        JCLeg(second_id, result2, odds2, base + timedelta(hours=ready2), source2, kickoff_at=base),
     ))
 
 
@@ -104,9 +105,11 @@ def test_jc_rejects_unmatured_unknown_and_cross_fold_fixtures():
     leaked = _jc_ticket("leaked", 3_100_000_003, 3_100_000_009)
     with pytest.raises(ValueError, match="same JC fixture"):
         prepare_jc_fold((validation,), (leaked,), train_cutoff_utc=cutoff)
+
+
 def _zc_issue(issue_id, start_id, *, decision=None, sale_end=None, ready_day=2,
               source=LabelReadySource.EXPLICIT_END_TS, features=None, rollover=None, count=14):
-    sale_end = sale_end or datetime(2024, 12, 5, 20, tzinfo=timezone.utc)
+    sale_end = sale_end or datetime(2024, 12, 1, 20, tzinfo=timezone.utc)
     decision = decision or sale_end - timedelta(hours=3)
     ready = datetime(2024, 12, ready_day, 12, tzinfo=timezone.utc)
     matches = tuple(ZCMatchSample(start_id + index, ("3", "1", "0")[index % 3], ready, source)
@@ -117,7 +120,7 @@ def _zc_issue(issue_id, start_id, *, decision=None, sale_end=None, ready_day=2,
 def test_zc_requires_14_matches_and_sale_end_minus_three_hour_clock():
     cutoff = datetime(2024, 12, 4, tzinfo=timezone.utc)
     train = _zc_issue("100", 3_100_000_101, ready_day=2)
-    validation = _zc_issue("101", 3_100_000_201, ready_day=3)
+    validation = _zc_issue("101", 3_100_000_201, ready_day=6, sale_end=cutoff + timedelta(days=1))
     assert len(prepare_zc_fold((train,), (validation,), train_cutoff_utc=cutoff)[0][0].matches) == 14
     assert train.issue_label_ready == max(match.label_ready for match in train.matches)
     short = _zc_issue("100", 3_100_000_101, ready_day=2, count=13)
@@ -151,3 +154,65 @@ def test_zc_rejects_future_rollover_and_cross_fold_issue_or_fixture():
     same_fixture = _zc_issue("102", valid.matches[0].fixture_id, ready_day=3)
     with pytest.raises(ValueError, match="same ZC fixture"):
         prepare_zc_fold((valid,), (same_fixture,), train_cutoff_utc=cutoff)
+
+
+@pytest.mark.parametrize("boundary", ["floor", "receipt"])
+@pytest.mark.parametrize("offset_us", [-1, 0, 1])
+def test_jc_later_of_actual_receipt_and_floor_must_precede_cutoff(boundary, offset_us):
+    cutoff = datetime(2024, 12, 4, tzinfo=timezone.utc)
+    ready = cutoff + timedelta(microseconds=offset_us)
+    # 令两个时钟轮流成为较晚者；即使另一个已过线也不能提前使用。
+    kickoff = (ready if boundary == "floor" else ready - timedelta(minutes=1)) - timedelta(minutes=150)
+    receipt = ready if boundary == "receipt" else ready - timedelta(minutes=1)
+    train = _jc_ticket("train", 3_100_000_001, 3_100_000_002)
+    leg = replace(train.legs[0], kickoff_at=kickoff, label_ready=receipt)
+    train = replace(train, legs=(leg, train.legs[1]))
+    validation = _jc_ticket("valid", 3_100_000_003, 3_100_000_004)
+    if offset_us >= 0:
+        with pytest.raises(ValueError, match="strictly before"):
+            prepare_jc_fold([train], [validation], train_cutoff_utc=cutoff)
+    else:
+        assert prepare_jc_fold([train], [validation], train_cutoff_utc=cutoff)[0] == (train,)
+        assert train.ticket_label_ready == receipt
+
+
+@pytest.mark.parametrize(("patch", "reason"), [
+    ({"kickoff_at": None}, "requires kickoff_at"),
+    ({"label_ready_source": LabelReadySource.FLOOR_150MIN_PROXY}, "not actual"),
+])
+def test_jc_missing_floor_or_real_source_is_not_proof(patch, reason):
+    cutoff = datetime(2024, 12, 4, tzinfo=timezone.utc)
+    train = _jc_ticket("train", 3_100_000_001, 3_100_000_002)
+    train = replace(train, legs=(replace(train.legs[0], **patch), train.legs[1]))
+    with pytest.raises(ValueError, match=reason):
+        prepare_jc_fold([train], [_jc_ticket("val", 3_100_000_003, 3_100_000_004)], train_cutoff_utc=cutoff)
+
+
+@pytest.mark.parametrize("offset", [timedelta(0), timedelta(microseconds=1), timedelta(days=1)])
+def test_zc_future_or_equal_sale_excluded_despite_reported_early_results(offset):
+    cutoff = datetime(2024, 12, 4, tzinfo=timezone.utc)
+    train = _zc_issue("100", 3_100_000_101, sale_end=cutoff + offset)
+    validation = _zc_issue("101", 3_100_000_201, ready_day=8, sale_end=cutoff + timedelta(days=2))
+    with pytest.raises(ValueError, match="sale end must be strictly before"):
+        prepare_zc_fold([train], [validation], train_cutoff_utc=cutoff)
+
+
+@pytest.mark.parametrize("offset_us", [-1, 0, 1])
+def test_zc_last_actual_result_strict_cutoff(offset_us):
+    cutoff = datetime(2024, 12, 4, tzinfo=timezone.utc)
+    train = _zc_issue("100", 3_100_000_101)
+    last = replace(train.matches[-1], label_ready=cutoff + timedelta(microseconds=offset_us))
+    train = replace(train, matches=(*train.matches[:-1], last))
+    validation = _zc_issue("101", 3_100_000_201, ready_day=8, sale_end=cutoff + timedelta(days=2))
+    if offset_us >= 0:
+        with pytest.raises(ValueError, match="strictly before"):
+            prepare_zc_fold([train], [validation], train_cutoff_utc=cutoff)
+    else:
+        assert prepare_zc_fold([train], [validation], train_cutoff_utc=cutoff)[0] == (train,)
+
+
+def test_zc_proxy_timestamp_is_not_actual_maturity_evidence():
+    train = _zc_issue("100", 3_100_000_101, source=LabelReadySource.FLOOR_150MIN_PROXY)
+    with pytest.raises(ValueError, match="not actual"):
+        prepare_zc_fold([train], [_zc_issue("101", 3_100_000_201)],
+                        train_cutoff_utc=datetime(2024, 12, 4, tzinfo=timezone.utc))

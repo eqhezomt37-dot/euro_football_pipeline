@@ -28,6 +28,7 @@ if str(ROOT) not in sys.path:
 if str(ROOT / "code") not in sys.path:
     sys.path.insert(0, str(ROOT / "code"))
 from v4.expanded_domain_contract import classify_domain
+from core.common import BIG5_LEAGUES
 from core.settlement import effective_cards
 from model.features.water_lines import V31_WATER_KAPPAS, effective_line
 
@@ -37,6 +38,7 @@ DB_PATH = ROOT / "data" / "europe_football.sqlite3"
 OUT_DIR = ROOT / "output" / "v4" / "unified_features"
 FROZEN_DIR = ROOT / "model" / "artifacts" / "datasets"
 SEASONS = tuple(f"{year}-{(year + 1) % 100:02d}" for year in range(2019, 2027))
+SMOKE_SEASONS = ("2023-24", "2024-25")
 MARKETS = {
     "1x2": ("goal", "1x2"), "asian": ("goal", "asian_handicap"),
     "goalline": ("goal", "goal_line"), "corner": ("corner", "corner_line"),
@@ -347,36 +349,58 @@ def _base_table(conn: sqlite3.Connection, track: str, matches: pd.DataFrame) -> 
     return result
 
 
-def _compare_frozen(table: pd.DataFrame, track: str) -> tuple[pd.DataFrame, dict[str, Any]]:
-    """仅供 smoke 对账读取现役冻结数据；绝不把冻结值写回统一表。"""
+def _compare_frozen(table: pd.DataFrame, track: str, fixture_ids: pd.Series) -> dict[str, Any]:
+    """按预先声明的两季、五大和市场核对；绝不用已产出的键来缩小冻结分母。"""
     file = FROZEN_DIR / ("big5_v32_early1900_dataset.parquet" if track == "early" else "big5_v32_dataset.parquet")
-    frozen = pd.read_parquet(file, columns=["match_id", "market_key", "side_tag", "line", *FEATURES[track], "y_win", "unit"])
-    frozen["match_id"] = pd.to_numeric(frozen["match_id"], errors="raise").astype(np.int64)
-    frozen["line"] = pd.to_numeric(frozen["line"], errors="coerce").astype(np.float64)
-    side_map = {"home": "home", "away": "away", "over": "over", "under": "under", "draw": "draw"}
-    frozen["direction"] = frozen["side_tag"].map(side_map)
-    frozen = frozen.rename(columns={"market_key": "market"})
-    frozen["_line_key"] = frozen["line"].round(6)
-    table["_line_key"] = table["line"].round(6)
-    keys = ["match_id", "market", "direction", "_line_key"]
-    table = table.merge(frozen[keys + list(FEATURES[track]) + ["y_win", "unit"]], on=keys, how="left", suffixes=("", "_frozen"))
-    compare = {"matched_rows": int(table["y_win"].notna().sum()), "label_pairs": int((table["y"].notna() & table["y_win"].notna()).sum())}
-    label_mask = table["y"].notna() & table["y_win"].notna() & table["unit"].notna() & table["unit_frozen"].notna()
-    if label_mask.any():
-        compare["y_agreement"] = float(table.loc[label_mask, "y"].eq(table.loc[label_mask, "y_win"]).mean())
-        compare["unit_agreement"] = float(np.isclose(table.loc[label_mask, "unit"], table.loc[label_mask, "unit_frozen"]).mean())
-    else:
-        compare["y_agreement"] = compare["unit_agreement"] = 0.0
-    compare["features"] = {}
-    for feature in FEATURES[track]:
-        reference = table[f"{feature}_frozen"].copy()
-        paired = table[feature].notna() & reference.notna()
-        left, right = table.loc[paired, feature], reference.loc[paired]
-        corr = float(left.corr(right)) if paired.sum() > 1 and left.nunique() > 1 and right.nunique() > 1 else (1.0 if paired.sum() and left.equals(right) else None)
-        compare["features"][feature] = {"pairs": int(paired.sum()), "corr": corr,
-                                        "median_abs_diff": float((left - right).abs().median()) if paired.any() else None}
-        table.drop(columns=f"{feature}_frozen", inplace=True)
-    return table.drop(columns=["y_win", "unit_frozen", "_line_key"]), compare
+    features = list(FEATURES[track])
+    frozen = pd.read_parquet(file, columns=["season", "league", "match_id", "market_key", "side_tag",
+                                            "line", *features, "y_win", "unit"])
+    frozen = frozen.loc[frozen.season.isin(SMOKE_SEASONS) & frozen.league.isin(BIG5_LEAGUES)].copy()
+    frozen["match_id"] = _int64_ids(frozen.match_id)
+    # 没有赛程或冻结档缺该场，不能把缺资料当成“本场没有机会”。
+    if fixture_ids.empty or not fixture_ids.isin(frozen.match_id).all():
+        raise ValueError("missing fixture scope or frozen fixture evidence")
+    if frozen.market_key.isna().any():
+        raise ValueError("missing frozen market identity")
+    frozen = frozen.loc[frozen.market_key.isin(MARKET_CATEGORY)].rename(
+        columns={"market_key": "market", "side_tag": "direction"})
+    if table.empty and frozen.empty:
+        return {"status": "NO_OPPORTUNITY", "matched_rows": 0, "scope_fixtures": int(fixture_ids.nunique())}
+    keys = ["match_id", "market", "direction", "line"]
+    table = table.copy()
+    for source, frame in (("actual", table), ("frozen", frozen)):
+        frame["match_id"] = _int64_ids(frame.match_id)
+        frame["line"] = pd.to_numeric(frame.line, errors="raise").astype(np.float64)
+        if frame[keys[:3]].isna().any().any() or (frame.line.isna() & frame.market.ne("1x2")).any():
+            raise ValueError(f"{source}: missing candidate key")
+        if frame.duplicated(keys).any():
+            raise ValueError(f"{source}: duplicate candidate key")
+    paired = table.merge(frozen[keys + features + ["y_win", "unit"]], on=keys, how="outer",
+                         suffixes=("", "_frozen"), indicator=True, validate="one_to_one")
+    left_only, right_only = (int(paired._merge.eq(side).sum()) for side in ("left_only", "right_only"))
+    if left_only or right_only:
+        raise ValueError(f"candidate key mismatch: actual_only={left_only}, frozen_only={right_only}")
+    if paired[["y", "y_win", "unit", "unit_frozen"]].isna().any().any():
+        raise ValueError("missing paired settlement evidence")
+    compare = {"status": "PASS", "matched_rows": len(paired), "label_pairs": len(paired),
+               "y_agreement": float(paired.y.eq(paired.y_win).mean()),
+               "unit_agreement": float(np.isclose(paired.unit, paired.unit_frozen).mean()), "features": {}}
+    matched_mask = pd.Series(False, index=paired.index)
+    for feature in features:
+        left, right = paired[feature], paired[f"{feature}_frozen"]
+        valid = left.notna() & right.notna()
+        if not valid.any():
+            raise ValueError(f"no paired feature evidence: {feature}")
+        matched_mask |= valid
+        left, right = left[valid], right[valid]
+        corr = float(left.corr(right)) if len(left) > 1 and left.nunique() > 1 and right.nunique() > 1 else (1.0 if len(left) and left.equals(right) else None)
+        compare["features"][feature] = {"pairs": len(left), "corr": corr,
+                                        "median_abs_diff": float((left - right).abs().median()) if len(left) else None}
+    if not matched_mask.all():
+        raise ValueError("candidate has all-null/unpaired feature mask")
+    if compare["y_agreement"] < 0.995 or compare["unit_agreement"] < 0.995:
+        raise ValueError(f"y/unit agreement below 99.5%: {compare['y_agreement']}/{compare['unit_agreement']}")
+    return compare
 
 
 def _compute_features(conn: sqlite3.Connection, table: pd.DataFrame, matches: pd.DataFrame, track: str,
@@ -641,15 +665,20 @@ def run(mode: str, track: str) -> None:
         matches = _load_matches(conn)
         print(f"[0/{len(matches)}] 已验证 {len(matches):,} 场、{matches.league_id.nunique()} 个 league_id；开始 {mode}/{track}", flush=True)
         if mode == "smoke":
-            matches = matches.loc[(matches["domain"] == "big5") & matches["season"].isin(("2023-24", "2024-25"))].copy()
+            matches = matches.loc[(matches["domain"] == "big5") & matches["season"].isin(SMOKE_SEASONS)].copy()
+            if set(matches.season) != set(SMOKE_SEASONS):
+                raise RuntimeError("smoke BLOCKED: missing declared fixture season")
         tables, summaries, comparisons = {}, {}, {}
         tracks = ("early", "live") if track == "both" else (track,)
         for one_track in tracks:
             table = _base_table(conn, one_track, matches)
             if not table.empty:
                 table = _compute_features(conn, table, matches, one_track)
-                if mode == "smoke":
-                    table, comparisons[one_track] = _compare_frozen(table, one_track)
+            if mode == "smoke":
+                try:
+                    comparisons[one_track] = _compare_frozen(table, one_track, matches.match_id)
+                except (OSError, ValueError, KeyError) as exc:
+                    comparisons[one_track] = {"status": "BLOCKED", "reason": str(exc)}
             tables[one_track] = table
             if mode == "build":
                 name = "unified_early1900_slim17.parquet" if one_track == "early" else "unified_live_slim30.parquet"
@@ -657,16 +686,11 @@ def run(mode: str, track: str) -> None:
             else:
                 summaries[one_track] = {"rows": len(table), "matches": int(table.match_id.nunique()) if len(table) else 0}
         if mode == "smoke":
-            early = tables.get("early", pd.DataFrame())
-            live = tables.get("live", pd.DataFrame())
-            comparison = {}
-            for one_track, table in (("early", early), ("live", live)):
-                if table.empty:
-                    continue
-                comparison[one_track] = comparisons.get(one_track, {})
-            print(json.dumps({"smoke": summaries, "comparison": comparison}, ensure_ascii=False, indent=2), flush=True)
-            if any(item.get("y_agreement", 0) < 0.995 or item.get("unit_agreement", 0) < 0.995 for item in comparison.values()):
-                raise RuntimeError("smoke y/unit agreement below 99.5%")
+            print(json.dumps({"smoke": summaries, "comparison": comparisons}, ensure_ascii=False, indent=2), flush=True)
+            reasons = [f"{key}: {item.get('reason', item['status'])}" for key, item in comparisons.items()
+                       if item["status"] != "PASS"]
+            if reasons:
+                raise RuntimeError("smoke BLOCKED: " + "; ".join(reasons))
         else:
             domains = {domain: int((matches.domain == domain).sum()) for domain in ("big5", "non_big5", "cup", "uefa", "national")}
             coverage = {one_track: {domain: {season: {market: int(((table.domain == domain) & (table.season == season) & (table.market == market)).sum())

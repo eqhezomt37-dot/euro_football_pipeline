@@ -128,6 +128,25 @@ def test_delayed_execution_uses_original_actual_decision_time():
         DecisionRun(ctx, EARLY, actual)
 
 
+@pytest.mark.parametrize("delay", [timedelta(microseconds=1), timedelta(minutes=17), timedelta(minutes=19)])
+def test_late_live_run_never_expands_frozen_t20(delay):
+    cutoff = planned_cutoff("live_t20", kickoff_at=KICKOFF)
+    live = context(decision=cutoff, product="big5_live", clock="live_t20")
+    executed = cutoff + delay
+    # 用执行时刻冒充截点不合法；按原截点迟跑合法，两者不能混写。
+    with pytest.raises(ValueError, match="true T-20"):
+        replace(live, decision_at=executed)
+    run = DecisionRun(live, executed)
+    original = tick(cutoff, cutoff)
+    late = tick(KICKOFF - timedelta(minutes=3), KICKOFF - timedelta(minutes=3), value=1.90)
+    # 即使延迟期间来了推迟开球的新版本，也只认原冻结赛程与原报价。
+    revised = replace(SCHEDULE, schedule_id="postponed", kickoff_at=KICKOFF + timedelta(days=1),
+                      source_at=cutoff, available_at=executed)
+    rows = [original, late, replace(late, schedule_id=revised.schedule_id)]
+    assert schedule_asof([SCHEDULE, revised], fixture_id=FIXTURE, decision_at=run.context.decision_at) == SCHEDULE
+    assert latest_asof(run.context, rows) == {original.key: original}
+
+
 def test_reschedule_does_not_move_old_cutoff_or_reuse_old_quote():
     old_cutoff = planned_cutoff("live_t20", kickoff_at=KICKOFF)
     later = ScheduleVersion(FIXTURE, "schedule:v2", KICKOFF + timedelta(days=2),

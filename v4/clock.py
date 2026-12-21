@@ -154,6 +154,9 @@ class DecisionContext:
             raise ValueError("decision requires its own active schedule version")
         assert_asof(available_at=self.schedule.available_at, decision_at=decision_at,
                     kickoff_at=self.schedule.kickoff_at)
+        # 迟跑只记在 DecisionRun.executed_at；不能用执行时间改写冻结赛程的 T-20。
+        if self.clock == "live_t20" and decision_at > planned_cutoff(self.clock, kickoff_at=self.schedule.kickoff_at):
+            raise ValueError("decision_at exceeds frozen schedule's true T-20; record execution in DecisionRun")
         object.__setattr__(self, "fixture_id", fixture_id)
         object.__setattr__(self, "decision_at", decision_at)
 
