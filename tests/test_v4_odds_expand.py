@@ -221,3 +221,32 @@ def test_duplicate_api_history_rejects_unlinked_id_and_wrong_market():
             [{"fixture_id": FID, "market": "goalline", "ticks_json": "[]"}],
             fixture_id=FID, market="asian",
         )
+
+
+@pytest.mark.parametrize("marker", ["price_origin", "price_source"])
+def test_conflicting_envelope_sources_are_rejected_before_dedup(marker):
+    tick = {"recorded_at": AT, "line": -0.25, "home": 1.85, "away": 2.01}
+    clean = {**tick, "line": 0}
+    rows = [
+        {"fixture_id": FID, "ticks_json": {"data": {marker: "observed", "ticks": [tick, clean]}}},
+        {"fixture_id": FID, "ticks_json": {"data": {marker: "model_derived", "ticks": [tick]}}},
+    ]
+    frame = expand_5dollar_history(rows, fixture_id=FID, market="asian")
+    # 倒序、重投都不能洗白冲突；不同盘口不受影响。
+    assert_frame_equal(frame, expand_5dollar_history(rows[::-1] + rows, fixture_id=FID, market="asian"))
+    assert frame.filter(pl.col("line_quarters") == 0)["structural_valid"].item()
+    conflict = frame.filter(pl.col("line_quarters") == -1)
+    assert conflict.height == conflict["record_key"].n_unique() == 2
+    assert conflict["quote_key"].n_unique() == 1
+    assert not conflict["structural_valid"].any() and conflict["price_source"].null_count() == 2
+    assert conflict["validation_flags"].list.contains("conflicting_price_source").all()
+    assert conflict["raw_tick_json"].n_unique() == 1
+    evidence = [json.loads(value) for value in conflict["source_anomalies_json"]]
+    assert any(item.get("pre_conflict_price_source") == "observed" for item in evidence)
+    assert any(item.get("envelope_price_sources") == {marker: "model_derived"} for item in evidence)
+
+    # 原身份中的错市场包不是同键来源矛盾。
+    rows[1]["ticks_json"]["data"]["market"] = "goalline"
+    separate = expand_5dollar_history(rows, fixture_id=FID, market="asian")
+    assert separate.filter(pl.col("structural_valid")).height == 2
+    assert not separate["validation_flags"].list.contains("conflicting_price_source").any()

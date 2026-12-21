@@ -156,7 +156,7 @@ def expand_5dollar_ticks(
     recorded_at 仅为源报价时间，available_at 不从记录/拉取时间猜；此函数不作
     赛前决策准入。kickoff_at 已知才可额外标记开球及赛后脏 tick。双边或三边
     缺值不补价。完整重复按 record_key 去重，同槽异价全留并标记；同刻不同盘
-    不是重复。跨批合并也须按 record_key 去重、按 quote_key 复查冲突。
+    不是重复。跨批合并用 expand_5dollar_history 先核对来源，再去重和复查同槽异价。
     """
     if market not in _MARKETS:
         raise ValueError(f"unknown 5Dollar market: {market!r}")
@@ -170,6 +170,7 @@ def expand_5dollar_ticks(
     wrapped_bm = meta.get("bookmaker")
     if isinstance(wrapped_bm, Mapping):
         wrapped_bm = wrapped_bm.get("slug") or wrapped_bm.get("name")
+    header_sources = {name: meta[name] for name in ("price_origin", "price_source") if name in meta}
     rows: dict[str, dict] = {}
     groups: dict[str, set] = {}
     for raw in ticks:
@@ -238,6 +239,11 @@ def expand_5dollar_ticks(
             slot = digest_json([fixture, "5dollar", bookmaker, market_key, period, at.isoformat(), quarter])
         raw_json = _raw_json(raw)
         record_key = digest_json([fixture, market, bookmaker, raw_json, envelope_error, _raw_json(contradictions)])
+        # 正常 observed 包仍与归档共用身份；可疑包保留原声明及来源中性的配对键。
+        if any(value != "observed" for value in header_sources.values()):
+            anomalies["envelope_price_sources"] = header_sources
+            anomalies["source_neutral_record_key"] = record_key
+            record_key = digest_json([record_key, _raw_json(header_sources)])
         rows.setdefault(record_key, {
             "fixture_id": fixture, "market": market_key, "period": period,
             "source": "5dollar", "price_source": origin, "bookmaker": bookmaker, "recorded_at": at, "available_at": None,
@@ -299,12 +305,27 @@ def expand_5dollar_history(
         return pl.DataFrame(schema=ODDS_TICK_SCHEMA)
 
     # 原始 payload 在 canonical ID 下计算 record_key，精确重复可合并；同刻异价仍保留。
-    merged = pl.concat(expanded, how="vertical").unique(subset=["record_key"], keep="first", maintain_order=True)
+    # 只在原始身份完全相同时比来源；错比赛、错庄或错市场包不污染正常报价。
+    audit_meta = pl.col("source_anomalies_json").str
+    base_key = pl.coalesce(audit_meta.json_path_match("$.source_neutral_record_key"), pl.col("record_key"))
+    source_claim = pl.coalesce(
+        audit_meta.json_path_match("$.envelope_price_sources"), pl.col("price_source"),
+    )
+    merged = pl.concat(expanded, how="vertical").with_columns(
+        (source_claim.n_unique().over(base_key) > 1).alias("source_conflict"),
+    ).unique(subset=["record_key"], keep="first")
     rows = merged.to_dicts()
     prices = tuple(_PRICE_COLUMNS)
     quote_values: dict[str, set[tuple]] = {}
     for row in rows:
         flags = [flag for flag in row["validation_flags"] if flag != "conflicting_quote"]
+        if row.pop("source_conflict"):
+            flags.append("conflicting_price_source")
+            if row["price_source"] is not None:
+                evidence = json.loads(row["source_anomalies_json"] or "{}", parse_float=Decimal)
+                evidence["pre_conflict_price_source"] = row["price_source"]
+                row["source_anomalies_json"] = _raw_json(evidence)
+            row["price_source"] = None  # 只投影市场/来源也不能冒充真报价。
         row["validation_flags"] = flags
         if row["quote_key"] is not None and not flags:
             quote_values.setdefault(row["quote_key"], set()).add(tuple(row[name] for name in prices))
