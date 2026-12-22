@@ -6,21 +6,15 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from math import isfinite
 from numbers import Integral
-from pathlib import Path
 import re
-import sys
 from typing import Mapping, Sequence
 
 from dataprep.clock import DecisionContext, guard_research_season, fixture_int64, history_ready_at, label_before_cutoff, utc_time
 from infrastructure.contracts import CandidateKey, DEV_SEASONS
 from dataprep.features.feature_registry import FeatureRegistry, FeatureValue, LabelReadySource
 
-# 沿用现役结算状态；不重算盘口、赛事统计、真实赔率或票面收益。
-_CODE_ROOT = str(Path(__file__).resolve().parents[1] / "code")
-if _CODE_ROOT not in sys.path:
-    sys.path.insert(0, _CODE_ROOT)
-
-from core.settlement import SCORE_UNIT  # noqa: E402
+# 纯 unit 不含赔率；五档之间的区别同时供模型标签与赛果投影使用。
+SCORE_UNIT = {"全赢": 1.0, "半赢": 0.5, "走盘": 0.0, "半输": -0.5, "全输": -1.0}
 
 
 # 冻结顺序从现役 unit 推导，半赢/半输不合并；模型目标不是结算事实。

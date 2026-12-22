@@ -9,11 +9,11 @@ from numbers import Integral
 import numpy as np
 import pandas as pd
 
-from model.core.evaluation import settlement_pnl
 from dataprep.clock import guard_research_season, planned_cutoff
 from infrastructure.contracts import Arm, DEV, assert_asof, digest_json
 from infrastructure.eval_protocol import align_exact_keys, evaluate_15col_bridge
 from infrastructure.manifest import ACCOUNTING_MODES
+from products.settlement import settlement_pnl
 from products.policy import run_big5_early_policy, run_big5_live_policy, strict_policy_config
 
 RECIPES = {"big5_early": "F1_tree75", "big5_live": "F0_eq6"}

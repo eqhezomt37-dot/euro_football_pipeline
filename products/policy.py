@@ -1,37 +1,21 @@
 """V4 策略公共算子与五条相互隔离的产品编排。"""
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime
 from math import isclose, isfinite
-from pathlib import Path
-import sys
+import warnings
 from typing import Any, Mapping, Sequence
 
+import numpy as np
 import pandas as pd
 
-# 结算模块属于现役 code/ 包；显式加入其根目录，供根目录入口与测试统一导入。
-_CODE_ROOT = str(Path(__file__).resolve().parents[1] / "code")
-if _CODE_ROOT not in sys.path:
-    sys.path.insert(0, _CODE_ROOT)
-
-from core.settlement import settle_contract_unit  # noqa: E402
-from core.picks_common import split_daily_tiers  # noqa: E402
-from model.core.postprocess import apply_zpen as _apply_zpen  # noqa: E402
-from model.core.selector import (  # noqa: E402
+from products.settlement import settle_contract_unit
+from model.core.selector import (
     SelectorPolicy,
     filter_eligible_candidates,
-    is_derived_corner_mask,
     select_official_picks,
-)
-from model.pipelines.predict_addons import (  # noqa: E402
-    build_jc_parlays_rule_b,
-    evaluate_zc_hits,
-    in_zc_golden_window,
-    select_ww_win_dd_v2,
-    solve_rj9_multi_rects,
-    solve_rj9_rect1,
-    solve_sfc14_rect1,
+    split_tiers_by_policy,
 )
 
 
@@ -41,8 +25,6 @@ class Big5EarlyPolicy:
     threshold: float = 1.85
     min_hk: float = 0.76
     zpen_gamma: float = 0.30
-    early_drop_derived_corner: bool = True
-    away_corner_floor: float | None = None
     watchlist_markets: frozenset[str] = field(default_factory=frozenset)
 
 
@@ -124,6 +106,20 @@ def strict_policy_config(product: str, thresholds: Mapping[str, Any]):
             "zc_leadgen": ZCPolicy}[product](**values)
 
 
+def is_derived_corner_mask(frame: pd.DataFrame) -> pd.Series:
+    """对齐原索引；重排/稀疏索引不能误用作位置，星标与来源任一成立即可。"""
+    empty = pd.Series("", index=frame.index)
+    derived = frame.get("price_origin", empty).astype(str).eq("model_derived")
+    if "is_star" in frame:
+        derived |= pd.to_numeric(frame["is_star"], errors="coerce").eq(1)
+    mcat = frame.get("mcat", empty).fillna("").astype(str).str.casefold()
+    key = frame.get("market_key", empty).fillna("").astype(str).str.casefold()
+    name = frame.get("market", empty).fillna("").astype(str)
+    # selector 原先以位置数组检查布尔值；不可判定的 nullable 星标不能静默跳过。
+    corner = mcat.eq("corner") | key.str.contains("corner", regex=False) | name.str.contains("角", regex=False)
+    return pd.Series(derived.to_numpy(dtype=bool) & corner.to_numpy(dtype=bool), index=frame.index)
+
+
 def apply_eligibility_filter(
     frame: pd.DataFrame,
     *,
@@ -145,10 +141,64 @@ def apply_eligibility_filter(
 
 
 def apply_zpen(frame: pd.DataFrame, score_col: str = "score", gamma: float = 0.30) -> pd.DataFrame:
-    """调用现役半全场冲突惩罚算子，并只替换指定评分列。"""
+    """全批先按玩法/时段缩放，再按同场同向的另一时段扣罚，不改调用者的表。"""
     out = frame.copy()
-    out[score_col] = _apply_zpen(out, score_col=score_col, gamma=gamma)
+    scores = frame[score_col].to_numpy(dtype=float, copy=True)
+    if gamma <= 0.0 or not len(frame):
+        out[score_col] = scores
+        return out
+
+    half = frame["is_half"].to_numpy(dtype=np.int64)
+    groups = pd.Series(list(zip(frame["mcat"], frame["kind"], half)), index=frame.index)
+    scale = (pd.Series(scores, index=frame.index).groupby(groups)
+             .transform(lambda x: max(float(np.std(x)), 1e-6)).to_numpy())
+    team = pd.Series("", index=frame.index, dtype=object)
+    single = frame["kind"].eq("team_total")
+    # 列的优先级保持与现役单队盘解析一致；主、客身份不明时不能互认 peer。
+    if "target_team" in frame:
+        team.loc[single] = frame.loc[single, "target_team"].fillna("").astype(str)
+    if "market_key" in frame:
+        key = frame["market_key"].fillna("").astype(str)
+        team.loc[single & key.str.startswith("home_")] = "home"
+        team.loc[single & key.str.startswith("away_")] = "away"
+    if "market" in frame:
+        market = frame["market"].fillna("").astype(str)
+        team.loc[single & market.str.contains("主队", regex=False)] = "home"
+        team.loc[single & market.str.contains("客队", regex=False)] = "away"
+    valid = ~single.to_numpy() | team.ne("").to_numpy()
+    work = pd.DataFrame({
+        "match_id": frame["match_id"].to_numpy(), "mcat": frame["mcat"].to_numpy(),
+        "kind": frame["kind"].to_numpy(), "target_team": team.to_numpy(),
+        "side_tag": frame["side_tag"].to_numpy(), "is_half": half, "z": scores / scale,
+    })
+    work.loc[~valid, "target_team"] = [f"__unresolved_{i}" for i in np.flatnonzero(~valid)]
+    identity = ["match_id", "mcat", "kind", "target_team", "side_tag"]
+    means = work.groupby([*identity, "is_half"], sort=False)["z"].mean()
+    peer = pd.MultiIndex.from_arrays([*(work[k] for k in identity), 1 - half])
+    peer_z = means.reindex(peer).to_numpy(dtype=float)
+    if (~valid).any():
+        warnings.warn(f"zpen 跳过 {int((~valid).sum())} 行缺少主客身份的 team_total，避免主客混组。",
+                      RuntimeWarning, stacklevel=2)
+    penalty = float(gamma) * np.maximum(0.0, scores - peer_z * scale)
+    penalty[~valid | np.isnan(peer_z)] = 0.0
+    out[score_col] = scores - penalty
     return out
+
+
+def split_daily_tiers(
+    df: pd.DataFrame, *, score_col: str = "score", thresholds: Mapping[str, float] | None = None,
+    watchlist_top_n: int = 2, match_cap: int = 1,
+    market_regular_thresholds: Mapping[str, float] | None = None,
+) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
+    """只在未显式传阈值时读取现役默认；分档与同场竞争共用冻结 selector，不复制规则。"""
+    if not thresholds:
+        from model.registry.deployment import get_active_thresholds
+
+        thresholds = get_active_thresholds()
+    return split_tiers_by_policy(
+        df, score_col=score_col, thresholds=thresholds, watchlist_top_n=watchlist_top_n,
+        match_cap=match_cap, market_regular_thresholds=market_regular_thresholds,
+    )
 
 
 def select_big5_picks(
@@ -170,17 +220,7 @@ def select_big5_picks(
         }
     picks = select_official_picks(
         frame, score_col=score_col,
-        policy=SelectorPolicy(
-            pool=selected_policy.pool,
-            min_season_round=selected_policy.min_season_round,
-            min_hk=selected_policy.min_hk,
-            regular_threshold=selected_policy.regular_threshold,
-            watchlist=selected_policy.watchlist,
-            market_regular_thresholds=floors,
-            match_cap=selected_policy.match_cap,
-            card_drift_breaker_threshold=selected_policy.card_drift_breaker_threshold,
-            drop_derived_corner=selected_policy.drop_derived_corner,
-        ),
+        policy=replace(selected_policy, market_regular_thresholds=floors),
         prepared=prepared,
     )
     tiers = split_daily_tiers(
@@ -216,53 +256,42 @@ def settle_market_rows(
     return settled
 
 
+def _run_big5_policy(frame, score_col, cfg, *, drop_derived_corner, away_corner_floor):
+    # 必须先在完整批次上扣罚；serving 的 score_policy 已处理过，不能扣第二遍。
+    scored = frame if score_col == "score_policy" else apply_zpen(frame, score_col, cfg.zpen_gamma)
+    eligible = apply_eligibility_filter(
+        scored, min_season_round=5, min_hk=cfg.min_hk,
+        watchlist_markets=cfg.watchlist_markets, early_drop_derived_corner=drop_derived_corner,
+    )
+    policy = SelectorPolicy(min_season_round=5, min_hk=cfg.min_hk, regular_threshold=cfg.threshold,
+                            watchlist=frozenset(cfg.watchlist_markets))
+    official, reference, watch = select_big5_picks(
+        eligible, score_col=score_col, policy=policy, away_corner_floor=away_corner_floor, prepared=True,
+    )
+    return {"eligible": eligible, "official": official, "reference": reference, "watchlist": watch}
+
+
 def run_big5_early_policy(
     frame: pd.DataFrame, *, score_col: str = "score", config: Big5EarlyPolicy | None = None
 ) -> dict[str, pd.DataFrame]:
-    """执行早盘独立规则，返回合法候选、正式单、参考单和观察单。"""
-    cfg = config or Big5EarlyPolicy()
-    # zpen 的同场半全场对照必须先看完整打分批次；水位、赛季轮次和推算角过滤发生在其后。
-    # serving 的 score_policy 已由模型包完成 zpen，直接复用以免重复扣罚。
-    scored = frame.copy() if score_col == "score_policy" else apply_zpen(frame, score_col, cfg.zpen_gamma)
-    eligible = apply_eligibility_filter(
-        scored, min_season_round=5, min_hk=cfg.min_hk,
-        watchlist_markets=cfg.watchlist_markets,
-        # 早盘停推算角属于不可覆盖的现役硬约束。
-        early_drop_derived_corner=True,
-    )
-    policy = SelectorPolicy(
-        min_season_round=5, min_hk=cfg.min_hk, regular_threshold=cfg.threshold,
-        watchlist=frozenset(cfg.watchlist_markets), drop_derived_corner=True,
-    )
-    official, reference, watch = select_big5_picks(eligible, score_col=score_col, policy=policy, prepared=True)
-    return {"eligible": eligible, "official": official, "reference": reference, "watchlist": watch}
+    """早盘停推算角属于硬规则，不提供切换开关或客角补漏。"""
+    return _run_big5_policy(frame, score_col, config or Big5EarlyPolicy(),
+                            drop_derived_corner=True, away_corner_floor=None)
 
 
 def run_big5_live_policy(
     frame: pd.DataFrame, *, score_col: str = "score", config: Big5LivePolicy | None = None
 ) -> dict[str, pd.DataFrame]:
-    """执行临场独立规则，客队角球降门槛仅补无主单场次。"""
+    """临场不剔除推算角；客角仅用本线的补漏门槛。"""
     cfg = config or Big5LivePolicy()
-    # 与早盘一致，先在全打分批次计算半全场惩罚，再执行候选资格过滤。
-    # serving 的 score_policy 已由模型包完成 zpen，直接复用以免重复扣罚。
-    scored = frame.copy() if score_col == "score_policy" else apply_zpen(frame, score_col, cfg.zpen_gamma)
-    eligible = apply_eligibility_filter(
-        scored, min_season_round=5, min_hk=cfg.min_hk,
-        watchlist_markets=cfg.watchlist_markets,
-    )
-    policy = SelectorPolicy(
-        min_season_round=5, min_hk=cfg.min_hk, regular_threshold=cfg.threshold,
-        watchlist=frozenset(cfg.watchlist_markets),
-    )
-    official, reference, watch = select_big5_picks(
-        eligible, score_col=score_col, policy=policy,
-        away_corner_floor=cfg.away_corner_floor, prepared=True,
-    )
-    return {"eligible": eligible, "official": official, "reference": reference, "watchlist": watch}
+    return _run_big5_policy(frame, score_col, cfg, drop_derived_corner=False,
+                            away_corner_floor=cfg.away_corner_floor)
 
 
 def run_ww_policy(candidates: list[dict], *, config: WWPolicy | None = None) -> list[dict]:
     """调用现役 WW 胜/双平规则。"""
+    from model.pipelines.predict_addons import select_ww_win_dd_v2
+
     return select_ww_win_dd_v2(candidates, **dict((config or WWPolicy()).options))
 
 
@@ -279,6 +308,8 @@ def settle_ww_pick(pick: Mapping[str, Any], score: tuple[int, int]) -> dict[str,
 
 def run_jc_policy(candidates: list[dict], *, config: JCPolicy | None = None) -> list[dict]:
     """调用现役 JC 规则 B 生成独立 2 串 1 票面。"""
+    from model.pipelines.predict_addons import build_jc_parlays_rule_b
+
     return build_jc_parlays_rule_b(candidates, **dict((config or JCPolicy()).options))
 
 
@@ -310,6 +341,10 @@ def run_zc_policy(
     as_of_bjt: datetime | date | None = None,
 ) -> dict[str, Any]:
     """按 ZC 期次完整性、黄金季、预算和因果 Top50 门槛生成任9/任14。"""
+    from model.pipelines.predict_addons import (
+        in_zc_golden_window, solve_rj9_multi_rects, solve_rj9_rect1, solve_sfc14_rect1,
+    )
+
     cfg = config or ZCPolicy()
     if as_of_bjt is not None and not in_zc_golden_window(as_of_bjt):
         return {"status": "off_season", "rj9": None, "sfc14": None}
@@ -352,6 +387,8 @@ def settle_zc_issue(
     sfc_second_amount: float | None = None,
 ) -> dict[str, Any]:
     """复用现役整期结算；官方取消位保留 *，未公布位保留为空。"""
+    from model.pipelines.predict_addons import evaluate_zc_hits
+
     if len(official_results) != 14 or any(r not in {"3", "1", "0", "*", "", None} for r in official_results):
         raise ValueError("ZC 结算需要 14 个原始位置及合法官方赛果")
     settled = evaluate_zc_hits(
