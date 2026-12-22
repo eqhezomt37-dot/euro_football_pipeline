@@ -13,9 +13,9 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 NEXTGEN_DOCS = ROOT / "docs" / "nextgen"
 # 唯一反向层级例外仍须参加全图环检测。
-LAYERS = ("infrastructure", "matchdata", "prediction", "products", "bases", "verification", "release")
+LAYERS = ("infrastructure", "dataprep", "prediction", "products", "bases", "verification", "release")
 PACKAGES = frozenset((*LAYERS, "legacy"))
-CLOCK_EDGE = ("infrastructure.executor", "matchdata.clock")
+CLOCK_EDGE = ("infrastructure.executor", "dataprep.clock")
 
 
 def _sources():
@@ -283,11 +283,12 @@ def _project_imports(source, package, modules):
             for alias in node.names:
                 child = f"{base}.{alias.name}"
                 deps.add(child if child in modules else base)
-    return {dep for dep in deps if dep.partition(".")[0] in PACKAGES | {"football_cli", "v4"}}
+    return {dep for dep in deps if dep.partition(".")[0] in PACKAGES | {"football_cli", "v4", "matchdata"}}
 
 
 def test_top_level_package_inventory():
     # 现役 model 不属于下一代工程，仍须保留；不容许用旧壳或空包凑数。
+    assert not (ROOT / "matchdata").exists() and not (ROOT / "matchdata.py").exists()
     assert not (ROOT / "v4").exists() and not (ROOT / "v4.py").exists()
     assert {p.parent.name for p in ROOT.glob("*/__init__.py")} == PACKAGES | {"model"}
     assert {p.name for p in ROOT.glob("*.py")} == {"football_cli.py"}
@@ -319,10 +320,10 @@ def test_v4_import_layer_boundaries():
 
 
 @pytest.mark.parametrize("statement,package,target", [
-    ("import legacy.m3_protocol as proto", "matchdata", "legacy.m3_protocol"),
-    ("from legacy import m3_protocol as proto", "matchdata", "legacy.m3_protocol"),
-    ("from . import clock", "matchdata", "matchdata.clock"),
-    ("from ..clock import DecisionContext", "matchdata.features", "matchdata.clock"),
+    ("import legacy.m3_protocol as proto", "dataprep", "legacy.m3_protocol"),
+    ("from legacy import m3_protocol as proto", "dataprep", "legacy.m3_protocol"),
+    ("from . import clock", "dataprep", "dataprep.clock"),
+    ("from ..clock import DecisionContext", "dataprep.features", "dataprep.clock"),
 ])
 def test_ast_recognizes_project_imports(statement, package, target):
     assert _project_imports(statement, package, {target}) == {target}

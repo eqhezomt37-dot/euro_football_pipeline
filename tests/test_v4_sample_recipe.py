@@ -4,9 +4,9 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from matchdata.clock import DecisionContext, ScheduleVersion
+from dataprep.clock import DecisionContext, ScheduleVersion
 from infrastructure.contracts import CandidateKey
-from matchdata.features.feature_registry import (
+from dataprep.features.feature_registry import (
     FeatureRegistry, FeatureSpec, FeatureStage, FeatureValue, LabelReadySource, SourceEvidence,
 )
 from prediction.sample_recipe import (

@@ -4,7 +4,7 @@ from datetime import datetime, timedelta, timezone
 import numpy as np
 import pytest
 
-from matchdata.clock import _PRODUCT_CLOCK
+from dataprep.clock import _PRODUCT_CLOCK
 from infrastructure.contracts import digest_json
 from release.m4_03_shadow_gate import (
     LaneApproval, LegalInput, Observed, RollbackDrill, ShadowWindow, approval_identity, audit_shadow,

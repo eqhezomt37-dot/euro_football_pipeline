@@ -6,7 +6,7 @@ import polars as pl
 import pytest
 
 from infrastructure.contracts import CandidateKey
-from matchdata.polars_ops import (
+from dataprep.polars_ops import (
     UTC_US, aggregate_numeric, join_quote_values, line_quarters, normalize_ids, parse_utc,
 )
 

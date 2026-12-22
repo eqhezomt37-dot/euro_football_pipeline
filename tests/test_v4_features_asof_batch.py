@@ -8,8 +8,8 @@ from time import perf_counter
 import polars as pl
 import pytest
 
-from matchdata.features.features_asof import build_asof_features
-from matchdata.features.features_asof_batch import build_asof_features_batch
+from dataprep.features.features_asof import build_asof_features
+from dataprep.features.features_asof_batch import build_asof_features_batch
 
 UTC = timezone.utc
 START = datetime(2024, 9, 1, 12, tzinfo=UTC)

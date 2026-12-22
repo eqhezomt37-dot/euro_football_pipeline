@@ -7,7 +7,7 @@ import pytest
 
 from model.heads.goal_margin import WW_55_COLS
 from infrastructure.contracts import validate_product_recipes
-from matchdata.odds_expand import ALL_20_MARKETS, expand_5dollar_ticks, validate_candidate_quotes
+from dataprep.odds_expand import ALL_20_MARKETS, expand_5dollar_ticks, validate_candidate_quotes
 
 NATIVE = {"asian_handicap", "goal_line", "asian_handicap_half", "goal_line_half",
           "corner_asian", "corner_line", "corner_line_half", "card_asian", "card_line"}

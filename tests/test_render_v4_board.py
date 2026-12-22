@@ -87,10 +87,12 @@ class RenderV4BoardTests(unittest.TestCase):
             {"ProcessId": 2, "Name": "node.exe", "CommandLine": "node antigravity-ide bridge-daemon.mjs --statsig_gates"},
             {"ProcessId": 3, "Name": "python.exe", "CommandLine": "python -B -u scripts/render_v4_board.py --serve --port 8765"},
             {"ProcessId": 4, "Name": "python.exe", "CommandLine": "python -B -u -m pytest -p no:cacheprovider tests/test_v4_m3_protocol.py"},
+            {"ProcessId": 5, "Name": "python.exe", "CommandLine": "python -B -m dataprep.features.unified_feature_builder"},
         ]
         filtered = filter_project_tasks(sample_items)
-        self.assertEqual([t["pid"] for t in filtered], [4])
+        self.assertEqual([t["pid"] for t in filtered], [4, 5])
         self.assertEqual(filtered[0]["label"], "无缓存测试回归")
+        self.assertEqual(filtered[1]["label"], "V4 模块任务")
 
     def test_monitor_data_structure_is_readonly_and_complete(self):
         git = get_git_data()

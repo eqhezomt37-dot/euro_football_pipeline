@@ -6,10 +6,10 @@ from inspect import signature
 import numpy as np
 import pytest
 
-from matchdata.clock import DecisionContext, ScheduleVersion, TimedRecord, guard_research_season, latest_asof
+from dataprep.clock import DecisionContext, ScheduleVersion, TimedRecord, guard_research_season, latest_asof
 from infrastructure.contracts import CandidateKey, digest_file
 from infrastructure.executor import FixtureScope, ResearchPlan, WindowSpec, run_windows
-from matchdata.features.feature_registry import FeatureRegistry, FeatureSpec, FeatureStage, FeatureValue, LabelReadySource, SourceEvidence
+from dataprep.features.feature_registry import FeatureRegistry, FeatureSpec, FeatureStage, FeatureValue, LabelReadySource, SourceEvidence
 from infrastructure.manifest import VERSION_FIELDS, build_run_manifest
 from prediction.sample_recipe import (JCLeg, JCTicketSample, Sample, SampleRecipe, SampleWindow, ZCIssueSample,
                               ZCMatchSample, ZCRollover, prepare_fold, prepare_jc_fold, prepare_zc_fold,
@@ -23,7 +23,7 @@ SOURCE = LabelReadySource.EXPLICIT_END_TS
 
 
 @pytest.mark.parametrize("role", ["train", "calibrate", "tune", "select_params", "promote", "evaluate"])
-@pytest.mark.parametrize("season", ["2026-27", "2026-2027", "26/27", "2026/27"])
+@pytest.mark.parametrize("season", ["2026-27", "2026-2027", "26-2027", "26/27", "2026/27"])
 def test_exposure_aliases_are_not_training_or_dev(role, season):
     with pytest.raises(ValueError, match="stress-only"):
         guard_research_season(role=role, season=season, fixture_at=START-DAY)

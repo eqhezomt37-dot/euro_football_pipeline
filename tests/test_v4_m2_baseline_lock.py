@@ -1,7 +1,7 @@
 """M2 Champion Base 黄金账本基线锁定回归测试。
 
 1. 始终校验官方证据报告与索引存在且关键锚点一致（云端无本地大底表也可通过）。
-2. 若本机存在 `output/nextgen/m2_p{1,2,3}_parity/*.json` 真数据回执，则严格校验五线 P1 零误差与 P2 `0.000e+00` 不漂移。设置 NEXTGEN_REQUIRE_M2_RECEIPTS=1 时，不允许缺少任何真实回执。
+2. 若本机存在 `artifacts/m2_p{1,2,3}_parity/*.json` 真数据回执，则严格校验五线 P1 零误差与 P2 `0.000e+00` 不漂移。设置 NEXTGEN_REQUIRE_M2_RECEIPTS=1 时，不允许缺少任何真实回执。
 """
 from __future__ import annotations
 
@@ -45,11 +45,11 @@ def test_m2_verification_evidence_indexed() -> None:
 
 
 def test_local_m2_p1_p2_p3_receipts_if_present() -> None:
-    p1_big5 = ROOT / "output" / "nextgen" / "m2_p1_parity" / "big5_p1_summary.json"
-    p1_addons = ROOT / "output" / "nextgen" / "m2_p1_parity" / "addons_p1_summary.json"
-    p2_big5 = ROOT / "output" / "nextgen" / "m2_p2_parity" / "big5_p2_smoke_1w.json"
-    p2_addons = ROOT / "output" / "nextgen" / "m2_p2_parity" / "addons_zc_p2_parity.json"
-    p3_audit = ROOT / "output" / "nextgen" / "m2_p3_parity" / "p3_source_audit.json"
+    p1_big5 = ROOT / "artifacts" / "m2_p1_parity" / "big5_p1_summary.json"
+    p1_addons = ROOT / "artifacts" / "m2_p1_parity" / "addons_p1_summary.json"
+    p2_big5 = ROOT / "artifacts" / "m2_p2_parity" / "big5_p2_smoke_1w.json"
+    p2_addons = ROOT / "artifacts" / "m2_p2_parity" / "addons_zc_p2_parity.json"
+    p3_audit = ROOT / "artifacts" / "m2_p3_parity" / "p3_source_audit.json"
 
     receipts = (p1_big5, p1_addons, p2_big5, p2_addons, p3_audit)
     missing = [str(p.relative_to(ROOT)) for p in receipts if not p.is_file()]

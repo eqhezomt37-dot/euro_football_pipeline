@@ -8,7 +8,7 @@ import pandas as pd
 import pytest
 
 from model.core.evaluation import drawdown_curve
-from matchdata.clock import planned_cutoff, utc_time
+from dataprep.clock import planned_cutoff, utc_time
 from products.policy import ZCPolicy, run_zc_policy, settle_jc_ticket, settle_ww_pick
 
 

@@ -6,7 +6,7 @@ import json
 
 import pytest
 
-from matchdata.clock import (
+from dataprep.clock import (
     DecisionContext, DecisionRun, ScheduleVersion, TimedRecord, history_ready_at,
     label_before_cutoff, latest_asof, planned_cutoff, schedule_asof,
 )

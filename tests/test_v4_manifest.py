@@ -110,9 +110,23 @@ class V4ManifestTest(unittest.TestCase):
                 self.make_manifest(**{field: value})
 
     def test_exposed_2627_tuning_season_cannot_be_promoted(self):
-        manifest = self.make_manifest(tuning_seasons=("2026-27",))
-        with self.assertRaisesRegex(ValueError, "26/27"):
-            validate_promotion_eligibility(manifest)
+        from infrastructure.manifest import CHECKS, Decision, Finding
+        from dataprep.clock import guard_research_season
+
+        template = self.make_manifest()
+        gate = Decision(template.product_id, template.versions["model_recipe"], "PASS",
+                        tuple(Finding(check, "PASS", "synthetic") for check in CHECKS))
+        kwargs = dict(accounting_mode="causal_fixed", finalist_gate=gate)
+        # 只改变赛季；不能把错误账本或缺晋级收据造成的拒绝误判为隔离有效。
+        validate_promotion_eligibility(self.make_manifest(tuning_seasons=("2025-26",), **kwargs))
+        for season in ("2026-27", "2026-2027", "26-2027", "26/27", "2026/27"):
+            with self.subTest(season=season):
+                guard_research_season(role="read_only_stress", season=season)
+                with self.assertRaisesRegex(ValueError, "26/27"):
+                    guard_research_season(role="promote", season=season)
+                manifest = self.make_manifest(tuning_seasons=(season,), **kwargs)
+                with self.assertRaisesRegex(ValueError, "26/27"):
+                    validate_promotion_eligibility(manifest)
 
     def test_incomplete_status_cannot_be_promoted(self):
         with self.assertRaisesRegex(ValueError, "COMPLETED"):

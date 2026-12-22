@@ -12,7 +12,7 @@ from legacy.m3_12_all20_pool_runner import (
     merge_dual_seeds_strict,
     split_fit_cal_by_match,
 )
-from matchdata.features.unified_feature_builder import LEAGUE_ID_TO_CANONICAL
+from dataprep.features.unified_feature_builder import LEAGUE_ID_TO_CANONICAL
 
 
 def test_m306_big5_league_ids_match_unified_builder() -> None:

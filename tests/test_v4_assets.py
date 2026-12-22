@@ -93,7 +93,7 @@ class V4AssetsTest(unittest.TestCase):
         active_path = ROOT / "model/registry/deployments/active.json"
         plan_path = ROOT / "configs/plans/architecture_screen.json"
         before = {path: path.read_bytes() for path in (active_path, plan_path)}
-        output_root = ROOT / "output/nextgen"
+        output_root = ROOT / "artifacts"
         output_before = ({path.relative_to(ROOT): path.read_bytes()
                           for path in output_root.rglob("*") if path.is_file()}
                          if output_root.exists() else None)

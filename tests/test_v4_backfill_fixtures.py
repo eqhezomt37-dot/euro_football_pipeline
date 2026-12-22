@@ -5,7 +5,7 @@ from datetime import datetime, timezone
 import sqlite3
 
 from ingest.sync_ultra_5dollar import SEASON_WINDOWS
-from matchdata.backfill_fixtures import build_windows, fetch_candidates, insert_missing
+from dataprep.backfill_fixtures import build_windows, fetch_candidates, insert_missing
 
 
 def _fixture(fid=3_500_000_001, league_id=3614399544, kickoff="2026-04-19T12:00:00+00:00",

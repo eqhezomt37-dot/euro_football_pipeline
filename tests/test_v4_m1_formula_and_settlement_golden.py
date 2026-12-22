@@ -14,7 +14,7 @@ from infrastructure.eval_protocol import (
     score_diagnostics,
 )
 from legacy.m3_eval_cards import build_eval_card
-from matchdata.odds import standardize_corner_quotes
+from dataprep.odds import standardize_corner_quotes
 from products.policy import settle_market_rows
 
 

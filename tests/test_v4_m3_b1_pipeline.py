@@ -6,11 +6,11 @@ import hashlib
 import polars as pl
 import pytest
 
-from matchdata.clock import DecisionContext, ScheduleVersion
+from dataprep.clock import DecisionContext, ScheduleVersion
 from infrastructure.contracts import digest_file
 from prediction.engine import Engine, FeatureRow, Label, Recipe, ScoreStages, Snapshot, View
 from infrastructure.executor import ResearchPlan, WindowSpec, WindowStatus, run_windows
-from matchdata.features.feature_registry import FeatureRegistry, FeatureSpec, FeatureStage, FeatureValue, LabelReadySource, MissingPolicy, SourceEvidence
+from dataprep.features.feature_registry import FeatureRegistry, FeatureSpec, FeatureStage, FeatureValue, LabelReadySource, MissingPolicy, SourceEvidence
 from legacy.m3_b1_pipeline import (
     admit_legal_quotes, fit_and_verify, guard_fit_seasons, mature_labels,
     prepare_b1_fold, common_valid_fixtures,
