@@ -11,7 +11,7 @@ from typing import Literal
 
 import numpy as np
 
-from matchdata.clock import fixture_int64, guard_research_season, history_ready_at, utc_time
+from dataprep.clock import fixture_int64, guard_research_season, history_ready_at, utc_time
 from infrastructure.contracts import DEV_SEASONS, PRODUCTS, STRESS_SEASON
 
 MARKETS = ("goals", "corners", "cards")

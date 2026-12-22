@@ -10,9 +10,9 @@ import polars as pl
 
 from prediction.engine import Engine, FittedRun, Snapshot
 from infrastructure.executor import ResearchPlan, WindowResult, run_windows, window_states
-from matchdata.features.features_asof import truncate_history
+from dataprep.features.features_asof import truncate_history
 from legacy.m3_protocol import DEV_SEASONS, STRESS_SEASON, load_protocol, protocol_semantic_sha256
-from matchdata.polars_ops import normalize_ids
+from dataprep.polars_ops import normalize_ids
 from prediction.sample_recipe import Sample, SampleRecipe, prepare_fold
 
 

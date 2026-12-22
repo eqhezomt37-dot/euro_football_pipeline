@@ -70,13 +70,9 @@ def _key_hash(keys):
 
 
 def _track_paths(track, asset_root):
-    if track == "early":
-        oof_dir, name, dataset = baseline_oof_paths(track, asset_root)
-        return oof_dir, name, dataset, 0.30
-    if track == "live_j1":
-        oof_dir, name, dataset = baseline_oof_paths(track, asset_root)
-        return oof_dir, name, dataset, 0.15
-    raise ValueError("unsupported track")
+    if track not in ("early", "live_j1"):
+        raise ValueError("unsupported track")
+    return (*baseline_oof_paths(track, asset_root), 0.30 if track == "early" else 0.15)
 
 
 def _asset_path(root, path):

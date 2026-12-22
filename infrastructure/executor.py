@@ -10,7 +10,7 @@ import tempfile
 from types import MappingProxyType
 from typing import Callable, Mapping
 
-from matchdata.clock import fixture_int64, guard_research_season, utc_time, validate_research_role
+from dataprep.clock import fixture_int64, guard_research_season, utc_time, validate_research_role
 from infrastructure.contracts import digest_file, digest_json, read_json
 from infrastructure.manifest import (
     RunManifest, build_run_manifest, validate_artifact_bytes, validate_run_manifest,

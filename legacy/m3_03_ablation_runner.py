@@ -34,7 +34,7 @@ from legacy.m3_protocol import DEV_SEASONS, STRESS_SEASON, load_protocol, protoc
 from prediction.model_adapters import LightGBMAdapter, LogisticAdapter, NativePredictor, XGBoostAdapter
 
 UTC = timezone.utc
-OUT_ROOT = Path(__file__).resolve().parents[1] / "output" / "nextgen" / "m3_03_ablation"
+OUT_ROOT = Path(__file__).resolve().parents[1] / "artifacts" / "m3_03_ablation"
 REPRESENTATIVE_12_WINDOWS = (
     "2022-10", "2023-01", "2023-04", "2023-10", "2024-01", "2024-04",
     "2024-10", "2025-01", "2025-04", "2025-10", "2026-01", "2026-04",

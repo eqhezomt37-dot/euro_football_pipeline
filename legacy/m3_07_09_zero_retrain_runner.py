@@ -28,7 +28,7 @@ from legacy.m3_05_expanded_and_history_runner import (
     _metrics, _paired_ci_rows,
 )
 
-OUT_DIR = ROOT / "output/nextgen/m3_07_09_zero_retrain"
+OUT_DIR = ROOT / "artifacts/m3_07_09_zero_retrain"
 SEEDS = (37, 101)
 
 

@@ -10,7 +10,7 @@ import numpy as np
 import pandas as pd
 
 from model.core.evaluation import settlement_pnl
-from matchdata.clock import guard_research_season, planned_cutoff
+from dataprep.clock import guard_research_season, planned_cutoff
 from infrastructure.contracts import Arm, DEV, assert_asof, digest_json
 from infrastructure.eval_protocol import align_exact_keys, evaluate_15col_bridge
 from infrastructure.manifest import ACCOUNTING_MODES

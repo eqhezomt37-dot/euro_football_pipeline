@@ -38,7 +38,7 @@ from infrastructure.manifest import digest_file
 from prediction.model_adapters import LightGBMAdapter, LogisticAdapter, RidgeAdapter
 
 UTC = timezone.utc
-OUT_ROOT = ROOT / "output" / "nextgen" / "m3_01_b1" / "big5"
+OUT_ROOT = ROOT / "artifacts" / "m3_01_b1" / "big5"
 MIN_FIT_ROWS = 400
 MIN_CAL_ROWS = 100
 DEFAULT_SEED = 37

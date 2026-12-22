@@ -29,12 +29,12 @@ from legacy.m3_b1_big5_runner import _set_below_normal_priority
 from legacy.m3_protocol import load_protocol
 from prediction.model_adapters import LightGBMAdapter, LogisticAdapter, XGBoostAdapter
 
-EARLY_PATH = ROOT / "output/nextgen/unified_features/unified_early1900_slim17.parquet"
-LIVE_PATH = ROOT / "output/nextgen/unified_features/unified_live_slim30.parquet"
-EXPANDED_OUT = ROOT / "output/nextgen/expanded_baselines/expanded_baselines_summary.json"
-SCREEN_OUT = ROOT / "output/nextgen/m3_05_history/m3_05_screen_summary.json"
-FINAL_OUT = ROOT / "output/nextgen/m3_05_history/m3_05_finalist_summary.json"
-RAW_DIR = ROOT / "output/nextgen/m3_05_history/raw_oof"
+EARLY_PATH = ROOT / "artifacts/unified_features/unified_early1900_slim17.parquet"
+LIVE_PATH = ROOT / "artifacts/unified_features/unified_live_slim30.parquet"
+EXPANDED_OUT = ROOT / "artifacts/expanded_baselines/expanded_baselines_summary.json"
+SCREEN_OUT = ROOT / "artifacts/m3_05_history/m3_05_screen_summary.json"
+FINAL_OUT = ROOT / "artifacts/m3_05_history/m3_05_finalist_summary.json"
+RAW_DIR = ROOT / "artifacts/m3_05_history/raw_oof"
 DEV_SEASONS = ("2022-23", "2023-24", "2024-25", "2025-26")
 STRESS = "2026-27"
 SCREEN_WINDOWS = ("2022-10", "2023-01", "2023-04", "2023-10", "2024-01", "2024-04",
@@ -232,7 +232,7 @@ def _run_tasks(tasks: list[dict[str, Any]], path: Path, features: tuple[str, ...
 def _windows(path: Path, feature_cols: tuple[str, ...]) -> tuple[list[str], list[str]]:
     # 复用 M3.01 已验收的有效窗；不把休赛月或未完成窗计入分母。
     track = "big5_early" if "early" in path.name else "big5_live"
-    summary = ROOT / "output/nextgen/m3_01_b1/big5" / track / "b1_summary.json"
+    summary = ROOT / "artifacts/m3_01_b1/big5" / track / "b1_summary.json"
     receipt = json.loads(summary.read_text(encoding="utf-8"))["receipts"]
     dev = [r["ym"] for r in receipt if r["role"] == "dev" and r["status"] == "DONE"]
     stress = [r["ym"] for r in receipt if r["role"] == "stress" and r["status"] == "DONE"]
@@ -502,7 +502,7 @@ def _run_cadence_and_cal(workers: int) -> None:
             "eval_rows": sum(1 for r in cal_rows if not r["cal_tail"]),
             "bytes": target.stat().st_size,
         }
-    _dump(ROOT / "output/nextgen/m3_05_history/m3_05_cadence_36m_summary.json", cadence_doc)
+    _dump(ROOT / "artifacts/m3_05_history/m3_05_cadence_36m_summary.json", cadence_doc)
 
 
 def _append_live_3m_cal(workers: int) -> None:

@@ -7,7 +7,7 @@ from datetime import datetime, timedelta
 from hashlib import sha256
 import re
 
-from matchdata.clock import utc_time
+from dataprep.clock import utc_time
 from infrastructure.contracts import digest_json
 from infrastructure.contracts import PRODUCTS
 

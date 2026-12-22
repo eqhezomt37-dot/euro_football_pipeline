@@ -11,9 +11,9 @@ import re
 import sys
 from typing import Mapping, Sequence
 
-from matchdata.clock import DecisionContext, guard_research_season, fixture_int64, history_ready_at, label_before_cutoff, utc_time
-from infrastructure.contracts import CandidateKey, DEV
-from matchdata.features.feature_registry import FeatureRegistry, FeatureValue, LabelReadySource
+from dataprep.clock import DecisionContext, guard_research_season, fixture_int64, history_ready_at, label_before_cutoff, utc_time
+from infrastructure.contracts import CandidateKey, DEV_SEASONS
+from dataprep.features.feature_registry import FeatureRegistry, FeatureValue, LabelReadySource
 
 # 沿用现役结算状态；不重算盘口、赛事统计、真实赔率或票面收益。
 _CODE_ROOT = str(Path(__file__).resolve().parents[1] / "code")
@@ -27,7 +27,6 @@ from core.settlement import SCORE_UNIT  # noqa: E402
 FIVE_STATES = ("FW", "HW", "P", "HL", "FL")
 _SETTLEMENT_TARGET = dict(zip(sorted(SCORE_UNIT, key=SCORE_UNIT.__getitem__, reverse=True),
                               FIVE_STATES, strict=True))
-_DEV = ("2022-23", *DEV)
 
 
 def five_state_target(settlement: str) -> str:
@@ -380,7 +379,7 @@ def prepare_fold(train: Sequence[Sample], validation: Sequence[Sample], *,
             role = "train" if fitting else validation_role
             guard_research_season(role=role, season=row.season, fixture_at=ctx.kickoff_at)
             year = re.fullmatch(r"([0-9]{4})-([0-9]{2})", row.season) if isinstance(row.season, str) else None
-            if role != "read_only_stress" and (not year or (not fitting and row.season not in _DEV)):
+            if role != "read_only_stress" and (not year or (not fitting and row.season not in DEV_SEASONS)):
                 raise ValueError("invalid season or outside the admitted Dev validation seasons")
 
             if fitting:

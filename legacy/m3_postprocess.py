@@ -17,7 +17,7 @@ import numpy as np
 from scipy.optimize import minimize
 from scipy.special import expit
 
-from matchdata.clock import utc_time
+from dataprep.clock import utc_time
 from infrastructure.contracts import digest_json
 from prediction.engine import Component, Snapshot
 from legacy.m3_protocol import DEV_SEASONS, PRODUCTS, STRESS_SEASON

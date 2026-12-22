@@ -20,7 +20,7 @@ from infrastructure.manifest import (
 ROOT = Path(__file__).resolve().parent
 PLAN = ROOT / "configs/plans/architecture_screen.json"
 ACTIVE = ROOT / "model/registry/deployments/active.json"
-OUTPUT_ROOT = ROOT / "output/nextgen"
+OUTPUT_ROOT = ROOT / "artifacts"
 _RUN_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}")
 
 
@@ -174,14 +174,12 @@ def main():
               str(products_path): products_sha}
     code_sha = _code_identity()
     results = []
-    started_tracks = {}
     interrupted = None
     config_blocked = None
     active_raw_sha_end = active_raw_sha
     for track in tracks:
         track_dir = target / track
         track_dir.mkdir()
-        started_tracks[track] = track_dir
         write_run_manifest(_manifest(args.run_id, track, "RUNNING", code_sha, plan_sha,
                                      active_sha, inputs, environment),
                            track_dir / "manifest.start.json")
@@ -225,7 +223,6 @@ def main():
                     row["run_status"] = status
                     row["error"] = config_blocked
         results.append(row)
-        row["_terminal_status"] = status
         row["_receipt"] = receipt
         if interrupted is not None:
             break
@@ -263,20 +260,19 @@ def main():
         if isinstance(exc, KeyboardInterrupt):
             interrupted = exc
         for row in results:
-            if row["_terminal_status"] == "COMPLETED":
-                row["_terminal_status"] = "CANCELLED" if interrupted else "FAILED"
-                row["run_status"] = row["_terminal_status"]
+            if row["run_status"] == "COMPLETED":
+                row["run_status"] = "CANCELLED" if interrupted else "FAILED"
                 row["error"] = output_error
     output_artifacts = {str(path.resolve()): digest_file(path)
                         for path in (target / "summary.json", target / "report.md") if path.is_file()}
     for row in results:
         provenance = ({key: row[key] for key in ("reused_from", "reused_manifest_sha256")}
-                      if source and row["_terminal_status"] == "COMPLETED" else None)
+                      if source and row["run_status"] == "COMPLETED" else None)
         write_run_manifest(_manifest(
-            args.run_id, row["track"], row["_terminal_status"], code_sha, plan_sha, active_sha, inputs,
+            args.run_id, row["track"], row["run_status"], code_sha, plan_sha, active_sha, inputs,
             environment, receipt=row["_receipt"], error=row.get("error"),
             output_artifacts=output_artifacts, provenance=provenance,
-        ), started_tracks[row["track"]] / "manifest.terminal.json")
+        ), target / row["track"] / "manifest.terminal.json")
     if output_error:
         print(f"SCREEN_ONLY receipt: {target}; {output_error}")
     else:

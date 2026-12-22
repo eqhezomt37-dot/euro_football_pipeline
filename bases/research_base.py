@@ -9,7 +9,7 @@ from numbers import Real
 from pathlib import Path
 import re
 
-from matchdata.clock import guard_research_season
+from dataprep.clock import guard_research_season
 from infrastructure.contracts import digest_json
 from infrastructure.eval_protocol import probability_diagnostics
 from infrastructure.executor import FixtureScope

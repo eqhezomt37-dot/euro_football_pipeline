@@ -16,7 +16,7 @@ from typing import Iterable
 
 import numpy as np
 
-from matchdata.clock import _PRODUCT_CLOCK, utc_time
+from dataprep.clock import _PRODUCT_CLOCK, utc_time
 from infrastructure.contracts import PRODUCTS
 
 

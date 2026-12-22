@@ -11,7 +11,7 @@ from pathlib import Path
 import re
 from tempfile import TemporaryDirectory
 
-from matchdata.clock import utc_time
+from dataprep.clock import utc_time
 from release.release_guard import (
     ARTIFACT_ROLES,
     Artifact,
@@ -184,13 +184,9 @@ class RollbackRehearsal:
     status: str = "SYNTHETIC_ONLY"
 
 
-def _snapshot_bytes(snapshot: RegistrySnapshot) -> bytes:
-    return _json_bytes(asdict(snapshot))
-
-
 def _stage_tmp(plan: PointerPlan) -> tuple[str, str]:
     """只使用内部创建的临时目录，不接收路径，也没有 active.json 的文件名。"""
-    before, after = map(_snapshot_bytes, (plan.expected, plan.replacement))
+    before, after = (_json_bytes(asdict(snapshot)) for snapshot in (plan.expected, plan.replacement))
     with TemporaryDirectory(prefix="v4-rollback-rehearsal-") as tmp:
         pointer = Path(tmp) / "synthetic-pointer.json"
         incoming = Path(tmp) / "synthetic-replacement.json"

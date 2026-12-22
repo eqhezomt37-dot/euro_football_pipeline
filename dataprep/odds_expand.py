@@ -11,7 +11,7 @@ import re
 import polars as pl
 
 from infrastructure.contracts import digest_json
-from matchdata.polars_ops import UTC_US, normalize_ids
+from dataprep.polars_ops import UTC_US, normalize_ids
 
 
 # 源市场名以 sync_odds_history_5dollar.CORE_MARKETS 为准；不导入采集器。

@@ -12,7 +12,7 @@ from typing import Any, Mapping
 
 import yaml
 
-from infrastructure.contracts import digest_file, digest_json
+from infrastructure.contracts import digest_file, digest_json, season_is_exposed
 
 # 只登记晋级收据的格式，历史实验执行器不参与清单加载。
 CHECKS = (
@@ -135,7 +135,7 @@ def _require_finalist_gate(value: Mapping[str, Any]) -> None:
         raise ValueError("L0/L1 screening runs cannot be promoted")
     if value["status"] != "COMPLETED":
         raise ValueError("only COMPLETED runs can be promoted")
-    if any(_season_is_open(season) for season in value.get("tuning_seasons", ())):
+    if any(season_is_exposed(season) for season in value.get("tuning_seasons", ())):
         raise ValueError("26/27 exposed tuning season cannot be used for promotion")
     if value["accounting_mode"] not in {"historical_parity", "causal_fixed"}:
         raise ValueError("finalist_gate requires an explicit non-stress accounting_mode")
@@ -292,12 +292,6 @@ def write_run_manifest(manifest: RunManifest | Mapping[str, Any], path: str | Pa
         if temp_name is not None:
             Path(temp_name).unlink(missing_ok=True)
     return target
-
-
-def _season_is_open(season: str) -> bool:
-    """兼容 2026-27、26/27 等常见写法识别已暴露的 26/27 赛季。"""
-    digits = re.sub(r"\D", "", season)
-    return digits in {"2627", "202627", "20262027"}
 
 
 def validate_promotion_eligibility(manifest: RunManifest | Mapping[str, Any]) -> dict[str, Any]:

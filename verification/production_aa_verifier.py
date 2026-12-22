@@ -15,13 +15,11 @@ from numbers import Integral, Real
 
 import numpy as np
 
-from matchdata.clock import fixture_int64, history_ready_at, planned_cutoff, utc_time
-from infrastructure.contracts import digest_json
+from dataprep.clock import fixture_int64, history_ready_at, planned_cutoff, utc_time
+from infrastructure.contracts import _PRODUCT_CLOCK, digest_json
 from infrastructure.eval_protocol import coverage_funnel
 
 STAGES = ("candidates", "eligible", "ranking", "selected", "settlement")
-_CLOCKS = {"big5_early": "early_1900", "big5_live": "live_t20", "ww_win_dd": "early_1900",
-           "jc_big5_2x1": "early_1900", "zc_leadgen": "sale_end_minus_180m"}
 
 
 def sales_day_for(at: datetime) -> date:
@@ -42,7 +40,7 @@ def _timestamp(value):
 def _scope(source):
     s = source["scope"]
     product, clock = _text(s["product"], "product"), s["clock"]
-    if product not in _CLOCKS or _CLOCKS[product] != clock:
+    if product not in _PRODUCT_CLOCK or _PRODUCT_CLOCK[product] != clock:
         raise ValueError("product/clock mismatch")
     decision = _timestamp(s["decision_at"])
     day = sales_day_for(decision)

@@ -13,7 +13,7 @@ from numbers import Integral, Real
 
 import numpy as np
 
-from matchdata.clock import history_ready_at, planned_cutoff, utc_time
+from dataprep.clock import history_ready_at, planned_cutoff, utc_time
 from legacy.m3_protocol import DEV_SEASONS, MARKETS, STRESS_SEASON
 
 J1_SIGMA = 0.008

@@ -13,15 +13,13 @@ import re
 
 import numpy as np
 
-from matchdata.clock import _PRODUCT_CLOCK, utc_time
+from dataprep.clock import _PRODUCT_CLOCK, utc_time
 from infrastructure.contracts import digest_json
 from release.release_guard import ReleaseLock, ShadowReceipt, lock_identity
-from release.shadow_diff import ShadowRow, _int64, reconcile_shadow
+from release.shadow_diff import ShadowRow, _ZC_TRACKS, _int64, reconcile_shadow
 
 
 DEFAULT_MIN_WINDOW = timedelta(days=14)
-TYPICAL_LONG_WINDOW = timedelta(days=28)
-_ZC_TRACKS = ("rj9", "sfc14")
 
 
 def _sha(value: str | None) -> bool:

@@ -13,7 +13,7 @@ from numbers import Integral, Real
 
 import numpy as np
 
-from matchdata.clock import history_ready_at, utc_time
+from dataprep.clock import history_ready_at, utc_time
 from infrastructure.contracts import digest_json
 from legacy.m3_protocol import DEV_SEASONS, PRODUCTS, STRESS_SEASON
 from legacy.m3_schedule_utils import effective_sample_size, exponential_weights, retrain_schedule

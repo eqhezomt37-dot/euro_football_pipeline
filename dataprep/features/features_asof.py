@@ -6,8 +6,8 @@ from typing import Mapping
 
 import polars as pl
 
-from matchdata.clock import utc_time
-from matchdata.features.feature_registry import LabelReadySource
+from dataprep.clock import utc_time
+from dataprep.features.feature_registry import LabelReadySource
 
 _EV11 = ("ev11_rate_edge", "ev11_r5_edge", "ev11_h1_ratio_edge", "ev11_late_push_edge", "sos_edge_all", "has_ev11_mask")
 _SCHEDULE = ("rest_days_dir", "games_7d_dir", "games_14d_dir", "sandwich_euro_dir")

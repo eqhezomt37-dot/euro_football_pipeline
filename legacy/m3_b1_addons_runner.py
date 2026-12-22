@@ -7,7 +7,7 @@
    - ww_win_dd：外盘早盘胜/双平（ticket_hit_rate / winning_active_day_rate / ticket_return，仅研究）
    - jc_big5_2x1：竞彩五大 2 串 1 固定 1000 元（主尺 returns -> stability，命中率仅诊断）
    - zc_leadgen：14 场期级 RJ9 / SFC14（golden_issue_hit_rate / longest_no_win_issue_streak / cost_per_winning_issue，严禁未来滚存）
-4. 汇总评估接线 infrastructure/fast_bootstrap.py 与 legacy/m3_eval_cards.py，落盘隔离到 output/nextgen/m3_01_b1/addons/。
+4. 汇总评估接线 infrastructure/fast_bootstrap.py 与 legacy/m3_eval_cards.py，落盘隔离到 artifacts/m3_01_b1/addons/。
 """
 from __future__ import annotations
 
@@ -38,7 +38,7 @@ from prediction.model_adapters import LightGBMAdapter, LogisticAdapter, RidgeAda
 UTC = timezone.utc
 JC_PARQUET = ROOT / "research" / "experiments" / "EXP-JC-v32-FULL-ECO" / "input" / "jc.parquet"
 ZC_PARQUET = ROOT / "research" / "experiments" / "EXP-JC-v32-FULL-ECO" / "input" / "zc.parquet"
-OUT_ROOT = ROOT / "output" / "nextgen" / "m3_01_b1" / "addons"
+OUT_ROOT = ROOT / "artifacts" / "m3_01_b1" / "addons"
 SEED = 37
 SEASON_MAP = {
     "22/23": "2022-23", "2022-23": "2022-23",

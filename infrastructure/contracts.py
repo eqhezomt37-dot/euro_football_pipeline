@@ -30,6 +30,18 @@ STRESS_SEASON = REFERENCE
 TRACKS = frozenset(("early", "live_j1"))
 
 
+def season_is_exposed(season: str) -> bool:
+    """统一校验连续赛季标签；26/27 及以后仅供只读压测。"""
+    match = re.fullmatch(r"([0-9]{2}|[0-9]{4})[-/]([0-9]{2}|[0-9]{4})", season) if isinstance(season, str) else None
+    if not match:
+        raise ValueError(f"invalid season: {season!r}")
+    start, end = match.groups()
+    year = int(start) + (2000 if len(start) == 2 else 0)
+    if int(end) != ((year + 1) % 100 if len(end) == 2 else year + 1):
+        raise ValueError(f"invalid consecutive season: {season!r}")
+    return year >= 2026
+
+
 def digest_file(path: Path) -> str:
     h = sha256()
     with path.open("rb") as stream:
@@ -93,17 +105,14 @@ def _subset(value, allowed, name):
 def _family_weights(value):
     """Validate optional track family weights; downstream replay normalizes positive weights."""
     if value is None:
-        return None
+        return
     if (not isinstance(value, dict) or not value
             or any(not isinstance(key, str) or key not in FAMILIES for key in value)):
         raise ValueError(f"invalid family_weights: {value}")
-    weights = {}
-    for key, weight in value.items():
+    for weight in value.values():
         if (isinstance(weight, bool) or not isinstance(weight, (int, float))
                 or not math.isfinite(weight) or weight <= 0):
             raise ValueError(f"invalid family_weights: {value}")
-        weights[key] = float(weight)
-    return weights
 
 
 def validate_plan(plan: dict) -> tuple[Arm, ...]:

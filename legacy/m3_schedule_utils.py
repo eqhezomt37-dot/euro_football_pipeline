@@ -10,7 +10,7 @@ from numbers import Integral, Real
 
 import numpy as np
 
-from matchdata.clock import utc_time
+from dataprep.clock import utc_time
 
 
 def _nonnegative_vector(values: Sequence[float] | np.ndarray, name: str) -> np.ndarray:

@@ -6,8 +6,8 @@ from decimal import Decimal, localcontext
 import polars as pl
 
 from infrastructure.contracts import assert_asof
-from matchdata.odds_expand import ALL_20_MARKETS, validate_candidate_quotes
-from matchdata.polars_ops import normalize_ids, parse_utc
+from dataprep.odds_expand import ALL_20_MARKETS, validate_candidate_quotes
+from dataprep.polars_ops import normalize_ids, parse_utc
 
 # 市场池与价格身份是两个轴：半场让角在 Real_Asian 池，但其水是推算的。
 _HANDICAPS = {"asian_handicap", "asian_handicap_half", "corner_asian", "card_asian", "corner_asian_half"}

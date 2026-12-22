@@ -33,12 +33,12 @@ from legacy.m3_06_t20_compare import (
 from legacy.m3_b1_big5_runner import _set_below_normal_priority
 from legacy.m3_schedule_utils import retrain_schedule
 from prediction.model_adapters import LightGBMAdapter, LogisticAdapter, XGBoostAdapter
-from matchdata.features.unified_feature_builder import LEAGUE_ID_TO_CANONICAL
+from dataprep.features.unified_feature_builder import LEAGUE_ID_TO_CANONICAL
 
 DB_PATH = ROOT / "data/europe_football.sqlite3"
-OUT_PATH = ROOT / "output/nextgen/m3_06_t20/m3_06_t20_compare_summary.json"
+OUT_PATH = ROOT / "artifacts/m3_06_t20/m3_06_t20_compare_summary.json"
 BIG5_NAMES = ("英超", "西甲", "德甲", "意甲", "法甲")
-# 与 matchdata/features/unified_feature_builder.py 共用唯一联赛字典，杜绝手写 league_id 错位。
+# 与 dataprep/features/unified_feature_builder.py 共用唯一联赛字典，杜绝手写 league_id 错位。
 BIG5_LEAGUES = {int(lid): name for lid, name in LEAGUE_ID_TO_CANONICAL.items() if name in BIG5_NAMES}
 TARGET_BOOKMAKER = "bet365"
 SEASON_MAP = {"19/20": "2019-20", "20/21": "2020-21", "21/22": "2021-22", "22/23": "2022-23",

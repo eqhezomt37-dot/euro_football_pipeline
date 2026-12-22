@@ -10,7 +10,7 @@ from math import isfinite
 from numbers import Real
 from typing import Mapping
 
-from matchdata.clock import DecisionContext, utc_time
+from dataprep.clock import DecisionContext, utc_time
 
 
 class FeatureStage(str, Enum):

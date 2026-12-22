@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from enum import Enum
 
-from matchdata.clock import utc_time
+from dataprep.clock import utc_time
 from infrastructure.contracts import PRODUCTS
 
 

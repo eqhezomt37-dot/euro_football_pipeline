@@ -12,7 +12,7 @@ from numbers import Integral, Real
 from types import MappingProxyType
 from typing import Callable, Literal, Mapping, Sequence
 
-from matchdata.clock import label_before_cutoff, utc_time
+from dataprep.clock import label_before_cutoff, utc_time
 from infrastructure.contracts import Family, Matrix, Predictor, Scalar, Trainer, digest_json
 
 Scores = tuple[tuple[float, ...], ...]

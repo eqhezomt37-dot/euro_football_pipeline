@@ -13,14 +13,14 @@ if str(ROOT) not in sys.path:
 
 from legacy.m3_05_expanded_and_history_runner import _dump
 
-OUT_PATH = ROOT / "output/nextgen/m3_11_finalist/m3_11_freeze_card.json"
+OUT_PATH = ROOT / "artifacts/m3_11_finalist/m3_11_freeze_card.json"
 INPUTS = {
-    "m3_06": ROOT / "output/nextgen/m3_06_t20/m3_06_t20_compare_summary.json",
-    "m3_07": ROOT / "output/nextgen/m3_07_09_zero_retrain/m3_07_calibration_summary.json",
-    "m3_08": ROOT / "output/nextgen/m3_07_09_zero_retrain/m3_08_policy_summary.json",
-    "m3_09": ROOT / "output/nextgen/m3_07_09_zero_retrain/m3_09_early_live_summary.json",
-    "m3_10": ROOT / "output/nextgen/m3_10_real_tickets/m3_10_real_tickets_summary.json",
-    "expanded": ROOT / "output/nextgen/pre_freeze_controls/check4_expanded_ctrl_summary.json",
+    "m3_06": ROOT / "artifacts/m3_06_t20/m3_06_t20_compare_summary.json",
+    "m3_07": ROOT / "artifacts/m3_07_09_zero_retrain/m3_07_calibration_summary.json",
+    "m3_08": ROOT / "artifacts/m3_07_09_zero_retrain/m3_08_policy_summary.json",
+    "m3_09": ROOT / "artifacts/m3_07_09_zero_retrain/m3_09_early_live_summary.json",
+    "m3_10": ROOT / "artifacts/m3_10_real_tickets/m3_10_real_tickets_summary.json",
+    "expanded": ROOT / "artifacts/pre_freeze_controls/check4_expanded_ctrl_summary.json",
 }
 
 

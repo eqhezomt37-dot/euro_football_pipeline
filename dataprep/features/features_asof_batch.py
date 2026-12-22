@@ -14,11 +14,11 @@ from numbers import Integral
 
 import polars as pl
 
-from matchdata.clock import utc_time
-from matchdata.features.features_asof import (
+from dataprep.clock import utc_time
+from dataprep.features.features_asof import (
     _ARCHIVE, _EV11, _SCHEDULE, _archive_values, _utc_column, build_asof_features,
 )
-from matchdata.features.feature_registry import LabelReadySource
+from dataprep.features.feature_registry import LabelReadySource
 
 _METRICS = (
     ("h_g90", "a_g90", "ev11_rate_edge"),

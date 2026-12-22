@@ -33,7 +33,7 @@ from legacy.m3_b1_pipeline import guard_fit_seasons
 from legacy.m3_protocol import DEV_SEASONS, STRESS_SEASON
 
 LOTTERY_DB = ROOT / "data/jingcai_lottery.sqlite3"
-OUT_PATH = ROOT / "output/nextgen/m3_10_real_tickets/m3_10_real_tickets_summary.json"
+OUT_PATH = ROOT / "artifacts/m3_10_real_tickets/m3_10_real_tickets_summary.json"
 SEEDS = (37, 101)
 JC_STAKE_YUAN = 1000.0
 

@@ -16,7 +16,7 @@ from typing import Iterable
 
 import numpy as np
 
-from matchdata.clock import planned_cutoff, utc_time
+from dataprep.clock import planned_cutoff, utc_time
 from legacy.m3_protocol import DEV_SEASONS, STRESS_SEASON
 
 WW, JC, ZC = "ww_win_dd", "jc_big5_2x1", "zc_leadgen"

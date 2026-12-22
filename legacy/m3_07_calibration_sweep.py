@@ -16,7 +16,7 @@ from types import MappingProxyType
 import numpy as np
 from scipy.special import expit
 
-from matchdata.clock import utc_time
+from dataprep.clock import utc_time
 from infrastructure.contracts import digest_json
 from prediction.engine import Component, Label
 from infrastructure.eval_protocol import probability_diagnostics

@@ -3,13 +3,12 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta, timezone
-import re
 from numbers import Integral
 
 import numpy as np
 from typing import Iterable
 
-from infrastructure.contracts import _PRODUCT_CLOCK, assert_asof
+from infrastructure.contracts import _PRODUCT_CLOCK, assert_asof, season_is_exposed
 
 # 北京销售时钟固定 UTC+08:00；计算当前 V4 时段不依赖机器本地时区。
 _BEIJING = timezone(timedelta(hours=8))
@@ -55,16 +54,7 @@ def guard_research_season(*, role: str, season: str | None = None,
     validate_research_role(role)
     if season is None and fixture_at is None:
         raise ValueError("research requires season or fixture date evidence")
-    exposed = False
-    if season is not None:
-        match = re.fullmatch(r"([0-9]{2}|[0-9]{4})[-/]([0-9]{2}|[0-9]{4})", season) if isinstance(season, str) else None
-        if not match:
-            raise ValueError(f"invalid season: {season!r}")
-        start, end = match.groups()
-        year = int(start) + (2000 if len(start) == 2 else 0)
-        if int(end) != ((year + 1) % 100 if len(end) == 2 else year + 1):
-            raise ValueError(f"invalid consecutive season: {season!r}")
-        exposed = year >= 2026
+    exposed = season_is_exposed(season) if season is not None else False
     if fixture_at is not None:
         if not isinstance(fixture_at, date):
             raise ValueError("fixture_at must be a date or timezone-aware datetime")

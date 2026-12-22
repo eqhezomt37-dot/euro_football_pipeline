@@ -16,7 +16,7 @@ from typing import Literal
 
 import numpy as np
 
-from matchdata.clock import utc_time
+from dataprep.clock import utc_time
 from infrastructure.contracts import digest_json, read_json
 from legacy.m3_protocol import (
     DEV_SEASONS, MARKETS, PRODUCTS, SCREEN_ARMS_MAX, SCREEN_ARMS_MIN, STRESS_SEASON,

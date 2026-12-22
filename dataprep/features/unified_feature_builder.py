@@ -27,7 +27,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 if str(ROOT / "code") not in sys.path:
     sys.path.insert(0, str(ROOT / "code"))
-from matchdata.expanded_domain_contract import classify_domain
+from dataprep.expanded_domain_contract import classify_domain
 from core.common import BIG5_LEAGUES
 from core.settlement import effective_cards
 from model.features.water_lines import V31_WATER_KAPPAS, effective_line
@@ -35,7 +35,7 @@ from model.features.water_lines import V31_WATER_KAPPAS, effective_line
 HCAP_MARKETS = ("asian_handicap", "asian_handicap_half", "corner_asian", "card_asian")
 
 DB_PATH = ROOT / "data" / "europe_football.sqlite3"
-OUT_DIR = ROOT / "output" / "nextgen" / "unified_features"
+OUT_DIR = ROOT / "artifacts" / "unified_features"
 FROZEN_DIR = ROOT / "model" / "artifacts" / "datasets"
 SEASONS = tuple(f"{year}-{(year + 1) % 100:02d}" for year in range(2019, 2027))
 SMOKE_SEASONS = ("2023-24", "2024-25")
@@ -340,7 +340,6 @@ def _base_table(conn: sqlite3.Connection, track: str, matches: pd.DataFrame) -> 
     quotes["market_category"] = mapped.map(lambda item: item[0])
     quotes["market"] = mapped.map(lambda item: item[1])
     quotes["label_ready_source"] = "floor_150min_proxy"
-    quotes["features"] = None
     for name in FEATURES[track]:
         quotes[name] = np.nan
     result = quotes[[*META, *FEATURES[track]]].copy()
@@ -408,7 +407,6 @@ def _compute_features(conn: sqlite3.Connection, table: pd.DataFrame, matches: pd
     """从主库比赛与当前报价独立计算特征；历史结果只在成熟时间到达后入状态。"""
     if table.empty:
         return table
-    state_by_id = pd.DataFrame()
     if use_reference_states:
         from model.features.match_spine import build_match_spine
         from model.features.multi_season_state import build_multi_season_state
@@ -429,8 +427,7 @@ def _compute_features(conn: sqlite3.Connection, table: pd.DataFrame, matches: pd
     quote_groups = {}
     for mid, group in table.groupby("match_id", sort=False):
         quote_groups[np.int64(mid)] = group
-    match_by_id = matches.set_index("match_id", drop=False)
-    feature_by_id: dict[np.int64, dict[str, float]] = {}
+    feature_by_id = {}
     histories: dict[tuple[str, str], list[tuple[float, float, float]]] = {}
     table_state: dict[tuple[int, int, str], dict[str, float]] = {}
     # 事件 JSON 只读一次；若无详细事件，使用 fixtures 中 90 分钟合计字段。
@@ -462,11 +459,10 @@ def _compute_features(conn: sqlite3.Connection, table: pd.DataFrame, matches: pd
                 for team, gf, ga, pts in ((past.home_team, past.hg, past.ag, 3 if past.hg > past.ag else 1 if past.hg == past.ag else 0),
                                           (past.away_team, past.ag, past.hg, 3 if past.ag > past.hg else 1 if past.hg == past.ag else 0)):
                     key = (int(past.league_id), int(str(past.season_db)[:2]), str(team))
-                    state = table_state.setdefault(key, {"pts": 0.0, "gd": 0.0, "played": 0.0})
+                    state = table_state.setdefault(key, {"pts": 0.0, "gd": 0.0})
                     if pd.notna(gf) and pd.notna(ga):
                         state["pts"] += pts
                         state["gd"] += float(gf - ga)
-                        state["played"] += 1.0
         if mid not in quote_groups:
             continue
         home_hist = histories.get((str(current.league_id), str(current.home_team)), [])
@@ -474,7 +470,7 @@ def _compute_features(conn: sqlite3.Connection, table: pd.DataFrame, matches: pd
         h_key = (int(current.league_id), int(str(current.season_db)[:2]), str(current.home_team))
         a_key = (int(current.league_id), int(str(current.season_db)[:2]), str(current.away_team))
         # 保存快照副本供后续按盘口方向投影，避免原地 list 追加污染历史窗口。
-        feature_by_id[mid] = ({}, list(home_hist), list(away_hist),
+        feature_by_id[mid] = (list(home_hist), list(away_hist),
                               dict(table_state[h_key]) if h_key in table_state else None,
                               dict(table_state[a_key]) if a_key in table_state else None)
         done = len(feature_by_id)
@@ -506,8 +502,8 @@ def _compute_features(conn: sqlite3.Connection, table: pd.DataFrame, matches: pd
     projection_total = len(table)
     projection_interval = max(10_000, projection_total // 10)
     for projection_done, row in enumerate(table.itertuples(index=False), start=1):
-        base, home_hist, away_hist, home_table, away_table = feature_by_id.get(
-            np.int64(row.match_id), ({}, [], [], None, None))
+        home_hist, away_hist, home_table, away_table = feature_by_id.get(
+            np.int64(row.match_id), ([], [], None, None))
         values = dict.fromkeys(FEATURES[track], np.nan)
         market = row.market
         side = row.direction
@@ -657,8 +653,7 @@ def _write_table(table: pd.DataFrame, track: str, path: Path) -> dict[str, Any]:
 
 
 def run(mode: str, track: str) -> None:
-    global _T0
-    _T0 = time.perf_counter()
+    started = time.perf_counter()
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(f"file:{DB_PATH.as_posix()}?mode=ro", uri=True)
     try:
@@ -717,7 +712,7 @@ def run(mode: str, track: str) -> None:
                         "excluded_quotes": [{"source": "titan_corner_overlay_20261220_nonbig5", "decision_snapshot_eligible": False,
                                              "reason": "仅 market_phase 证据，非可验证决策时点快照；严禁作为早盘或临场报价"}],
                         "environment": {"python": os.sys.version, "pandas": pd.__version__, "numpy": np.__version__},
-                        "elapsed_seconds": time.perf_counter() - _T0}
+                        "elapsed_seconds": time.perf_counter() - started}
             (OUT_DIR / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8-sig")
     finally:
         conn.close()

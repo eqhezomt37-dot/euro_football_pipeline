@@ -35,7 +35,7 @@ from legacy.m3_b1_big5_runner import EARLY_PARQUET, LIVE_PARQUET, _set_below_nor
 from legacy.m3_schedule_utils import retrain_schedule
 from prediction.model_adapters import LightGBMAdapter, LogisticAdapter, XGBoostAdapter
 
-OUT_DIR = ROOT / "output/nextgen/pre_freeze_controls"
+OUT_DIR = ROOT / "artifacts/pre_freeze_controls"
 SLIM_EARLY = (*FAMILIES_EARLY["F_ODDS_XM"], *FAMILIES_EARLY["F_FUND_EV11"], *FAMILIES_EARLY["F_TABLE_MOTIV"])
 SLIM_LIVE = (*FAMILIES_LIVE["F_ODDS_XM"], *FAMILIES_LIVE["F_FUND_EV11"], *FAMILIES_LIVE["F_TABLE_MOTIV"], *FAMILIES_LIVE["F_LIVE_XI"])
 EXPANDED_TIER1 = ("non_big5_secondary", "cup", "uefa")

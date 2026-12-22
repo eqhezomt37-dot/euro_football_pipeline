@@ -8,7 +8,7 @@ from math import isfinite
 import polars as pl
 
 from legacy.m3_protocol import DEV_SEASONS, PRODUCTS, load_protocol, validate_screen_arms
-from matchdata.polars_ops import normalize_ids
+from dataprep.polars_ops import normalize_ids
 
 _MISSING = "__missing"
 _PERMANENT = "__permanent_missing"

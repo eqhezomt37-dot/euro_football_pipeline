@@ -20,7 +20,7 @@ class NativePredictor:
 
     def __call__(self, features):
         x = np.asarray(features, dtype=np.float64)
-        if self._v4_family == "logistic":
+        if self._v4_family in ("logistic", "ridge"):
             # 两端统一按相同 NumPy 运算顺序，避免 sklearn wrapper 路径产生末位舍入差。
             values = x @ np.asarray(self.estimator.coef_, dtype=np.float64).T
             values = values + np.asarray(self.estimator.intercept_, dtype=np.float64)
@@ -31,9 +31,6 @@ class NativePredictor:
             import xgboost as xgb
             booster = getattr(self.estimator, "get_booster", lambda: self.estimator)()
             values = booster.predict(xgb.DMatrix(x))
-        elif self._v4_family == "ridge":
-            values = x @ np.asarray(self.estimator.coef_, dtype=np.float64).T
-            values = values + np.asarray(self.estimator.intercept_, dtype=np.float64)
         else:
             values = self.estimator.predict(x)
         # 规范到 10 位小数，消除矩阵存储布局造成的末位浮点舍入差。
@@ -227,7 +224,6 @@ def load_deterministic_artifact(path: str | Path):
         raise ValueError("模型 artifact 内容摘要不匹配")
     payload, kind = envelope["payload"], envelope["kind"]
     if kind == "linear-json-v1":
-        from sklearn.linear_model import LogisticRegression, Ridge
         model = LogisticRegression() if payload["family"] == "logistic" else Ridge()
         model.coef_ = np.asarray(payload["coef"], dtype=np.float64)
         model.intercept_ = np.asarray(payload["intercept"], dtype=np.float64)

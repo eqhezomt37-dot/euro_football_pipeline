@@ -16,7 +16,7 @@ from types import MappingProxyType
 
 import numpy as np
 
-from matchdata.clock import utc_time
+from dataprep.clock import utc_time
 from infrastructure.contracts import digest_json
 from legacy.m3_protocol import DEV_SEASONS, PRODUCTS, STRESS_SEASON, validate_screen_arms
 

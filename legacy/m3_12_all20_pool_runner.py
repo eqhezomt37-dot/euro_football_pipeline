@@ -38,7 +38,7 @@ from legacy.m3_schedule_utils import retrain_schedule
 from prediction.model_adapters import LightGBMAdapter, LogisticAdapter, XGBoostAdapter
 
 UTC = timezone.utc
-OUT_DIR = ROOT / "output" / "nextgen" / "m3_12_all20_pool"
+OUT_DIR = ROOT / "artifacts" / "m3_12_all20_pool"
 DEV_3S = ("2023-24", "2024-25", "2025-26")
 DEV_4S = ("2022-23", "2023-24", "2024-25", "2025-26")
 STRESS = "2026-27"

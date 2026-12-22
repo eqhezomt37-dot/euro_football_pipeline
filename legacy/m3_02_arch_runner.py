@@ -62,7 +62,7 @@ from prediction.model_adapters import (
 )
 
 UTC = timezone.utc
-OUT_ROOT = ROOT / "output" / "nextgen" / "m3_02_arch"
+OUT_ROOT = ROOT / "artifacts" / "m3_02_arch"
 
 # 12 个跨四季代表月窗（每季覆盖季初 10 月、季中 01 月、季末 04 月，完全不含 2026-27）
 REPRESENTATIVE_12_WINDOWS: tuple[str, ...] = (
@@ -822,7 +822,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="M3.02 架构价值初筛与双 seed 全量复核")
     parser.add_argument("--mode", choices=("screen", "finalist"), required=True)
     parser.add_argument("--arms", type=str, default="", help="finalist 模式逗号分隔的优胜臂（自动附带 B1）")
-    parser.add_argument("--out", type=str, default="", help="可选自定义输出文件名（位于 output/nextgen/m3_02_arch/）")
+    parser.add_argument("--out", type=str, default="", help="可选自定义输出文件名（位于 artifacts/m3_02_arch/）")
     parser.add_argument("--workers", type=int, default=DEFAULT_WORKERS)
     args = parser.parse_args()
 

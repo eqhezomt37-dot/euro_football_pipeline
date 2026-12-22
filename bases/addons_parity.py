@@ -16,7 +16,7 @@ import numpy as np
 
 from model.heads.goal_margin import WW_55_COLS
 from model.pipelines.predict_addons import BIG5_LEAGUES
-from matchdata.clock import fixture_int64, planned_cutoff, ticket_dates, utc_time
+from dataprep.clock import fixture_int64, planned_cutoff, ticket_dates, utc_time
 from infrastructure.contracts import DEV_SEASONS, STRESS_SEASON, Settlement, ticket_integer, ticket_scope, validate_product_recipes
 from infrastructure.eval_protocol import ww_day_stability
 from products.policy import run_jc_policy, run_ww_policy, settle_jc_ticket, settle_ww_pick

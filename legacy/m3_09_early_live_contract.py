@@ -10,7 +10,7 @@ from typing import Literal
 
 import numpy as np
 
-from matchdata.clock import DecisionContext, TimedRecord, planned_cutoff, utc_time
+from dataprep.clock import DecisionContext, TimedRecord, planned_cutoff, utc_time
 from infrastructure.contracts import CandidateKey
 from infrastructure.fast_bootstrap import paired_cluster_bootstrap
 from legacy.m3_protocol import DEV_SEASONS, STRESS_SEASON
