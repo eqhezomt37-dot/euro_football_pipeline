@@ -48,10 +48,11 @@ def test_local_m2_p1_p2_p3_receipts_if_present() -> None:
     p1_big5 = ROOT / "artifacts" / "m2_p1_parity" / "big5_p1_summary.json"
     p1_addons = ROOT / "artifacts" / "m2_p1_parity" / "addons_p1_summary.json"
     p2_big5 = ROOT / "artifacts" / "m2_p2_parity" / "big5_p2_smoke_1w.json"
+    p2_big5_full = ROOT / "artifacts" / "m2_p2_parity" / "big5_p2_full_36w.json"
     p2_addons = ROOT / "artifacts" / "m2_p2_parity" / "addons_zc_p2_parity.json"
     p3_audit = ROOT / "artifacts" / "m2_p3_parity" / "p3_source_audit.json"
 
-    receipts = (p1_big5, p1_addons, p2_big5, p2_addons, p3_audit)
+    receipts = (p1_big5, p1_addons, p2_big5, p2_big5_full, p2_addons, p3_audit)
     missing = [str(p.relative_to(ROOT)) for p in receipts if not p.is_file()]
     if missing and len(missing) == len(receipts) and os.getenv("NEXTGEN_REQUIRE_M2_RECEIPTS") != "1":
         pytest.skip("未提供本机 M2 回执，未验证黄金数值")
@@ -76,6 +77,16 @@ def test_local_m2_p1_p2_p3_receipts_if_present() -> None:
     data = json.loads(p2_big5.read_text(encoding="utf-8-sig"))
     assert data["tracks"]["big5_early"]["max_abs_err"] == 0.0
     assert data["tracks"]["big5_live_j1"]["max_abs_err"] == 0.0
+
+    # 校验 Big5 双轨全 36 窗（72 窗）完整 P2 重训复刻收据（Dev 31 窗与 2026-27 5 窗严格分账且零误差）。
+    full_data = json.loads(p2_big5_full.read_text(encoding="utf-8-sig"))
+    for track_key in ("big5_early", "big5_live_j1"):
+        t = full_data["tracks"][track_key]
+        assert t["total_windows"] == 36
+        assert t["dev_windows"] == 31
+        assert t["stress_2026_27_windows"] == 5
+        assert t["all_36w_max_abs_err"] == 0.0
+        assert t["all_zero_exact"] is True
 
     data = json.loads(p2_addons.read_text(encoding="utf-8-sig"))
     assert data["ww_jc_55f_full_dev"]["jc_lin_avg_max_abs_err"] == 0.0
