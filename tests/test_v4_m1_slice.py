@@ -109,8 +109,8 @@ class ProductBoundaryTests(unittest.TestCase):
         from products.policy import ZCPolicy, run_zc_policy
 
         probs = [(0.7, .2, .1)] * 14
-        with patch("products.policy.solve_rj9_rect1", return_value={"h0": .30}), patch(
-            "products.policy.solve_rj9_multi_rects", return_value={"p_pred": .40}
+        with patch("model.pipelines.predict_addons.solve_rj9_rect1", return_value={"h0": .30}), patch(
+            "model.pipelines.predict_addons.solve_rj9_multi_rects", return_value={"p_pred": .40}
         ):
             out = run_zc_policy(probs, config=ZCPolicy(rj9_gate="single_ticket_h0", rj9_top50_threshold=.35))
             self.assertEqual(out["rj9_reason"], "below_threshold")

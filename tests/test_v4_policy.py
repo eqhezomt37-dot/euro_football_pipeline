@@ -26,6 +26,7 @@ from products.policy import (
     Big5EarlyPolicy,
     Big5LivePolicy,
     JCPolicy,
+    is_derived_corner_mask,
     ZCPolicy,
     apply_zpen,
     run_big5_early_policy,
@@ -53,6 +54,16 @@ def big5_panel() -> pd.DataFrame:
 
 
 class Big5PolicyTests(unittest.TestCase):
+    def test_corner_mask_agrees_with_both_frozen_interfaces_after_reindex(self):
+        from model.core.selector import is_derived_corner_mask as positional_mask
+        from model.pipelines.predict_daily import _is_derived_corner_mask as indexed_mask
+
+        frame = big5_panel().set_axis([107, 12, 95, 44, 23]).iloc[[3, 0, 2, 1]]
+        actual = is_derived_corner_mask(frame)
+        pd.testing.assert_series_equal(actual, indexed_mask(frame), check_names=False)
+        np.testing.assert_array_equal(actual.to_numpy(), positional_mask(frame))
+        self.assertEqual(frame.loc[actual].index.tolist(), [44])
+
     def test_early_matches_selector_and_split_contract(self):
         panel = big5_panel()
         expected_input = panel.loc[panel.round_no.ge(5) & panel.hk_odds.ge(.76)].copy()

@@ -16,6 +16,9 @@ from infrastructure.eval_protocol import (
 from legacy.m3_eval_cards import build_eval_card
 from dataprep.odds import standardize_corner_quotes
 from products.policy import settle_market_rows
+from products.settlement import settle_contract_unit, settlement_pnl
+from core.settlement import settle_contract_unit as frozen_contract_unit
+from model.core.evaluation import settlement_pnl as frozen_pnl
 
 
 MATCH = np.int64(2**31 + 17)
@@ -46,6 +49,13 @@ def test_regulation_five_states_and_two_ledgers(kind, side, lines, slot, pure, w
            "is_half": False, "exec_line": lines[slot], "hk_odds": 0.78,
            "kickoff_utc": pd.Timestamp("2025-01-10T19:00:00Z"),
            "season": "2024-25", "sales_day": "2025-01-10"}
+    # 同份比赛事实，先核五态（含主客统计），再独立按实水结算；逐值零容差。
+    observed = settle_contract_unit(REGULATION, row, row)
+    assert observed == frozen_contract_unit(REGULATION, row, row)
+    assert observed[0] == pure
+    unit, hk = np.array([observed[0]]), np.array([row["hk_odds"]])
+    np.testing.assert_array_equal(settlement_pnl(unit, hk), frozen_pnl(unit, hk))
+    assert settlement_pnl(unit, hk).item() == water
     settled = settle_market_rows([row], {str(MATCH): REGULATION})
     assert settled[0]["unit"] == pure
     metrics = evaluate_15col_bridge(pd.DataFrame(settled))

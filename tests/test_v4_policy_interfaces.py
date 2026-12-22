@@ -30,6 +30,22 @@ def goal_market(match_id, score, *, half=False, hk=.80):
 
 
 class Big5ScoreInterfaces(unittest.TestCase):
+    def test_early_and_live_masks_follow_candidate_keys_not_dataframe_offsets(self):
+        frame = pd.DataFrame([
+            goal_market(3308019339, 1.96),
+            {**goal_market(3308019340, 2.1), "mcat": "corner", "kind": "team_total",
+             "is_star": 1, "price_origin": "model_derived",
+             "market_key": "away_corner_ft", "market": "全场客队角球*"},
+            goal_market(3308019341, 1.93),
+        ], index=[40, 5, 87]).iloc[[2, 0, 1]]
+        for fn, expected in ((run_big5_early_policy, {3308019339, 3308019341}),
+                             (run_big5_live_policy, {3308019339, 3308019340, 3308019341})):
+            with self.subTest(lane=fn.__name__):
+                picked = fn(frame)["official"]
+                self.assertEqual(set(picked.match_id), expected)
+                self.assertEqual(bet_keys(picked).tolist(),
+                                 bet_keys(fn(frame.reset_index(drop=True))["official"]).tolist())
+
     def test_raw_score_uses_filtered_out_peer_before_eligibility(self):
         """低水半场仍参与同批 zpen，即使它不会进入最终候选。"""
         for run, cfg, full, half, adjusted in (

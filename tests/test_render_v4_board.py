@@ -3,6 +3,7 @@ from __future__ import annotations
 import re
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 from scripts.render_v4_board import (
@@ -40,7 +41,7 @@ class RenderV4BoardTests(unittest.TestCase):
         nodes = parse_nodes(read_text(PLAN_PATH))
         evidence = parse_evidence(read_text(EVIDENCE_INDEX))
         connect_evidence(nodes, evidence)
-        decisions = decision_cards(read_text(HANDOFF_PATH), read_text(PLAN_PATH))
+        decisions = decision_cards(read_text(HANDOFF_PATH))
         with tempfile.TemporaryDirectory() as temp_dir:
             target = Path(temp_dir) / "board.html"
             target.write_text(render_html(nodes, evidence, get_git_data(), decisions), encoding="utf-8")
@@ -76,10 +77,17 @@ class RenderV4BoardTests(unittest.TestCase):
         m08 = next(node for node in parse_nodes(read_text(PLAN_PATH)) if node["id"] == "M0.08")
         self.assertNotIn("### M1", m08["snapshot"])
 
-    def test_decided_m3_preregistration_is_marked_decided_not_pending(self):
-        cards = decision_cards(read_text(HANDOFF_PATH), read_text(PLAN_PATH))
-        prereg = next(card for card in cards if "M3 启动前六条预注册规矩" in card["title"])
-        self.assertEqual(prereg["badge"], "已拍板")
+    def test_preregistration_reads_current_state_not_old_handoff_claims(self):
+        old_claim = "m3_preregistration.yaml 已拍板，224 passed"
+        card = decision_cards(old_claim, live_mode=True)[0]
+        self.assertEqual(card["badge"], "未冻结")
+        self.assertIn("unfrozen_pending_m2_dual_base", card["body"])
+        self.assertIn("运行开关：关闭", card["body"])
+        self.assertNotIn("224 passed", card["body"])
+        self.assertEqual(card["evidence_url"], "/evidence/README.md")
+        self.assertEqual(decision_cards("")[0]["evidence_url"], EVIDENCE_INDEX.as_uri())
+        with patch("scripts.render_v4_board.read_text", return_value='{"protocol":{}}'):
+            self.assertEqual(decision_cards(old_claim)[0]["badge"], "待核")
 
     def test_filter_project_tasks_excludes_daemon_noise_and_labels_project_scripts(self):
         sample_items = [

@@ -1,6 +1,7 @@
 """V4 角球赔率来源、阶段与单位不变量。"""
 import json
 import sqlite3
+import struct
 from tempfile import TemporaryDirectory
 import unittest
 
@@ -46,6 +47,24 @@ class V4OddsTest(unittest.TestCase):
         closed = result.filter(pl.col("phase") == "close").row(0, named=True)
         self.assertEqual((opened["source"], opened["bookmaker"], opened["line"]), ("5dollar", "Bet365", -1.0))
         self.assertEqual((closed["source"], closed["bookmaker"], closed["line"]), ("titan", "36*", -1.5))
+
+    def test_decimal_quote_bytes_and_payload_validation(self):
+        # 非常规 JSON 写法不可改变 float64 原字节（尤其是 -0.0 和末位精度）。
+        raw = '{"corner_line":{"opening":{"line":-0.0,"over":"1.9000000000000001","under":2e0}}}'
+        result = standardize_corner_quotes([{"fixture_id": 4_100_000_001, "bet365_json": raw}], [])
+        quote = result.row(0, named=True)
+        for key, value in (("line", -0.), ("raw_line", -0.), ("raw_price_a", 1.9000000000000001),
+                           ("price_a_decimal", 1.9000000000000001), ("price_b_decimal", 2.)):
+            self.assertEqual(struct.pack(">d", quote[key]), struct.pack(">d", value), key)
+        with self.assertRaises(ValueError):
+            standardize_corner_quotes([{"fixture_id": 1, "bet365_json": raw.encode()}], [])
+
+    def test_titan_same_book_case_variant_rejected_even_if_values_differ(self):
+        rows = [{"bookmaker": name, "close_line": line, "close_h": 0.94, "close_a": 0.83}
+                for name, line in (("CROW*", 2.5), ("crow*", 2.75))]
+        for order in (rows, rows[::-1]):
+            with self.assertRaisesRegex(ValueError, "duplicate Titan"):
+                standardize_corner_quotes([], [titan_row(raw_quotes={"ou": order})])
 
     def test_titan_half_total_open_and_close_uses_each_raw_bookmaker_row(self):
         raw = {"half_ou": [
@@ -177,25 +196,31 @@ class V4OddsTest(unittest.TestCase):
                     api_id TEXT, duplicate_api_ids TEXT
                 );
             """)
-            canonical, duplicate = 3_308_018_933, 2_716_010_485
+            canonical, duplicate, later_duplicate = 3_308_018_933, 2_716_010_485, 3_000_000_001
             conn.executemany(
                 "INSERT INTO fixtures VALUES (?, '26/27', 4212821298, 'finished')",
-                [(canonical,), (duplicate,)],
+                [(later_duplicate,), (canonical,), (duplicate,)],
             )
             conn.executemany(
                 "INSERT INTO fixture_odds VALUES (?, ?)",
                 [
                     (canonical, json.dumps({"corner_line": {
-                        "opening": None,
+                        # 缺一侧即整阶段无效，不能把两条半报价拼成新盘。
+                        "opening": {"line": 7.0, "over": 1.11, "under": None},
+                        "closing": {"line": 9.75, "over": 1.84, "under": 1.97},
                     }})),
                     (duplicate, json.dumps({"corner_line": {
                         "opening": {"line": 10.0, "over": 2.0, "under": 1.8},
+                        "closing": {"line": 8.0, "over": 1.91, "under": 1.81},
+                    }})),
+                    (later_duplicate, json.dumps({"corner_line": {
+                        "opening": {"line": 8.5, "over": 1.91, "under": 1.81},
                     }})),
                 ],
             )
             conn.execute(
                 "INSERT INTO match_links VALUES ('ESPN-1','2026-27','西甲','1',?,?)",
-                (str(canonical), str(duplicate)),
+                (str(canonical), f"{later_duplicate},{duplicate}"),
             )
             conn.executemany(
                 "INSERT INTO titan_corner_odds VALUES (?, ?)",
@@ -213,15 +238,16 @@ class V4OddsTest(unittest.TestCase):
 
             result = export_corner_overlay(database, output, "26/27", "西甲")
             self.assertEqual(result.get_column("fixture_id").unique().to_list(), [canonical])
-            self.assertEqual(result.height, 3)
-            corner_line = result.filter(pl.col("market") == "corner_line").row(0, named=True)
+            self.assertEqual(result.height, 4)
+            totals = result.filter(pl.col("market") == "corner_line")
+            self.assertEqual(sorted(totals.select("phase", "line", "raw_price_a", "raw_price_b").rows()),
+                             [("close", 9.75, 1.84, 1.97), ("open", 10., 2., 1.8)])
             corner_asian = result.filter(
                 (pl.col("market") == "corner_asian") & (pl.col("phase") == "open")
             ).row(0, named=True)
             corner_asian_close = result.filter(
                 (pl.col("market") == "corner_asian") & (pl.col("phase") == "close")
             ).row(0, named=True)
-            self.assertEqual(corner_line["line"], 10.0)
             self.assertEqual((corner_asian["source"], corner_asian["line"]), ("titan", -1.0))
             self.assertEqual(corner_asian_close["line"], -1.5)
 

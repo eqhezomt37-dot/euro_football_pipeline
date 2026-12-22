@@ -12,7 +12,6 @@ from dataprep.features import unified_feature_builder as builder
 from dataprep.features.unified_feature_builder import (
     LEAGUE_ID_TO_CANONICAL,
     PERMANENT_GAPS,
-    _asof_history,
     _canonical,
     _compute_features,
     _int64_ids,
@@ -31,21 +30,6 @@ def test_large_fixture_ids_remain_int64() -> None:
     ids = _int64_ids([4_267_814_228, 4_294_967_295])
     assert ids.dtype == np.dtype("int64")
     assert ids.tolist() == [4_267_814_228, 4_294_967_295]
-
-
-def test_future_results_cannot_change_visible_history() -> None:
-    fixtures = pd.DataFrame({
-        "match_id": np.array([4_267_814_228, 4_267_814_229], dtype=np.int64),
-        "kickoff_utc": ["2024-01-01T10:00:00Z", "2024-01-01T11:00:00Z"],
-        "status": ["finished", "finished"], "home_goals": [2, 1],
-    })
-    cutoff = "2024-01-01T12:30:00Z"
-    first = _asof_history(fixtures, cutoff)
-    changed = fixtures.copy()
-    changed.loc[1, "home_goals"] = 99
-    second = _asof_history(changed, cutoff)
-    assert first["match_id"].tolist() == [4_267_814_228]
-    pd.testing.assert_frame_equal(first, second)
 
 
 def test_missing_feature_values_stay_null() -> None:
@@ -103,14 +87,29 @@ def test_feature_calculation_needs_no_frozen_parquet() -> None:
     conn.close()
 
 
-def test_future_score_changes_do_not_change_target_features() -> None:
-    conn, matches, table = _tiny_feature_case()
-    before = _compute_features(conn, table, matches, "live", use_reference_states=False)
-    changed = matches.copy()
-    changed.loc[changed.match_id.eq(np.int64(4_267_814_231)), ["hg", "ag", "hc", "ac"]] = [99, 0, 99, 0]
-    after = _compute_features(conn, table, changed, "live", use_reference_states=False)
-    pd.testing.assert_frame_equal(before, after, check_exact=True)
-    conn.close()
+@pytest.mark.parametrize("kickoff,visible", [
+    ("2024-01-01T07:29:59Z", True), ("2024-01-01T07:30:00Z", True),
+    ("2024-01-01T07:30:01Z", False),
+])
+def test_maturity_cutoff_in_live_feature_cursor(kickoff, visible):
+    # 真实建表游标：第 5 场在 10:00 截点前/等于/后成熟；扰动其主队进球。
+    conn, matches, quotes = _tiny_feature_case()
+    try:
+        boundary = matches.match_id.eq(np.int64(4_267_814_224))
+        matches.loc[boundary, "kickoff_utc"] = kickoff
+        def features():
+            return _compute_features(conn, quotes.copy(), matches, "live", use_reference_states=False)
+        before = features()
+        matches.loc[boundary, "hg"] += 10
+        after = features()
+        if visible:
+            # 5 场历史的进球均值增加 10/5；有效盘口不变。
+            target = after.market.eq("goal_line") & after.direction.eq("over")
+            assert (after.loc[target, "water_edge_eff"] - before.loc[target, "water_edge_eff"]).item() == pytest.approx(2.)
+        else:
+            pd.testing.assert_frame_equal(before, after, check_exact=True)
+    finally:
+        conn.close()
 
 
 def test_labels_1x2_draw_and_asian_quarter_lines() -> None:

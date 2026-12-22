@@ -175,6 +175,20 @@ def test_core_red_lines():
     assert not errors, errors
 
 
+@pytest.mark.parametrize("name", ["prediction/sample_recipe.py", "products/policy.py"])
+def test_no_legacy_path_injection(name):
+    # 此两模块不需要操作解释器搜索路径；连读取也无须保留。
+    tree = ast.parse((ROOT / name).read_text(encoding="utf-8-sig"))
+    sys_names = {"sys"} | {a.asname or a.name for n in ast.walk(tree) if isinstance(n, ast.Import)
+                           for a in n.names if a.name == "sys"}
+    forbidden = [n.lineno for n in ast.walk(tree) if
+                 (isinstance(n, ast.Attribute) and n.attr == "path"
+                  and isinstance(n.value, ast.Name) and n.value.id in sys_names)
+                 or (isinstance(n, ast.ImportFrom) and n.module == "sys"
+                     and any(a.name in ("path", "*") for a in n.names))]
+    assert not forbidden, f"{name}: 禁止 sys.path 注入: {forbidden}"
+
+
 def status_errors(docs, config):
     """只核当前断言；日期化旧快照和原文已替代的前半句只用于追溯。"""
     errors = []

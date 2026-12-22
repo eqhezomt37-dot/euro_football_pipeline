@@ -18,6 +18,7 @@ PLAN_PATH = ROOT / "docs/nextgen/EXECUTION_PLAN.md"
 HANDOFF_PATH = ROOT / "docs/nextgen/HANDOFF.md"
 EVIDENCE_DIR = ROOT / "docs/nextgen/evidence"
 EVIDENCE_INDEX = EVIDENCE_DIR / "README.md"
+PREREG_PATH = ROOT / "configs/m3_preregistration.yaml"
 DEFAULT_OUT = ROOT / "artifacts/v4_board.html"
 NODE_HEADING = re.compile(r"^####\s+(M([0-4])\.(\d+)\s+.+?)\s*$", re.M)
 EVIDENCE_LINK = re.compile(r"\[[^\]]*\]\(([^)]+\.md)(?:#[^)]*)?\)")
@@ -317,25 +318,24 @@ def get_monitor_data(git: dict) -> dict:
     }
 
 
-def decision_cards(handoff: str, plan: str) -> list[dict]:
-    """从交接记录与执行合同提炼已拍板项与仍待人类确认的明确门禁。"""
-    cards = []
-    prereg_locked = ("M3 防穷举 6 条预注册规矩" in handoff and "已拍板" in handoff) or "m3_preregistration.yaml" in handoff
-    if prereg_locked:
-        cards.append({
-            "badge": "已拍板",
-            "title": "M3 启动前六条预注册规矩",
-            "body": "用户已拍板锁定（Dev 分层、4–6 臂预算、北极星与 90%/80% 观察线、五线独立主尺、三波次顺序）；云端 Dot 6 轨架子（d966b1c）已合入并验证 224 passed。精确非劣效与覆盖阈值待 M3.01 B1 重建后一次性锁死。",
-        })
-    else:
-        protocol = re.search(r"精确非劣效阈值、各线覆盖护栏、计算成本目标与四季 Dev 协议[^。]*。", handoff)
-        prereg = ["评估主尺与指标定义", "精确非劣效阈值", "五线覆盖护栏", "计算成本目标", "四季 Dev 协议", "配对抽样单位与不确定性口径"]
-        source = clean_text(protocol.group(0)) if protocol else "HANDOFF 要求正式实验前冻结评估协议与成本目标。"
-        cards.append({"badge": "待确认", "title": "M3 启动前六条预注册规矩", "body": "；".join(prereg) + "。当前依据：" + source})
-    gate = re.search(r"只有 COV、H07 与 R1 必要门禁全部通过，才进入 M3\.01[^。]*。", handoff)
-    cards.append({"badge": "待确认", "title": "是否确认 M3.01 正式开跑", "body": clean_text(gate.group(0)) if gate else "M3.01 前置为 COV、H07、R1；当前正收口 M2.06 统一先截断特征与 M2.07 JC/ZC 目标。"})
-    partial = re.search(r"M0\.08 `PARTIAL`[^。]*。", handoff)
-    cards.append({"badge": "待确认", "title": "外部/历史代理边界是否作为 M3.01 显式前提放行", "body": clean_text(partial.group(0)) if partial else "M0.06 ECS 在线全候选、M2.01 ECS 运行态与历史 150min/ESPN 代理边界仍待确认放行口径。"})
+def decision_cards(handoff: str, *, live_mode: bool = False) -> list[dict]:
+    """预注册状态取自当前配置；历史证据仅供查阅，不作为本次验收。"""
+    try:
+        protocol = json.loads(read_text(PREREG_PATH))["protocol"]
+        status = protocol["status"]
+        enabled = protocol["execution"]["run_enabled"]
+        if not isinstance(status, str) or not status.strip() or not isinstance(enabled, bool):
+            raise ValueError("预注册状态或运行开关无效")
+        body = f"配置状态：{status}；运行开关：{'开启' if enabled else '关闭'}。"
+        badge = "未冻结" if status == "unfrozen_pending_m2_dual_base" else "配置状态"
+    except (OSError, ValueError, KeyError, TypeError):
+        badge, body = "待核", "无法读取明确的配置状态与运行开关，不推断是否冻结。"
+    cards = [{"badge": badge, "title": "M3 启动前六条预注册规矩", "body": body,
+              "evidence_url": "/evidence/README.md" if live_mode else EVIDENCE_INDEX.as_uri()}]
+    # 只展示当前交接页明确列出的下一步，不用旧 M3.01 依赖推断现状。
+    next_step = re.search(r"^\*\*唯一当前下一步[：:]([^\n]+?)\*\*", handoff, re.M)
+    cards.append({"badge": "交接记录" if next_step else "待核", "title": "当前下一步",
+                  "body": clean_text(next_step.group(1)) if next_step else "当前交接未声明下一步。"})
     return cards
 
 
@@ -371,7 +371,9 @@ def render_html(
         stage_cards.append(f'''<details class="stage" open><summary><div><h2>{stage} <small>{len(rows)} 个节点</small></h2><div class="meter"><i style="width:{progress}%"></i></div></div><span class="stage-count">{passed}/{len(rows)} PASS</span></summary><div class="stage-nodes">{''.join(node_html)}</div></details>''')
 
     decisions_html = "".join(
-        f'<article class="decision{" decided" if card.get("badge") == "已拍板" else ""}"><span>{esc(card.get("badge", "待确认"))}</span><h3>{esc(card["title"])}</h3><p>{esc(card["body"])}</p></article>'
+        f'<article class="decision{" decided" if card.get("badge") == "已拍板" else ""}"><span>{esc(card.get("badge", "待确认"))}</span><h3>{esc(card["title"])}</h3><p>{esc(card["body"])}</p>'
+        + (f'<a href="{esc(card["evidence_url"])}">历史证据与适用范围</a>' if card.get("evidence_url") else "")
+        + '</article>'
         for card in decisions
     )
     evidence_groups = {}
@@ -419,7 +421,7 @@ def build_board_html(*, live_mode: bool = False) -> tuple[str, list[dict]]:
     evidence = parse_evidence(read_text(EVIDENCE_INDEX), live_mode=live_mode)
     connect_evidence(nodes, evidence)
     git = get_git_data()
-    decisions = decision_cards(handoff_text, plan_text)
+    decisions = decision_cards(handoff_text, live_mode=live_mode)
     monitor = get_monitor_data(git)
     return render_html(nodes, evidence, git, decisions, monitor=monitor, live_mode=live_mode), nodes
 
