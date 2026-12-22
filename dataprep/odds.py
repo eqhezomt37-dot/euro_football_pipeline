@@ -133,8 +133,8 @@ def _quote(
     }
 
 
-def _primary_rows(row: Mapping[str, Any], fixture_id: int) -> list[dict[str, Any]]:
-    payload = _parse_payload(row.get("bet365_json"))
+def _primary_rows(raw: Any, fixture_id: int) -> list[dict[str, Any]]:
+    payload = _parse_payload(raw)
     quotes = []
     for market, (side_a, side_b, _) in _MARKETS.items():
         market_payload = payload.get(market)
@@ -153,30 +153,45 @@ def _primary_rows(row: Mapping[str, Any], fixture_id: int) -> list[dict[str, Any
     return quotes
 
 
-def _titan_rows(row: Mapping[str, Any], fixture_id: int) -> list[dict[str, Any]]:
-    payload = _parse_payload(row.get("raw_json"))
-    quotes = []
+def _titan_quotes(fixture_id: int, payloads: list[dict]):
+    """规范 ID 的公司记录在前；重复 ID 只补同公司的首个有效阶段。"""
     for market, raw_key in _TITAN_ROWS.items():
-        rows = payload.get(raw_key) or []
-        if not isinstance(rows, list):
-            continue
-        for raw_quote in rows:
-            if not isinstance(raw_quote, Mapping):
+        books = []
+        known = {}
+        for i, payload in enumerate(payloads):
+            rows = payload.get(raw_key, [])
+            if not isinstance(rows, list):
+                if i == 0:  # 规范包该市场的容器有误，不可用重复包覆盖。
+                    break
                 continue
-            bookmaker = str(raw_quote.get("bookmaker") or "").strip()
-            if not bookmaker:
-                continue
-            for phase in ("open", "close"):
-                # Titan 当前 half_ou 原始数组同时含 open/close；读取各行自己的公司标识。
-                suffix = "open" if phase == "open" else "close"
-                quote = _quote(
-                    fixture_id, market, phase,
-                    raw_quote.get(f"{suffix}_line"), raw_quote.get(f"{suffix}_h"), raw_quote.get(f"{suffix}_a"),
-                    source="titan", bookmaker=bookmaker, raw_price_format="hong_kong",
-                )
-                if quote:
-                    quotes.append(quote)
-    return quotes
+            for item in rows:
+                if not isinstance(item, Mapping):
+                    continue
+                bookmaker = str(item.get("bookmaker") or "").strip()
+                key = str(item.get("bookmaker", "")).casefold()
+                if i and key in known:
+                    name, phases = known[key]
+                else:
+                    name, phases = bookmaker, {}
+                    books.append(phases)
+                    known[key] = name, phases
+                if not name:
+                    continue
+                for phase in _PHASE_KEYS:
+                    if phase in phases:
+                        continue
+                    quote = _quote(
+                        fixture_id, market, phase, item.get(f"{phase}_line"),
+                        item.get(f"{phase}_h"), item.get(f"{phase}_a"),
+                        source="titan", bookmaker=name, raw_price_format="hong_kong",
+                    )
+                    if quote is not None:
+                        phases[phase] = quote
+        # 保持原公司顺序、同公司开盘在终盘前；同包重复公司交给来源选择器拒收。
+        for phases in books:
+            for phase in _PHASE_KEYS:
+                if phase in phases:
+                    yield phases[phase]
 
 
 def _bookmaker_rank(bookmaker: str) -> tuple[int, str]:
@@ -202,20 +217,24 @@ def standardize_corner_quotes(
     primary_by_key: dict[tuple[int, str, str], dict[str, Any]] = {}
     for row in _records(primary_rows):
         fixture_id = _fixture_id(row.get("fixture_id"))
-        for quote in _primary_rows(row, fixture_id):
+        for quote in _primary_rows(row.get("bet365_json"), fixture_id):
             key = (fixture_id, quote["market"], quote["phase"])
             if key in primary_by_key:
                 raise ValueError(f"duplicate primary corner quote for {key}")
             primary_by_key[key] = quote
 
+    titan = (
+        quote for row in _records(titan_rows) if row.get("fivedollar_id") not in (None, "")
+        for quote in _titan_quotes(_fixture_id(row["fivedollar_id"]), [_parse_payload(row.get("raw_json"))])
+    )
+    return _select_corner_quotes(primary_by_key, titan)
+
+
+def _select_corner_quotes(primary_by_key: dict, titan: Iterable[dict]) -> pl.DataFrame:
     titan_by_key: dict[tuple[int, str, str], list[dict[str, Any]]] = {}
-    for row in _records(titan_rows):
-        if row.get("fivedollar_id") in (None, ""):
-            continue
-        fixture_id = _fixture_id(row["fivedollar_id"])
-        for quote in _titan_rows(row, fixture_id):
-            key = (fixture_id, quote["market"], quote["phase"])
-            titan_by_key.setdefault(key, []).append(quote)
+    for quote in titan:
+        key = (quote["fixture_id"], quote["market"], quote["phase"])
+        titan_by_key.setdefault(key, []).append(quote)
 
     supplements = []
     for key, quotes in titan_by_key.items():
@@ -304,32 +323,18 @@ def export_corner_overlay(
                 grouped_primary.setdefault(id_to_canonical.get(_fixture_id(raw_id), _fixture_id(raw_id)), []).append(
                     (_fixture_id(raw_id), payload)
                 )
-            primary_rows = []
+            primary_by_key = {}
             for canonical_id, candidates in grouped_primary.items():
-                selected_payload: dict[str, dict[str, Any]] = {}
                 candidates.sort(key=lambda item: item[0] != canonical_id)
-                for raw_id, payload in candidates:
-                    decoded = _parse_payload(payload)
-                    for market in _MARKETS:
-                        market_values = decoded.get(market)
-                        if not isinstance(market_values, Mapping):
-                            continue
-                        side_a, side_b, _ = _MARKETS[market]
-                        for phase, phase_key in _PHASE_KEYS.items():
-                            if phase_key not in selected_payload.setdefault(market, {}):
-                                phase_quote = market_values.get(phase_key)
-                                if isinstance(phase_quote, Mapping):
-                                    valid_quote = _quote(
-                                        canonical_id, market, phase, phase_quote.get("line"),
-                                        phase_quote.get(side_a), phase_quote.get(side_b),
-                                        source="5dollar", bookmaker="Bet365", raw_price_format="decimal",
-                                    )
-                                    if valid_quote is not None:
-                                        selected_payload[market][phase_key] = dict(phase_quote)
-                primary_rows.append({
-                    "fixture_id": canonical_id,
-                    "bet365_json": json.dumps(selected_payload, ensure_ascii=False),
-                })
+                selected = {}
+                for _, payload in candidates:
+                    for quote in _primary_rows(payload, canonical_id):
+                        selected.setdefault((quote["market"], quote["phase"]), quote)
+                # 各场按原市场及开/终盘顺序输出，而非按缺项被重复 ID 补全的先后。
+                for market in _MARKETS:
+                    for phase in _PHASE_KEYS:
+                        if (market, phase) in selected:
+                            primary_by_key[canonical_id, market, phase] = selected[market, phase]
 
             fixture_ids = [_fixture_id(row[0]) for row in raw_primary_rows]
             titan_rows = []
@@ -343,60 +348,13 @@ def export_corner_overlay(
                         WHERE fivedollar_id IN ({marks}) AND fivedollar_id IS NOT NULL""",
                     tuple(map(str, batch)),
                 ).fetchall() + titan_rows
-        titan_inputs = []
+        grouped_titan: dict[int, list[dict]] = {}
         titan_rows.sort(key=lambda row: _fixture_id(row[0]) != id_to_canonical.get(_fixture_id(row[0]), _fixture_id(row[0])))
-        for raw_id, raw_json in titan_rows:
+        for raw_id, payload in titan_rows:
             titan_id = _fixture_id(raw_id)
-            titan_inputs.append({"fivedollar_id": id_to_canonical.get(titan_id, titan_id), "raw_json": raw_json})
-        # 上游表可能同时保存规范/重复 ID 的 Titan 行，合并到 canonical 后去重同公司行。
-        merged_titan: dict[int, dict[str, Any]] = {}
-        for row in titan_inputs:
-            fixture_id = _fixture_id(row["fivedollar_id"])
-            if fixture_id not in merged_titan:
-                merged_titan[fixture_id] = row
-                continue
-            old_payload = _parse_payload(merged_titan[fixture_id].get("raw_json"))
-            new_payload = _parse_payload(row.get("raw_json"))
-            for market_key, market_rows in new_payload.items():
-                old_rows = old_payload.setdefault(market_key, [])
-                if not isinstance(old_rows, list) or not isinstance(market_rows, list):
-                    continue
-                known = {
-                    str(item.get("bookmaker", "")).casefold(): item
-                    for item in old_rows if isinstance(item, Mapping)
-                }
-                for item in market_rows:
-                    if not isinstance(item, Mapping):
-                        continue
-                    bookmaker = str(item.get("bookmaker", "")).casefold()
-                    existing = known.get(bookmaker)
-                    if existing is None:
-                        copied = dict(item)
-                        old_rows.append(copied)
-                        known[bookmaker] = copied
-                        continue
-                    # 相同公司只从重复 ID 补规范 ID 缺失的 Open/Close 阶段。
-                    if market_key not in _TITAN_ROWS.values():
-                        continue
-                    market = next(key for key, raw_key in _TITAN_ROWS.items() if raw_key == market_key)
-                    for phase, suffix in (("open", "open"), ("close", "close")):
-                        existing_valid = _quote(
-                            fixture_id, market, phase,
-                            existing.get(f"{suffix}_line"), existing.get(f"{suffix}_h"), existing.get(f"{suffix}_a"),
-                            source="titan", bookmaker=str(existing.get("bookmaker") or ""),
-                            raw_price_format="hong_kong",
-                        ) is not None
-                        duplicate_valid = _quote(
-                            fixture_id, market, phase,
-                            item.get(f"{suffix}_line"), item.get(f"{suffix}_h"), item.get(f"{suffix}_a"),
-                            source="titan", bookmaker=str(item.get("bookmaker") or ""),
-                            raw_price_format="hong_kong",
-                        ) is not None
-                        if not existing_valid and duplicate_valid:
-                            for field in ("line", "h", "a"):
-                                existing[f"{suffix}_{field}"] = item.get(f"{suffix}_{field}")
-            merged_titan[fixture_id] = {"fivedollar_id": str(fixture_id), "raw_json": json.dumps(old_payload)}
-        result = standardize_corner_quotes(primary_rows, merged_titan.values())
+            grouped_titan.setdefault(id_to_canonical.get(titan_id, titan_id), []).append(_parse_payload(payload))
+        titan = (quote for fid, packets in grouped_titan.items() for quote in _titan_quotes(fid, packets))
+        result = _select_corner_quotes(primary_by_key, titan)
         result.write_parquet(target)
         return result
     except Exception:

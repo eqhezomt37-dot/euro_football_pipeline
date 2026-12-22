@@ -8,7 +8,6 @@ from __future__ import annotations
 from copy import deepcopy
 from hashlib import sha256
 from pathlib import Path
-import re
 from time import perf_counter
 import sys
 
@@ -16,6 +15,7 @@ import numpy as np
 import pandas as pd
 from scipy.stats import spearmanr
 
+from infrastructure.assets import validate_window_metadata
 from infrastructure.contracts import DEV, REFERENCE, Arm, assert_anchor, digest_file, read_json
 from infrastructure.manifest import validate_artifact_bytes
 
@@ -114,18 +114,7 @@ def _window_identity(root, directory, model_name, window):
     }
     meta_sha = digest_file(meta_path)
     meta = read_json(meta_path)
-    if (meta.get("model_name") != model_name or meta.get("window_id") != window
-            or meta.get("schema_ver") != 2 or not meta.get("generation_id")):
-        raise ValueError(f"{model_name}/{window}: wrong metadata identity or generation")
-    if (type(meta.get("valid_row_count")) is not int or meta["valid_row_count"] < 0
-            or type(meta.get("cal_row_count")) is not int or meta["cal_row_count"] < 1
-            or not meta.get("train_cutoff_utc") or not meta.get("components")):
-        raise ValueError(f"{model_name}/{window}: invalid row counts, calibration or cutoff")
-    for key in ("valid_raw_sha256", "cal_tail_raw_sha256"):
-        if not isinstance(meta.get(key), str) or not re.fullmatch(r"[0-9a-f]{64}", meta[key]):
-            raise ValueError(f"{model_name}/{window}: invalid {key}")
-    if any(not isinstance(meta.get(k), str) or not meta[k] for k in ("data_snapshot_sha", "protocol_sha")):
-        raise ValueError(f"{model_name}/{window}: missing snapshot/protocol")
+    validate_window_metadata(meta, model_name, window)
     return meta, {
         "window": window, **paths, "metadata_sha256": meta_sha, "generation_id": meta["generation_id"],
         "valid_sha256": meta["valid_raw_sha256"], "cal_sha256": meta["cal_tail_raw_sha256"],

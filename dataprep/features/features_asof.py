@@ -28,9 +28,8 @@ def _utc_column(frame: pl.DataFrame, column: str) -> pl.DataFrame:
     raise ValueError(f"{column} must be an ISO timestamp or Datetime")
 
 
-def truncate_history(fixtures: pl.DataFrame, decision_at: datetime) -> tuple[pl.DataFrame, str]:
-    """严格首步截断：每场历史的成熟时间为 kickoff + 150 分钟硬下界。"""
-    cutoff = utc_time(decision_at, "decision_at")
+def _with_history_readiness(fixtures: pl.DataFrame) -> tuple[pl.DataFrame, str]:
+    """只规范化成熟时钟与既有来源标识，不替单行/批量路径选择历史样本。"""
     required = {"fixture_id", "kickoff_utc", "status"}
     if not required.issubset(fixtures.columns):
         raise ValueError(f"fixtures missing columns: {sorted(required - set(fixtures.columns))}")
@@ -44,6 +43,13 @@ def truncate_history(fixtures: pl.DataFrame, decision_at: datetime) -> tuple[pl.
         source_label = LabelReadySource.EXPLICIT_END_TS.value
     else:
         source_label = LabelReadySource.FLOOR_150MIN_PROXY.value
+    return source, source_label
+
+
+def truncate_history(fixtures: pl.DataFrame, decision_at: datetime) -> tuple[pl.DataFrame, str]:
+    """严格首步截断：每场历史的成熟时间为 kickoff + 150 分钟硬下界。"""
+    cutoff = utc_time(decision_at, "decision_at")
+    source, source_label = _with_history_readiness(fixtures)
     # 必须先做原始事实截断；后续所有聚合只接收这张表。
     eligible = source.filter((pl.col("status") == "finished") & (pl.col("history_ready_at") <= pl.lit(cutoff)))
     return eligible, source_label

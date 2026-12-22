@@ -32,6 +32,24 @@ def _ok(row: dict) -> bool:
     return row["status"] in ("PRESENT_ONLY", "HASHED", "HASH_OK")
 
 
+def validate_window_metadata(meta: dict, model_name: str, window: str) -> None:
+    """两种收据的共同结构门禁；不打开文件，也不代替 replay 的逐窗验字节。"""
+    if (meta.get("schema_ver") != 2 or not meta.get("generation_id")
+            or meta.get("window_id") != window or meta.get("model_name") != model_name):
+        raise ValueError(f"{model_name}/{window}: wrong metadata identity or generation")
+    if not meta.get("components") or not meta.get("train_cutoff_utc"):
+        raise ValueError("missing components or cutoff")
+    for key, minimum in (("valid_row_count", 0), ("cal_row_count", 1)):
+        if type(meta.get(key)) is not int or meta[key] < minimum:
+            raise ValueError(f"invalid {key}")
+    for key in ("data_snapshot_sha", "protocol_sha"):
+        if not isinstance(meta.get(key), str) or not meta[key]:
+            raise ValueError("missing data/protocol identity")
+    for key in ("valid_raw_sha256", "cal_tail_raw_sha256"):
+        if not isinstance(meta.get(key), str) or not re.fullmatch(r"[0-9a-f]{64}", meta[key]):
+            raise ValueError(f"missing or invalid {key}")
+
+
 def _inspect_track(root: Path, track: str, expected_windows: int, verify: bool) -> dict:
     oof_dir, name, dataset = baseline_oof_paths(track, root)
     model_dir = oof_dir / name
@@ -58,25 +76,16 @@ def _inspect_track(root: Path, track: str, expected_windows: int, verify: bool) 
             windows.append(item)
             try:
                 meta = read_json(meta_path)
-                if (meta.get("schema_ver") != 2 or not meta.get("generation_id")
-                        or meta.get("window_id") != directory.name or meta.get("model_name") != name
-                        or not meta.get("components") or not meta.get("train_cutoff_utc")
-                        or not {"views", "cal_rounds", "fit_count"}.issubset(meta)):
+                validate_window_metadata(meta, name, directory.name)
+                if not {"views", "cal_rounds", "fit_count"}.issubset(meta):
                     raise ValueError("incomplete schema v2 window metadata")
-                pair = (meta.get("data_snapshot_sha"), meta.get("protocol_sha"))
-                if any(not isinstance(v, str) or not v for v in pair):
-                    raise ValueError("missing data/protocol identity")
-                for key, minimum in (("valid_row_count", 0), ("cal_row_count", 1)):
-                    if type(meta.get(key)) is not int or meta[key] < minimum:
-                        raise ValueError(f"invalid {key}")
+                pair = (meta["data_snapshot_sha"], meta["protocol_sha"])
                 identities.add(pair)
                 item.update({"data_snapshot_sha": pair[0], "protocol_sha": pair[1],
                              "train_cutoff_utc": meta["train_cutoff_utc"],
                              "valid_rows": meta["valid_row_count"], "cal_rows": meta["cal_row_count"]})
                 for n in ("valid_raw", "cal_tail_raw"):
-                    expected = meta.get(n + "_sha256")
-                    if not isinstance(expected, str) or not re.fullmatch(r"[0-9a-f]{64}", expected):
-                        raise ValueError(f"missing or invalid {n} digest")
+                    expected = meta[n + "_sha256"]
                     receipt = _file_receipt(root, directory / (n + ".parquet"), verify, expected)
                     item["files"].append(receipt)
                     if not _ok(receipt):

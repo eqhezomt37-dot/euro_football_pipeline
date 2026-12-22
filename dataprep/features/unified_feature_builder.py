@@ -110,16 +110,6 @@ def _int64_ids(values: Any) -> np.ndarray:
     return pd.to_numeric(pd.Series(values), errors="raise").to_numpy(dtype=np.int64)
 
 
-def _asof_history(fixtures: pd.DataFrame, cutoff_utc: Any) -> pd.DataFrame:
-    """因果历史唯一入口：仅暴露 finished 且 kickoff + 150 分钟已成熟的事实。"""
-    cutoff = pd.Timestamp(cutoff_utc)
-    cutoff = cutoff.tz_localize("UTC") if cutoff.tzinfo is None else cutoff.tz_convert("UTC")
-    ready = pd.to_datetime(fixtures["kickoff_utc"], utc=True) + pd.Timedelta(minutes=150)
-    eligible = fixtures.loc[fixtures["status"].eq("finished") & ready.le(cutoff)].copy()
-    eligible["history_ready_at"] = ready.loc[eligible.index]
-    return eligible
-
-
 def _load_matches(conn: sqlite3.Connection) -> pd.DataFrame:
     rows = conn.execute(
         "SELECT fixture_id, league_id, kickoff_utc, season, home_team, away_team, "

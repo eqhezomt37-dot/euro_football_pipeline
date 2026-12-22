@@ -16,9 +16,8 @@ import polars as pl
 
 from dataprep.clock import utc_time
 from dataprep.features.features_asof import (
-    _ARCHIVE, _EV11, _SCHEDULE, _archive_values, _utc_column, build_asof_features,
+    _ARCHIVE, _EV11, _SCHEDULE, _archive_values, _utc_column, _with_history_readiness, build_asof_features,
 )
-from dataprep.features.feature_registry import LabelReadySource
 
 _METRICS = (
     ("h_g90", "a_g90", "ev11_rate_edge"),
@@ -141,14 +140,7 @@ def build_asof_features_batch(
     # Polars 的纳秒边界不可用 to_python datetime 的微秒精度替代。
     if _ns(fixtures, ("kickoff_utc", "actual_end_at")) or _ns(archive_records, ("recorded_at",)):
         return [legacy(*request) for request in targets]
-    source = _utc_column(fixtures.with_columns(pl.col("fixture_id").cast(pl.Int64, strict=True)), "kickoff_utc")
-    ready = pl.col("kickoff_utc") + pl.duration(minutes=150)
-    has_end = "actual_end_at" in source.columns
-    if has_end:
-        source = _utc_column(source, "actual_end_at")
-        ready = pl.max_horizontal(ready, "actual_end_at")
-    source = source.with_columns(ready.alias("history_ready_at"))
-    label_source = (LabelReadySource.EXPLICIT_END_TS if has_end else LabelReadySource.FLOOR_150MIN_PROXY).value
+    source, label_source = _with_history_readiness(fixtures)
     has_teams = {"home_team", "away_team"} <= set(source.columns)
     working = source.select("fixture_id", "kickoff_utc", "history_ready_at",
                             (pl.col("status") == "finished").alias("_finished"),
