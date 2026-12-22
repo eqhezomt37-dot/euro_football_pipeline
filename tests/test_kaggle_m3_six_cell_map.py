@@ -165,3 +165,22 @@ def test_tiny_model_fit_with_native_missing_values(model, cfg):
     valid.loc[valid.index[1:], "signal"] = 1e5
     q, repeat_spread = runner.fit_probs(model, x.iloc[8:], y.iloc[8:], valid, cfg)
     assert p[0] == q[0] and repeat_spread[0] == spread[0]
+
+
+def test_m008_floor_proxy_requires_explicit_opt_in_and_records_evidence(tmp_path, cfg):
+    # M0.08 历史地板代理必须显式声明并写入回执；时间倒挂依然硬阻断。
+    lane = "big5_live"
+    data = table(cfg, lane, cold=501)
+    data["label_available_at"] = data.kickoff_utc + pd.Timedelta(minutes=150)
+    with pytest.raises(ValueError, match="proxy"):
+        runner.prepare(data, lane, cfg)
+    bad = data.copy()
+    bad.loc[0, "label_available_at"] = bad.at[0, "kickoff_utc"] - pd.Timedelta(minutes=1)
+    with pytest.raises(ValueError, match="impossible"):
+        runner.prepare(bad, lane, cfg, allow_m008_floor_proxy=True)
+    src = tmp_path / cfg["tracks"][lane]["data_file"]
+    data.to_parquet(src, index=False)
+    summary = runner.run(tmp_path, tmp_path / "out", cfg, [lane], ["C4"],
+                         smoke_windows=1, verify_sha256=False, allow_m008_floor_proxy=True)
+    assert summary["maturity_evidence"] == "m008_floor_proxy_150m"
+    assert summary["cells"]["big5_live_logistic_Slim"]["identity"]["maturity_evidence"] == "m008_floor_proxy_150m"

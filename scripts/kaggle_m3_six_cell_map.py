@@ -176,7 +176,7 @@ def load_config(path=None):
     return cfg
 
 
-def prepare(df, lane, cfg):
+def prepare(df, lane, cfg, allow_m008_floor_proxy=False):
     """在 Early 过滤前校验整包域/赛季；过滤后才校验可能在未覆盖行为空的盘口和标签。"""
     if df.empty or not df.columns.is_unique:
         raise ValueError("empty input or duplicate columns")
@@ -233,10 +233,11 @@ def prepare(df, lane, cfg):
     published = pd.to_datetime(df.label_available_at, utc=True, format="mixed", errors="raise")
     if published.isna().any() or (published < kick).any():
         raise ValueError("missing or impossible label_available_at")
-    # 部分旧导出将地板直接写进 label_available_at。同值本身不能证明来源。
+    # 部分旧导出将地板直接写进 label_available_at。默认严格拦截；历史包须显式开启 M0.08 代理开关并单独记账。
     proven = df.get("label_ready_source", pd.Series("", index=df.index)).fillna("")
-    if (proven.str.contains("proxy|unknown", case=False).any()
-            or (published.eq(floor) & ~proven.isin(["explicit_end_ts", "label_available_at", "official"])).any()):
+    has_floor_proxy = (proven.str.contains("proxy|unknown", case=False).any()
+                       or (published.eq(floor) & ~proven.isin(["explicit_end_ts", "label_available_at", "official"])).any())
+    if has_floor_proxy and not allow_m008_floor_proxy:
         raise ValueError("label_available_at may be a floor proxy; require actual publication evidence")
     df["_ready"] = published.where(published >= floor, floor)
     if (not df.is_star.isin([0, 1]).all() or not df.y_unb.isin([0, 1]).all()
@@ -334,7 +335,8 @@ def save_json(path, obj):
     os.replace(tmp, path)
 
 
-def run(data_dir, out_dir, cfg, tracks, cells, smoke_windows=0, verify_sha256=True):
+def run(data_dir, out_dir, cfg, tracks, cells, smoke_windows=0, verify_sha256=True,
+        allow_m008_floor_proxy=False):
     """只有完全相同的数据、配方、代码、环境与窗范围才能复用已完成的一格。"""
     if not isinstance(smoke_windows, int) or smoke_windows < 0:
         raise ValueError("invalid --smoke-windows")
@@ -350,8 +352,10 @@ def run(data_dir, out_dir, cfg, tracks, cells, smoke_windows=0, verify_sha256=Tr
     script_sha = file_sha(Path(__file__))
     packages = {n: importlib.metadata.version(n) for n in ("numpy", "pandas", "scikit-learn", "pyarrow",
                 *sorted({grid[c][0] for c in cells} - {"logistic"}))}
+    maturity_evidence = "m008_floor_proxy_150m" if allow_m008_floor_proxy else "explicit_publication"
     summary = {"version": cfg["version"], "config_sha256": semantic(cfg), "script_sha256": script_sha,
                "package_versions": packages, "smoke_windows": smoke_windows, "verify_sha256": verify_sha256,
+               "maturity_evidence": maturity_evidence,
                "status": ("SYNTHETIC_SMOKE" if not verify_sha256 else "SMOKE") if smoke_windows else "DEV", "cells": {}}
     then, done, total = time.monotonic(), 0, len(tracks)*len(cells)
     # 先验证全部所选文件的 SHA，拒绝两条轨之一已变更还开始拟合另一条。
@@ -363,7 +367,8 @@ def run(data_dir, out_dir, cfg, tracks, cells, smoke_windows=0, verify_sha256=Tr
             raise ValueError(f"{lane}: SHA-256 mismatch; stop before training")
     for lane in tracks:
         track = cfg["tracks"][lane]
-        df = prepare(pd.read_parquet(data_dir / track["data_file"]), lane, cfg)
+        df = prepare(pd.read_parquet(data_dir / track["data_file"]), lane, cfg,
+                     allow_m008_floor_proxy=allow_m008_floor_proxy)
         plan = windows(df, cfg, smoke_windows)
         for cid in cells:
             step = time.monotonic()
@@ -373,7 +378,8 @@ def run(data_dir, out_dir, cfg, tracks, cells, smoke_windows=0, verify_sha256=Tr
             identity = {"version": cfg["version"], "config_sha256": summary["config_sha256"],
                         "script_sha256": script_sha, "data_sha256": data_shas[lane],
                         "environment": {n: v for n,v in packages.items() if n not in {"lightgbm","xgboost"} or n == model},
-                        "track": lane, "clock": clock, "cell": cid, "model": model, "features": width,
+                        "track": lane, "clock": clock, "maturity_evidence": maturity_evidence,
+                        "cell": cid, "model": model, "features": width,
                         "feature_order_sha256": semantic(cols), "seeds": cfg["seeds"],
                         "smoke_windows": smoke_windows, "windows": [k for k,_,_ in plan],
                         "verify_sha256": verify_sha256}
@@ -424,12 +430,14 @@ def main():
     p.add_argument("--tracks", default="big5_early,big5_live", help="用逗号分隔")
     p.add_argument("--cells", default="C1,C2,C3,C4,C5,C6", help="各模型依次 Full/Slim：C1/2 LGBM，C3/4 Logistic，C5/6 XGB")
     p.add_argument("--smoke-windows", type=int, default=0)
+    p.add_argument("--allow-m008-floor-proxy", action="store_true", default=False,
+                   help="仅用于已登记 M0.08 例外的历史脱敏包；开启后在回执显式记账 m008_floor_proxy_150m")
     check = p.add_mutually_exclusive_group()
     check.add_argument("--verify-sha256", action="store_true", dest="verify", default=True)
     check.add_argument("--skip-sha256", action="store_false", dest="verify", help="仅合成单测；真实包严禁跳过")
     args = p.parse_args()
     run(args.data_dir, args.out_dir, load_config(args.config), args.tracks.split(","),
-        args.cells.split(","), args.smoke_windows, args.verify)
+        args.cells.split(","), args.smoke_windows, args.verify, args.allow_m008_floor_proxy)
 
 
 if __name__ == "__main__":
