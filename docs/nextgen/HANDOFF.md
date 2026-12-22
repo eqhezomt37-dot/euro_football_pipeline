@@ -15,11 +15,11 @@
    - **ZC 任9/14 (`5F` + `M1 V2_lin120`)**：P1 四季/三季纯 OOF 与 `EXP-ZC-V33` 精确一致（`rj9` 186/105、`sfc14` 101/41）；P2 全量 `36` 窗 `0.000e+00`。
    - **P3 分账与诚实例外**：`match_id` 最大值 `4294921339`（全链 `int64` 无溢出）；`M0.08` 历史 `150min` 代理与 `causal_fixed` 严格分账；`M0.06` 历史生产未归档全候选维持 `OPEN_KNOWN_EXCEPTION`（[生产 A/A 核验](../../verification/production_aa_verifier.py) 拒绝从已选单倒推，留待 M4 补证）。
 3. **架构收口（0 循环依赖 + 物理目录归位 + 无损提速）**：
-   - 清零 2 对循环依赖与 8 条核心→历史遗留边，按 1–2 层蓝图完成物理目录归位（[contracts](../../infrastructure/contracts.py)、[eval_protocol](../../infrastructure/eval_protocol.py)、[executor](../../infrastructure/executor.py)、[manifest](../../infrastructure/manifest.py)、[replay](../../infrastructure/replay.py)、[clock](../../matchdata/clock.py)、[policy](../../products/policy.py)、`bases/`、`legacy/`），AST 静态测试永久锁死 0 环与目录级单向 DAG。
+   - 清零 2 对循环依赖与 8 条核心→历史遗留边，按 1–2 层蓝图完成物理目录归位（[contracts](../../infrastructure/contracts.py)、[eval_protocol](../../infrastructure/eval_protocol.py)、[executor](../../infrastructure/executor.py)、[manifest](../../infrastructure/manifest.py)、[replay](../../infrastructure/replay.py)、[clock](../../dataprep/clock.py)、[policy](../../products/policy.py)、`bases/`、`legacy/`），AST 静态测试永久锁死 0 环与目录级单向 DAG。
    - [eval_protocol](../../infrastructure/eval_protocol.py) 的 `paired_block_bootstrap` 升级为日聚合向量化实现（`≤1e-12` 数值等价 + 10×+ 提速）。
    - 此前 Wave B 子包迁移后已重跑全量无缓存单测与 Big5 双轨真实数据 P1 复刻，确认行为 `0` 漂移。
 4. **脱敏 Kaggle 研究 Parquet 资产包已就绪**：
-   - 本地历史资产待主会话映射至新工作目录 `output/nextgen/kaggle_research_pack/`（本次不移动或复验实物）（`big5_early_dev.parquet` `31.3 MB`、`big5_live_dev.parquet` `28.93 MB`、`manifest.json` 含 SHA-256）。
+   - 本地历史资产待主会话映射至新工作目录 `artifacts/kaggle_research_pack/`（本次不移动或复验实物）（`big5_early_dev.parquet` `31.3 MB`、`big5_live_dev.parquet` `28.93 MB`、`manifest.json` 含 SHA-256）。
    - 已严格剔除 `2026-27`（各 `27,452` 行）与 `BTTS`（各 `9,088` 行），精确保留 `ALL_20`（20 个市场）、显式 `int64` 主键与 `is_star` 报价来源标记，零本地路径与密钥。
 
 ## 待拍板：Research Base v1 正式确认提案（确认后即入 M3）
@@ -27,7 +27,7 @@
 配置文件草案见 [research_base_v0_draft.yaml](../../configs/research_base_v0_draft.yaml)，待确认 4 项即可升级为冻结 `research_base_v1` 并启动 M3：
 
 1. **主参考基座**：Big5 Early / Live 独立，市场池 `ALL_20`（不含 `BTTS`，`Derived_Star` 带来源可拆账），目标 `TGT_UNB`，历史 `36M`、逐月重训、无时间衰减、等权，合法因果 Full 特征。
-2. **M3 首批 Kaggle `3×2` 六格敏感性矩阵**：模型 `{LightGBM（主参考）, Logistic（异质参考）, XGBoost（挑战者）}` × 特征 `{Full, Slim}`，统一在 `output/nextgen/kaggle_research_pack/` 上跑 36 窗严格因果 OOF。
+2. **M3 首批 Kaggle `3×2` 六格敏感性矩阵**：模型 `{LightGBM（主参考）, Logistic（异质参考）, XGBoost（挑战者）}` × 特征 `{Full, Slim}`，统一在 `artifacts/kaggle_research_pack/` 上跑 36 窗严格因果 OOF。
 3. **副线独立节奏**：WW（55F 七档，双报命中日+净盈利日主指标）、JC 2×1（55F 七档 Rule B 整票实赔）、ZC（5F 独立头）在 Big5 首批基座稳定后再按各自独立基座开展 M3，绝不混用 16F 壳。
 4. **压测红线**：`2026-27` 全程不进入 Kaggle 包，仅在 M3 候选冻结后于本机做只读压测。
 

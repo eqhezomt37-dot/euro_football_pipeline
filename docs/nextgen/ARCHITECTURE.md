@@ -16,10 +16,10 @@
 
 | 职责 | 实际接口与数据去向 | 验收边界 |
 |---|---|---|
-| L0 原始事实、来源、身份 | [odds_expand](../../matchdata/odds_expand.py) 的 `expand_5dollar_ticks` 展开 Bet365 tick；[odds](../../matchdata/odds.py) 的 `standardize_corner_quotes` 保留角球来源与阶段；[polars_ops](../../matchdata/polars_ops.py) 用 `normalize_ids` 和精确盘口键关联 | 比赛 ID 为 Int64，原始异常与来源不丢；有时间值不等于有可得性证据 |
-| L1 时钟与快照 | [clock](../../matchdata/clock.py) 的 `schedule_asof / planned_cutoff / latest_asof` 按赛程版本、来源时间及可得时间截断；[contracts](../../infrastructure/contracts.py) 提供 `assert_asof` | Early 18:55 触发、19:00 计划；Live 真 T−20 与 closing 代理分账；ZC 截售时钟独立 |
-| L2 市场池与机会 | [contracts](../../infrastructure/contracts.py) 的 `CandidateKey`、[all20_pool](../../matchdata/all20_pool.py)、[扩域合同](../../matchdata/expanded_domain_contract.py) 与 [历史 B1 准入](../../legacy/m3_b1_pipeline.py) 定义机会身份或筛选 | 比较固定市场、方向、线、来源与时点，共同键和未配对量分列；ALL_20 不含 BTTS |
-| L3 特征与配方 | [feature_registry](../../matchdata/features/feature_registry.py) 登记依赖与缺失策略；[features_asof](../../matchdata/features/features_asof.py) 截历史，[统一表](../../matchdata/features/unified_feature_builder.py) 为已有计算路径 | 注册不等于计算或可得性证明；古早快照缺证明标未知，Full 先逐源核因果 |
+| L0 原始事实、来源、身份 | [odds_expand](../../dataprep/odds_expand.py) 的 `expand_5dollar_ticks` 展开 Bet365 tick；[odds](../../dataprep/odds.py) 的 `standardize_corner_quotes` 保留角球来源与阶段；[polars_ops](../../dataprep/polars_ops.py) 用 `normalize_ids` 和精确盘口键关联 | 比赛 ID 为 Int64，原始异常与来源不丢；有时间值不等于有可得性证据 |
+| L1 时钟与快照 | [clock](../../dataprep/clock.py) 的 `schedule_asof / planned_cutoff / latest_asof` 按赛程版本、来源时间及可得时间截断；[contracts](../../infrastructure/contracts.py) 提供 `assert_asof` | Early 18:55 触发、19:00 计划；Live 真 T−20 与 closing 代理分账；ZC 截售时钟独立 |
+| L2 市场池与机会 | [contracts](../../infrastructure/contracts.py) 的 `CandidateKey`、[all20_pool](../../dataprep/all20_pool.py)、[扩域合同](../../dataprep/expanded_domain_contract.py) 与 [历史 B1 准入](../../legacy/m3_b1_pipeline.py) 定义机会身份或筛选 | 比较固定市场、方向、线、来源与时点，共同键和未配对量分列；ALL_20 不含 BTTS |
+| L3 特征与配方 | [feature_registry](../../dataprep/features/feature_registry.py) 登记依赖与缺失策略；[features_asof](../../dataprep/features/features_asof.py) 截历史，[统一表](../../dataprep/features/unified_feature_builder.py) 为已有计算路径 | 注册不等于计算或可得性证明；古早快照缺证明标未知，Full 先逐源核因果 |
 | L4 目标、标签、样本、权重 | [sample_recipe](../../prediction/sample_recipe.py) 的 `five_state_target / prepare_fold / prepare_jc_fold / prepare_zc_fold` 区分市场、整票、期 | 成熟标签严格早于训练截止、同场不跨集合，缺奖或缺报价不填零 |
 | L5 模型族与视角 | [engine](../../prediction/engine.py) 的 `Engine.fit` 消费指定 View/Family/Recipe，产出冻结预测器；[model_adapters](../../prediction/model_adapters.py) 提供确定性序列化及各族适配 | P2 比较依赖冻结底表、种子与配方；共享工程不等于共享头或阈值 |
 | L6 历史、周期、衰减 | [历史日历算子](../../legacy/m3_schedule_utils.py) 的 `retrain_schedule / exponential_weights / effective_sample_size` | 记录实际 fit 窗数、间隔与 ESS，不把代理周期冒充实际拟合 |
@@ -47,10 +47,10 @@
 ## 物理目录结构与依赖红线（已落盘并由 AST 强制锁死）
 
 - **结构原则**：根目录按业务职责直接设包，一层为主、两层封顶；入口为 `python -m football_cli`，不保留版本号包或转发垫片。
-- **已落盘目录**：`infrastructure/`、`matchdata/`（含 `features/`；根 `data/` 仍为资产目录）、`prediction/`、`products/`、`bases/`（两套基座模块平铺）、`verification/`、`release/`、`legacy/`、`configs/`、`docs/nextgen/evidence/`。
+- **已落盘目录**：`infrastructure/`、`dataprep/`（含 `features/`；根 `data/` 仍为资产目录）、`prediction/`、`products/`、`bases/`（两套基座模块平铺）、`verification/`、`release/`、`legacy/`、`configs/`、`docs/nextgen/evidence/`。
 - **单向依赖红线**：由 `tests/test_v4_m1_static_contracts.py` 使用 `graphlib.TopologicalSorter` 与 `importlib.util.resolve_name` 静态锁死：
-  - `infrastructure` 禁反向依赖业务层，仅保留 `infrastructure.executor → matchdata.clock` 精确例外，且该边仍参与环检测；
-  - `matchdata` 禁调 `prediction`/`products`/`bases`/`verification`/`release`/`legacy`；
+  - `infrastructure` 禁反向依赖业务层，仅保留 `infrastructure.executor → dataprep.clock` 精确例外，且该边仍参与环检测；
+  - `dataprep` 禁调 `prediction`/`products`/`bases`/`verification`/`release`/`legacy`；
   - `prediction` 禁调 `products`/`bases`/`verification`/`release`/`legacy`；
   - `products` 禁调 `bases`/`verification`/`release`/`legacy`；
   - 非 `legacy` 核心包禁调 `legacy`（0 条豁免）；

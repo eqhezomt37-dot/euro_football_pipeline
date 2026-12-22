@@ -304,9 +304,10 @@ def discover_targets(
     extra_paths: Iterable[str] = (),
 ) -> tuple[list[Path], list[Path], list[Path]]:
     """发现需要建档的非空 SQLite 库、大体积 CSV（>=min_csv_mb）与 .npz 检查点。"""
-    db_set: set[Path] = set()
-    csv_set: set[Path] = set()
-    npz_set: set[Path] = set()
+    repo_root = repo_root.resolve()
+    # 允许整个资产根挂到外部磁盘，但不沿单文件链接越出授权目录。
+    roots = [(repo_root / name).resolve() for name in ("data", "research", "output", "artifacts")]
+    targets: dict[Path, Path] = {}  # 物理文件去重，展示/缓存用仓库内的逻辑路径
 
     skip_dirs = {".git", ".venv", "venv", "node_modules", "__pycache__", ".pytest_cache", "_pytest_tmp"}
 
@@ -314,22 +315,24 @@ def discover_targets(
         return any(part in skip_dirs for part in p.parts)
 
     def _add(p: Path) -> None:
-        if not p.is_file() or _is_skipped(p) or p.stat().st_size == 0:
+        if not p.is_relative_to(repo_root) or ".." in p.parts or _is_skipped(p):
             return
-        suffix = p.suffix.lower()
-        if suffix in {".db", ".sqlite", ".sqlite3"}:
-            db_set.add(p.resolve())
-        elif suffix == ".csv":
-            csv_set.add(p.resolve())
-        elif suffix == ".npz":
-            npz_set.add(p.resolve())
+        if p.suffix.lower() not in {".db", ".sqlite", ".sqlite3", ".csv", ".npz"} or not p.is_file():
+            return
+        real = p.resolve()
+        if not (real.is_relative_to(repo_root) or any(real.is_relative_to(root) for root in roots)):
+            return
+        if _is_skipped(real) or not real.stat().st_size:
+            return
+        # 两个入口指向同一文件时选字典序较小的路径（artifacts 优先于 output）。
+        targets[real] = min(p, targets.get(real, p))
 
     # 1. 已知核心大文件与显式补充路径
     for rel in [*KNOWN_LARGE_TARGETS, *extra_paths]:
         candidate = (repo_root / rel) if not Path(rel).is_absolute() else Path(rel)
         _add(candidate)
 
-    # 2. 定向扫描 data/、research/、output/ 中的大文件，避免遍历无关缓存目录
+    # 2. 定向扫描 data/、research/、output/、artifacts/ 中的大文件，避免遍历无关缓存目录
     min_csv_bytes = int(min_csv_mb * 1024 * 1024)
     data_dir = repo_root / "data"
     if data_dir.is_dir():
@@ -337,7 +340,7 @@ def discover_targets(
             if p.is_file() and p.suffix.lower() in {".db", ".sqlite", ".sqlite3"}:
                 _add(p)
 
-    for folder_name in ("research", "output"):
+    for folder_name in ("research", "output", "artifacts"):
         base = repo_root / folder_name
         if not base.is_dir():
             continue
@@ -350,7 +353,12 @@ def discover_targets(
             elif suffix == ".csv" and p.stat().st_size >= min_csv_bytes:
                 _add(p)
 
-    return sorted(db_set), sorted(csv_set), sorted(npz_set)
+    paths = sorted(targets.values())
+    return (
+        [p for p in paths if p.suffix.lower() in {".db", ".sqlite", ".sqlite3"}],
+        [p for p in paths if p.suffix.lower() == ".csv"],
+        [p for p in paths if p.suffix.lower() == ".npz"],
+    )
 
 
 def _profile_csv_pandas(

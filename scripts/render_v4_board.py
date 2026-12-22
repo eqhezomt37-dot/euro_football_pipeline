@@ -18,7 +18,7 @@ PLAN_PATH = ROOT / "docs/nextgen/EXECUTION_PLAN.md"
 HANDOFF_PATH = ROOT / "docs/nextgen/HANDOFF.md"
 EVIDENCE_DIR = ROOT / "docs/nextgen/evidence"
 EVIDENCE_INDEX = EVIDENCE_DIR / "README.md"
-DEFAULT_OUT = ROOT / "output/nextgen/v4_board.html"
+DEFAULT_OUT = ROOT / "artifacts/v4_board.html"
 NODE_HEADING = re.compile(r"^####\s+(M([0-4])\.(\d+)\s+.+?)\s*$", re.M)
 EVIDENCE_LINK = re.compile(r"\[[^\]]*\]\(([^)]+\.md)(?:#[^)]*)?\)")
 
@@ -172,7 +172,7 @@ NOISE_PROCESS_RE = re.compile(
     r"codex-windows-sandbox-service|antigravity|app-server|statsig_gates|bridge-daemon|codex-ctl|Get-CimInstance\s+Win32_Process|render_v4_board\.py\s+--serve",
     re.I,
 )
-NEXTGEN_TASK = r"\bfootball_cli(?:\.py)?\b|-m\s+(?:infrastructure|matchdata|prediction|products|bases|verification|release|legacy)\."
+NEXTGEN_TASK = r"\bfootball_cli(?:\.py)?\b|-m\s+(?:infrastructure|dataprep|prediction|products|bases|verification|release|legacy)\."
 PROJECT_TASK_RE = re.compile(
     rf"euro_football_pipeline|{NEXTGEN_TASK}|\\model\\|/model/|\\scripts\\|/scripts/|\\tests\\|/tests/|pytest|track_[a-z0-9_]+_tmp",
     re.I,
@@ -257,8 +257,8 @@ def get_running_tasks(limit: int = 12) -> list[dict]:
 
 
 def get_recent_outputs(limit: int = 10) -> list[dict]:
-    """只读扫描 output/nextgen/ 下最近更新的收据与日志文件。"""
-    out_dir = ROOT / "output/nextgen"
+    """只读扫描 artifacts/ 下最近更新的收据与日志文件。"""
+    out_dir = ROOT / "artifacts"
     if not out_dir.exists():
         return []
     files: list[tuple[float, Path]] = []
@@ -388,7 +388,7 @@ def render_html(
     outputs_html = "".join(
         f'<tr><td><code>{esc(o["path"])}</code></td><td>{esc(o["size"])}</td><td>{esc(o["mtime"])}</td></tr>'
         for o in mon.get("recent_outputs", [])
-    ) or '<tr><td colspan="3" class="muted">暂无 output/nextgen/ 收据或日志</td></tr>'
+    ) or '<tr><td colspan="3" class="muted">暂无 artifacts/ 收据或日志</td></tr>'
     remotes_html = "".join(
         f'<tr><td><code>{esc(r["branch"])}</code></td><td>{esc(r["date"])}</td><td><code>{esc(r["sha"])}</code> {esc(r["subject"])}</td></tr>'
         for r in mon.get("remote_branches", [])
@@ -405,7 +405,7 @@ def render_html(
 <section class="row"><article class="card"><label>执行节点</label><strong>{len(nodes)}</strong><small>M0–M4 全部节点</small></article>{''.join(f'<article class="card"><label>{status}</label><strong>{totals[status]}</strong><small>节点状态统计</small></article>' for status in statuses)}</section>
 <div class="guard"><span>生产 main 未触碰 · HEAD {esc(git['main_head'])}</span><span>active.json 冻结</span><span>26/27 禁调参</span></div><section class="stage-summary">{''.join(stage_select)}</section>
 <section class="decision-zone"><h2>◆ 待你拍板</h2><div class="decisions">{decisions_html}</div></section>
-<section class="monitor-zone"><h2>◆ 全局监控 <small>只读本机进程、收据动态、脏文件与已 fetch 远端分支</small></h2><div class="monitor-grid"><article class="panel"><h3>本机项目运行任务</h3><table><thead><tr><th>PID</th><th>类型</th><th>时长</th><th>命令摘要</th></tr></thead><tbody>{tasks_html}</tbody></table></article><article class="panel"><h3>output/nextgen/ 最近收据与日志</h3><table><thead><tr><th>文件</th><th>大小</th><th>更新时间</th></tr></thead><tbody>{outputs_html}</tbody></table></article><article class="panel"><h3>当前分支脏文件（{len(dirty_list)} 项）</h3><ul>{dirty_html}</ul></article><article class="panel"><h3>已 fetch 远端分支最新提交</h3><table><thead><tr><th>分支</th><th>提交时间</th><th>最新提交</th></tr></thead><tbody>{remotes_html}</tbody></table></article></div></section>
+<section class="monitor-zone"><h2>◆ 全局监控 <small>只读本机进程、收据动态、脏文件与已 fetch 远端分支</small></h2><div class="monitor-grid"><article class="panel"><h3>本机项目运行任务</h3><table><thead><tr><th>PID</th><th>类型</th><th>时长</th><th>命令摘要</th></tr></thead><tbody>{tasks_html}</tbody></table></article><article class="panel"><h3>artifacts/ 最近收据与日志</h3><table><thead><tr><th>文件</th><th>大小</th><th>更新时间</th></tr></thead><tbody>{outputs_html}</tbody></table></article><article class="panel"><h3>当前分支脏文件（{len(dirty_list)} 项）</h3><ul>{dirty_html}</ul></article><article class="panel"><h3>已 fetch 远端分支最新提交</h3><table><thead><tr><th>分支</th><th>提交时间</th><th>最新提交</th></tr></thead><tbody>{remotes_html}</tbody></table></article></div></section>
 <div class="tools"><button id="expand">全部展开</button><button id="collapse">全部收起</button><label for="filter">按状态筛选：</label><select id="filter"><option value="全部">全部</option>{''.join(f'<option>{status}</option>' for status in statuses)}</select></div><section class="stages">{''.join(stage_cards)}</section>
 <section class="bottom"><article class="panel"><h2>证据总览 <small>{len(evidence)} 个 Markdown 文件 · {len(evidence_groups)} 个分组</small></h2><table><thead><tr><th>文件</th><th>分组</th><th>索引状态</th><th>修改时间</th></tr></thead><tbody>{evidence_html}</tbody></table></article><article class="panel"><h2>工作区与最近提交</h2><div class="workspaces"><p>V4：<b>{esc(git['v4_branch'])}</b> · {esc(git['v4_head'])} · <span class="safe">{'干净' if git['v4_clean'] else '有改动'}</span></p><p>基线目录：<b>{esc(git['v35_branch'])}</b> · {esc(git['v35_head'])}</p><p>生产边界：main {esc(git['main_head'])} · active.json 未触碰</p><p>V4 git status --short：<code>{esc(git['v4_status'])}</code></p><h3>最近 10 条提交</h3><ul>{commits}</ul></div></article></section>
 </main><script>const stages=[...document.querySelectorAll('.stage')];document.querySelector('#expand').onclick=()=>stages.forEach(x=>x.open=true);document.querySelector('#collapse').onclick=()=>stages.forEach(x=>x.open=false);document.querySelector('#filter').onchange=e=>{{const value=e.target.value;document.querySelectorAll('.node').forEach(n=>n.hidden=value!=='全部'&&n.dataset.status!==value);stages.forEach(s=>{{const visible=[...s.querySelectorAll('.node')].some(n=>!n.hidden);s.hidden=!visible&&value!=='全部'}})}};document.querySelector('#refresh-now').onclick=()=>location.reload();const autoBtn=document.querySelector('#auto-refresh');let autoTimer=null;function setAuto(on){{if(autoTimer){{clearInterval(autoTimer);autoTimer=null}}if(on){{sessionStorage.setItem('v4_board_auto','1');autoBtn.textContent='5s 自动刷新：开';autoBtn.classList.add('active');autoTimer=setInterval(()=>location.reload(),5000)}}else{{sessionStorage.removeItem('v4_board_auto');autoBtn.textContent='5s 自动刷新：关';autoBtn.classList.remove('active')}}}}autoBtn.onclick=()=>setAuto(!autoTimer);if(sessionStorage.getItem('v4_board_auto')==='1')setAuto(true);</script></body></html>'''

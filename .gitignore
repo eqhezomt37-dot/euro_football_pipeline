@@ -21,6 +21,7 @@ data/raw/
 data/runtime/
 
 output/
+/artifacts/
 logs/
 
 # 模型二进制特征集、冻结权重与导出预测明细不入库（通过 model.features / model.pipelines 可一键重建）
