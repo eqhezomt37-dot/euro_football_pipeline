@@ -199,19 +199,15 @@ def advance_monitor(rule: MonitorRule, observation: Observation, state: MonitorS
                 event = NoticeKind.ESCALATED
             elif last_notice_at is None or now - last_notice_at >= rule.reminder_window:
                 event = NoticeKind.PERSISTENT
-    elif signal == Signal.HEALTHY:
-        consecutive_bad = 0
-        if active_incident:
-            consecutive_healthy += 1
-            stage = Stage.RECOVERY if consecutive_healthy >= rule.recover_after else prev
-            if stage == Stage.RECOVERY:
-                event = NoticeKind.RECOVERED
-                consecutive_healthy = 0
-        else:
-            stage, consecutive_healthy = Stage.NORMAL, 0
+    elif signal == Signal.HEALTHY and active_incident:
+        consecutive_bad, consecutive_healthy = 0, consecutive_healthy + 1
+        stage = prev
+        if consecutive_healthy >= rule.recover_after:
+            stage, event, consecutive_healthy = Stage.RECOVERY, NoticeKind.RECOVERED, 0
     else:
+        # 健康且未发生事故才归常态；缺测只打断计数，不清除已确认的事故。
         consecutive_bad = consecutive_healthy = 0
-        stage = prev if active_incident else Stage.OBSERVE
+        stage = Stage.NORMAL if signal == Signal.HEALTHY else (prev if active_incident else Stage.OBSERVE)
 
     notice = Notice(rule.key, now, event, stage) if event is not None else None
     next_state = MonitorState(rule, observation, stage, consecutive_bad, consecutive_healthy,

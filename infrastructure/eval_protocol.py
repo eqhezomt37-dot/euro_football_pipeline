@@ -38,12 +38,16 @@ def evaluate_15col_bridge(picks, active_weeks: int = 0,
     return evaluate(picks, active_weeks=active_weeks, season_weeks=season_weeks)
 
 
+def _aligned(first, *others):
+    return first.ndim == 1 and first.size > 0 and all(item.shape == first.shape for item in others)
+
+
 def score_diagnostics(scores: Sequence[float], outcomes: Sequence[float],
                       top_ks: Sequence[int] = (10, 25, 50)) -> dict[str, Any]:
     """对任意实数分数计算 Spearman Rank IC 和稳定排序的等量 Top-K 均值。"""
     score = np.asarray(scores, dtype=float)
     target = np.asarray(outcomes, dtype=float)
-    if score.ndim != 1 or target.ndim != 1 or len(score) != len(target) or not len(score):
+    if not _aligned(score, target):
         raise ValueError("scores 与 outcomes 必须为等长非空一维数组")
     if not np.isfinite(score).all() or not np.isfinite(target).all():
         raise ValueError("scores 与 outcomes 必须是有限数值")
@@ -62,7 +66,7 @@ def probability_diagnostics(probabilities: Sequence[float], outcomes: Sequence[i
     """只接收二元真概率；分数需先经合法概率模型校准后才能传入。"""
     prob = np.asarray(probabilities, dtype=float)
     truth = np.asarray(outcomes)
-    if prob.ndim != 1 or truth.ndim != 1 or len(prob) != len(truth) or not len(prob):
+    if not _aligned(prob, truth):
         raise ValueError("probabilities 与 outcomes 必须为等长非空一维数组")
     if not np.isfinite(prob).all() or np.any((prob < 0) | (prob > 1)):
         raise ValueError("真概率必须为 [0, 1] 内的有限值；任意分数不能作为概率输入")
@@ -92,7 +96,7 @@ def paired_block_bootstrap(sales_day: Sequence[Any], baseline: Sequence[float],
     days = np.asarray(sales_day, dtype=object)
     base = np.asarray(baseline, dtype=float)
     cand = np.asarray(candidate, dtype=float)
-    if days.ndim != 1 or base.ndim != 1 or cand.ndim != 1 or not len(days) or len(days) != len(base) or len(base) != len(cand):
+    if not _aligned(days, base, cand):
         raise ValueError("sales_day、baseline、candidate 必须等长且非空")
     if any(value is None for value in days) or not np.isfinite(base).all() or not np.isfinite(cand).all():
         raise ValueError("销售日不得缺失，配对指标必须为有限数值")

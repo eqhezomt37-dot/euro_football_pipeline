@@ -5,11 +5,12 @@ import base64
 import hashlib
 import json
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 from sklearn.linear_model import LogisticRegression, Ridge
 
-from infrastructure.contracts import Family
+from infrastructure.contracts import Family, canonical_json_bytes
 
 
 class NativePredictor:
@@ -49,50 +50,56 @@ def _arrays(features, labels, weights):
     return x, y, w
 
 
-class LogisticAdapter:
-    """二分类逻辑回归，返回正类 decision_function 原始分数。"""
-
-    name = "logistic"
-    version = "sklearn-logistic-v1"
+class _NativeAdapter:
+    regression = True
 
     def fit(self, features, labels, weights, *, seed: int):
         x, y, w = _arrays(features, labels, weights)
-        model = LogisticRegression(C=1.0, solver="lbfgs", max_iter=500,
-                                   random_state=seed, n_jobs=1)
+        model = self._estimator(seed)
+        if self.regression:
+            y = np.asarray(y, dtype=np.float64)
         model.fit(x, y, sample_weight=w)
         return NativePredictor(model, self.name, seed)
+
+
+class LogisticAdapter(_NativeAdapter):
+    """二分类逻辑回归，返回正类 decision_function 原始分数。"""
+
+    regression = False
+    name = "logistic"
+    version = "sklearn-logistic-v1"
+
+    def _estimator(self, seed):
+        return LogisticRegression(C=1.0, solver="lbfgs", max_iter=500,
+                                   random_state=seed, n_jobs=1)
 
     def family(self, name: str = "logistic") -> Family:
         return Family(name, self.version, self.fit)
 
 
-class RidgeAdapter:
+class RidgeAdapter(_NativeAdapter):
     """加权 Ridge 回归，输出连续原始分数。"""
 
     name = "ridge"
     version = "sklearn-ridge-v1"
 
-    def fit(self, features, labels, weights, *, seed: int):
-        x, y, w = _arrays(features, labels, weights)
-        model = Ridge(alpha=1.0, solver="svd")
-        model.fit(x, np.asarray(y, dtype=np.float64), sample_weight=w)
-        return NativePredictor(model, self.name, seed)
+    def _estimator(self, seed):
+        return Ridge(alpha=1.0, solver="svd")
 
     def family(self, name: str = "ridge") -> Family:
         return Family(name, self.version, self.fit)
 
 
-class LightGBMAdapter:
+class LightGBMAdapter(_NativeAdapter):
     """单线程确定性 LightGBM 回归族。"""
 
     name = "lightgbm"
     version = "lightgbm-regressor-v1"
 
-    def fit(self, features, labels, weights, *, seed: int):
+    def _estimator(self, seed):
         import lightgbm as lgb
 
-        x, y, w = _arrays(features, labels, weights)
-        model = lgb.LGBMRegressor(
+        return lgb.LGBMRegressor(
             objective="regression", n_estimators=100, learning_rate=0.04,
             num_leaves=7, max_depth=3, min_child_samples=20,
             subsample=0.75, subsample_freq=1, colsample_bytree=0.65,
@@ -100,51 +107,43 @@ class LightGBMAdapter:
             n_jobs=1, verbosity=-1, deterministic=True, force_col_wise=True,
             data_random_seed=seed, feature_fraction_seed=seed, bagging_seed=seed,
         )
-        model.fit(x, np.asarray(y, dtype=np.float64), sample_weight=w)
-        return NativePredictor(model, self.name, seed)
 
     def family(self, name: str = "lightgbm") -> Family:
         return Family(name, self.version, self.fit)
 
 
-class XGBoostAdapter:
+class XGBoostAdapter(_NativeAdapter):
     """单线程 XGBoost 回归族。"""
 
     name = "xgboost"
     version = "xgboost-regressor-v1"
 
-    def fit(self, features, labels, weights, *, seed: int):
+    def _estimator(self, seed):
         from xgboost import XGBRegressor
 
-        x, y, w = _arrays(features, labels, weights)
-        model = XGBRegressor(objective="reg:squarederror", tree_method="hist",
+        return XGBRegressor(objective="reg:squarederror", tree_method="hist",
                              n_estimators=90, learning_rate=0.04, max_depth=3,
                              min_child_weight=20, subsample=0.75, colsample_bytree=0.65,
                              reg_alpha=4.0, reg_lambda=25.0, random_state=seed,
                              n_jobs=1, nthread=1, verbosity=0)
-        model.fit(x, np.asarray(y, dtype=np.float64), sample_weight=w)
-        return NativePredictor(model, self.name, seed)
 
     def family(self, name: str = "xgboost") -> Family:
         return Family(name, self.version, self.fit)
 
 
-class CatBoostAdapter:
+class CatBoostAdapter(_NativeAdapter):
     """单线程 CatBoost 回归族。"""
 
     name = "catboost"
     version = "catboost-regressor-v1"
 
-    def fit(self, features, labels, weights, *, seed: int):
+    def _estimator(self, seed):
         from catboost import CatBoostRegressor
 
-        x, y, w = _arrays(features, labels, weights)
-        model = CatBoostRegressor(loss_function="RMSE", iterations=100, depth=3,
+        return CatBoostRegressor(loss_function="RMSE", iterations=100, depth=3,
                                   learning_rate=0.04, l2_leaf_reg=25.0,
                                   random_seed=seed, thread_count=1,
                                   verbose=False, allow_writing_files=False)
-        model.fit(x, np.asarray(y, dtype=np.float64), sample_weight=w)
-        return NativePredictor(model, self.name, seed)
 
     def family(self, name: str = "catboost") -> Family:
         return Family(name, self.version, self.fit)
@@ -181,31 +180,26 @@ def _canonical_model(model) -> tuple[str, dict[str, Any]]:
     raise TypeError("仅支持由 V4 原生适配器拟合的模型")
 
 
+# 历史文件的摘要只列这组参数；不能随模型库版本添加默认项。
+_ARTIFACT_PARAMS = {
+    "logistic": dict(C=1.0, solver="lbfgs", max_iter=500, n_jobs=1),
+    "ridge": dict(alpha=1.0, solver="svd"),
+    "lightgbm": dict(n_estimators=100, learning_rate=0.04, num_leaves=7, max_depth=3,
+                     n_jobs=1, deterministic=True),
+    "xgboost": dict(n_estimators=90, learning_rate=0.04, max_depth=3, tree_method="hist", n_jobs=1),
+    "catboost": dict(iterations=100, learning_rate=0.04, depth=3, thread_count=1, allow_writing_files=False),
+}
+
+
 def save_deterministic_artifact(model, path: str | Path) -> dict[str, str]:
     """写规范 JSON artifact，返回字节 SHA 和规范参数摘要。"""
     kind, payload = _canonical_model(model)
     family, seed = payload["family"], payload["seed"]
-    params = {"kind": kind, "family": family, "seed": seed,
-              "raw_score_round_digits": 10}
-    if family == "logistic":
-        params.update({"C": 1.0, "solver": "lbfgs", "max_iter": 500, "n_jobs": 1})
-    elif family == "ridge":
-        params.update({"alpha": 1.0, "solver": "svd"})
-    elif family == "lightgbm":
-        params.update({"n_estimators": 100, "learning_rate": 0.04, "num_leaves": 7,
-                       "max_depth": 3, "n_jobs": 1, "deterministic": True})
-    elif family == "xgboost":
-        params.update({"n_estimators": 90, "learning_rate": 0.04, "max_depth": 3,
-                       "tree_method": "hist", "n_jobs": 1})
-    elif family == "catboost":
-        params.update({"iterations": 100, "learning_rate": 0.04, "depth": 3,
-                       "thread_count": 1, "allow_writing_files": False})
+    params = {"kind": kind, "family": family, "seed": seed, "raw_score_round_digits": 10,
+              **_ARTIFACT_PARAMS[family]}
     envelope = {"schema": 1, "kind": kind, "params": params, "payload": payload}
-    payload_bytes = json.dumps(envelope, ensure_ascii=False, sort_keys=True,
-                               separators=(",", ":"), allow_nan=False).encode("utf-8")
-    envelope["payload_sha256"] = hashlib.sha256(payload_bytes).hexdigest()
-    content = json.dumps(envelope, ensure_ascii=False, sort_keys=True,
-                         separators=(",", ":"), allow_nan=False).encode("utf-8") + b"\n"
+    envelope["payload_sha256"] = hashlib.sha256(canonical_json_bytes(envelope)).hexdigest()
+    content = canonical_json_bytes(envelope) + b"\n"
     target = Path(path)
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_bytes(content)
@@ -218,8 +212,7 @@ def load_deterministic_artifact(path: str | Path):
     """校验规范负载摘要后重建预测器；任何内容字节篡改都会拒绝。"""
     envelope = json.loads(Path(path).read_text(encoding="utf-8"))
     expected = envelope.pop("payload_sha256", None)
-    raw = json.dumps(envelope, ensure_ascii=False, sort_keys=True,
-                     separators=(",", ":"), allow_nan=False).encode("utf-8")
+    raw = canonical_json_bytes(envelope)
     if not isinstance(expected, str) or hashlib.sha256(raw).hexdigest() != expected:
         raise ValueError("模型 artifact 内容摘要不匹配")
     payload, kind = envelope["payload"], envelope["kind"]

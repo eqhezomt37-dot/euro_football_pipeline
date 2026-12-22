@@ -8,6 +8,9 @@ from model.pipelines.paths import baseline_oof_paths
 from infrastructure.contracts import digest_file, read_json
 
 
+_RAW_PARTS = ("valid_raw", "cal_tail_raw")
+
+
 def _file_receipt(root: Path, path: Path, verify: bool, expected: str | None = None) -> dict:
     row = {"path": path.relative_to(root).as_posix(), "status": "PRESENT_ONLY"}
     if expected is not None:
@@ -45,7 +48,8 @@ def validate_window_metadata(meta: dict, model_name: str, window: str) -> None:
     for key in ("data_snapshot_sha", "protocol_sha"):
         if not isinstance(meta.get(key), str) or not meta[key]:
             raise ValueError("missing data/protocol identity")
-    for key in ("valid_raw_sha256", "cal_tail_raw_sha256"):
+    for part in _RAW_PARTS:
+        key = part + "_sha256"
         if not isinstance(meta.get(key), str) or not re.fullmatch(r"[0-9a-f]{64}", meta[key]):
             raise ValueError(f"missing or invalid {key}")
 
@@ -69,7 +73,7 @@ def _inspect_track(root: Path, track: str, expected_windows: int, verify: bool) 
                 continue
             meta_path = directory / "metadata.json"
             if not meta_path.is_file():
-                if any((directory / n).exists() for n in ("valid_raw.parquet", "cal_tail_raw.parquet")):
+                if any((directory / f"{part}.parquet").exists() for part in _RAW_PARTS):
                     errors.append(f"{directory.name}: raw files without metadata")
                 continue
             item = {"window": directory.name, "files": []}
@@ -84,7 +88,7 @@ def _inspect_track(root: Path, track: str, expected_windows: int, verify: bool) 
                 item.update({"data_snapshot_sha": pair[0], "protocol_sha": pair[1],
                              "train_cutoff_utc": meta["train_cutoff_utc"],
                              "valid_rows": meta["valid_row_count"], "cal_rows": meta["cal_row_count"]})
-                for n in ("valid_raw", "cal_tail_raw"):
+                for n in _RAW_PARTS:
                     expected = meta[n + "_sha256"]
                     receipt = _file_receipt(root, directory / (n + ".parquet"), verify, expected)
                     item["files"].append(receipt)

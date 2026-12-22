@@ -12,6 +12,7 @@ import re
 from tempfile import TemporaryDirectory
 
 from dataprep.clock import utc_time
+from infrastructure.contracts import canonical_json_bytes
 from release.release_guard import (
     ARTIFACT_ROLES,
     Artifact,
@@ -30,11 +31,6 @@ RESEARCH = "research_upgrade"
 _RECIPE_PREFIX = "v4/frozen-release-recipe/"
 
 
-def _json_bytes(value: object) -> bytes:
-    return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False,
-                      allow_nan=False).encode("utf-8")
-
-
 @dataclass(frozen=True)
 class RecipeIdentity:
     """由调用方锁定内容身份；训练配方应含架构、切分/窗口、损失、超参与权重公式。"""
@@ -51,7 +47,7 @@ class RecipeIdentity:
                 raise ValueError(f"{name} requires lowercase SHA-256")
 
     def blob(self) -> tuple[str, bytes]:
-        content = _json_bytes({"schema": 1, "recipe": asdict(self)})
+        content = canonical_json_bytes({"schema": 1, "recipe": asdict(self)})
         return _RECIPE_PREFIX + sha256(content).hexdigest(), content
 
 
@@ -97,7 +93,7 @@ def manifest_bytes(bundle: ReleaseBundle) -> bytes:
     lock = asdict(bundle.lock)
     lock["frozen_at"] = utc_time(bundle.lock.frozen_at).isoformat()
     lock["artifacts"] = sorted(lock["artifacts"], key=lambda a: (a["role"], a["key"]))
-    return _json_bytes({"schema": 1, "lock_sha256": identity, "lock": lock, "recipe": asdict(bundle.recipe)})
+    return canonical_json_bytes({"schema": 1, "lock_sha256": identity, "lock": lock, "recipe": asdict(bundle.recipe)})
 
 
 def parse_manifest(raw: bytes, *, expected_sha256: str) -> ReleaseBundle:
@@ -117,7 +113,7 @@ def parse_manifest(raw: bytes, *, expected_sha256: str) -> ReleaseBundle:
         raise ValueError("invalid release manifest fields") from exc
     if canonical != raw:
         raise ValueError("noncanonical release manifest")
-    if bundle_identity(bundle) != expected_sha256:
+    if doc["lock_sha256"] != expected_sha256:
         raise ValueError("release manifest does not match external SHA-256")
     return bundle
 
@@ -186,7 +182,7 @@ class RollbackRehearsal:
 
 def _stage_tmp(plan: PointerPlan) -> tuple[str, str]:
     """只使用内部创建的临时目录，不接收路径，也没有 active.json 的文件名。"""
-    before, after = (_json_bytes(asdict(snapshot)) for snapshot in (plan.expected, plan.replacement))
+    before, after = (canonical_json_bytes(asdict(snapshot)) for snapshot in (plan.expected, plan.replacement))
     with TemporaryDirectory(prefix="v4-rollback-rehearsal-") as tmp:
         pointer = Path(tmp) / "synthetic-pointer.json"
         incoming = Path(tmp) / "synthetic-replacement.json"

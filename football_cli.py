@@ -14,7 +14,7 @@ for key in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS", "NUMEX
 
 from infrastructure.contracts import digest_file, digest_json, read_frozen_active, read_json, validate_plan
 from infrastructure.manifest import (
-    build_run_manifest, validate_artifact_bytes, validate_reuse_manifest, write_run_manifest,
+    VERSION_FIELDS, build_run_manifest, validate_artifact_bytes, validate_reuse_manifest, write_run_manifest,
 )
 
 ROOT = Path(__file__).resolve().parent
@@ -38,20 +38,10 @@ def _code_identity():
 
 def _versions(code_sha, plan_sha, active_sha, receipt=None):
     """填充可证明的 M1.07 身份；未知字段明确标为 N/A。"""
-    return {
-        "code_sha": code_sha,
-        "data_schema": "N/A",
-        "data_snapshot": receipt.get("data_snapshot_sha", "N/A") if receipt else "N/A",
-        "feature_definition": "N/A",
-        "feature_set": "N/A",
-        "model_recipe": "N/A",
-        "model_artifact": "N/A",
-        "fusion_calibration": "N/A",
-        "policy": active_sha,
-        "evaluation_protocol": plan_sha,
-        "product_recipe": "V4 architecture screen",
-        "release": "N/A",
-    }
+    return {**dict.fromkeys(VERSION_FIELDS, "N/A"), "code_sha": code_sha,
+            "data_snapshot": (receipt or {}).get("data_snapshot_sha", "N/A"),
+            "policy": active_sha, "evaluation_protocol": plan_sha,
+            "product_recipe": "V4 architecture screen"}
 
 
 def _environment():
@@ -105,6 +95,13 @@ def _reuse_screen(source, track, expected, plan, asset_root):
     return {**rows[0], "reused_from": source.name, "reused_manifest_sha256": value["manifest_sha256"]}
 
 
+def _read_verified(path):
+    expected = digest_file(path)
+    value = read_json(path)
+    validate_artifact_bytes(path, expected)
+    return value, expected
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("command", choices=("doctor", "assets", "screen"))
@@ -122,23 +119,20 @@ def main():
     if args.reuse_from is not None and args.command != "screen":
         parser.error("--reuse-from is only valid for screen")
     plan_path = args.plan.expanduser().resolve()
-    plan_raw_sha = digest_file(plan_path)
-    plan = read_json(plan_path)
-    validate_artifact_bytes(plan_path, plan_raw_sha)
+    plan, plan_raw_sha = _read_verified(plan_path)
     arms = validate_plan(plan)
+    plan_sha = digest_json(plan)
     # 只允许排版、换行和编码 BOM 不同；实际配置内容仍须严格匹配冻结基线。
     try:
         active, active_raw_sha = read_frozen_active(ACTIVE, plan["active_semantic_sha256"])
     except ValueError as exc:
         raise SystemExit(f"BLOCKED: {exc}") from exc
     products_path = (ROOT / "configs/products.json").resolve()
-    products_sha = digest_file(products_path)
-    products = read_json(products_path)
-    validate_artifact_bytes(products_path, products_sha)
+    products, products_sha = _read_verified(products_path)
     if products.get("mode") != "offline_only" or len(products.get("products", {})) != 5:
         raise SystemExit("BLOCKED: unexpected product catalog")
     if args.command == "doctor":
-        print(json.dumps({"status": "CONFIG_OK_ONLY", "plan_sha256": digest_json(plan),
+        print(json.dumps({"status": "CONFIG_OK_ONLY", "plan_sha256": plan_sha,
                           "active_semantic_sha256": plan["active_semantic_sha256"],
                           "active_raw_sha256": active_raw_sha, "arms": [a.id for a in arms],
                           "products": products["products"],
@@ -151,7 +145,7 @@ def main():
         report = inspect_assets(asset_root, active, tracks, plan["expected_windows"], verify_hashes=args.verify_hashes)
         report["active_semantic_sha256"] = plan["active_semantic_sha256"]
         report["active_raw_sha256"] = active_raw_sha
-        report["plan_sha256"] = digest_json(plan)
+        report["plan_sha256"] = plan_sha
         print(json.dumps(report, ensure_ascii=False, indent=2))
         if report["status"] == "BLOCKED":
             raise SystemExit(2)
@@ -168,7 +162,6 @@ def main():
     source = root / args.reuse_from if args.reuse_from else None
     environment = _environment()
     target.mkdir(parents=True, exist_ok=False)
-    plan_sha = digest_json(plan)
     active_sha = plan["active_semantic_sha256"]
     inputs = {str(plan_path): plan_raw_sha, str(ACTIVE.resolve()): active_raw_sha,
               str(products_path): products_sha}
@@ -199,14 +192,14 @@ def main():
                 status = "COMPLETED"
                 receipt = row.get("receipts")
                 row["run_status"] = status
-            except KeyboardInterrupt as exc:
-                status, receipt = "CANCELLED", progress
-                row = {"track": track, "run_status": status, "error": "KeyboardInterrupt"}
-                interrupted = exc
-            except Exception as exc:
-                status, receipt = ("BLOCKED" if source else "FAILED"), progress
-                row = {"track": track, "run_status": status,
-                       "error": f"{type(exc).__name__}: {exc}"}
+            except (Exception, KeyboardInterrupt) as exc:
+                if isinstance(exc, KeyboardInterrupt):
+                    interrupted, status, error = exc, "CANCELLED", "KeyboardInterrupt"
+                else:
+                    status = "BLOCKED" if source else "FAILED"
+                    error = f"{type(exc).__name__}: {exc}"
+                receipt = progress
+                row = {"track": track, "run_status": status, "error": error}
             if interrupted is None:
                 try:
                     active_raw_sha_end = "UNKNOWN_CHANGED"
@@ -220,8 +213,7 @@ def main():
                 except (ValueError, OSError) as exc:
                     config_blocked = f"screen inputs changed: {exc}"
                     status = "BLOCKED"
-                    row["run_status"] = status
-                    row["error"] = config_blocked
+                    row.update(run_status=status, error=config_blocked)
         results.append(row)
         row["_receipt"] = receipt
         if interrupted is not None:

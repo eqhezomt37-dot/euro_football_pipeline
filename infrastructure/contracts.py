@@ -50,9 +50,14 @@ def digest_file(path: Path) -> str:
     return h.hexdigest()
 
 
+def canonical_json_bytes(value) -> bytes:
+    """规范 UTF-8 JSON；行终止符由各文件格式自行决定。"""
+    return json.dumps(value, sort_keys=True, ensure_ascii=False,
+                      separators=(",", ":"), allow_nan=False).encode("utf-8")
+
+
 def digest_json(value) -> str:
-    return sha256(json.dumps(value, sort_keys=True, ensure_ascii=False,
-                             separators=(",", ":"), allow_nan=False).encode("utf-8")).hexdigest()
+    return sha256(canonical_json_bytes(value)).hexdigest()
 
 
 def _parse_json(raw: bytes) -> dict:
@@ -226,6 +231,10 @@ def validate_product_recipes(recipes: dict) -> None:
 
     if not isinstance(recipes, Mapping) or set(recipes) != set(_PRODUCT_CLOCK):
         raise ValueError("必须逐一声明全部五条独立产品线")
+    # Big5 不在副线表内：不把其研究目标或特征数锁死。
+    addon_recipes = {"ww_win_dd": ("ww_ensemble_55f", ("goal_margin", 7)),
+                     "jc_big5_2x1": ("jc_linear_55f", ("goal_margin", 7)),
+                     "zc_leadgen": ("zc_linear_5f", ("1x2", 3))}
     model_ids = set()
     for product, clock in _PRODUCT_CLOCK.items():
         recipe = recipes[product]
@@ -249,19 +258,11 @@ def validate_product_recipes(recipes: dict) -> None:
                 or not all(isinstance(c, str) and c and c == c.strip() for c in cols)
                 or len(set(cols)) != len(cols)):
             raise ValueError(f"{product}: feature_cols 须为有序非重复列名")
-        if product in ("ww_win_dd", "jc_big5_2x1"):
-            predictor = "ww_ensemble_55f" if product == "ww_win_dd" else "jc_linear_55f"
-            if tuple(cols) != tuple(WW_55_COLS):
-                raise ValueError(f"{product}: 需要现役有序 55F；16F 壳与错序列均不可用")
-            target = ("goal_margin", 7)
-        elif product == "zc_leadgen":
-            predictor = "zc_linear_5f"
-            if len(cols) != 5:
-                raise ValueError(f"{product}: 需要独立 5F")
-            target = ("1x2", 3)
-        else:
-            predictor = product
-            target = None  # 不把 Big5 新研究特征数或预测目标锁死。
+        predictor, target = addon_recipes.get(product, (product, None))
+        if product in ("ww_win_dd", "jc_big5_2x1") and tuple(cols) != tuple(WW_55_COLS):
+            raise ValueError(f"{product}: 需要现役有序 55F；16F 壳与错序列均不可用")
+        if product == "zc_leadgen" and len(cols) != 5:
+            raise ValueError(f"{product}: 需要独立 5F")
         if recipe.get("predictor") != predictor:
             raise ValueError(f"{product}: predictor 不匹配")
         if target is not None and (type(recipe.get("n_classes")) is not int

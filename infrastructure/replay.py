@@ -9,7 +9,6 @@ from copy import deepcopy
 from hashlib import sha256
 from pathlib import Path
 from time import perf_counter
-import sys
 
 import numpy as np
 import pandas as pd
@@ -20,17 +19,16 @@ from infrastructure.contracts import DEV, REFERENCE, Arm, assert_anchor, digest_
 from infrastructure.manifest import validate_artifact_bytes
 
 ROOT = Path(__file__).resolve().parents[1]
-if str(ROOT / "code") not in sys.path:
-    sys.path.insert(0, str(ROOT / "code"))
 
 from scripts import eval_benchmark as eb
+from scripts.eval_benchmark import split_daily_tiers  # 已绑定现役 tier 函数；不在核心层重复注入路径。
 from model.core.raw_oof_store import RawOOFStore
 from model.core.selector import (
     SelectorPolicy, bet_keys, select_official_picks, select_official_variants,
 )
 from model.pipelines.paths import baseline_oof_paths
 from model.pipelines.predict_daily import _is_derived_corner_mask
-from core.picks_common import split_daily_tiers
+
 
 
 def _arm_metadata(meta, arm: Arm, family_weights=None):
@@ -144,9 +142,8 @@ def validate_replay_assets(track, receipt, expected_windows, asset_root=ROOT):
                 or any(meta[key] != receipt.get(key) for key in ("data_snapshot_sha", "protocol_sha"))):
             raise ValueError(f"{track}/{window}: stale replay asset receipt")
         # 必须校验实际原始字节；同文件大小、时间戳或独立 metadata 无法代替。
-        validate_artifact_bytes(root / current["valid_path"], current["valid_sha256"])
-        validate_artifact_bytes(root / current["cal_path"], current["cal_sha256"])
-        validate_artifact_bytes(root / current["metadata_path"], current["metadata_sha256"])
+        for part in ("valid", "cal", "metadata"):
+            validate_artifact_bytes(root / current[f"{part}_path"], current[f"{part}_sha256"])
 
 
 def load_scores(track, arms, expected_windows, asset_root=ROOT, family_weights=None, *, progress=None):
@@ -296,6 +293,8 @@ def screen(track, arms, plan, active, *, asset_root=ROOT, progress=None):
                                 min_hk=policy.min_hk, match_cap=policy.match_cap)
     all_results = []
     akeys = set(_keys(champion))
+    season = base["season"].astype(str)
+    dev = base.loc[season.isin(DEV)]
     for arm in arms:
         raw_col, score_col = f"raw_{arm.id}", f"score_{arm.id}"
         picks = select_official_picks(product, score_col=score_col, policy=policy, prepared=True)
@@ -309,12 +308,11 @@ def screen(track, arms, plan, active, *, asset_root=ROOT, progress=None):
         dev_picks = picks.loc[picks["season"].astype(str).isin(DEV)]
         dev_keys = sorted(bet_keys(dev_picks).tolist())
         common, added, removed = akeys & bkeys, bkeys - akeys, akeys - bkeys
-        dev = base.loc[base["season"].astype(str).isin(DEV)]
         result = {"arm": arm.id,
                   "views": arm.views, "families": arm.families,
                   "bare_equal_k": eb.evaluate(bare, weeks, season_weeks),
                   "dev_rank_ic": _rank_ic(dev, raw_col),
-                  "rank_ic_by_season": {s: _rank_ic(base.loc[base["season"].astype(str).eq(s)], raw_col)
+                  "rank_ic_by_season": {s: _rank_ic(base.loc[season.eq(s)], raw_col)
                                         for s in (*DEV, REFERENCE)},
                   "old_policy_diagnostic": eb.evaluate(picks, weeks, season_weeks),
                   "contract_key_sha256": _key_hash(sorted(bkeys)),

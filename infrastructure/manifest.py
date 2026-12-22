@@ -153,11 +153,7 @@ def _require_finalist_gate(value: Mapping[str, Any]) -> None:
 
 
 def _validate_fields(manifest: Mapping[str, Any], *, require_sha: bool) -> None:
-    required = {
-        "run_id", "research_level", "product_id", "clock", "seed", "environment",
-        "status", "versions", "artifacts", "resources", "manifest_sha256",
-        "accounting_mode", "artifact_stage", "finalist_gate",
-    }
+    required = RunManifest.__dataclass_fields__.keys() - {"tuning_seasons"}
     missing = required - set(manifest)
     unknown = set(manifest) - required - {"tuning_seasons"}
     if unknown:
@@ -218,10 +214,11 @@ def build_run_manifest(*, run_id: str, research_level: str, product_id: str, clo
                          status, dict(versions), dict(artifacts), dict(resources),
                          tuple(tuning_seasons), "", accounting_mode, artifact_stage,
                          asdict(finalist_gate) if finalist_gate is not None else None)
-    payload = result.to_dict()
+    # 一次深拷贝同时隔离输入和计算指纹；tuple 与 list 表示同一个 JSON 数组。
+    payload = asdict(result)
     _validate_fields(payload, require_sha=False)
     payload["manifest_sha256"] = digest_json(_identity_payload(payload))
-    return RunManifest(**{**asdict(result), "manifest_sha256": payload["manifest_sha256"]})
+    return RunManifest(**payload)
 
 
 def build_experiment_manifest(*, accounting_mode: str, **kwargs: Any) -> RunManifest:

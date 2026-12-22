@@ -42,9 +42,8 @@ def summarize_groups(cluster_ids: ArrayLike, numerators: ArrayLike,
         raise ValueError("cluster_ids must be a non-empty vector of int64-compatible IDs")
     numer = _pairs(numerators, ids.size, "numerators")
     denom = None if denominators is None else _pairs(denominators, ids.size, "denominators")
-    if denom is not None:
-        if (denom < 0).any() or ((denom == 0) & (numer != 0)).any():
-            raise ValueError("denominators must be nonnegative; zero requires zero numerator")
+    if denom is not None and ((denom < 0).any() or ((denom == 0) & (numer != 0)).any()):
+        raise ValueError("denominators must be nonnegative; zero requires zero numerator")
     keys, codes, counts = np.unique(ids.astype(np.int64, copy=False),
                                     return_inverse=True, return_counts=True)
 

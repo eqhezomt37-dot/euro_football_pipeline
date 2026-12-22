@@ -163,9 +163,9 @@ def _read_plan(plan: ResearchPlan):
     return base, windows, fingerprint
 
 
-def _fit_key(plan: ResearchPlan, base: dict, spec: WindowSpec) -> str:
+def _window_identity(plan: ResearchPlan, base: dict, spec: WindowSpec, plan_sha: str) -> dict:
     # 用逐窗实际字节依赖而非全局轮次/策略。上游更换有效集特征时要换 fit_inputs。
-    return digest_json({
+    key = digest_json({
         "fit_code_sha256": plan.fit_code_sha256, "environment": base["environment"],
         "product_id": base["product_id"], "clock": base["clock"], "seed": base["seed"],
         "versions": {k: base["versions"][k] for k in _FIT_VERSIONS},
@@ -174,24 +174,24 @@ def _fit_key(plan: ResearchPlan, base: dict, spec: WindowSpec) -> str:
         "accounting_mode": plan.frozen_fit_accounting_mode or base.get("accounting_mode"),
         "legacy_fit_seasons": list(base["tuning_seasons"]) if not spec.fit_fixtures else [],
     })
+    return {"scope": "window", "plan_sha256": plan_sha, "window_id": spec.window_id, "fit_key": key}
+
+
+_BASE_FIELDS = ("run_id", "research_level", "product_id", "clock", "seed",
+                "environment", "versions", "tuning_seasons")
 
 
 def _make_manifest(base: dict, status: str, resources: dict, artifacts=None) -> RunManifest:
-    return build_run_manifest(
-        run_id=base["run_id"], research_level=base["research_level"],
-        product_id=base["product_id"], clock=base["clock"], seed=base["seed"],
-        environment=base["environment"], versions=base["versions"], status=status,
-        tuning_seasons=base["tuning_seasons"], artifacts=artifacts or {}, resources=resources,
-        **({"accounting_mode": base["accounting_mode"]} if "accounting_mode" in base else {}),
-    )
+    inherited = {key: base[key] for key in _BASE_FIELDS}
+    if "accounting_mode" in base:
+        inherited["accounting_mode"] = base["accounting_mode"]
+    return build_run_manifest(**inherited, status=status, resources=resources, artifacts=artifacts or {})
 
 
 def _check_manifest(path: Path, base: dict, identity: dict) -> dict:
     value = validate_run_manifest(read_json(path))
-    keys = ("run_id", "research_level", "product_id", "clock", "seed", "environment",
-            "versions", "tuning_seasons")
     if (value.get("accounting_mode") != base.get("accounting_mode")
-            or any(value[key] != base[key] for key in keys)
+            or any(value[key] != base[key] for key in _BASE_FIELDS)
             or any(value["resources"].get(k) != v for k, v in identity.items())):
         raise ValueError(f"manifest identity mismatch: {path}")
     return value
@@ -310,6 +310,11 @@ def _history(folder: Path, base: dict, identity: dict):
     return len(attempts), state, done
 
 
+def _declaration(run, windows, plan_sha):
+    return run / "plan.json", {"scope": "ordered-window-plan", "plan_sha256": plan_sha,
+                               "window_order": [window.window_id for window in windows]}
+
+
 def run_windows(root: Path, plan: ResearchPlan, *, fit: Fit | None, evaluate: Evaluate) -> tuple[WindowResult, ...]:
     """单写者执行；失败立即停止，重启只补未完成窗。fit=None 禁止自动训练。"""
     root = Path(root).resolve()
@@ -319,11 +324,7 @@ def run_windows(root: Path, plan: ResearchPlan, *, fit: Fit | None, evaluate: Ev
     fit_base = base if plan.frozen_fit_accounting_mode is None else dict(
         base, accounting_mode=plan.frozen_fit_accounting_mode)
     run = root / "runs" / f"run-{base['run_id']}"
-    declaration = run / "plan.json"
-    declared = {
-        "scope": "ordered-window-plan", "plan_sha256": plan_sha,
-        "window_order": [window.window_id for window in windows],
-    }
+    declaration, declared = _declaration(run, windows, plan_sha)
     if declaration.exists():
         _check_manifest(declaration, base, declared)
     else:
@@ -334,8 +335,8 @@ def run_windows(root: Path, plan: ResearchPlan, *, fit: Fit | None, evaluate: Ev
     for spec in windows:
         _input_bytes(spec.fit_inputs)
         _input_bytes(spec.evaluation_inputs)
-        key = _fit_key(plan, base, spec)
-        identity = {"scope": "window", "plan_sha256": plan_sha, "window_id": spec.window_id, "fit_key": key}
+        identity = _window_identity(plan, base, spec, plan_sha)
+        key = identity["fit_key"]
         folder = run / f"window-{spec.window_id}"
         number, state, done = _history(folder, base, identity)
         if state is WindowStatus.RUNNING:
@@ -393,17 +394,12 @@ def window_states(root: Path, plan: ResearchPlan) -> dict[str, WindowStatus]:
     root = Path(root).resolve()
     base, windows, plan_sha = _read_plan(plan)
     run = root / "runs" / f"run-{base['run_id']}"
-    declaration = run / "plan.json"
+    declaration, declared = _declaration(run, windows, plan_sha)
     if not declaration.exists():
         return dict.fromkeys((spec.window_id for spec in windows), WindowStatus.PENDING)
-    _check_manifest(declaration, base, {
-        "scope": "ordered-window-plan", "plan_sha256": plan_sha,
-        "window_order": [spec.window_id for spec in windows],
-    })
+    _check_manifest(declaration, base, declared)
     return {
-        spec.window_id: _history(run / f"window-{spec.window_id}", base, {
-            "scope": "window", "plan_sha256": plan_sha, "window_id": spec.window_id,
-            "fit_key": _fit_key(plan, base, spec),
-        })[1]
+        spec.window_id: _history(run / f"window-{spec.window_id}", base,
+                                 _window_identity(plan, base, spec, plan_sha))[1]
         for spec in windows
     }

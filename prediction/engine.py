@@ -278,9 +278,16 @@ def _scores(result, rows: int, *, probability=False) -> Scores:
     return tuple(tuple(float(x) for x in row) for row in out)
 
 
+def _view_matrices(snapshot, specs):
+    # 一个不可变快照的同一视角只投影一次；拟合前仍须校验所有请求列。
+    views = dict.fromkeys(view for _, view, _ in specs)
+    return {view: _matrix(snapshot, view) for view in views}
+
+
 def _raw(models, snapshot: Snapshot) -> RawScores:
+    matrices = _view_matrices(snapshot, models)
     return MappingProxyType({
-        key: _scores(model(_matrix(snapshot, view)), len(snapshot.rows))
+        key: _scores(model(matrices[view]), len(snapshot.rows))
         for key, view, model in models
     })
 
@@ -327,10 +334,10 @@ class Engine:
             raise ValueError("unknown view or family")
         specs = [(key, self._views[key[0]], self._families[key[1]]) for key in recipe.components]
         # 所有视角列与时间门禁先通过，才调用可能昂贵的原生 fit adapter。
-        matrices = [_matrix(train, view) for _, view, _ in specs]
+        matrices = _view_matrices(train, specs)
         y, w = tuple(label.value for label in train.labels), tuple(label.weight for label in train.labels)
-        models = tuple((key, view, family.fit(x, y, w, seed=recipe.seed))
-                       for (key, view, family), x in zip(specs, matrices))
+        models = tuple((key, view, family.fit(matrices[view], y, w, seed=recipe.seed))
+                       for key, view, family in specs)
         raw = _raw(models, cal_tail)
         stage = recipe.stages
         fused = _scores(stage.fuse(raw), len(cal_tail.rows))

@@ -206,10 +206,10 @@ def _compare(left: ShadowRow, right: ShadowRow, tolerance: float) -> list[str]:
     if left.price_basis != right.price_basis and left.price_basis and right.price_basis:
         flags.append("price_basis_changed")
     # 不把相反方向、不同盘口或估价对实价的差误称为水位漂移。
-    if (left.directions, left.line, left.price_basis) == (right.directions, right.line, right.price_basis):
-        if any(a is not None and b is not None and not isclose(a, b, abs_tol=tolerance, rel_tol=0)
-               for a, b in zip(prices_a, prices_b)):
-            flags.append("odds_drift")
+    same_quote = (left.directions, left.line, left.price_basis) == (right.directions, right.line, right.price_basis)
+    if same_quote and any(a is not None and b is not None and not isclose(a, b, abs_tol=tolerance, rel_tol=0)
+                          for a, b in zip(prices_a, prices_b)):
+        flags.append("odds_drift")
     if (left.threshold, left.threshold_inclusive) != (right.threshold, right.threshold_inclusive):
         flags.append("threshold_changed")
     edge_a, edge_b = _edge(left), _edge(right)

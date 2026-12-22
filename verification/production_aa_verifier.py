@@ -91,8 +91,6 @@ def _row(stage, raw, scope, checked_at):
             raise ValueError("fixture_id outside live wave")
     else:
         key = (_text(row["key"], "pick/ticket/issue key"),)
-    if stage == "candidates" and (not isinstance(row.get("payload"), Mapping) or not row["payload"]):
-        raise ValueError("missing candidate payload")
     if stage == "ranking":
         rank, score = row["rank"], row["score"]
         if isinstance(rank, bool) or not isinstance(rank, Integral) or rank < 1:
@@ -105,8 +103,10 @@ def _row(stage, raw, scope, checked_at):
         members = [_candidate_id(leg) for leg in row["members"]]
         if not members or len(set(members)) != len(members):
             raise ValueError("members missing or duplicated")
-        if not isinstance(row.get("payload"), Mapping) or not row["payload"]:
-            raise ValueError("missing selected payload")
+    if stage in ("candidates", "selected") and (not isinstance(row.get("payload"), Mapping)
+                                               or not row["payload"]):
+        kind = "candidate" if stage == "candidates" else stage
+        raise ValueError(f"missing {kind} payload")
     if stage == "settlement":
         if row["period"] != "regulation_90" or row["mature"] is not True:
             raise ValueError("not a mature 90-minute settlement")
@@ -181,9 +181,9 @@ def verify_production_aa(production, replay):
     right, b, rep_inp, rep_ref = _index(replay, "replay", missing)
     if prod_ref is not None and prod_ref == rep_ref:
         missing.append("source_ref: production/replay need distinct provenance")
-    if a != b or inp != rep_inp:
+    if (a, inp) != (b, rep_inp):
         missing.append("scope/input_snapshot: cannot compare across batches")
-    if a == b and a is not None and inp == rep_inp and inp is not None:
+    elif a is not None and inp is not None:
         for stage in STAGES:
             if stage not in left or stage not in right:
                 continue

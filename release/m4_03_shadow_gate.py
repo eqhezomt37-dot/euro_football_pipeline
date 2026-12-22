@@ -16,7 +16,7 @@ import numpy as np
 from dataprep.clock import _PRODUCT_CLOCK, utc_time
 from infrastructure.contracts import digest_json
 from release.release_guard import ReleaseLock, ShadowReceipt, lock_identity
-from release.shadow_diff import ShadowRow, _ZC_TRACKS, _int64, reconcile_shadow
+from release.shadow_diff import ShadowRow, _ZC_TRACKS, _identity as _name, _int64, reconcile_shadow
 
 
 DEFAULT_MIN_WINDOW = timedelta(days=14)
@@ -24,10 +24,6 @@ DEFAULT_MIN_WINDOW = timedelta(days=14)
 
 def _sha(value: str | None) -> bool:
     return isinstance(value, str) and re.fullmatch(r"[a-f0-9]{64}", value) is not None
-
-
-def _name(value: str) -> bool:
-    return isinstance(value, str) and bool(value) and value == value.strip()
 
 
 def _receipt_time(value: datetime) -> datetime | None:
@@ -242,9 +238,8 @@ def audit_shadow(
                 blocks.append(f"{arm}_DUPLICATE_OR_UNKNOWN_OPPORTUNITY")
                 continue
             index[key] = row
-            try:
-                observed = utc_time(rec.captured_at, "captured_at")
-            except ValueError:
+            observed = _receipt_time(rec.captured_at)
+            if observed is None:
                 blocks.append(f"{arm}_MALFORMED_OBSERVATION_TIME")
                 continue
             by_track_time.setdefault((arm, row.zc_track), []).append(observed)
@@ -312,6 +307,8 @@ def check_shadow_gate(
 
     product, incumbent_sha, candidate_sha = window.product, lock_identity(incumbent), lock_identity(candidate)
     now, ended = utc_time(now), utc_time(window.ended_at)
+    # 最后一项是当前可回滚生产包，不允许引用其他产品的演练或审批。
+    lane = (product, incumbent_sha, candidate_sha, incumbent_sha)
     reasons = []
     drilled = _receipt_time(drill.completed_at) if isinstance(drill, RollbackDrill) else None
     reviewed = _receipt_time(approval.reviewed_at) if isinstance(approval, LaneApproval) else None
@@ -321,7 +318,7 @@ def check_shadow_gate(
     elif (drilled is None or drill_identity(drill) != expected_drill_sha256 or not _name(drill.drill_id)
           or not _sha(drill.evidence_sha256)
           or (drill.product, drill.incumbent_sha256, drill.candidate_sha256, drill.restored_sha256)
-          != (product, incumbent_sha, candidate_sha, incumbent_sha)
+          != lane
           or not all(x is True for x in (drill.isolated, drill.atomic, drill.other_products_unchanged,
                                           drill.succeeded))
           or not max(utc_time(incumbent.frozen_at), utc_time(candidate.frozen_at))
@@ -332,8 +329,7 @@ def check_shadow_gate(
     elif (reviewed is None or approved is None or approval_identity(approval) != expected_approval_sha256
           or (approval.product, approval.incumbent_sha256, approval.candidate_sha256,
               approval.rollback_sha256, approval.evidence_sha256, approval.drill_receipt_sha256)
-          != (product, incumbent_sha, candidate_sha, incumbent_sha, evidence.evidence_sha256,
-              expected_drill_sha256)
+          != (*lane, evidence.evidence_sha256, expected_drill_sha256)
           or not all(_name(x) for x in (approval.review_id, approval.reviewer,
                                         approval.approval_id, approval.approved_by))
           or approval.independent is not True or approval.review_verdict != "PASS"

@@ -8,8 +8,7 @@ from hashlib import sha256
 import re
 
 from dataprep.clock import utc_time
-from infrastructure.contracts import digest_json
-from infrastructure.contracts import PRODUCTS
+from infrastructure.contracts import PRODUCTS, digest_json
 
 
 ARTIFACT_ROLES = frozenset(("code", "feature", "model", "calibration", "policy", "data", "evidence"))
@@ -90,7 +89,6 @@ def lock_identity(lock: ReleaseLock) -> str:
     frozen = utc_time(lock.frozen_at, "frozen_at")
     if type(lock.artifacts) is not tuple:
         raise ValueError("lock artifacts must be an immutable tuple")
-    roles = set()
     rows = {}
     for artifact in lock.artifacts:
         if (not isinstance(artifact.role, str) or artifact.role not in ARTIFACT_ROLES
@@ -98,10 +96,10 @@ def lock_identity(lock: ReleaseLock) -> str:
                 or not artifact.key or artifact.key != artifact.key.strip() or artifact.key in rows):
             raise ValueError("invalid or duplicate artifact role/key")
         _check_sha(artifact.sha256, artifact.role)
-        roles.add(artifact.role)
         rows[artifact.key] = (artifact.role, artifact.sha256)
-    if roles != ARTIFACT_ROLES:
-        raise ValueError(f"missing artifact roles: {sorted(ARTIFACT_ROLES - roles)}")
+    missing = ARTIFACT_ROLES - {role for role, _ in rows.values()}
+    if missing:
+        raise ValueError(f"missing artifact roles: {sorted(missing)}")
     return digest_json({
         "schema": 1, "product": lock.product, "release_id": lock.release_id,
         "change_kind": lock.change_kind, "frozen_at": frozen.isoformat(),
