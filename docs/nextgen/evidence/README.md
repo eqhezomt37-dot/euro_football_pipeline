@@ -40,6 +40,12 @@ KEEP＝可继承此条事实或合同；CONDITIONAL＝仅在所列分母/时点/
 | [20261220_m201_source_matrix.md](20261220_m201_source_matrix.md) | M2.01 来源与运行责任静态矩阵 | KEEP | 来源和运行责任按代码清单；ECS 部署实况未由此验证。 |
 | [20261222_m2_champion_base_p1_p2_p3_verification.md](20261222_m2_champion_base_p1_p2_p3_verification.md) | M2 Champion Base 五线 P1/P2/P3 真数据验收与源头分账回执 | KEEP | 五线 P1 全量零误差、P2 五线 `0.000e+00`、P3 分账与 M0.06/M0.08 诚实例外已落盘。 |
 
+## M3 · 科学研究（Research Base v1）
+
+| 原始证据 | 核心主题 | 新体系处置 | 适用限定 |
+| --- | --- | --- | --- |
+| [20261222_m3_six_cell_capability_map.md](20261222_m3_six_cell_capability_map.md) | M3 首轮 Big5 Early / Live 31 窗 3×2 六格能力地图四层诊断（12 格全量 + 双种子独立追溯 + 冻结策略桥接） | CONDITIONAL | 限 Research Base v1 31 Dev 窗；Live 为 `closing_J1_proxy` 非真 T−20；成熟时间记账 `m008_floor_proxy_150m`；仅作能力地图，不作冠军选拔或发布依据。 |
+
 ## 历史 M3 · 候选与失效裁决
 
 | 原始证据 | 核心主题 | 新体系处置 | 适用限定 |

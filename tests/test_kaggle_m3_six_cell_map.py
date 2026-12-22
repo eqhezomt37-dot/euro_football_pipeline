@@ -127,6 +127,9 @@ def test_local_standalone_smoke_and_checkpoint(tmp_path, cfg, monkeypatch):
     oof = pd.read_parquet(out / cell["oof_file"])
     assert len(oof) == 100 and oof.match_id.dtype == np.dtype("int64") and oof.match_id.min() > 2**31
     assert oof.prob_unb.between(0., 1.).all() and oof.seed_std.eq(0).all()
+    assert {"prob_unb_seed_42", "prob_unb_seed_2024"} <= set(oof)
+    assert np.allclose(oof[["prob_unb_seed_42", "prob_unb_seed_2024"]].mean(axis=1), oof.prob_unb, atol=1e-12)
+    assert set(cell["by_seed"].keys()) == {"42", "2024"} and cell["seed_stability"]["max_abs_diff"] == 0.0
     assert set(runner.OUTPUT + ["hk_odds", "kickoff_utc"]) <= set(oof)
     assert sum(v["rows"] for v in cell["by_is_star"].values()) == 100
     assert cell["all"]["top25_picks"] == 2  # ceil(5/4)，不是按 100 个候选取 25 条。
@@ -159,12 +162,15 @@ def test_tiny_model_fit_with_native_missing_values(model, cfg):
     y = x.signal.gt(0).astype(np.int64)
     x.loc[x.index % 7 == 0, "signal"] = np.nan
     valid = x.iloc[:8].copy()
-    p, spread = runner.fit_probs(model, x.iloc[8:], y.iloc[8:], valid, cfg)
+    p, spread, per_seed = runner.fit_probs(model, x.iloc[8:], y.iloc[8:], valid, cfg)
     assert np.all((p >= 0) & (p <= 1)) and np.all((spread >= 0) & (spread <= .5))
+    assert set(per_seed.keys()) == {42, 2024}
+    assert np.allclose(0.5 * (per_seed[42] + per_seed[2024]), p, atol=1e-12)
+    assert np.allclose(0.5 * np.abs(per_seed[42] - per_seed[2024]), spread, atol=1e-12)
     # 外折其余观测的极值不能影响第一行预测；预处理只在 fit 折拟合。
     valid.loc[valid.index[1:], "signal"] = 1e5
-    q, repeat_spread = runner.fit_probs(model, x.iloc[8:], y.iloc[8:], valid, cfg)
-    assert p[0] == q[0] and repeat_spread[0] == spread[0]
+    q, repeat_spread, repeat_seed = runner.fit_probs(model, x.iloc[8:], y.iloc[8:], valid, cfg)
+    assert p[0] == q[0] and repeat_spread[0] == spread[0] and per_seed[42][0] == repeat_seed[42][0]
 
 
 def test_m008_floor_proxy_requires_explicit_opt_in_and_records_evidence(tmp_path, cfg):

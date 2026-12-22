@@ -303,11 +303,12 @@ def fit_probs(model, x, y, v, cfg):
         pars.update(verbosity=-1, force_col_wise=True)
     else:
         from xgboost import XGBClassifier as Estimator
-    predictions = []
+    predictions = {}
     for seed in cfg["seeds"]:
         clf = Estimator(**pars, random_state=seed, n_jobs=1)
-        predictions.append(clf.fit(x, y).predict_proba(v)[:, 1].astype(np.float64))
-    return np.mean(predictions, axis=0), np.std(predictions, axis=0)
+        predictions[seed] = clf.fit(x, y).predict_proba(v)[:, 1].astype(np.float64)
+    stacked = np.vstack([predictions[seed] for seed in cfg["seeds"]])
+    return np.mean(stacked, axis=0), np.std(stacked, axis=0), predictions
 
 
 def metrics(rows):
@@ -395,23 +396,47 @@ def run(data_dir, out_dir, cfg, tracks, cells, smoke_windows=0, verify_sha256=Tr
                 frames = []
                 for window, train, valid in plan:
                     # 不读验证标签拟合任何预处理或模型。未经过开盘覆盖门禁的早盘候选从未进入 df。
-                    prob, spread = fit_probs(model, df.loc[train, cols], df.loc[train, "y_unb"],
-                                             df.loc[valid, cols], cfg)
+                    prob, spread, per_seed = fit_probs(model, df.loc[train, cols], df.loc[train, "y_unb"],
+                                                       df.loc[valid, cols], cfg)
                     frame = df.loc[valid].assign(window_id=window)
                     frame = frame[[*OUTPUT, *(c for c in ("hk_odds", "kickoff_utc", "match_date") if c in frame)]].copy()
                     frame["prob_unb"], frame["seed_std"] = prob, spread
+                    # 保留各随机种子独立 RawOOF，避免仅留均值和标准差时丢失单种子方向与可追溯性。
+                    for seed, pred in per_seed.items():
+                        frame[f"prob_unb_seed_{seed}"] = pred
                     frames.append(frame)
                     print(f"[{done}/{total}] {name} {window}: fit={len(train)} val={len(valid)}", flush=True)
                 oof = pd.concat(frames, ignore_index=True)
+            seed_cols = [f"prob_unb_seed_{seed}" for seed in cfg["seeds"]]
             if (len(oof) != sum(len(v) for _,_,v in plan) or oof.duplicated(KEY).any()
-                    or not oof.prob_unb.between(0, 1).all() or not oof.seed_std.between(0, .5).all()):
+                    or not set(seed_cols) <= set(oof.columns)
+                    or not oof.prob_unb.between(0, 1).all() or not oof.seed_std.between(0, .5).all()
+                    or any(not oof[col].between(0, 1).all() for col in seed_cols)):
                 raise ValueError(f"{name}: incomplete/invalid OOF")
+            seed_mat = oof[seed_cols].to_numpy(dtype=np.float64)
+            if (not np.allclose(seed_mat.mean(axis=1), oof.prob_unb.to_numpy(dtype=np.float64), atol=1e-12, rtol=0)
+                    or not np.allclose(seed_mat.std(axis=1, ddof=0), oof.seed_std.to_numpy(dtype=np.float64), atol=1e-12, rtol=0)):
+                raise ValueError(f"{name}: seed OOF inconsistent with prob_unb/seed_std")
             if not reuse:
                 tmp = output.with_suffix(".tmp.parquet")
                 oof.to_parquet(tmp, index=False)
                 os.replace(tmp, output)
                 save_json(receipt, {"identity": identity, "oof_sha256": file_sha(output)})
+            seed_stability = {
+                "mean_seed_std": float(oof.seed_std.mean()),
+                "max_seed_std": float(oof.seed_std.max()),
+                "p95_seed_std": float(np.quantile(oof.seed_std, 0.95)),
+                "mean_abs_diff": float(np.mean(seed_mat.max(axis=1) - seed_mat.min(axis=1))),
+                "max_abs_diff": float(np.max(seed_mat.max(axis=1) - seed_mat.min(axis=1))),
+                "seed_pearson_r": None,
+                "seed_spearman_r": None,
+            }
+            if len(seed_cols) == 2 and seed_mat[:, 0].min() != seed_mat[:, 0].max() and seed_mat[:, 1].min() != seed_mat[:, 1].max():
+                seed_stability["seed_pearson_r"] = float(np.corrcoef(seed_mat[:, 0], seed_mat[:, 1])[0, 1])
+                seed_stability["seed_spearman_r"] = float(pd.Series(seed_mat[:, 0]).rank().corr(pd.Series(seed_mat[:, 1]).rank()))
             summary["cells"][name] = {"identity": identity, "oof_file": output.name, "all": metrics(oof),
+                "by_seed": {str(seed): metrics(oof.assign(prob_unb=oof[f"prob_unb_seed_{seed}"])) for seed in cfg["seeds"]},
+                "seed_stability": seed_stability,
                 # 此处按输入的 is_star 分账，不声称 Real_Asian 每一笔都有真实成交。
                 "by_is_star": {tag: metrics(oof[oof.is_star == i]) for i,tag in enumerate(("Real_Asian","Derived_Star"))},
                 "by_window": {key: metrics(group) for key,group in oof.groupby("window_id", sort=True)}}

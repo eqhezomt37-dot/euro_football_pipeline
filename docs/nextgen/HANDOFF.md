@@ -1,6 +1,6 @@
-# 下一代工程交接：Research Base v1 烟测通过，正式进入 M3 科学研究
+# 下一代工程交接：M3 首轮 Big5 六格能力地图收官
 
-这是当前进度的唯一入口。上半场工程收敛、M2 五线历史复刻与 Research Base v1 冻结及真数据单窗烟测已全部收官；现在正式进入下半场 M3 科学研究（非发布切流）。
+这是当前进度的唯一入口。上半场工程收敛、M2 五线历史复刻、Research Base v1 冻结及 M3 首轮 Big5 Early / Live 31 窗 3×2 六格能力地图（12 格全量 + 四层诊断）已全部完成；当前处于 M3 科学研究阶段（非发布切流）。
 现役 V3.4、`main`、`active.json` 和生产部署保持冻结；线上实际运行状态查[根交接](../../HANDOFF.md)。
 
 ## 阶段一览
@@ -11,7 +11,7 @@
 | M1 公共合同 | 时钟、数据、独立配方、结算与评估受合同保护；38 条 [Decision 不变量测试](../../tests/test_decision_invariants.py)覆盖关键反例 | 改实现先跑相应合同 |
 | M2 双基座 | 五线 Champion Base 锁死；Big5 Early / Live 各 36 窗、合计 72 窗 P2 真重训，最大绝对差 `0.000e+00` | 对账读本机回执，不把历史 J1 当真 T−20 |
 | ARCH-2 架构 | Wave 0–3 全部收官 | 停止主动扩大重构，只为具体研究需求改工程 |
-| M3 研究 | Research Base v1 已冻结，本机真实脱敏包双轨 1 窗烟测全绿 | 直接通过本机 Kaggle CLI 启动 Big5 Early / Live 全 31 窗 3×2 能力地图实验 |
+| M3 研究 | 首轮 Big5 Early / Live 31 窗 3×2 六格能力地图（12 格）已完成回传、全绿验收与四层诊断 | 按诊断报告提出的 H1–H4（树族融合与多种子、Full 增量特征归因、赔率感知目标、Live 真 T−20 降级校准）推进 M3 Step 2 |
 | M4 发布 | 旧 M3.11 冻结卡 HOLD，发布暂停 | 不切流；不把单测当作影子期验收 |
 
 ## M2 回执：哪里看数字
@@ -28,13 +28,12 @@
 - **M0.08**：历史成熟时间含地板代理。`historical_parity` 保留原账，`causal_fixed` 必须另有可得时间与成熟证据。
 - 真 T−20 的报价/特征时点、标签成熟、市场与来源覆盖分开核对。通过其中一项不等于完成其余两项。
 
-## M3：直接开跑全量 3×2 实验
+## M3：首轮六格能力地图已完成与下一步
 
-1. [冻结配置](../../configs/research_base_v1.yaml)是四组有序特征、模型参数、双 seed、数据指纹与成熟规则的唯一真源；[配置入口](../../bases/research_base.py)检查冻结身份。
-2. 本机真实脱敏包 `artifacts/kaggle_research_pack/` 已完成双轨 1 窗端到端烟测（`C1/C4/C6` 6/6 全绿、SHA-256 实测通过；历史包成熟时间按 M0.08 例外显式记账 `m008_floor_proxy_150m`）。
-3. 本机 `Kaggle CLI 2.2.5` 与 `KAGGLE_API_TOKEN` 已连通。新会话直接用 CLI 上传私有数据集并推送[独立脚本](../../scripts/kaggle_m3_six_cell_map.py)（带 `--allow-m008-floor-proxy`，不得跳过 SHA-256）在独立输出目录跑全 31 个 Dev 窗。
-4. Live 固定为 closing J1 历史对照，不出真 T−20 结论；回传 12 份 OOF Parquet 后，于本机走 `infrastructure/eval_protocol.py` 与 `products/policy.py` 输出四层能力地图报告。
-5. 先比较纯预测能力，再独立挂接产品策略与实水另账；不以六格能力地图直接选冠军。
+1. [冻结配置](../../configs/research_base_v1.yaml)仍是四组有序特征、模型参数、双 seed、数据指纹与成熟规则的唯一真源；[独立脚本](../../scripts/kaggle_m3_six_cell_map.py)已补齐双种子独立 RawOOF（`prob_unb_seed_42` / `prob_unb_seed_2024`）及种子稳定性追溯。
+2. 首轮全量 12 格已在 Kaggle 私有环境跑完（5764.7 秒，零异常），本机回传产物位于 `artifacts/m3_six_cell_v1/`，经 [eval_m3_six_cell_map.py](../../scripts/eval_m3_six_cell_map.py) 验证 12/12 格指纹、31 窗、候选键、双种子一致性与断点续跑门禁全绿。
+3. 四层科学评价与下一步可证伪假设（H1–H4）见 [20261222_m3_six_cell_capability_map.md](evidence/20261222_m3_six_cell_capability_map.md)；核心结论已同步至 [FINDINGS](FINDINGS.md)。
+4. Live 仍固定为 `closing_J1_proxy_not_true_T20` 历史对照，成熟时间仍显式记账 `m008_floor_proxy_150m`；首轮能力地图不作冠军选拔赛，不触发发布。
 
 `2026-27` 永久只读压测：不进 Kaggle 开发包，不参与训练、校准、选参或晋级。
 WW、JC、ZC 按各自独立基座开展，不混入 Big5 的比较分母。

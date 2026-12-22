@@ -12,6 +12,16 @@
 **历史复刻不等于生产 A/A。** 历史账本可以复刻，一次生产当时看过的全部候选却未必留档。
 只有已选单的日期，不能评估落选样本和排序，不能拿最终收益相同代替逐级一致。
 
+## V4 M3 首轮六格能力地图发现（Research Base v1）
+
+限 Research Base v1 31 个 Dev 窗（`2023-24` 至 `2025-26`、`ALL_20`、双种子 `[42, 2024]`、`m008_floor_proxy_150m`）；Live 为 `closing_J1_proxy` 历史对照，不代表真 T−20。完整四层回执见[六格能力地图报告](evidence/20261222_m3_six_cell_capability_map.md)。
+
+- **非线性树模型显著优于线性基线**：Early 与 Live 两条轨上，LightGBM 与 XGBoost 相对 Logistic 的全池 LogLoss/Brier 改善均通过按销售日成对块自助法 95% 显著性检验（CI 不跨零），Rank IC 高出 `0.020–0.028`，且 31/31 窗零负 IC。
+- **Full vs Slim 存在“全局等价、尾部背离”**：全池 LogLoss/Brier 上 Full 与 Slim 差异均跨零，但进入水门与冻结策略后，Full 在 Early（`C1/C5` vs `C2/C6`）与 Live LGBM（`C1` vs `C2`）显著胜出；不能仅因全池 LogLoss 接近而裁减至 Slim。
+- **LGBM 与 XGBoost 势均力敌且具互补潜质**：全池概率误差统计无显著差异；XGBoost 校准（ECE）与种子稳定性略优，Early 冻结策略 `Real_Asian` 表现突出（`C5 +22.45u`）；LightGBM 在 Live 冻结策略（`C1 +97.45u`，3 季全正）略占上风。
+- **双种子均值有效降噪，尾部仍有种子漂移**：树模型两粒种子 Top-25% 单选重合率仅 `72.3%–79.7%`，概率平均后稳定优于单种子；后续主实验须保持多种子或异质树融合。
+- **纯预测与实水在 `Real_Asian` / `Derived_Star` 分化**：无水门纯预测层 `Derived_Star` 裸概率排序易偏低水盘导致负实水，而 `Real_Asian` 保持正实水；进入冻结策略后 Live 收益大头来自 `Derived_Star` 理论价（如 `C1` 占 80.1%），评估真实可成交空间必须拆账独立看。
+
 ## 哪些历史信号值得留下
 
 ### 模型架构：保留异质对照
