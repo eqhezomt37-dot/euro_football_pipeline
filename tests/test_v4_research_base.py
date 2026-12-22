@@ -60,13 +60,13 @@ def test_empty_duplicate_and_stress_roles():
     ("history_months: 36", "history_months: 24"),
     ("market_pool: ALL_20", "market_pool: ALL_21"),
     ("independent_pending", "inherit_big5"),
-    ("status: draft_pending_m2_signoff", "status: draft_pending_m2_signoff\nstatus: confirmed"),
+    ("status: frozen_v1", "status: frozen_v1\nstatus: confirmed"),
     ("  read_only_stress_only: true", "  read_only_stress_only: true\n  train_allowed: true"),
 ])
 def test_strict_yaml(tmp_path, old, new):
     s = CONFIG_PATH.read_text(encoding="utf-8")
     assert old in s
-    path = tmp_path / "draft.yaml"
+    path = tmp_path / "research_base_v1.yaml"
     path.write_text(s.replace(old, new), encoding="utf-8")
     with pytest.raises(ValueError):
         load_research_base(path)
@@ -131,3 +131,29 @@ def test_other_cell_or_fit_cannot_label_evaluation_evidence():
         hypothesis_record(**{**args, "cell": cells(role="evaluate")[0]})
     with pytest.raises(ValueError, match="Dev evaluation"):
         hypothesis_record(**{**args, "cell": cells(role="fit")[0]})
+
+
+def test_frozen_v1_exact_feature_widths_and_no_forbidden_columns():
+    cfg, _ = load_research_base()
+    assert (cfg["version"], cfg["status"], cfg["seeds"]) == ("research_base_v1", "frozen_v1", [42, 2024])
+    for name, widths in (("big5_early", (43, 17)), ("big5_live", (54, 30))):
+        full, slim = (cfg["tracks"][name][k] for k in ("full_features", "slim_features"))
+        assert (len(set(full)), len(set(slim))) == widths and set(slim) <= set(full)
+        assert not {"tm_injury_loss_dir", "tm_fresh_injury_dir", "tm_susp_loss_dir",
+                    "open_bm_spread", "open_line_shift_abs", "has_ev11_mask",
+                    "is_bookmaker_crown", "has_live_xi_mask"}.intersection(full)
+        assert name != "big5_early" or not any(c.startswith("live_") for c in full)
+
+
+@pytest.mark.parametrize("old,new", [
+    ("tgt_unit_mean,", "tm_injury_loss_dir,"), ("margin_sharpe,", "margin_mean,"),
+    ("window_count: 31", "window_count: 32"), ("0.0001", "0.0002"), ("42, 2024", "42, 42"),
+    ("closing_J1_proxy_not_true_T20", "real_t20"), ("margin_mean, margin_sharpe", "margin_sharpe, margin_mean"),
+])
+def test_frozen_v1_rejects_mutated_recipe(tmp_path, old, new):
+    raw = CONFIG_PATH.read_text(encoding="utf-8")
+    assert old in raw
+    path = tmp_path / CONFIG_PATH.name
+    path.write_text(raw.replace(old, new, 1), encoding="utf-8")
+    with pytest.raises(ValueError):
+        load_research_base(path)

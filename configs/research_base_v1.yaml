@@ -1,0 +1,107 @@
+status: frozen_v1
+version: research_base_v1
+reference:
+  domain: big5
+  market_pool: ALL_20
+  target: TGT_UNB
+  feature_set: Full
+  legal_features_only: true
+  history_months: 36
+  retrain_months: 1
+  time_decay: none
+  sample_weight: equal
+matrix:
+  models: [lightgbm, logistic, xgboost]  # 主参考、异质参考、挑战者
+  feature_sets: [Full, Slim]
+independent_bases:
+  ww_win_dd: independent_pending
+  jc_big5_2x1: independent_pending
+  zc_leadgen: independent_pending
+stress:
+  season: "2026-27"
+  read_only_stress_only: true
+windowing:
+  cold_start_season: "2022-23"
+  eval_seasons: ["2023-24", "2024-25", "2025-26"]
+  dev_window_count: 31
+  min_train_rows: 10000
+  maturity_floor_minutes: 150
+  strict_cutoff_rule: "max(kickoff_utc + 150m, label_available_at) < cutoff_utc"
+tracks:
+  big5_early:
+    clock: early_1900
+    filter_opening_covered: true
+    data_file: big5_early_dev.parquet
+    data_sha256: "ac7ed96b241aefeb72542be85aa2429a32fbfc1599b4bb81ca85ebb78042a144"
+    full_features: [
+      margin_mean, margin_sharpe, margin_r3, tgt_margin_mean, tgt_margin_sharpe, line_adv,
+      tgt_unit_mean, tgt_vs_hist_gap, is_max100, r3_unit_min, water_edge_eff, mkt_water_skew,
+      imp_1x2_h_prob, imp_1x2_d_prob, imp_1x2_gap, xm_hcap_cor_dir, xm_cor_to_goal, xm_half_cor_ratio,
+      ev11_rate_edge, ev11_r5_edge, sos_edge_all, xg_edge_all, luck_overperf, pts_gap_dir,
+      rank_diff_dir, relegation_pressure_dir, euro_race_dir, rest_days_dir, games_7d_dir, games_14d_dir,
+      fifa_callups_dir, fifa_starters_dir, fifa_longhaul_dir, fifa_mins_dir, ref_cards_bayes, ref_cards_r5,
+      ref_home_bias_dir, ref_fouls_bayes, card_ref_inter, card_clash_edge, ref_mkt_unit, new_coach_w5_dir,
+      continuity_w_dir
+    ]
+    slim_features: [
+      water_edge_eff, mkt_water_skew, imp_1x2_h_prob, imp_1x2_d_prob, imp_1x2_gap, xm_hcap_cor_dir,
+      xm_cor_to_goal, xm_half_cor_ratio, ev11_rate_edge, ev11_r5_edge, sos_edge_all, xg_edge_all,
+      luck_overperf, pts_gap_dir, rank_diff_dir, relegation_pressure_dir, euro_race_dir
+    ]
+  big5_live:
+    clock: live_t20
+    historical_proxy_note: closing_J1_proxy_not_true_T20
+    filter_opening_covered: false
+    data_file: big5_live_dev.parquet
+    data_sha256: "e602d186067c40ece5d4d7912f35fb8c7c8dd1b55931025ba9fbfa620cb8a3e8"
+    full_features: [
+      margin_mean, margin_sharpe, margin_r3, tgt_margin_sharpe, line_adv, tgt_unit_mean,
+      is_max100, r3_unit_min, water_edge_eff, mkt_water_skew, imp_1x2_h_prob, imp_1x2_d_prob,
+      imp_1x2_gap, xm_hcap_cor_dir, xm_cor_to_goal, xm_half_cor_ratio, ev11_rate_edge, ev11_r5_edge,
+      sos_edge_all, xg_edge_all, luck_overperf, pts_gap_dir, rank_diff_dir, relegation_pressure_dir,
+      euro_race_dir, rest_days_dir, games_7d_dir, games_14d_dir, fifa_callups_dir, fifa_starters_dir,
+      fifa_longhaul_dir, fifa_mins_dir, ref_cards_bayes, ref_cards_r5, ref_home_bias_dir, ref_fouls_bayes,
+      card_ref_inter, card_clash_edge, ref_mkt_unit, new_coach_w5_dir, continuity_w_dir, live_xi_overlap_dir,
+      live_unexpected_out_dir, live_unexpected_in_dir, live_gk_chg_dir, live_form_chg_dir, live_form_att_dir, live_form_def_dir,
+      live_xi_foul_dir, live_xi_cards_dir, live_xi_mins_share_dir, state_adj_event_edge, state_adj_corner_shift, ad_event_edge
+    ]
+    slim_features: [
+      water_edge_eff, mkt_water_skew, imp_1x2_h_prob, imp_1x2_d_prob, imp_1x2_gap, xm_hcap_cor_dir,
+      xm_cor_to_goal, xm_half_cor_ratio, ev11_rate_edge, ev11_r5_edge, sos_edge_all, xg_edge_all,
+      luck_overperf, pts_gap_dir, rank_diff_dir, relegation_pressure_dir, euro_race_dir, live_xi_overlap_dir,
+      live_unexpected_out_dir, live_unexpected_in_dir, live_gk_chg_dir, live_form_chg_dir, live_form_att_dir, live_form_def_dir,
+      live_xi_foul_dir, live_xi_cards_dir, live_xi_mins_share_dir, state_adj_event_edge, state_adj_corner_shift, ad_event_edge
+    ]
+models:
+  lightgbm:
+    objective: binary
+    n_estimators: 400
+    learning_rate: 0.03
+    num_leaves: 31
+    max_depth: 6
+    min_child_samples: 100
+    subsample: 0.8
+    subsample_freq: 1
+    colsample_bytree: 0.8
+    reg_alpha: 1.0
+    reg_lambda: 5.0
+    deterministic: true
+  logistic:
+    penalty: l2
+    C: 0.1
+    solver: lbfgs
+    max_iter: 1000
+    tol: 0.0001
+    clip_z: 5.0
+  xgboost:
+    objective: "binary:logistic"
+    tree_method: hist
+    n_estimators: 400
+    learning_rate: 0.03
+    max_depth: 5
+    min_child_weight: 100
+    subsample: 0.8
+    colsample_bytree: 0.8
+    reg_alpha: 1.0
+    reg_lambda: 5.0
+seeds: [42, 2024]
