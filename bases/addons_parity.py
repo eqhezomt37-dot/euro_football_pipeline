@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from collections import defaultdict
+from collections.abc import Mapping
 from dataclasses import dataclass
 from fractions import Fraction
 from math import prod
@@ -17,7 +18,7 @@ import numpy as np
 from model.heads.goal_margin import WW_55_COLS
 from model.pipelines.predict_addons import BIG5_LEAGUES
 from dataprep.clock import fixture_int64, planned_cutoff, ticket_dates, utc_time
-from infrastructure.contracts import DEV_SEASONS, STRESS_SEASON, Settlement, ticket_integer, ticket_scope, validate_product_recipes
+from infrastructure.contracts import Settlement, ticket_integer, ticket_scope, validate_product_recipes
 from infrastructure.eval_protocol import ww_day_stability
 from products.policy import run_jc_policy, run_ww_policy, settle_jc_ticket, settle_ww_pick
 
@@ -397,19 +398,15 @@ def settle_selected(product, ticket, *, ticket_id, season, results, decision_at,
         mid = _mid(ticket["match_id"])
         if ww_stake_cents is None:
             # 无注额不能伪造一个单位给实收账；90 分钟命中仍可独立核实。
-            cutoff, reading = _time(decision_at), _time(as_of)
-            result = results.get(mid)
-            if (reading < cutoff or ticket["option"] not in {"win_home", "win_away", "dd_home", "dd_away"}
-                    or season not in (*DEV_SEASONS, STRESS_SEASON)
-                    or result is not None and (result.fixture_id != mid or result.available_at <= cutoff)
-                    or cash is not None and (cash.ticket_id != _mid(ticket_id) or cash.available_at <= cutoff)):
-                raise ValueError("invalid WW settlement identity, scope or time")
-            visible = result is not None and result.available_at <= reading
-            hit = None if not visible or result.cancelled else settle_ww_pick(
+            cutoff, reading, day = ticket_dates(_time(decision_at), _time(as_of))
+            if ticket["option"] not in WW_OPTIONS:
+                raise ValueError("unsupported WW option")
+            result = _match(Leg(mid, ticket["option"]), results.get(mid), cutoff, reading)
+            _visible_cash(cash, _mid(ticket_id), cutoff, reading)
+            hit = None if result is None or result.cancelled else settle_ww_pick(
                 {"option":ticket["option"], "display_odds":float("nan")}, result.score_90)["result"] == "won"
-            return dict(product=WW, scope="STRESS_ONLY" if season == STRESS_SEASON else "DEV",
-                        ticket_id=_mid(ticket_id), sales_day=(cutoff-timedelta(hours=4)).date().isoformat(),
-                        hit=hit, void=bool(visible and result.cancelled), net_cents=None,
+            return dict(product=WW, scope=ticket_scope(season), ticket_id=_mid(ticket_id), sales_day=day.isoformat(),
+                        hit=hit, void=bool(result and result.cancelled), net_cents=None,
                         stake_cents=None, cash_status="UNKNOWN", quoted_gross_cents=None)
         out = settle_ww(**common, leg=Leg(mid, ticket["option"]), result=results.get(mid),
                         stake_cents=ww_stake_cents)
@@ -461,11 +458,32 @@ def summarize(product, settled):
     return out
 
 
+def _quote_identity(leg):
+    """票款不参与 P2；快照匹配号已在原始 receipt_id 中，不从赔率反推身份。"""
+    identity = []
+    for q in leg.get("frozen_quotes") or ():
+        if isinstance(q, Mapping):
+            fields = ("receipt_id", "fixture_id", "option", "decimal_odds", "available_at", "basis")
+            if any(q.get(k) is None for k in fields):
+                return None
+            q = Quote(q["receipt_id"], _mid(q["fixture_id"]), q["option"], Decimal(str(q["decimal_odds"])),
+                      _time(q["available_at"]), q["basis"])
+        if not isinstance(q, Quote) or q.fixture_id != _mid(leg["match_id"]) or q.basis != "observed":
+            return None
+        identity.append(q)
+    options = ["had_d", "hhad_d"] if leg["option"] == "double_draw" else [leg["option"]]
+    if sorted(q.option for q in identity) != sorted(options):
+        return None
+    return tuple(identity)
+
+
 def compare_p2(product, expected, replayed):
     """票键守恒，同时比对名次、票面与关键数值；不把赛后可变字段带回 P2。"""
+    unverified = set()
     def collect(tickets):
         keys = {}
         for rank, t in enumerate(tickets, 1):
+            quotes = ()
             if product == WW:
                 key = ((_mid(t["match_id"]), t["option"]),)
                 detail = (t["prob"], t["display_odds"], t["odds_source"])
@@ -473,15 +491,24 @@ def compare_p2(product, expected, replayed):
                 legs = t["legs"]
                 if len(legs) != 2 or _mid(legs[0]["match_id"]) == _mid(legs[1]["match_id"]):
                     raise ValueError("JC requires two distinct fixtures")
-                key = tuple(sorted((_mid(l["match_id"]), l["option"], l.get("goal_line", 0)) for l in legs))
+                legs = sorted(legs, key=lambda l: _mid(l["match_id"]))
+                key = tuple((_mid(l["match_id"]), l["option"], l.get("goal_line", 0)) for l in legs)
+                quotes = tuple(_quote_identity(l) for l in legs)
+                if None in quotes:
+                    unverified.add(key)
                 detail = (t["p_hit"], t["ev"], t["combined_odds"],
-                          tuple(sorted((_mid(l["match_id"]), l["prob"], l["odds"]) for l in legs)))
+                          tuple((l["prob"], l["odds"]) for l in legs))
             else:
                 raise ValueError("unsupported product")
             if key in keys:
                 raise ValueError("duplicate ticket key")
-            keys[key] = (rank, detail)
+            keys[key] = ((rank, detail), quotes)
         return keys
     a, b = collect(expected), collect(replayed)
-    return {"missing": sorted(a.keys()-b.keys()), "extra": sorted(b.keys()-a.keys()),
-            "changed": sorted(k for k in a.keys() & b.keys() if a[k] != b[k])}
+    changed = []
+    for k in sorted(a.keys() & b.keys()):
+        (selection_a, qa), (selection_b, qb) = a[k], b[k]
+        if selection_a != selection_b or any(x != y for x, y in zip(qa, qb) if x is not None and y is not None):
+            changed.append(k)
+    return {"missing": sorted(a.keys()-b.keys()), "extra": sorted(b.keys()-a.keys()), "changed": changed,
+            **({"identity_unverified": sorted(unverified)} if product == JC else {})}

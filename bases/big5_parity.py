@@ -19,6 +19,7 @@ from products.policy import run_big5_early_policy, run_big5_live_policy, strict_
 RECIPES = {"big5_early": "F1_tree75", "big5_live": "F0_eq6"}
 KEY = ["match_id", "market_key", "line", "side_tag"]
 SCOPE = ["product", "recipe", "accounting_mode"]
+QUOTE_ID = ("window_id", "snapshot_id", "bookmaker", "quote_id")
 ANCHORS = {
     "big5_early": dict(picks=714, unbeaten_rate=65.55, pure_unit=166., pure_unit_dd=9.),
     "big5_live": dict(picks=1382, unbeaten_rate=64.54, pure_unit=287.5, pure_unit_dd=8.,
@@ -76,11 +77,10 @@ def replay_big5(predictions, candidates, *, product, accounting_mode, thresholds
         raise ValueError("expected frozen watchlist market names")
     cfg = replace(strict_policy_config(product, thresholds), watchlist_markets=frozenset(watchlist))
     scored = predictions.iloc[joined["candidate_indices"]]
-    identifiers = ("window_id", "snapshot_id", "bookmaker", "quote_id")
-    for col in identifiers:
-        if col in scored:
-            if col not in frame or scored[col].isna().any() or not scored[col].reset_index(drop=True).equals(frame[col]):
-                raise ValueError(f"prediction/candidate identity mismatch: {col}")
+    for col in QUOTE_ID:
+        if col in scored and (col not in frame or scored[col].isna().any()
+                              or not scored[col].reset_index(drop=True).equals(frame[col])):
+            raise ValueError(f"prediction/candidate identity mismatch: {col}")
     if "score_policy" in scored:
         if ({"score_raw_odd", "peer_conflict_penalty"} & set(scored)
                 or "zpen_gamma" not in scored or not scored.zpen_gamma.eq(cfg.zpen_gamma).all()):
@@ -131,7 +131,7 @@ def replay_big5(predictions, candidates, *, product, accounting_mode, thresholds
     cols = KEY + ["market", "season", "sales_day", "kickoff_utc", "price_origin", "hk_odds", "score_policy",
                   "eligible", "eligible_rank", "selected", "unit", "pnl_u"]
     # 上游存有更细的报价/冻结身份时也纳入差异，不得仅看相同数值。
-    cols += [c for c in ("quote_id", "bookmaker", "snapshot_id", "window_id", "decision_at", "available_at")
+    cols += [c for c in (*reversed(QUOTE_ID), "decision_at", "available_at")
              if c in frame]
     return ParityBook(*scope, frame[cols], evaluate_15col_bridge(frame.loc[frame.selected]))
 
@@ -148,7 +148,7 @@ def rebuild_big5_scores(asset_root, *, product):
     weights = {f: (.25 if f in trees else 1 / 12) if track == "early" else 1 / 6 for f in trees + others}
     panel, receipt = load_scores(track, [Arm("champion", None, None)], 36, asset_root, weights)
     dev = panel.loc[panel.season.isin(DEV)]
-    identity = [col for col in ("window_id", "snapshot_id", "bookmaker", "quote_id") if col in dev]
+    identity = [col for col in QUOTE_ID if col in dev]
     predictions = dev[KEY + identity].assign(score_policy=dev["score_champion"], product=product,
                                   recipe=RECIPES[product], accounting_mode="historical_parity",
                                   zpen_gamma=.30 if track == "early" else .15)
@@ -166,9 +166,8 @@ def compare_big5(actual, expected=None):
                   if isfinite(value) and field in ("pnl_u", "max_dd_u") else value)
         if not isfinite(amount) or abs(amount - reference) > 1e-12:
             metrics_diff[field] = (reference, value)
-    result = dict(status="BLOCKED", reason="missing independent golden ledger", anchor_diff=metrics_diff)
     if expected is None:
-        return result
+        return dict(status="BLOCKED", reason="missing independent golden ledger", anchor_diff=metrics_diff)
     if (actual.product, actual.recipe, actual.accounting_mode) != (expected.product, expected.recipe, expected.accounting_mode):
         raise ValueError("product/recipe/accounting_mode mismatch")
     a, b = actual.ledger.set_index(KEY), expected.ledger.set_index(KEY)

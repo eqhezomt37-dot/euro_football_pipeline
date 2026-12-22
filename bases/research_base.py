@@ -10,7 +10,7 @@ from pathlib import Path
 import re
 
 from dataprep.clock import guard_research_season
-from infrastructure.contracts import digest_json
+from infrastructure.contracts import STRESS_SEASON, digest_json
 from infrastructure.eval_protocol import probability_diagnostics
 from infrastructure.executor import FixtureScope
 from infrastructure.manifest import load_strict_yaml
@@ -54,7 +54,7 @@ def load_research_base(path: str | Path = CONFIG_PATH) -> tuple[dict, str]:
     if cfg["independent_bases"] != dict.fromkeys(_SIDE, "independent_pending"):
         raise ValueError("WW/JC/ZC must keep independent placeholders")
     stress = _keys(cfg["stress"], {"season", "read_only_stress_only"}, "stress")
-    if stress["season"] != "2026-27" or stress["read_only_stress_only"] is not True:
+    if stress["season"] != STRESS_SEASON or stress["read_only_stress_only"] is not True:
         raise ValueError("2026-27 must remain read_only_stress_only")
     return cfg, sha
 
@@ -91,11 +91,12 @@ def expand_map(*, product_id: str, role: str, fixtures: Sequence[FixtureScope],
     if not scope:
         raise ValueError("empty fixture scope")
     scope_sha = digest_json([scope[k] for k in sorted(scope)])
+    # 六格共用研究范围；模型、特征与适配器版本仍各自进入单格指纹，原顺序不变。
     mode = "read_only_stress" if role == "read_only_stress" else "causal_fixed"
+    scope_fields = (product_id, _CLOCKS[product_id], role, mode, sha, scope_sha)
     cells = []
     for model, features in product(cfg["matrix"]["models"], cfg["matrix"]["feature_sets"]):
-        fields = (model, features, _ADAPTERS[model].version, product_id, _CLOCKS[product_id],
-                  role, mode, sha, scope_sha)
+        fields = (model, features, _ADAPTERS[model].version, *scope_fields)
         cells.append(MapCell(*fields, digest_json(fields)))
     return tuple(cells)
 
@@ -138,11 +139,12 @@ def hypothesis_record(*, question_id: str, hypothesis: str, cell: MapCell, basel
                      if digest_json(baseline_recipe[k]) != digest_json(candidate_recipe[k]))
     if not changes:
         raise ValueError("identical recipes")
-    if len(changes) > 1 and baseline_version == candidate_version:
+    combined = len(changes) > 1
+    if combined and baseline_version == candidate_version:
         raise ValueError("combined changes need a new candidate version and whole-recipe retest")
     if outcome not in {"pending", "no_effect", "locally_effective_product_not_adopted", "candidate"}:
         raise ValueError("unknown draft outcome")
-    if len(changes) > 1 and outcome != "pending":
+    if combined and outcome != "pending":
         raise ValueError("combined changes must remain pending whole-recipe retest")
     _keys(views, {"prediction", "stability", "product"}, "three views")
     scores = {axis: _metrics(metrics, axis) for axis, metrics in views.items()}
@@ -158,5 +160,5 @@ def hypothesis_record(*, question_id: str, hypothesis: str, cell: MapCell, basel
                 baseline_version=baseline_version, candidate_version=candidate_version,
                 baseline_recipe_sha256=digest_json(dict(baseline_recipe)),
                 candidate_recipe_sha256=digest_json(dict(candidate_recipe)), changed_fields=changes,
-                validation="whole_recipe_retest_required" if len(changes) > 1 else "single_factor",
+                validation="whole_recipe_retest_required" if combined else "single_factor",
                 outcome=outcome, views=scores, pareto=dict(pareto), production_state="unchanged")

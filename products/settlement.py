@@ -82,11 +82,9 @@ def settle_corner_handicap(home, away, home_handicap, side='home'):
         return None
     difference = d(home) - d(away)
     h = d(home_handicap)
-    if side == 'home':
-        return settle(difference, -h, 'over')
-    if side == 'away':
-        return settle(-difference, h, 'over')
-    raise ValueError('side must be home or away')
+    if side not in ('home', 'away'):
+        raise ValueError('side must be home or away')
+    return settle(difference, -h) if side == 'home' else settle(-difference, h)
 
 
 def effective_cards(yellow, red, events=None, team=None):
@@ -273,11 +271,8 @@ def _filter_half_card_fixture(fixture: Mapping) -> dict:
         if card_type in counts[side_name]:
             counts[side_name][card_type] += 1
             half_events.append(norm_ev)
-    return dict(fixture, **{
-        '主队黄牌': counts['主队']['黄牌'], '主队红牌': counts['主队']['红牌'],
-        '客队黄牌': counts['客队']['黄牌'], '客队红牌': counts['客队']['红牌'],
-        '罚牌事件JSON': json.dumps(half_events, ensure_ascii=False),
-    })
+    return {**fixture, **{side + card: n for side, cards in counts.items() for card, n in cards.items()},
+            '罚牌事件JSON': json.dumps(half_events, ensure_ascii=False)}
 
 
 def _is_nan(value) -> bool:
@@ -318,8 +313,8 @@ def settle_contract_unit(
     away_score = result.get('actual_away_score', result.get('客队全场进球', result.get('客队进球')))
     mcat = forecast.get('mcat')
     is_half = bool(forecast.get('is_half'))
+    metric_name = '角球' if mcat == 'corner' else '进球'
     if is_half and mcat != 'card':
-        metric_name = '角球' if mcat == 'corner' else '进球'
         dirty_fields = result.get('_dirty_half_fields') or ()
         for side_name, score in (('主队', home_score), ('客队', away_score)):
             half_field = side_name + '半场' + metric_name
@@ -338,11 +333,7 @@ def settle_contract_unit(
     if line in (None, '') or _is_nan(line):
         return None, None, home_score, away_score
 
-    stat_type = {'goal': '半场进球' if is_half else '全场进球',
-                 'corner': '半场角球' if is_half else '全场角球',
-                 'card': '牌数'}.get(mcat)
-    if stat_type is None:
-        stat_type = '半场进球' if is_half else '全场进球'
+    stat_type = '牌数' if mcat == 'card' else ('半场' if is_half else '全场') + metric_name
     eval_row = _filter_half_card_fixture(result) if (mcat == 'card' and is_half) else result
     home_value, away_value = extract_side_values(eval_row, stat_type)
     if home_value is None and away_value is None and not is_half and mcat in (None, 'goal', 'goal_line'):
@@ -371,13 +362,8 @@ def settle_contract_unit(
                 label = settle_corner_handicap(home_value, away_value, home_line, side=selected_side)
             else:
                 label = settle(float(metric) if selected_side == 'home' else -float(metric), -float(line), 'over')
-        elif kind == 'team_total':
-            label = settle_theoretical(float(metric), float(line), 'under' if side in ('under', '小') else 'over')
-        elif side in ('under', '小'):
-            label = settle(float(metric), float(line), 'under')
         else:
-            label = settle(float(metric), float(line), 'over')
-    unit = SCORE_UNIT.get(label)
-    if unit is None:
-        return None, metric, home_score, away_score
-    return unit, metric, home_score, away_score
+            # 只有派生队盘允许八分之一等非报价线；大小方向与两边提取的事实共用。
+            settle_total = settle_theoretical if kind == 'team_total' else settle
+            label = settle_total(float(metric), float(line), 'under' if side in ('under', '小') else 'over')
+    return SCORE_UNIT.get(label), metric, home_score, away_score

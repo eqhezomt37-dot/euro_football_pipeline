@@ -175,8 +175,11 @@ class FrozenIssue:
     prior_results: tuple[tuple[int, datetime], ...] = ()
     feature_cols: tuple[str, ...] = FIVE
     future_rollover_allowed: bool = False
+    official_season: str | None = None  # 只认期档；不得根据赛程或期号猜期季。
 
     def __post_init__(self):
+        if self.official_season is not None:
+            ticket_scope(self.official_season)
         issue = fixture_int64(self.issue_id)
         object.__setattr__(self, "issue_id", issue)
         object.__setattr__(self, "sale_end_at", utc_time(self.sale_end_at))
@@ -207,7 +210,8 @@ class FrozenIssue:
                       clock=CLOCK, feature_cols=FIVE, fixture_id_dtype="int64",
                       source_sha256=self.source_sha256, future_rollover_allowed=False,
                       sale_end_at=self.sale_end_at.isoformat(), decision_at=self.cutoff.isoformat(),
-                      issue_id=int(self.issue_id),
+                      issue_id=int(self.issue_id), official_season=self.official_season,
+                      scope=ticket_scope(self.official_season) if self.official_season else None,
                       prior_results=[(int(i), t.isoformat()) for i, t in self.prior_results])
         rows = [dict(position=s.position, fixture_id=int(s.fixture_id), features=s.features,
                      base_1x2=s.base_1x2, available_at=s.available_at.isoformat()) for s in self.slots]
@@ -282,39 +286,48 @@ def replay_p1(issue, *, predictions, policy: ZCPolicy, frozen_at, parameters_sha
 def settle_plan(plan, *, season, as_of, draw: ZCDraw | None, official_roster=()):
     """开奖与票面分开输入；即使中奖也不代填官方奖金。先验期次和官方场序再算复式。"""
     issue = plan.issue
+    if issue.official_season is None or season != issue.official_season:
+        raise ValueError("settlement season must match the frozen official issue season")
     roster = tuple(fixture_int64(i) for i in official_roster)
-    if draw is not None and roster != tuple(s.fixture_id for s in issue.slots):
+    frozen_roster = tuple(s.fixture_id for s in issue.slots)
+    if draw is not None and roster != frozen_roster:
         raise ValueError("official fixture order differs from frozen issue")
     rows = []
-    table_hash = issue.export()["sha256"]
+    common = dict(issue_id=issue.issue_id, official_season=season, roster=frozen_roster,
+                  prediction_sha256=plan.prediction_sha256, table_sha256=issue.export()["sha256"],
+                  policy_sha256=digest_json(asdict(plan.policy)), frozen_at=plan.frozen_at,
+                  parameters_sha256=plan.parameters_sha256, future_rollover_allowed=False)
     for game, slips, cap in (("rj9", plan.rj9, plan.policy.rj9_budget),
                              ("sfc14", plan.sfc14, plan.policy.sfc14_budget)):
         ledger = settle_zc(issue_id=issue.issue_id, season=season, game=game,
                            golden_issue=plan.golden, frozen_at=plan.frozen_at,
                            sale_end_at=issue.sale_end_at, as_of=as_of, budget_cents=cap * 100,
                            slips=slips, draw=draw)
-        rows.append(dict(issue_id=issue.issue_id, game=game, status=ledger.status,
-                         roster=roster if draw is not None else tuple(s.fixture_id for s in issue.slots),
+        rows.append(dict(common, scope=ledger.scope, game=game, status=ledger.status,
                          budget_cents=ledger.budget_cents, paid_units=ledger.paid_units,
                          slips=tuple((s.positions, s.selections, s.multiple) for s in slips),
                          winning_units=ledger.winning_units, stake_cents=ledger.stake_cents,
                          gross_cents=ledger.gross_cents, net_cents=ledger.net_cents,
-                         receipt_id=ledger.evidence_id, prediction_sha256=plan.prediction_sha256,
-                         table_sha256=table_hash, policy_sha256=digest_json(asdict(plan.policy)),
-                         frozen_at=plan.frozen_at, parameters_sha256=plan.parameters_sha256,
-                         future_rollover_allowed=False))
+                         receipt_id=ledger.evidence_id))
     return tuple(rows)
 
 
 def reconcile(expected, actual):
     """逐期、逐玩法核对全部字段；现金未知时即使两边都是空也不是 PASS。"""
     def index(rows):
-        result = {}
+        result, seasons, scopes = {}, {}, set()
         for row in rows:
             key = (fixture_int64(row["issue_id"]), row["game"])
             if key in result or key[1] not in {"rj9", "sfc14"}:
                 raise ValueError("invalid or duplicate issue/game")
+            season, scope = row.get("official_season"), row.get("scope")
+            if season is not None and scope is not None:
+                if ticket_scope(season) != scope or seasons.setdefault(key[0], season) != season:
+                    raise ValueError("inconsistent official issue season/scope")
+                scopes.add(scope)
             result[key] = row
+        if len(scopes) > 1:
+            raise ValueError("Dev and stress require separate reconciliation")
         return result
     left, right = index(expected), index(actual)
     differences, pending = [], []
@@ -323,11 +336,12 @@ def reconcile(expected, actual):
                 "stake_cents", "gross_cents", "net_cents", "receipt_id", "prediction_sha256",
                 "parameters_sha256", "policy_sha256", "table_sha256", "frozen_at",
                 "future_rollover_allowed"}
-    for i in sorted({k[0] for k in left.keys() | right.keys()}):
+    keys = left.keys() | right.keys()
+    for i in sorted({k[0] for k in keys}):
         for game in ("rj9", "sfc14"):
             if (i, game) not in left and (i, game) not in right:
                 pending.append((i, game))
-    for key in sorted(left.keys() | right.keys()):
+    for key in sorted(keys):
         a, b = left.get(key), right.get(key)
         if a is None or b is None:
             differences.append((key, "missing_actual" if b is None else "missing_expected"))
@@ -336,7 +350,7 @@ def reconcile(expected, actual):
             if k not in a or k not in b or a[k] != b[k]:
                 differences.append((key, k))
         if any(not required.issubset(r) or r.get("status") not in {"SETTLED", "NO_ACTION"}
-               or r.get("gross_cents") is None
+               or r.get("gross_cents") is None or not r.get("official_season") or not r.get("scope")
                for r in (a, b)):
             pending.append(key)
     return {"status": "DIFF" if differences else "BLOCKED" if pending or not left else "MATCH",

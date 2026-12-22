@@ -98,12 +98,9 @@ def strict_policy_config(product: str, thresholds: Mapping[str, Any]):
                          ("odds_dd_min", "odds_dd_max"), ("ticket_min_odds", "ticket_max_odds")):
         if lower in values and values[lower] > values[upper]:
             raise ValueError(f"{lower} exceeds {upper}")
-    if product == "ww_win_dd":
-        return WWPolicy(options=values)
-    if product == "jc_big5_2x1":
-        return JCPolicy(options=values)
-    return {"big5_early": Big5EarlyPolicy, "big5_live": Big5LivePolicy,
-            "zc_leadgen": ZCPolicy}[product](**values)
+    factory = {"ww_win_dd": WWPolicy, "jc_big5_2x1": JCPolicy, "big5_early": Big5EarlyPolicy,
+               "big5_live": Big5LivePolicy, "zc_leadgen": ZCPolicy}[product]
+    return factory(options=values) if factory in (WWPolicy, JCPolicy) else factory(**values)
 
 
 def is_derived_corner_mask(frame: pd.DataFrame) -> pd.Series:
@@ -211,13 +208,9 @@ def select_big5_picks(
 ) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
     """现役正式选单与三档拆分；市场降门槛先过滤再同场竞争，保证补漏不抢主单。"""
     selected_policy = policy or SelectorPolicy()
-    floors = None
-    if away_corner_floor is not None:
-        floors = {
-            # split_daily_tiers 按冻结配置中的 market 中文字段匹配玩法门槛。
-            "全场客队角球*": away_corner_floor,
-            "半场客队角球*": away_corner_floor,
-        }
+    # selector 使用现役中文市场名；空场补漏不改主单门槛。
+    floors = (dict.fromkeys(("全场客队角球*", "半场客队角球*"), away_corner_floor)
+              if away_corner_floor is not None else None)
     picks = select_official_picks(
         frame, score_col=score_col,
         policy=replace(selected_policy, market_regular_thresholds=floors),
@@ -323,11 +316,9 @@ def settle_jc_ticket(ticket: Mapping[str, Any], scores: Mapping[str, tuple[int, 
             continue
         home, away = map(int, scores[mid])
         gd, goal_line, option = home - away, int(leg.get("goal_line") or 0), leg["option"]
-        won = (option == "had_h" and gd > 0) or (option == "had_a" and gd < 0) or (
-            option == "hhad_h" and gd + goal_line > 0
-        ) or (option == "hhad_a" and gd + goal_line < 0) or (
-            option == "double_draw" and (gd == 0 or gd + goal_line == 0)
-        )
+        hhad = gd + goal_line
+        won = {"had_h": gd > 0, "had_a": gd < 0, "hhad_h": hhad > 0, "hhad_a": hhad < 0,
+               "double_draw": gd == 0 or hhad == 0}.get(option, False)
         legs.append({**dict(leg), "result": "won" if won else "lost", "full_score": f"{home}:{away}"})
     states = [leg["result"] for leg in legs]
     result = "lost" if "lost" in states else "won" if states and all(s == "won" for s in states) else "pending"
