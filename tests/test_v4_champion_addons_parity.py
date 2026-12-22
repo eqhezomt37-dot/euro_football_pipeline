@@ -206,3 +206,24 @@ def test_core_ticket_receipts_match_archived_oracle(score):
               results=(result, MatchResult(MID+1, LATER, (0, 1))))
     assert asdict(core.settle_ww(**ww)) == asdict(archived.settle_ww(**ww))
     assert asdict(core.settle_jc(**jc)) == asdict(archived.settle_jc(**jc))
+
+
+def test_jc_same_frozen_components_do_not_depend_on_iteration_order():
+    """同一双平腿的两档报价互换序列位置，不是票面或报价身份发生变化。"""
+    from dataclasses import replace
+    from decimal import Decimal
+    from bases.addons_parity import Quote
+
+    def leg(mid, option, markets):
+        return dict(match_id=mid, option=option, prob=.75, odds=1.5,
+                    frozen_quotes=tuple(Quote(f"{mid}:{k}", mid, k, Decimal("1.50"), D) for k in markets))
+
+    expected = [dict(legs=[leg(MID, "double_draw", ("had_d", "hhad_d")),
+                           leg(MID+1, "had_h", ("had_h",))], p_hit=.5, ev=.2, combined_odds=2.25)]
+    actual = deepcopy(expected)
+    target = actual[0]["legs"][0]
+    quotes = target["frozen_quotes"][::-1]
+    target["frozen_quotes"] = quotes
+    assert not any(compare_p2(JC, expected, actual).values())
+    target["frozen_quotes"] = (replace(quotes[0], receipt_id="another-tick"), quotes[1])
+    assert compare_p2(JC, expected, actual)["changed"]

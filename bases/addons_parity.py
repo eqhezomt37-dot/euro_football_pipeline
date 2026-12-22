@@ -474,7 +474,7 @@ def _quote_identity(leg):
     options = ["had_d", "hhad_d"] if leg["option"] == "double_draw" else [leg["option"]]
     if sorted(q.option for q in identity) != sorted(options):
         return None
-    return tuple(identity)
+    return tuple(sorted(identity, key=lambda q: q.option))
 
 
 def compare_p2(product, expected, replayed):
