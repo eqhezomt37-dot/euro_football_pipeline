@@ -11,10 +11,11 @@ from infrastructure.contracts import digest_file
 from prediction.engine import Engine, FeatureRow, Label, Recipe, ScoreStages, Snapshot, View
 from infrastructure.executor import ResearchPlan, WindowSpec, WindowStatus, run_windows
 from dataprep.features.feature_registry import FeatureRegistry, FeatureSpec, FeatureStage, FeatureValue, LabelReadySource, MissingPolicy, SourceEvidence
-from legacy.m3_b1_pipeline import (
-    admit_legal_quotes, fit_and_verify, guard_fit_seasons, mature_labels,
-    prepare_b1_fold, common_valid_fixtures,
-)
+from prediction.model_adapters import load_deterministic_artifact
+from prediction.sample_recipe import prepare_fold
+from dataprep.clock import guard_research_season
+from dataprep.expanded_domain_contract import pair_common_denominator
+from test_v4_expanded_domain_contract import make_row, admit
 from infrastructure.manifest import VERSION_FIELDS, build_run_manifest
 from prediction.sample_recipe import Sample, SampleRecipe, SampleWindow
 from infrastructure.contracts import CandidateKey
@@ -23,58 +24,42 @@ UTC = timezone.utc
 
 
 def test_admission_uses_real_market_quotes_and_preserves_missing_mask():
-    frame = pl.DataFrame({
-        "league": ["A", "A", "B", "C", "D"], "market": ["goals"] * 5,
-        "hk_odds": [0.9, 0.0, 1.2, 1.1, 1.0], "line": [2.5, 2.5, None, 2.5, 2.5],
-        "quote_bookmaker": ["Bet365"] * 5,
-        "price_origin": ["observed", "observed", "observed", "derived", "model_derived"],
-        "feature": [None, 2.0, 3.0, 4.0, 5.0],
-    })
-    result = admit_legal_quotes(frame, features=("feature",), product="big5_live")
-    assert result.rows.select("league").to_series().to_list() == ["A"]
-    assert result.rows["feature"].null_count() == 1
-    assert result.summary == ({"league": "A", "market": "goals", "legal_quote_rows": 1,
-                               "missing_masks": {"feature": 1}},)
-    assert result.protocol_sha256
+    real = replace(make_row(fixture=2**32-1), features={"pace": None, "pitch": 0.0},
+                   missing_masks={"pace": "MISSING"})
+    receipt = admit([real, make_row(fixture=12, legal=False)])
+    assert len(receipt.eligible) == len(receipt.masked) == 1
+    assert receipt.eligible[0].values == (None, 0.)
+    assert receipt.eligible[0].masks == ("MISSING", None)
+    assert receipt.masked[0].reason == "MISSING_LEGAL_QUOTE"
+    for route in ("model_derived", "synthetic"):
+        with pytest.raises(ValueError):
+            admit([replace(real,wave=replace(real.wave,legal_quote=replace(real.wave.legal_quote,route=route)))])
 
 
 def test_early_quote_clock_and_floor_150_minute_label_cutoff():
-    base = datetime(2024, 10, 1, 18, 0, tzinfo=UTC)
-    frame = pl.DataFrame({
-        "league": ["A", "A"], "market": ["goals", "goals"],
-        "hk_odds": [0.9, 1.0], "line": [2.5, 2.5],
-        "quote_bookmaker": ["Bet365", "Bet365"], "price_origin": ["observed", "observed"],
-        "quote_time": [base, base + timedelta(hours=2)],
-        "feature": [1.0, 2.0],
-    })
-    result = admit_legal_quotes(frame, features=("feature",), product="big5_early",
-                                cutoff_utc=base + timedelta(hours=1))
-    assert result.rows.height == 1
-
-    labels = pl.DataFrame({
-        "kickoff_utc": ["2024-09-30T20:00:00+00:00", "2024-10-01T00:00:00+00:00"],
-        "label_available_at": ["2024-09-30T22:30:00+00:00", "2024-10-01T02:30:00+00:00"],
-    })
-    mature = mature_labels(labels, cutoff_utc=datetime(2024, 10, 1, tzinfo=UTC))
-    assert mature.height == 1
-    labels[0, "label_available_at"] = "2024-09-30T22:31:00+00:00"
-    with pytest.raises(ValueError, match="150min"):
-        mature_labels(labels, cutoff_utc=datetime(2024, 10, 1, tzinfo=UTC))
+    row = make_row()
+    with pytest.raises(ValueError):
+        admit([replace(row, wave=replace(row.wave,legal_quote=replace(
+            row.wave.legal_quote,available_at=row.wave.decision_at+timedelta(seconds=1))))])
+    floor = row.wave.kickoff_at + timedelta(minutes=150)
+    historical = replace(row, wave=replace(row.wave, label_ready_at=floor-timedelta(minutes=5)))
+    assert not admit([historical],purpose="train",cutoff=floor).eligible
+    assert admit([historical],purpose="train",cutoff=floor+timedelta(microseconds=1)).eligible
 
 
-@pytest.mark.parametrize("role", ["train", "dev_selection"])
+@pytest.mark.parametrize("role", ["train", "select_params"])
 def test_open_season_is_rejected_from_fit_and_dev(role):
-    with pytest.raises(ValueError, match="2026-27"):
-        guard_fit_seasons(["2024-25", "2026-27"], role=role)
-    guard_fit_seasons(["2026-27"], role="stress_read")
+    with pytest.raises(ValueError, match="stress-only"):
+        guard_research_season(season="2026-27", role=role)
+    guard_research_season(season="2026-27", role="read_only_stress")
 
 
 def test_two_arms_share_only_the_common_valid_fixture_denominator():
-    left = pl.DataFrame({"match_id": [2**31 + 1, 2**31 + 2], "x": [1, 2]})
-    right = pl.DataFrame({"match_id": [2**31 + 2, 2**31 + 3], "x": [4, 5]})
-    a, b = common_valid_fixtures(left, right)
-    assert a["match_id"].to_list() == b["match_id"].to_list() == [2**31 + 2]
-    assert a.schema["match_id"] == b.schema["match_id"] == pl.Int64
+    roster = admit([make_row(fixture=2**31+i) for i in (1,2,3)])
+    a,b,c=(r.key for r in roster.eligible)
+    pairs=pair_common_denominator(roster,[a,b],[b,c])
+    assert pairs.common == (b,) and b.fixture_id == 2**31+2
+    assert pairs.status == "HOLD" and pairs.baseline_missing == (c,) and pairs.candidate_missing == (a,)
 
 
 def _sample(fid: int, decision: datetime, season="2024-25"):
@@ -103,15 +88,15 @@ def test_prepare_fold_rejects_same_fixture_and_stress_season():
     first = _sample(2**31 + 19, datetime(2024, 9, 20, tzinfo=UTC))
     validation = _sample(2**31 + 19, datetime(2024, 10, 10, tzinfo=UTC))
     with pytest.raises(ValueError, match="same canonical fixture"):
-        prepare_b1_fold([first], [validation], recipe=recipe, registry=registry)
+        prepare_fold([first], [validation], recipe=recipe, registry=registry)
     stress = _sample(2**31 + 20, datetime(2024, 10, 10, tzinfo=UTC), season="2026-27")
-    with pytest.raises(ValueError, match="2026-27"):
-        prepare_b1_fold([first], [stress], recipe=recipe, registry=registry)
+    with pytest.raises(ValueError, match="stress-only"):
+        prepare_fold([first], [stress], recipe=recipe, registry=registry)
     late_label = replace(first, label_ready=datetime(2024, 10, 2, tzinfo=UTC))
     with pytest.raises(ValueError, match="maturity"):
-        prepare_b1_fold([late_label], [_sample(2**31 + 22, datetime(2024, 10, 10, tzinfo=UTC))],
+        prepare_fold([late_label], [_sample(2**31 + 22, datetime(2024, 10, 10, tzinfo=UTC))],
                         recipe=recipe, registry=registry)
-    train, val = prepare_b1_fold([first], [_sample(2**31 + 21, datetime(2024, 10, 10, tzinfo=UTC))],
+    train, val = prepare_fold([first], [_sample(2**31 + 21, datetime(2024, 10, 10, tzinfo=UTC))],
                                  recipe=recipe, registry=registry)
     assert train[0].sample.context.fixture_id == 2**31 + 19
     assert val[0].sample.context.fixture_id > 2**31
@@ -139,9 +124,17 @@ def _assert_engine_artifact_round_trip(adapter, tmp_path):
     stages = ScoreStages("identity", lambda raw: next(iter(raw.values())), "identity", lambda raw, fused: lambda r, f: f)
     recipe = Recipe("big5_early", "early_1900", "w1", "unbeaten", (("base", adapter.name),), 37,
                     datetime(2024, 2, 1, tzinfo=UTC), datetime(2024, 3, 1, tzinfo=UTC), stages)
-    result = fit_and_verify(engine, recipe, train, tail, tmp_path)
-    assert len(result["artifacts"]) == 1
-    assert next(iter(result["artifacts"].values()))["reload_max_abs_error"] == 0.0
+    # 同一场换成另一个盘口行/row_id，仍不能跨 train 与 cal_tail。
+    contaminated = replace(tail, rows=(replace(tail.rows[0], fixture_ids=train.rows[0].fixture_ids), *tail.rows[1:]))
+    with pytest.raises(ValueError):
+        engine.fit(recipe, train, contaminated, expected_train_sha=train.sha256, expected_tail_sha=contaminated.sha256)
+    run = engine.fit(recipe, train, tail, expected_train_sha=train.sha256, expected_tail_sha=tail.sha256)
+    tmp_path.mkdir()
+    assert len(run.save_artifacts(tmp_path)) == 1
+    _, _, first = run._models[0]
+    restored = load_deterministic_artifact(tmp_path / f"base__{adapter.name}.json")
+    matrix = tuple(row.values for row in tail.rows)
+    assert tuple(map(tuple, first(matrix))) == tuple(map(tuple, restored(matrix)))
 
 
 def test_eval_card_keeps_prediction_and_decision_ledgers_separate():

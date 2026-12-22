@@ -23,16 +23,13 @@ def _sources():
                                        for p in sorted((ROOT / name).rglob("*.py")))]
 UNFROZEN = "unfrozen_pending_m2_dual_base"
 DOCS = ("HANDOFF.md", "EXECUTION_PLAN.md", "DECISIONS.md")
-# cc5912c 固定树实盘：27 个 M3、3 个 M4；不从被测目录动态生成白名单。
+# Wave 3 逐项退役后：15 个 M3 oracle、3 个 M4；禁止动态生成白名单。
 HISTORICAL = frozenset("""
-m3_02_arch_runner m3_03_ablation_runner m3_03_feature_ablation m3_04_window_runner
-m3_05_expanded_and_history_runner m3_06_t20_compare m3_06_t20_runner
-m3_07_09_zero_retrain_runner m3_07_calibration_sweep m3_08_policy_sweep
-m3_09_early_live_contract m3_10_real_ticket_contract m3_10_real_ticket_runner
-m3_11_finalist_freeze m3_11_finalist_freeze_runner m3_12_all20_pool_runner
-m3_b1_addons_runner m3_b1_big5_runner m3_b1_pipeline m3_eval_cards m3_eval_fast
-m3_finalist_gate m3_postprocess m3_pre_freeze_controls m3_protocol m3_schedule_utils
-m3_wave_spec m4_01_release_bundle m4_02_monitor_rules m4_03_shadow_gate
+m3_03_feature_ablation m3_04_window_runner m3_06_t20_compare m3_07_calibration_sweep
+m3_08_policy_sweep m3_09_early_live_contract m3_10_real_ticket_contract
+m3_11_finalist_freeze m3_eval_cards m3_eval_fast m3_finalist_gate m3_postprocess
+m3_protocol m3_schedule_utils m3_wave_spec
+m4_01_release_bundle m4_02_monitor_rules m4_03_shadow_gate
 """.split())
 IDS = {"match_id", "fixture_id"}
 

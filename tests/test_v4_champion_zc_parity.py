@@ -22,7 +22,7 @@ def issue(i=I):
     end = T + timedelta(days=i - I)
     rows = tuple(Slot(p, np.uint32(F+p), end - timedelta(hours=3),
                       (0., .1, .2, .3, .4), (.80, .12, .08)) for p in range(1, 15))
-    return FrozenIssue(i, end, rows, "a" * 64, ((i-1, end - timedelta(days=1)),))
+    return FrozenIssue(i, end, rows, "a" * 64, ((i-1, end - timedelta(days=1)),), official_season="2025-26")
 
 
 def preds(f):

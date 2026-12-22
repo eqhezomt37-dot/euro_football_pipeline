@@ -45,7 +45,7 @@ def test_int64_ids_utc_normalization_and_150_minute_floor():
     eligible, source = truncate_history(data, datetime(2024, 8, 1, 19, 29, tzinfo=timezone.utc))
     assert eligible.schema["fixture_id"] == pl.Int64
     assert eligible.height == 0
-    assert source == "floor_150min_proxy"
+    assert source == "unknown"  # 没有入选历史不能自称有成熟证据。
     eligible, _ = truncate_history(data, datetime(2024, 8, 1, 19, 30, tzinfo=timezone.utc))
     assert eligible["fixture_id"].to_list() == [2**31 + 7]
     assert eligible.schema["kickoff_utc"].time_zone == "UTC"

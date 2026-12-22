@@ -1,35 +1,18 @@
+"""历史删族配方不再固化成现役宽度；保留缩放、独立模型和家族约束。"""
+import json
 import polars as pl
 import pytest
 
-from legacy.m3_03_ablation_runner import (
-    FAMILIES_EARLY,
-    FAMILIES_LIVE,
-    _market_slices,
-    _window_split,
-    arm_model_families,
-    build_group,
-    build_finalist_group,
-    feature_family_map,
-    validate_windows,
-)
-from legacy.m3_03_feature_ablation import fit_fold_scaler, transform_fold
-from legacy.m3_b1_big5_runner import _flatten_feature_set
-from legacy.m3_b1_pipeline import guard_fit_seasons
+from legacy.m3_03_feature_ablation import fit_fold_scaler, transform_fold, register_ablation_group
+from test_v4_research_base import cells
 
 
-def test_feature_families_are_complete_and_disjoint_for_both_tracks():
-    expected = (("big5_early", "V3_3_EARLY_CLEAN", 43, FAMILIES_EARLY),
-                ("big5_live", "V3_3_LIVE_CLEAN", 54, FAMILIES_LIVE))
-    for product, feature_set, count, families in expected:
-        flat = _flatten_feature_set(feature_set)
-        all_members = [name for columns in feature_family_map(product).values() for name in columns]
-        assert len(flat) == count
-        assert len(all_members) == count
-        assert len(set(all_members)) == count
-        assert set(all_members) == set(flat)
-
-
-def test_missing_mask_scaler_uses_train_rows_only():
+def test_missing_mask_scaler_uses_train_rows_only(tmp_path, monkeypatch):
+    # 用 oracle 自身完整冻结规范构造历史输入并通过真实加载器；不动现役草案或放松协议。
+    from legacy import m3_03_feature_ablation as oracle, m3_protocol
+    archived = tmp_path / "frozen_protocol.json"
+    archived.write_text(json.dumps(m3_protocol._SCHEMA),encoding="utf-8")
+    monkeypatch.setattr(oracle, "load_protocol", lambda: m3_protocol.load_protocol(archived))
     fold = pl.DataFrame({
         "fixture_id": pl.Series([11, 12, 13], dtype=pl.Int64),
         "season": ["2023-24", "2023-24", "2024-25"],
@@ -43,60 +26,51 @@ def test_missing_mask_scaler_uses_train_rows_only():
     assert transformed["signal__missing"][0] is False
 
 
-def test_open_season_is_blocked_from_train_and_screen():
-    with pytest.raises(ValueError, match="2026-27"):
-        guard_fit_seasons(["2026-27"], role="train")
-    with pytest.raises(ValueError, match="2026-27"):
-        guard_fit_seasons(["2026-27"], role="dev_selection")
-    with pytest.raises(ValueError, match="2026-27"):
-        validate_windows(("2026-10",))
-    validate_windows(("2026-04",))
+
+@pytest.mark.parametrize("lane",["big5_early","big5_live"])
+def test_full_xgb_control_is_one_model_without_changing_other_cells(lane):
+    grid=cells(product_id=lane)
+    (control,) = [c for c in grid if c.feature_set=="Full" and c.model=="xgboost"]
+    assert sum(c.model=="xgboost" for c in grid)==2
+    assert len({c.cell_sha256 for c in grid}) == len(grid) == 6
+    assert all(c.scope_sha256 == control.scope_sha256 for c in grid)
 
 
-@pytest.mark.parametrize("product,group_id", (("big5_early", "F2"), ("big5_live", "F2")))
-def test_ctrl_xgb_only_uses_full_features_and_single_adapter(product, group_id):
-    group = build_group(product, group_id)
-    baseline = next(arm.features for arm in group.arms if arm.arm_id == "B1")
-    control = next(arm for arm in group.arms if arm.arm_id == "CTRL_XGB_ONLY")
-    assert control.features == baseline
-    assert arm_model_families("CTRL_XGB_ONLY") == ("xgboost",)
+def test_feature_family_drops_are_disjoint_and_explicit():
+    names=("signal","ref","odds","coach")
+    families={name:(name,) for name in names}
+    arms=(("B1",None),("no_ref","ref"),("no_odds","odds"),("no_coach","coach"))
+    group=register_ablation_group("screen",product="big5_live",baseline_features=names,
+                                  family_features=families,arms=arms)
+    assert group.arms[0].features == names
+    for arm in group.arms[1:]:
+        assert tuple(x for x in names if x!=arm.drop_family) == arm.features
+    with pytest.raises(ValueError):
+        register_ablation_group("bad",product="big5_live",baseline_features=names,
+                                family_features={**families,"ref":("odds",)},arms=arms)
 
 
-@pytest.mark.parametrize("product,expected", (
-    ("big5_early", (43, 34, 24, 17)),
-    ("big5_live", (54, 45, 37, 30)),
-))
-def test_finalist_feature_counts_and_drop_sets(product, expected):
-    arms = ("B1", "SLIM_NO_SCHED_COACH", "SLIM_NO_SCHED_COACH_HIST",
-            "SLIM_NO_SCHED_COACH_HIST_REF")
-    group = build_finalist_group(product, arms)
-    assert tuple(len(arm.features) for arm in group.arms) == expected
-    baseline = set(group.arms[0].features)
-    for previous, current in zip(group.arms, group.arms[1:]):
-        assert set(current.features) < set(previous.features)
-        assert set(previous.features) - set(current.features) <= baseline
-    assert len({arm.features for arm in group.arms}) == 4
+@pytest.mark.parametrize("track,expected", [("early",(43,34,24,17)),("live",(54,45,37,30))])
+def test_historical_full_to_slim_family_identity(track, expected):
+    """只锁历史 parity 配方；Research Base 仍独立对比 Full / Slim，绝不默认选胜者。"""
+    from model.core.feature_sets import get_feature_set
+    from dataprep.features.unified_feature_builder import FEATURES
+    core,domains=get_feature_set(f"V3_3_{track.upper()}_CLEAN")
+    full=set(core).union(*domains.values())
+    sched_coach=set("rest_days_dir games_7d_dir games_14d_dir fifa_callups_dir fifa_starters_dir fifa_longhaul_dir fifa_mins_dir new_coach_w5_dir continuity_w_dir".split())
+    hist=set("margin_mean margin_sharpe margin_r3 tgt_margin_sharpe line_adv tgt_unit_mean is_max100 r3_unit_min".split())
+    if track=="early":
+        hist.update(("tgt_margin_mean","tgt_vs_hist_gap"))
+    ref=set("ref_cards_bayes ref_cards_r5 ref_home_bias_dir ref_fouls_bayes card_ref_inter ref_mkt_unit card_clash_edge".split())
+    slim=list(FEATURES[track])
+    stages=[full,full-sched_coach,full-sched_coach-hist,full-sched_coach-hist-ref]
+    assert tuple(map(len,stages))==expected and stages[-1]==set(slim)
+    assert len(set(slim))==len(slim) and all(b<a for a,b in zip(stages,stages[1:]))
 
 
-def test_stress_window_is_read_only_for_training():
-    ko = pl.Series(["2026-07-15T10:00:00Z", "2025-08-15T10:00:00Z", "2026-10-15T10:00:00Z"]).str.to_datetime(time_zone="UTC").dt.epoch("ns").to_numpy()
-    ready = ko + 150 * 60 * 1_000_000_000
-    seasons = __import__("numpy").array(["2026-27", "2025-26", "2026-27"])
-    val_idx, train_idx = _window_split("2026-10", "stress", ko, ready, seasons)
-    assert val_idx.tolist() == [2]
-    assert train_idx.tolist() == [1]
-
-
-def test_market_slice_metrics_are_aggregated_separately():
-    import numpy as np
-
-    mids = np.array([1, 2, 1, 2, 1, 2], dtype=np.int64)
-    y = np.array([1, 0, 0, 1, 1, 0], dtype=np.float64)
-    unit = np.array([1, -1, -1, 1, 1, -1], dtype=np.float64)
-    days = np.array(["d1", "d2"] * 3)
-    mcats = np.array(["goal", "goal", "corner", "corner", "card", "card"])
-    probs = np.array([0.8, 0.2, 0.4, 0.7, 0.9, 0.1])
-    sliced = _market_slices(mids, y, unit, days, mcats, probs)
-    assert set(sliced) == {"goal", "corner", "card"}
-    assert all(sliced[market]["rows"] == 2 and sliced[market]["unique_matches"] == 2 for market in sliced)
-    assert sliced["card"]["top25_unbeaten_rate"] == 1.0
+def test_market_slice_top_quarter_uses_own_rows():
+    from infrastructure.eval_protocol import score_diagnostics
+    rows={"goals":([.9,.8,.2,.1],[1,0,0,1]),"corners":([.1,.2,.3,.4],[1,1,1,0]),
+          "cards":([.5,.4,.3,.2],[1,1,0,0])}
+    assert {m:score_diagnostics(p,y,[len(y)//4])["top_k_mean"][1] for m,(p,y) in rows.items()}=={
+        "goals":1.,"corners":0.,"cards":1.}

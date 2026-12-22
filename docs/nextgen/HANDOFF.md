@@ -1,5 +1,9 @@
 # V4 接手：M2 五线基座已锁死、架构已收口，待正式确认 Research Base 启动 M3
 
+**Wave 3 代码交接（非真实数据验收）：** 12 个历史 runner 与 2 份专用旧测试退役；按固定提交 `815324e7` 可复现旧实验。保留 15 个 M3 算法/oracle 和 3 个发布模块；目录 DAG 与核心禁止导入 legacy 的规则不变。跨产品、账本、时钟、索引类型的入口是 [决策不变量](../../tests/test_decision_invariants.py)。
+
+本批锁定六处：非特征验收只报 LABEL_KEY_PASS、同 tick 多盘拒绝猜主盘、逐行成熟来源、严格 Live 独立 T−20 快照、JC 逐腿报价身份、ZC 官方期季/压测分账。覆盖桶单次分组与同场队史复用都需逐值对照；云端合成等价不等于本机真实提速或生产验收。历史 XGB 单臂、旧表 43/54→17/30 删族、旧全盘双种子 CSV 和 1X2/XM 辅助列的冻结产物比较只在原提交复现，不把它们变成新基座的固定配方。
+
 这是 V4 **当前状态的唯一入口**（2026-12-22）。先读[根规则](../../AGENTS.md)、[V4 规则](AGENTS.md)；路线见[总计划](MASTER_PLAN.md)，验收见[执行手册](EXECUTION_PLAN.md)，约束见[决策](DECISIONS.md)，已归位目录与依赖红线见[架构](ARCHITECTURE.md)。[研究结论](FINDINGS.md)回答“还能用哪条发现”，[证据索引](evidence/README.md)回答“原始收据在哪里”；旧证据不改正文，按[证据路径迁移索引](evidence/MIGRATION_INDEX.md)定位。离线配置自检：`python -B -m football_cli doctor`。
 
 **唯一当前下一步：用户正式确认下方 Research Base v1 提案 → 上传脱敏 Kaggle Parquet 包并启动 M3 `3×2` 六格敏感性实验。** 现役 V3.4、`main`、`active.json` 及生产部署保持冻结；旧 M3.11 冻结卡 **HOLD**，M4 暂停；`2026-27` 永久作为已暴露只读压测，严禁训练、校准、选参或晋级。
