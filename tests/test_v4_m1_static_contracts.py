@@ -22,7 +22,11 @@ def _sources():
     return [ROOT / "football_cli.py", *(p for name in sorted(PACKAGES)
                                        for p in sorted((ROOT / name).rglob("*.py")))]
 UNFROZEN = "unfrozen_pending_m2_dual_base"
-DOCS = ("HANDOFF.md", "EXECUTION_PLAN.md", "DECISIONS.md")
+DOCS = {
+    "HANDOFF.md": "HANDOFF.md",
+    "EXECUTION_PLAN.md": "archive/20261221_execution_plan_m0_m4.md",
+    "DECISIONS.md": "archive/20261221_decisions_d01_d171.md",
+}
 # Wave 3 逐项退役后：15 个 M3 oracle、3 个 M4；禁止动态生成白名单。
 HISTORICAL = frozenset("""
 m3_03_feature_ablation m3_04_window_runner m3_06_t20_compare m3_07_calibration_sweep
@@ -279,7 +283,7 @@ def test_repository_phase2_documents():
     if protocol["version"] == "v4_m3_preregistration_v1" and protocol["status"] == "PREREGISTRATION_ONLY":
         pytest.skip("cc5912c 旧配置：文档分支合入后自动校验")
     assert protocol["status"] == UNFROZEN
-    errors = status_errors({n: (NEXTGEN_DOCS / n).read_text(encoding="utf-8-sig") for n in DOCS}, cfg)
+    errors = status_errors({n: (NEXTGEN_DOCS / path).read_text(encoding="utf-8-sig") for n, path in DOCS.items()}, cfg)
     assert not errors, errors
 
 

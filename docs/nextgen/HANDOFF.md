@@ -1,43 +1,52 @@
-# V4 接手：M2 五线基座已锁死、架构已收口，待正式确认 Research Base 启动 M3
+# 下一代工程交接：下一步是评审 Research Base v1
 
-**ARCH-2 全仓库架构收敛（Wave 0–3）本机验收全绿（`f008752` 及后续同步）：** 已完成去 `v4/` 外壳、`dataprep/` 更名、`artifacts/` 收口、纯逻辑单源化、12 个历史 runner 与 2 份纯旧测试退役（按固定提交 `815324e7` 可复现；保留 15 个 M3 算法/oracle 和 3 个发布模块，目录 DAG 与核心禁导 `legacy/` 不变）、6 项 P1 修复与 [决策不变量](../../tests/test_decision_invariants.py)（38 例）。本机无缓存验收全绿：`football_cli doctor`（`CONFIG_OK_ONLY`）、`sync_docs --check` 一致、62 份活跃套件 **1,329 passed / 49 subtests passed / 0 failed**、`NEXTGEN_REQUIRE_M2_RECEIPTS=1` 基线锁死 **2/2 passed**、Big5 全 36 窗 P1 账本零漂移、Big5 P2 首/中/末 6 窗抽样重训 `0.000e+00`。
+这是当前进度的唯一入口。M2 的历史复刻已经锁定；现在要确认的是研究合同，不是发布模型。
+现役 V3.4、`main`、`active.json` 和生产部署保持冻结；线上实际运行状态查[根交接](../../HANDOFF.md)。
 
-本批锁定六处业务/数据门禁：非特征验收只报 `LABEL_KEY_PASS`、同 tick 多盘拒绝猜主盘、逐行成熟来源、严格 Live 独立 T−20 快照、JC 逐腿报价身份、ZC 官方期季/压测分账。两项局部热点提速仅针对 `unified_feature_builder.py` 的单算子等价加速（400 桶覆盖统计单次 `groupby.size` 合成 24,000 行实测 `408.55×`、同场 12 盘口队史投影合成 217 组实测 `22.48×`，数值误差 `0`），**不代表全训练链路提速倍率**。历史 XGB 单臂、旧表 43/54→17/30 删族、旧全盘双种子 CSV 和 1X2/XM 辅助列的冻结产物比较只在原提交复现，不把它们变成新基座的固定配方。
+## 阶段一览
 
-这是 V4 **当前状态的唯一入口**（2026-12-22）。先读[根规则](../../AGENTS.md)、[V4 规则](AGENTS.md)；路线见[总计划](MASTER_PLAN.md)，验收见[执行手册](EXECUTION_PLAN.md)，约束见[决策](DECISIONS.md)，已归位目录与依赖红线见[架构](ARCHITECTURE.md)。[研究结论](FINDINGS.md)回答“还能用哪条发现”，[证据索引](evidence/README.md)回答“原始收据在哪里”；旧证据不改正文，按[证据路径迁移索引](evidence/MIGRATION_INDEX.md)定位。离线配置自检：`python -B -m football_cli doctor`。
+| 阶段 | 当前状态 | 接手动作 |
+| --- | --- | --- |
+| M0 数据与生产对账 | 主体完成；M0.06、M0.08 保留已知例外 | 例外只限制对应结论，见下文 |
+| M1 公共合同 | 时钟、数据、独立配方、结算与评估受合同保护；38 条 [Decision 不变量测试](../../tests/test_decision_invariants.py)覆盖关键反例 | 改实现先跑相应合同 |
+| M2 双基座 | 五线 Champion Base 锁死；Big5 Early / Live 各 36 窗、合计 72 窗 P2 真重训，最大绝对差 `0.000e+00` | 对账读本机回执，不把历史 J1 当真 T−20 |
+| ARCH-2 架构 | Wave 0–3 全部收官 | 停止主动扩大重构，只为具体研究需求改工程 |
+| M3 研究 | Research Base v1 待冻结评审 | 通过后分别进行 Big5 Early / Live 的 Kaggle 3×2 实验 |
+| M4 发布 | 旧 M3.11 冻结卡 HOLD，发布暂停 | 不切流；不把单测当作影子期验收 |
 
-**唯一当前下一步：用户正式确认下方 Research Base v1 提案 → 上传脱敏 Kaggle Parquet 包并启动 M3 `3×2` 六格敏感性实验。** 现役 V3.4、`main`、`active.json` 及生产部署保持冻结；旧 M3.11 冻结卡 **HOLD**，M4 暂停；`2026-27` 永久作为已暴露只读压测，严禁训练、校准、选参或晋级。
+## M2 回执：哪里看数字
 
-## 本轮已完成并锁死的里程碑
+- P1 逐键重放：`artifacts/m2_p1_parity/`。P2 冻结底表重训：`artifacts/m2_p2_parity/`。
+- Big5 全窗结果以 `artifacts/m2_p2_parity/big5_p2_full_36w.json` 为准；P3 源头分账见 `artifacts/m2_p3_parity/`。
+- [五线历史验收回执](evidence/20261222_m2_champion_base_p1_p2_p3_verification.md)保留当时的单窗范围，不用旧报告替代后续全窗机器回执。
+- [基线锁定测试](../../tests/test_v4_m2_baseline_lock.py)是入口；本机必须备齐真实资产并设置 `NEXTGEN_REQUIRE_M2_RECEIPTS=1`。
+- 全窗复刻须区分 Dev 窗和暴露季评估窗；暴露季对账不等于允许用该季数据拟合或选择配方。
 
-1. **M1 公共合同与 4 项审计 P1 修复**：时钟隔离、样本配方、同 tick 赔率来源冲突拒收、统一特征表 fail-closed 及 AST 静态红线均已落盘并单测锁死。
-2. **M2 Champion Base 五线 P1/P2/P3 真数据复刻全线 `0` 误差**（详见[M2 验收回执](evidence/20261222_m2_champion_base_p1_p2_p3_verification.md)与回归测试 `tests/test_v4_m2_baseline_lock.py`）：
-   - **Big5 Early**：P1 36 窗 `714` 单 / `65.55%` / 纯 `+166.00u` / 实水 `+91.531u`（`anchor_diff={}`）；P2 **全 36 窗（Dev 31 + 2026-27 5）真实重训**全 36 列 `0.000e+00`（`artifacts/m2_p2_parity/big5_p2_full_36w.json`）。
-   - **Big5 Live (J1)**：P1 36 窗 `1,382` 单 / `64.54%` / 纯 `+287.50u` / 实水 `+153.15u` / DD `10.01u`（`anchor_diff={}`）；P2 **全 36 窗（Dev 31 + 2026-27 5）真实重训**全 36 列 `0.000e+00`（`artifacts/m2_p2_parity/big5_p2_full_36w.json`）。
-   - **WW (`55F` `ens`)**：P1 `263` 单 / `71.48%` / `+18.46u`（V4 双报：命中日 `78.49%`、主稳健指标**净盈利日占比 `63.95%`**）；P2 全量 Dev `31` 窗 `0.000e+00`。
-   - **JC 2×1 (`55F` `lin_avg`)**：P1 `85` 票 / `52.94%` / `+23,862.0` 元 / ROI `+28.07%` / 日回撤 `4,023.0` 元；P2 全量 Dev `31` 窗 `0.000e+00`。
-   - **ZC 任9/14 (`5F` + `M1 V2_lin120`)**：P1 四季/三季纯 OOF 与 `EXP-ZC-V33` 精确一致（`rj9` 186/105、`sfc14` 101/41）；P2 全量 `36` 窗 `0.000e+00`。
-   - **P3 分账与诚实例外**：`match_id` 最大值 `4294921339`（全链 `int64` 无溢出）；`M0.08` 历史 `150min` 代理与 `causal_fixed` 严格分账；`M0.06` 历史生产未归档全候选维持 `OPEN_KNOWN_EXCEPTION`（[生产 A/A 核验](../../verification/production_aa_verifier.py) 拒绝从已选单倒推，留待 M4 补证）。
-3. **架构收口（0 循环依赖 + 物理目录归位 + 无损提速）**：
-   - 清零 2 对循环依赖与 8 条核心→历史遗留边，按 1–2 层蓝图完成物理目录归位（[contracts](../../infrastructure/contracts.py)、[eval_protocol](../../infrastructure/eval_protocol.py)、[executor](../../infrastructure/executor.py)、[manifest](../../infrastructure/manifest.py)、[replay](../../infrastructure/replay.py)、[clock](../../dataprep/clock.py)、[policy](../../products/policy.py)、`bases/`、`legacy/`），AST 静态测试永久锁死 0 环与目录级单向 DAG。
-   - [eval_protocol](../../infrastructure/eval_protocol.py) 的 `paired_block_bootstrap` 升级为日聚合向量化实现（`≤1e-12` 数值等价 + 10×+ 提速）。
-   - 此前 Wave B 子包迁移后已重跑全量无缓存单测与 Big5 双轨真实数据 P1 复刻，确认行为 `0` 漂移。
-4. **脱敏 Kaggle 研究 Parquet 资产包已就绪**：
-   - 本地历史资产待主会话映射至新工作目录 `artifacts/kaggle_research_pack/`（本次不移动或复验实物）（`big5_early_dev.parquet` `31.3 MB`、`big5_live_dev.parquet` `28.93 MB`、`manifest.json` 含 SHA-256）。
-   - 已严格剔除 `2026-27`（各 `27,452` 行）与 `BTTS`（各 `9,088` 行），精确保留 `ALL_20`（20 个市场）、显式 `int64` 主键与 `is_star` 报价来源标记，零本地路径与密钥。
+## 两个仍缺证的地方
 
-## 待拍板：Research Base v1 正式确认提案（确认后即入 M3）
+- **M0.06**：生产历史缺全候选、资格或排序归档。[生产 A/A](../../verification/production_aa_verifier.py)缺层就阻断，不能从选中的单反推。
+- **M0.08**：历史成熟时间含地板代理。`historical_parity` 保留原账，`causal_fixed` 必须另有可得时间与成熟证据。
+- 真 T−20 的报价/特征时点、标签成熟、市场与来源覆盖分开核对。通过其中一项不等于完成其余两项。
 
-配置文件草案见 [research_base_v0_draft.yaml](../../configs/research_base_v0_draft.yaml)，待确认 4 项即可升级为冻结 `research_base_v1` 并启动 M3：
+## M3：谁来拍板，之后跑什么
 
-1. **主参考基座**：Big5 Early / Live 独立，市场池 `ALL_20`（不含 `BTTS`，`Derived_Star` 带来源可拆账），目标 `TGT_UNB`，历史 `36M`、逐月重训、无时间衰减、等权，合法因果 Full 特征。
-2. **M3 首批 Kaggle `3×2` 六格敏感性矩阵**：模型 `{LightGBM（主参考）, Logistic（异质参考）, XGBoost（挑战者）}` × 特征 `{Full, Slim}`，统一在 `artifacts/kaggle_research_pack/` 上跑 36 窗严格因果 OOF。
-3. **副线独立节奏**：WW（55F 七档，双报命中日+净盈利日主指标）、JC 2×1（55F 七档 Rule B 整票实赔）、ZC（5F 独立头）在 Big5 首批基座稳定后再按各自独立基座开展 M3，绝不混用 16F 壳。
-4. **压测红线**：`2026-27` 全程不进入 Kaggle 包，仅在 M3 候选冻结后于本机做只读压测。
+1. 先核对[当前配置草案](../../configs/research_base_v0_draft.yaml)和[配置入口](../../bases/research_base.py)。v1 尚未冻结。
+2. 由用户确认双轨的合法 Full/Slim 列、有效历史/成熟标签、模型预算与评估分母；参数和特征顺序保存在机器配置。
+3. 本机核对 `artifacts/kaggle_research_pack/` 的 manifest 和实际文件身份；Kaggle 只收获准的脱敏包。
+4. 先做单窗预检。历史 Live 数据若是 closing J1，就标为 J1 对照；缺严格时点证据时不出真 T−20 结论。
+5. 冻结后按两轨各跑三模型 × 两特征集，先报告能力差异，再单独接策略；不拿六格结果直接选冠军。
 
-## 尚存阻断项（仅限制对应结论，不阻塞 M3）
+`2026-27` 永久只读压测：不进 Kaggle 开发包，不参与训练、校准、选参或晋级。
+WW、JC、ZC 按各自独立基座开展，不混入 Big5 的比较分母。
 
-- **M0.06 生产全候选 A/A**：历史线上无全候选/资格/排序归档，留待 M4 影子阶段按独立销售日/波次实采补证。
-- **旧 `m3_protocol.py` 严格读取器**：因 `m3_preregistration.yaml` 已解冻为 `unfrozen_pending_m2_dual_base`，旧 `legacy/m3_protocol.py` 及其历史单测会按预期拒收解冻配置；核心 V4 已完全解耦不再依赖它。
+## 最小检查
 
-本页替代[历史交接快照（cc5912c）](https://github.com/eqhezomt37-dot/euro_football_pipeline/blob/cc5912c940e5406b1a4618bcdf1bb5b9bf140da2/v4/HANDOFF.md)。线上现状仍以[现役交接](../../HANDOFF.md)为准。
+- 项目配置：`python -B -m football_cli doctor`。返回 `CONFIG_OK_ONLY` 只说明配置能读取，不是资产验收。
+- 机器生成文档：`python -B code/app/sync_docs.py --root . --check`。检查源文件与视图是否一致，不重写正文。
+
+## 分工与追溯
+
+- 协作红线看 [AGENTS](AGENTS.md)，找模块看 [ARCHITECTURE](ARCHITECTURE.md)，判断旧结论可否复用看 [FINDINGS](FINDINGS.md)。
+- 只读归档：[总计划](archive/20261221_master_plan_v4.md)、[原实施合同](archive/20261221_execution_plan_m0_m4.md)、[决策原文](archive/20261221_decisions_d01_d171.md)。
+- 归档保留原字节；跟随原文中的相对链接，请用[迁移前固定版本](https://github.com/eqhezomt37-dot/euro_football_pipeline/tree/fc0a7d32fd95bea615aa7b5e692bca7f8f2dd8db/docs/nextgen)。
+- [证据索引](evidence/README.md)与[证据路径迁移表](evidence/MIGRATION_INDEX.md)连接原始收据，不在此重抄。
