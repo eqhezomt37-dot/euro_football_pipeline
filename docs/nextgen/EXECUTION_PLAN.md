@@ -263,7 +263,7 @@
 - **前置：** 时钟、治理。
 - **执行：** F01–14注册；公共历史状态→合法快照→模型转换；公式唯一，族/集合/View独立；增量列与依赖、滚动递推修订、同身份19共享；候选扩展按完整键合并。
 - **验收与产物：** 逐列定义及来源、增量/全量A/A、未来注入、冻结版本不覆盖、无重复矩阵/小文件。
-- **旧快照（2026-12-20，非当前结论）：** `PARTIAL`：`v4/features_asof.py` 已落地统一「先按 `cutoff_1900_utc` 截断再计算」核心（120 场英超实测检出 70 场受滞后完赛影响被排除，换帅/FIFA 退回 T-1 标 `KNOWN_ARCHIVE_PROXY`，未来注入 0 变化）；部分 11v11 细分/SOS/三明治赛程源字段合同仍待补齐，见 [三轨收口实证](evidence/20261220_m2_pre_m3_closure.md)。
+- **旧快照（2026-12-20，非当前结论）：** `PARTIAL`：`matchdata/features/features_asof.py` 已落地统一「先按 `cutoff_1900_utc` 截断再计算」核心（120 场英超实测检出 70 场受滞后完赛影响被排除，换帅/FIFA 退回 T-1 标 `KNOWN_ARCHIVE_PROXY`，未来注入 0 变化）；部分 11v11 细分/SOS/三明治赛程源字段合同仍待补齐，见 [三轨收口实证](evidence/20261220_m2_pre_m3_closure.md)。
 
 #### M2.07 样本标签配方
 
@@ -281,7 +281,7 @@
 - **前置：** 样本、特征。
 - **执行：** View/Family注册、统一fit/predict、模型原生算法；预测/融合/标尺/可选概率校准分离；保留旧顺序、cal-tail；五线独立配方。
 - **验收与产物：** 冻结输入同模型分数及候选一致；单窗真实训练可复现；资源限制。
-- **交接快照（2026-12-20，限原验收范围）：** `PASS`（五族适配器与确定性序列化）：`v4/model_adapters.py` 落地 Logistic/Ridge/LightGBM/XGBoost/CatBoost 单线程适配器与无 pickle 可校验 JSON artifact，`FittedRun.save_artifacts()` 已接入；英超三季 760 行切片固定 seed `37` 两次独立拟合，`fit_sha` 与 artifact 字节 SHA-256 全一致，raw/prob/reload 误差均为 `0.0`，见 [M2.08 实证](evidence/20261220_m208_adapter_repro.md)。
+- **交接快照（2026-12-20，限原验收范围）：** `PASS`（五族适配器与确定性序列化）：`prediction/model_adapters.py` 落地 Logistic/Ridge/LightGBM/XGBoost/CatBoost 单线程适配器与无 pickle 可校验 JSON artifact，`FittedRun.save_artifacts()` 已接入；英超三季 760 行切片固定 seed `37` 两次独立拟合，`fit_sha` 与 artifact 字节 SHA-256 全一致，raw/prob/reload 误差均为 `0.0`，见 [M2.08 实证](evidence/20261220_m208_adapter_repro.md)。
 
 #### M2.09 研究执行器与资产
 

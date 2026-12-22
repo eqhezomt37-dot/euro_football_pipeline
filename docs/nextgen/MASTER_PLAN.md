@@ -71,7 +71,7 @@ Executor、Eval Protocol、Manifest、Replay 为跨层基础设施，不为两�
 
 ## 后续 persistent 执行协议（设计确认且用户授权后）
 
-执行纪律见 [根 AGENTS](../AGENTS.md) 和 [V4 AGENTS](AGENTS.md)。沿用 M0–M4，不另起编号：
+执行纪律见 [根 AGENTS](../../AGENTS.md) 和 [V4 AGENTS](AGENTS.md)。沿用 M0–M4，不另起编号：
 - M0 历史清算与资产盘点：登记证据和例外；历史清算完成不等于生产 A/A 或资产全部就绪。
 - M1 可信研究合同与公共基础设施验收：统一分母、时钟、结算、评估与执行收据，明确阻塞及恢复条件。
 - M2 双基座：先按线复刻 Champion Base 的 P1 账本、P2 冻结底表、P3 源头回放；再锁定稳定的 Research Base 版本。
@@ -216,7 +216,7 @@ M0–M4已确认，实际状态只查HANDOFF。上述分类和任务定义不代
 
 ### 01.9.2 历史账本初扫（2026-12-18）
 
-只读基准 Git SHA 6a252f56534711100697a9955ed333df320c5081：1317个跟踪文件；[历史总账](../docs/generated/research_ledger.md)已有71条结构化实验记录；[V35 Reset报告](../research/audits/V35_RESEARCH_RESET/20261215_reset/MASTER_REPORT.md)记载当时100个本地目录、104条审计记录、9953个实验文件约18.34GB、过期缓存约10.69GB（待审批）；非今日本机测量。[归档记录](../research/archive/README.md)已移出2392个跟踪文件，非物理删除。
+只读基准 Git SHA 6a252f56534711100697a9955ed333df320c5081：1317个跟踪文件；[历史总账](../generated/research_ledger.md)已有71条结构化实验记录；[V35 Reset报告](../../research/audits/V35_RESEARCH_RESET/20261215_reset/MASTER_REPORT.md)记载当时100个本地目录、104条审计记录、9953个实验文件约18.34GB、过期缓存约10.69GB（待审批）；非今日本机测量。[归档记录](../../research/archive/README.md)已移出2392个跟踪文件，非物理删除。
 历史反例：VIEW-SLIM早盘适配不败+1.82pp、纯unit+1.5，临场+0.16pp、-10；零训练证据非新协议晋级。M2-L3裸模型IMPROVES但ADAPTED_FAIL；历史BUG-01早盘788→714、连黑排序错误、ZC时点泄露67.1%、ROI单位混用及参考季隔离风险，须建立缺陷→测试映射。D26–D28已确认，详见DECISIONS。
 
 | 暂定域 | 对象 | 历史例 | 优先级建议 |
@@ -338,7 +338,7 @@ Q编号及映射为暂定索引，不代表最终问题数或正式评级；特�
 
 ## 第10–11章基线入口与研究分支（设计确认）
 
-B0/B1/B2按D133分别登记五产品，不覆盖旧成绩。入口：main:model/registry/deployments/active.json、v4/products.json、根HANDOFF及冻结V35 e722333d05def9691d74019e0c254eaf027be471；Early prod-v34-early-20261214 / V3_3_EARLY_CLEAN，Live prod-v34-live-20261214-j1 / V3_3_LIVE_CLEAN；WW Ensemble 55F、JC Linear 55F、ZC Linear 5F为待核实完整现役配方。旧Dev参考Early 714/65.55%/+166u/DD9，Live 1382/64.54%/+287.5u/DD8；非新协议成绩。B1逐产品核实完整配方、资产SHA及合法覆盖后重建。
+B0/B1/B2按D133分别登记五产品，不覆盖旧成绩。入口：main:model/registry/deployments/active.json、configs/products.json、根HANDOFF及冻结V35 e722333d05def9691d74019e0c254eaf027be471；Early prod-v34-early-20261214 / V3_3_EARLY_CLEAN，Live prod-v34-live-20261214-j1 / V3_3_LIVE_CLEAN；WW Ensemble 55F、JC Linear 55F、ZC Linear 5F为待核实完整现役配方。旧Dev参考Early 714/65.55%/+166u/DD9，Live 1382/64.54%/+287.5u/DD8；非新协议成绩。B1逐产品核实完整配方、资产SHA及合法覆盖后重建。
 CAL0核输出语义；CAL1现役/无校准/简单全局；CAL2球角牌；CAL3 Pool独立/收缩；CAL4联赛/时间动态；CAL5完整产品及前向。按偏差诊断决定分支，不穷举。候选方法Platt、temperature、beta、isotonic及分层收缩，适用输出类型须核实。FS0公共基线；FS1代表性特征；FS2公共与族专属；FS3融合及产品；FS4复杂度裁决；FS5通过才扩展专属组合；FS6必要才研究View专属。与GR及既有Question去重。
 历史证据：main:research/experiments/EXP-P7-03_prob_calibrator/summary.md，旧V2.5月度前向校准，概率硬门禁未全通过；旧分数679单/64.51%/+65.98u，校准候选1247单/67.76%/+34.84u，策略和数量不同不能归因。ENGINE-001_lossless_speed/findings/F002_calibration_replay.md 单窗原配方0.1706s、改融合/zpen 0.1758s、legacy 67.06s，fit_count=0、原配方diff=0；仅旧标尺重放实测，非概率校准耗时。两V3.4发布卡标尺34轮，Early 53964、Live 63782行；不能据此证明概率校准已上线。保持族SD/clip/加权/View均值/zpen/子包融合顺序，变权重重新计算对应标尺。
 第12/14/20章承接D142：等量准确率、等质量数量、风险约束、跨季/玩法结构及漏斗诊断。最终路线图必须先验证架构价值再深入参数，保留反馈复验而非一次性逐层寻优。

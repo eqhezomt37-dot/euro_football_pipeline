@@ -1,6 +1,6 @@
 # V4 AGENTS
 
-继承 [根 AGENTS.md](../AGENTS.md) 的通用规则及生产安全门禁。V4 专属规则仅适用于 V4 任务；旧协议冲突须显式确认，不得自行解除。旧协议全文见[归档规则](../docs/archive/legacy_v34_agent_rules.md)。
+继承 [根 AGENTS.md](../../AGENTS.md) 的通用规则及生产安全门禁。V4 专属规则仅适用于 V4 任务；旧协议冲突须显式确认，不得自行解除。旧协议全文见[归档规则](../archive/legacy_v34_agent_rules.md)。
 
 ## V01 接手入口
 

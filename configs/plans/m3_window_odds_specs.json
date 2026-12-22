@@ -3,8 +3,8 @@
   "status": "PREREGISTRATION_ONLY",
   "execution_allowed": false,
   "references": [
-    "v4/EXECUTION_PLAN.md M3.05",
-    "v4/EXECUTION_PLAN.md M3.06",
+    "docs/nextgen/EXECUTION_PLAN.md M3.05",
+    "docs/nextgen/EXECUTION_PLAN.md M3.06",
     "D39-D41",
     "D93",
     "D119",

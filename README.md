@@ -10,7 +10,7 @@
 - 数据例外与审计台账：[数据已知事实与例外台账](docs/数据已知事实与例外台账.md)。
 - 线上部署、运维排障、回滚与套餐备忘：[线上运维与排障手册](docs/线上运维与排障手册.md)。
 - 生产交接与当前任务：[HANDOFF.md](HANDOFF.md)。
-- V4 独立离线重构进度、下一阶段与接手命令：[V4 重构接手手册](v4/HANDOFF.md)。
+- V4 独立离线重构进度、下一阶段与接手命令：[V4 重构接手手册](docs/nextgen/HANDOFF.md)。
 - 机器自动生成真源视图：[当前部署](docs/generated/current_deployment.md)、[模型配方](docs/generated/model_evolution.md)、[特征中文辞典](docs/generated/feature_dictionary.md)、[实验总账](docs/generated/research_ledger.md)。
 - 实验统一账本与归档：[research/ledger.csv](research/ledger.csv)（长模型 ID 注册表见 `model/registry/__init__.py`）。
 - 外部专家原版审计与研究归档：[首次完整审计原版](research/audits/2026-12-02_expert_audit_original.md)、[特征与模型研究专题原版](research/audits/2026-12-02_feature_model_research_original.md)。
