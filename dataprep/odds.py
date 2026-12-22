@@ -293,7 +293,7 @@ def export_corner_overlay(
                    ORDER BY f.fixture_id""",
                 (season, FIVEDOLLAR_LEAGUES[league]),
             ).fetchall()
-            id_to_canonical = {_fixture_id(row[0]): _fixture_id(row[0]) for row in raw_primary_rows}
+            id_to_canonical = {}
             season_parts = season.split("/")
             match_season = f"20{season_parts[0]}-{season_parts[1]}" if len(season_parts) == 2 else season
             match_link_exists = conn.execute(
@@ -310,19 +310,14 @@ def export_corner_overlay(
                             id_to_canonical[_fixture_id(duplicate_id.strip())] = canonical_id
 
             excluded = {_fixture_id(value) for value in exclude_fixture_ids}
-            raw_primary_rows = [
-                row for row in raw_primary_rows
-                if _fixture_id(row[0]) not in excluded
-                and id_to_canonical.get(_fixture_id(row[0]), _fixture_id(row[0])) not in excluded
-            ]
-
-            # 同源重复 API ID 折叠到 match_links.api_id；规范 ID 的报价优先，
-            # 重复 ID 只填规范记录缺少的阶段，避免同场输出两次。
             grouped_primary: dict[int, list[tuple[int, str | None]]] = {}
+            fixture_ids = []
             for raw_id, payload in raw_primary_rows:
-                grouped_primary.setdefault(id_to_canonical.get(_fixture_id(raw_id), _fixture_id(raw_id)), []).append(
-                    (_fixture_id(raw_id), payload)
-                )
+                fid = _fixture_id(raw_id)
+                canonical = id_to_canonical.get(fid, fid)
+                if fid not in excluded and canonical not in excluded:
+                    fixture_ids.append(fid)
+                    grouped_primary.setdefault(canonical, []).append((fid, payload))
             primary_by_key = {}
             for canonical_id, candidates in grouped_primary.items():
                 candidates.sort(key=lambda item: item[0] != canonical_id)
@@ -336,7 +331,6 @@ def export_corner_overlay(
                         if (market, phase) in selected:
                             primary_by_key[canonical_id, market, phase] = selected[market, phase]
 
-            fixture_ids = [_fixture_id(row[0]) for row in raw_primary_rows]
             titan_rows = []
             # 按小批 ID 查询，兼容 SQLite 的参数上限。
             for start in range(0, len(fixture_ids), 400):
@@ -349,10 +343,10 @@ def export_corner_overlay(
                     tuple(map(str, batch)),
                 ).fetchall() + titan_rows
         grouped_titan: dict[int, list[dict]] = {}
-        titan_rows.sort(key=lambda row: _fixture_id(row[0]) != id_to_canonical.get(_fixture_id(row[0]), _fixture_id(row[0])))
-        for raw_id, payload in titan_rows:
-            titan_id = _fixture_id(raw_id)
-            grouped_titan.setdefault(id_to_canonical.get(titan_id, titan_id), []).append(_parse_payload(payload))
+        canonical_first = [(_fixture_id(fid), payload) for fid, payload in titan_rows]
+        canonical_first.sort(key=lambda item: item[0] != id_to_canonical.get(item[0], item[0]))
+        for fid, payload in canonical_first:
+            grouped_titan.setdefault(id_to_canonical.get(fid, fid), []).append(_parse_payload(payload))
         titan = (quote for fid, packets in grouped_titan.items() for quote in _titan_quotes(fid, packets))
         result = _select_corner_quotes(primary_by_key, titan)
         result.write_parquet(target)

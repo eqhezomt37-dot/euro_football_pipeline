@@ -143,6 +143,23 @@ def _unpack(payload: object) -> tuple[list, Mapping, str | None]:
     return [payload], {}, "invalid_envelope"
 
 
+def _mark_slot_conflicts(rows, *, include_flagged):
+    # 已拒绝的来源不能制造合法报价冲突。单包保留既有脏行的诊断标志。
+    observed = {}
+    for row in rows:
+        slot = row["quote_key"]
+        if slot is not None and not row["validation_flags"]:
+            observed.setdefault(slot, set()).add(tuple(row[k] for k in _PRICE_COLUMNS))
+    conflicts = {slot for slot, prices in observed.items() if len(prices) > 1}
+    for row in rows:
+        flags = row["validation_flags"]
+        if row["quote_key"] in conflicts and (include_flagged or not flags):
+            flags.append("conflicting_quote")
+        row["structural_valid"] = not flags
+    return pl.DataFrame(rows, schema=ODDS_TICK_SCHEMA, strict=True).sort(
+        "recorded_at", "line_quarters", "record_key", nulls_last=True)
+
+
 def expand_5dollar_ticks(
     payload: object,
     *,
@@ -172,7 +189,6 @@ def expand_5dollar_ticks(
         wrapped_bm = wrapped_bm.get("slug") or wrapped_bm.get("name")
     header_sources = {name: meta[name] for name in ("price_origin", "price_source") if name in meta}
     rows: dict[str, dict] = {}
-    groups: dict[str, set] = {}
     for raw in ticks:
         tick = raw if isinstance(raw, Mapping) else {}
         flags = [envelope_error] if envelope_error else []
@@ -252,17 +268,7 @@ def expand_5dollar_ticks(
             "source_anomalies_json": _raw_json(anomalies) if anomalies else None,
             "validation_flags": flags,
         })
-        # 非目标来源、滚球及脏行保留但不污染同槽合法历史观察。
-        if slot is not None and not flags:
-            groups.setdefault(slot, set()).add(tuple(prices.values()))
-
-    for row in rows.values():
-        if len(groups.get(row["quote_key"], ())) > 1:
-            row["validation_flags"].append("conflicting_quote")
-        row["structural_valid"] = not row["validation_flags"]
-    return pl.DataFrame(list(rows.values()), schema=ODDS_TICK_SCHEMA, strict=True).sort(
-        "recorded_at", "line_quarters", "record_key", nulls_last=True,
-    )
+    return _mark_slot_conflicts(list(rows.values()), include_flagged=True)
 
 
 def expand_5dollar_history(
@@ -315,8 +321,6 @@ def expand_5dollar_history(
         (source_claim.n_unique().over(base_key) > 1).alias("source_conflict"),
     ).unique(subset=["record_key"], keep="first")
     rows = merged.to_dicts()
-    prices = tuple(_PRICE_COLUMNS)
-    quote_values: dict[str, set[tuple]] = {}
     for row in rows:
         flags = [flag for flag in row["validation_flags"] if flag != "conflicting_quote"]
         if row.pop("source_conflict"):
@@ -327,15 +331,7 @@ def expand_5dollar_history(
                 row["source_anomalies_json"] = _raw_json(evidence)
             row["price_source"] = None  # 只投影市场/来源也不能冒充真报价。
         row["validation_flags"] = flags
-        if row["quote_key"] is not None and not flags:
-            quote_values.setdefault(row["quote_key"], set()).add(tuple(row[name] for name in prices))
-    for row in rows:
-        if row["quote_key"] is not None and not row["validation_flags"] and len(quote_values[row["quote_key"]]) > 1:
-            row["validation_flags"].append("conflicting_quote")
-        row["structural_valid"] = not row["validation_flags"]
-    return pl.DataFrame(rows, schema=ODDS_TICK_SCHEMA, strict=True).sort(
-        "recorded_at", "line_quarters", "record_key", nulls_last=True,
-    )
+    return _mark_slot_conflicts(rows, include_flagged=False)
 
 
 # 现役 build_big5_v2._emit_pair 里的英文 market_key，不依赖可能重命名的展示文案。

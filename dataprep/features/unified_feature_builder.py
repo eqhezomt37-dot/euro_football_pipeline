@@ -27,6 +27,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 if str(ROOT / "code") not in sys.path:
     sys.path.insert(0, str(ROOT / "code"))
+from dataprep.clock import DecisionContext, ScheduleVersion, fixture_int64, planned_cutoff
 from dataprep.expanded_domain_contract import classify_domain
 from core.common import BIG5_LEAGUES
 from core.settlement import effective_cards
@@ -146,61 +147,58 @@ def _load_matches(conn: sqlite3.Connection) -> pd.DataFrame:
     return matches
 
 
+def _sides(market):
+    if market == "1x2":
+        return ("home", "draw", "away")
+    return ("home", "away") if MARKETS[market][1] in HCAP_MARKETS else ("over", "under")
+
+
 def _quotes(conn: sqlite3.Connection, matches: pd.DataFrame, track: str) -> pd.DataFrame:
-    """选取每场每市场决策时点前最后一条有效真实 5Dollar tick。"""
+    """历史复刻入口；recorded_at 不是 available_at，禁止从这里生成真实 T-20。"""
+    if track not in ("early", "live"):
+        raise ValueError("strict T-20 requires a frozen source snapshot")
     deadlines = matches.set_index("match_id")["cutoff_utc" if track == "early" else "kickoff_utc"]
     ids = matches["match_id"].tolist()
-    output: list[dict[str, Any]] = []
-    total = len(ids)
-    track_t0 = time.perf_counter()
-    for start in range(0, total, 500):
+    output = []
+    for start in range(0, len(ids), 500):
         batch = ids[start:start + 500]
         marks = ",".join("?" for _ in batch)
-        for fixture_id, market_name, ticks_json in conn.execute(
+        latest = {}
+        for fid, market, raw in conn.execute(
             f"SELECT fixture_id, market, ticks_json FROM fixture_odds_history "
             f"WHERE is_complete=1 AND fixture_id IN ({marks})", batch,
         ):
-            if market_name not in MARKETS:
+            if market not in MARKETS or pd.isna(deadlines.at[fid]):
                 continue
-            cutoff = deadlines.get(np.int64(fixture_id))
-            if not cutoff:
-                continue
-            cutoff_ts = pd.Timestamp(cutoff)
+            cutoff = pd.Timestamp(deadlines.at[fid])
             try:
-                ticks = json.loads(ticks_json)
+                ticks = json.loads(raw)
             except (TypeError, ValueError):
                 continue
-            eligible: list[tuple[pd.Timestamp, dict[str, Any]]] = []
             for tick in ticks if isinstance(ticks, list) else ():
-                if not isinstance(tick, dict) or tick.get("minute") is not None:
+                if not isinstance(tick, dict) or tick.get("minute") is not None or not tick.get("recorded_at"):
                     continue
-                stamp = tick.get("recorded_at")
-                if not stamp:
+                stamp = pd.Timestamp(_iso_utc(tick["recorded_at"]))
+                if stamp > cutoff:
                     continue
-                ts = pd.Timestamp(stamp)
-                ts = ts.tz_localize("UTC") if ts.tzinfo is None else ts.tz_convert("UTC")
-                if ts <= cutoff_ts:
-                    eligible.append((ts, tick))
-            if not eligible:
-                continue
-            ts, tick = max(eligible, key=lambda item: item[0])
-            directions = ("home", "draw", "away") if market_name == "1x2" else (
-                ("home", "away") if market_name in ("asian", "corner_asian", "cards_asian", "asian_half")
-                else ("over", "under")
-            )
-            line = None if market_name == "1x2" else tick.get("line")
-            for side in directions:
-                price = tick.get(side)
-                if price is None or not np.isfinite(float(price)) or float(price) <= 1.0:
-                    continue
-                output.append({"match_id": np.int64(fixture_id), "market_raw": market_name, "direction": side,
-                               "line": line, "hk_odds": float(price) - 1.0,
-                               "quote_ts": _iso_utc(ts),
-                               "quote_source": "5d_history_1900" if track == "early" else "5d_closing_j1_proxy"})
-        done = min(start + len(batch), total)
-        elapsed = time.perf_counter() - track_t0
-        eta = elapsed * (total / max(done, 1) - 1)
-        print(f"[{done}/{total}] {track} 盘口批次完成，耗时 {elapsed:.1f}s，预计剩余 {max(eta, 0):.1f}s", flush=True)
+                key = (fid, market)
+                if key not in latest or latest[key][0] < stamp:
+                    latest[key] = (stamp, set())
+                if latest[key][0] == stamp:
+                    # 保全同刻全部盘口与水位身份；无主盘证据时不按包序取第一条。
+                    line = None if market == "1x2" else tick.get("line")
+                    prices = tuple(None if tick.get(side) is None else float(tick[side]) for side in _sides(market))
+                    source = json.dumps([tick.get("bookmaker"), tick.get("price_source")], sort_keys=True)
+                    latest[key][1].add((source, None if line is None else float(line), *prices))
+        for (fid, market), (stamp, identities) in latest.items():
+            if len(identities) != 1:
+                raise ValueError(f"ambiguous main line/price: {fid}/{market} at {stamp}, {len(identities)} identities")
+            _, line, *prices = next(iter(identities))
+            for side, price in zip(_sides(market), prices, strict=True):
+                if price is not None and np.isfinite(float(price)) and float(price) > 1.0:
+                    output.append({"match_id": np.int64(fid), "market_raw": market, "direction": side,
+                                   "line": line, "hk_odds": float(price) - 1, "quote_ts": _iso_utc(stamp),
+                                   "quote_source": "5d_history_1900" if track == "early" else "5d_closing_j1_proxy"})
     return pd.DataFrame.from_records(output)
 
 
@@ -335,10 +333,85 @@ def _base_table(conn: sqlite3.Connection, track: str, matches: pd.DataFrame) -> 
     result = quotes[[*META, *FEATURES[track]]].copy()
     result["match_id"] = result["match_id"].astype(np.int64)
     result["league_id"] = result["league_id"].astype(np.int64)
+    if track == "live":
+        # 历史代理确有多个输入时钟，不能用 cutoff_utc 冒充统一决策时点。
+        result["clock_mode"] = "historical_j1_proxy"
+        result["history_cutoff_utc"] = result["cutoff_utc"]
+        result["quote_state_xi_cutoff_utc"] = result["kickoff_utc"]
     return result
 
 
-def _compare_frozen(table: pd.DataFrame, track: str, fixture_ids: pd.Series) -> dict[str, Any]:
+def _strict_live_table(matches, snapshots):
+    """逐候选读取冻结 T-20 JSONL 收据；绝不从 J1/现存 XI 反推真实可用时间。"""
+    rows, schedule_by_id = [], {}
+
+    def timestamp(value, name):
+        ts = pd.Timestamp(value)
+        if pd.isna(ts) or ts.tzinfo is None:
+            raise ValueError(f"strict T-20 missing timezone/availability: {name}")
+        return ts.tz_convert("UTC")
+
+    def identity(value):
+        if not isinstance(value, str) or not value or value.strip() != value:
+            raise ValueError("strict T-20 missing source identity")
+        return value
+
+    for record in snapshots:
+        fid = fixture_int64(record["match_id"])
+        sched = record["schedule"]
+        version = ScheduleVersion(fid, sched["schedule_id"], timestamp(sched["kickoff_at"], "kickoff_at"),
+                                  timestamp(sched["source_at"], "schedule source_at"),
+                                  timestamp(sched["available_at"], "schedule available_at"))
+        cutoff = planned_cutoff("live_t20", kickoff_at=version.kickoff_at)
+        quote_id = identity(record["quote_id"])
+        DecisionContext("big5_live", "live_t20", fid, cutoff, quote_id, version)
+        if version != schedule_by_id.setdefault(fid, version):
+            raise ValueError("strict T-20 inconsistent frozen schedule")
+        received = timestamp(record["available_at"], "quote available_at")
+        stamp = timestamp(record["recorded_at"], "quote recorded_at")
+        market, line, side = record["market_raw"], record["line"], record["direction"]
+        valid_line = line is None if market == "1x2" else (
+            isinstance(line, (float, int)) and not isinstance(line, bool) and np.isfinite(line)
+            and line * 4 % 1 == 0 and (side not in ("over", "under") or line >= 0))
+        if (record["price_source"] != "real_quote" or not stamp <= received <= cutoff
+                or market not in MARKETS or side not in _sides(market)
+                or not np.isfinite(record["hk_odds"]) or record["hk_odds"] <= 0
+                or not valid_line):
+            raise ValueError("strict T-20 invalid quote identity, price or availability")
+        feature_evidence = record["features"]
+        if set(feature_evidence) != set(FEATURES["live"]):
+            raise ValueError("strict T-20 missing per-feature source evidence")
+        row = {"clock_mode": "live_t20", "match_id": fid, "market_raw": market, "market": MARKETS[market][1],
+               "market_category": MARKETS[market][0], "direction": side, "line": line, "hk_odds": record["hk_odds"],
+               "schedule_id": version.schedule_id, "kickoff_utc": _iso_utc(version.kickoff_at),
+               "cutoff_utc": _iso_utc(cutoff), "quote_ts": _iso_utc(stamp), "quote_available_at": _iso_utc(received),
+               "quote_source": "real_t20", "bookmaker": identity(record["bookmaker"]), "quote_id": quote_id}
+        for feature, obs in feature_evidence.items():
+            identity(obs["source_id"])
+            if timestamp(obs["available_at"], feature) > cutoff:
+                raise ValueError(f"strict T-20 future feature evidence: {feature}")
+            if obs["value"] is not None and not np.isfinite(obs["value"]):
+                raise ValueError(f"strict T-20 nonfinite feature: {feature}")
+            row[feature] = np.nan if obs["value"] is None else obs["value"]
+        row["frozen_receipt_sha256"] = hashlib.sha256(
+            json.dumps({**record, "match_id": int(fid)}, sort_keys=True, ensure_ascii=False, allow_nan=False).encode()).hexdigest()
+        rows.append(row)
+    if not rows:
+        raise ValueError("strict T-20 BLOCKED: missing frozen candidate snapshots")
+    quotes = pd.DataFrame(rows)
+    if quotes.duplicated(["match_id", "market", "line", "direction", "bookmaker"]).any():
+        raise ValueError("strict T-20 duplicate frozen candidate")
+    if not quotes.match_id.isin(matches.match_id).all():
+        raise ValueError("strict T-20 unknown fixture in frozen snapshot")
+    # 完赛事实仅用于事后标签；不为任何预测特征提供输入。
+    quotes["line"] = pd.to_numeric(quotes.line, errors="raise")
+    meta = ["match_id", "league_id", "domain", "league", "season", "label_ready_at", "is_stress_2627"]
+    return (_labels(matches, quotes).merge(matches[meta], on="match_id", validate="many_to_one")
+            .assign(label_ready_source="floor_150min_proxy"))
+
+
+def _compare_frozen(table: pd.DataFrame, track: str, fixture_ids: pd.Series, *,
+                    feature_tolerances: dict[str, float] | None = None) -> dict[str, Any]:
     """按预先声明的两季、五大和市场核对；绝不用已产出的键来缩小冻结分母。"""
     file = FROZEN_DIR / ("big5_v32_early1900_dataset.parquet" if track == "early" else "big5_v32_dataset.parquet")
     features = list(FEATURES[track])
@@ -371,7 +444,11 @@ def _compare_frozen(table: pd.DataFrame, track: str, fixture_ids: pd.Series) -> 
         raise ValueError(f"candidate key mismatch: actual_only={left_only}, frozen_only={right_only}")
     if paired[["y", "y_win", "unit", "unit_frozen"]].isna().any().any():
         raise ValueError("missing paired settlement evidence")
-    compare = {"status": "PASS", "matched_rows": len(paired), "label_pairs": len(paired),
+    if feature_tolerances is not None and (set(feature_tolerances) != set(features)
+            or any(isinstance(t, bool) or not isinstance(t, (int, float)) or not np.isfinite(t) or t < 0
+                   for t in feature_tolerances.values())):
+        raise ValueError("feature tolerances must be explicit, finite and nonnegative for every column")
+    compare = {"status": "LABEL_KEY_PASS", "matched_rows": len(paired), "label_pairs": len(paired),
                "y_agreement": float(paired.y.eq(paired.y_win).mean()),
                "unit_agreement": float(np.isclose(paired.unit, paired.unit_frozen).mean()), "features": {}}
     matched_mask = pd.Series(False, index=paired.index)
@@ -381,15 +458,36 @@ def _compare_frozen(table: pd.DataFrame, track: str, fixture_ids: pd.Series) -> 
         if not valid.any():
             raise ValueError(f"no paired feature evidence: {feature}")
         matched_mask |= valid
+        mask_diff = int((left.isna() != right.isna()).sum())
         left, right = left[valid], right[valid]
+        error = (left - right).abs()
+        if feature_tolerances is not None and (mask_diff or not np.isfinite(error).all()
+                                                or error.max() > feature_tolerances[feature]):
+            raise ValueError(f"feature parity failed: {feature}, mask_diff={mask_diff}, max_abs_diff={error.max()}")
         corr = float(left.corr(right)) if len(left) > 1 and left.nunique() > 1 and right.nunique() > 1 else (1.0 if len(left) and left.equals(right) else None)
         compare["features"][feature] = {"pairs": len(left), "corr": corr,
-                                        "median_abs_diff": float((left - right).abs().median()) if len(left) else None}
+                                        "max_abs_diff": float(error.max()), "mask_diff": mask_diff, "median_abs_diff": float(error.median())}
     if not matched_mask.all():
         raise ValueError("candidate has all-null/unpaired feature mask")
     if compare["y_agreement"] < 0.995 or compare["unit_agreement"] < 0.995:
         raise ValueError(f"y/unit agreement below 99.5%: {compare['y_agreement']}/{compare['unit_agreement']}")
+    if feature_tolerances is not None:
+        compare["status"] = "FEATURE_PARITY"
     return compare
+
+
+def _history_means(home, away):
+    """按场、按决策时点固定原始行序；不做跨场近似增量累加。"""
+    if home and away:
+        return tuple(np.mean(rows, axis=0) for rows in (home, away, home[-5:], away[-5:]))
+    return None
+
+
+def _coverage_counts(table, domains):
+    """仅扫表一次，补回原枚举顺序和没有候选的零桶。"""
+    counts = table.groupby(["domain", "season", "market"], observed=True, sort=False).size().to_dict()
+    return {domain: {season: {market: int(counts.get((domain, season, market), 0))
+                              for market in MARKET_CATEGORY} for season in SEASONS} for domain in domains}
 
 
 def _compute_features(conn: sqlite3.Connection, table: pd.DataFrame, matches: pd.DataFrame, track: str,
@@ -459,8 +557,8 @@ def _compute_features(conn: sqlite3.Connection, table: pd.DataFrame, matches: pd
         away_hist = histories.get((str(current.league_id), str(current.away_team)), [])
         h_key = (int(current.league_id), int(str(current.season_db)[:2]), str(current.home_team))
         a_key = (int(current.league_id), int(str(current.season_db)[:2]), str(current.away_team))
-        # 保存快照副本供后续按盘口方向投影，避免原地 list 追加污染历史窗口。
-        feature_by_id[mid] = (list(home_hist), list(away_hist),
+        # 只存当时的均值，后续盘口投影不复制/重扫完整队史。
+        feature_by_id[mid] = (_history_means(home_hist, away_hist), min(len(home_hist), len(away_hist)),
                               dict(table_state[h_key]) if h_key in table_state else None,
                               dict(table_state[a_key]) if a_key in table_state else None)
         done = len(feature_by_id)
@@ -492,8 +590,7 @@ def _compute_features(conn: sqlite3.Connection, table: pd.DataFrame, matches: pd
     projection_total = len(table)
     projection_interval = max(10_000, projection_total // 10)
     for projection_done, row in enumerate(table.itertuples(index=False), start=1):
-        home_hist, away_hist, home_table, away_table = feature_by_id.get(
-            np.int64(row.match_id), ([], [], None, None))
+        means, history_length, home_table, away_table = feature_by_id[np.int64(row.match_id)]
         values = dict.fromkeys(FEATURES[track], np.nan)
         market = row.market
         side = row.direction
@@ -526,9 +623,8 @@ def _compute_features(conn: sqlite3.Connection, table: pd.DataFrame, matches: pd
                 p_dv = p / (p + po)
                 values["mkt_water_skew"] = p_dv - 0.5
                 eff = cached_quotes["eff"].get(market, float(row.line) if pd.notna(row.line) else 0.0)
-                if home_hist and away_hist:
-                    h = np.mean(home_hist, axis=0); a = np.mean(away_hist, axis=0)
-                    h5 = np.mean(home_hist[-5:], axis=0); a5 = np.mean(away_hist[-5:], axis=0)
+                if means is not None:
+                    h, a, h5, a5 = means
                     col = {"asian_handicap": 0, "goal_line": 0, "corner_asian": 1, "corner_line": 1,
                            "card_asian": 2, "card_line": 2, "goal_line_half": 0, "corner_line_half": 1}.get(market)
                     if col is not None and (hcap or total):
@@ -564,8 +660,8 @@ def _compute_features(conn: sqlite3.Connection, table: pd.DataFrame, matches: pd
         elif home_table and away_table:
             values["pts_gap_dir"] = sign * (float(home_table["pts"]) - float(away_table["pts"]))
             values["rank_diff_dir"] = sign * (float(home_table["gd"]) - float(away_table["gd"]))
-        if track == "live" and home_hist and away_hist and min(len(home_hist), len(away_hist)) >= 5:
-            h = np.mean(home_hist, axis=0); a = np.mean(away_hist, axis=0)
+        if track == "live" and history_length >= 5:
+            h, a, _, _ = means
             values["state_adj_event_edge"] = sign * (h[0] - a[0])
             values["state_adj_corner_shift"] = sign * (h[1] - a[1])
             values["ad_event_edge"] = sign * (h[0] - a[0])
@@ -608,7 +704,7 @@ def _compute_features(conn: sqlite3.Connection, table: pd.DataFrame, matches: pd
     for name in FEATURES[track]:
         table[name] = [row[name] for row in projected]
     if track == "live" and use_reference_states:
-        # V3.2 事件三项复用现役纯计算入口，逐场传入 T-20 决策时间并禁用落盘缓存。
+        # 历史 J1 复刻保留冻结版的开球代理，不得当作真实 T-20。
         from model.features.v32_new_features import build_s_tier_features
         event_rows = table[["match_id", "market", "direction", "line", "imp_1x2_h_prob",
                             "imp_1x2_d_prob", "imp_1x2_gap"]].copy()
@@ -642,45 +738,65 @@ def _write_table(table: pd.DataFrame, track: str, path: Path) -> dict[str, Any]:
             "sha256": hashlib.sha256(path.read_bytes()).hexdigest(), "bytes": path.stat().st_size}
 
 
-def run(mode: str, track: str) -> None:
+def run(mode: str, track: str, *, strict_snapshots: Path | None = None,
+        feature_tolerances: Path | None = None) -> None:
     started = time.perf_counter()
+    tracks = ("early", "live") if track == "both" else (track,)
+    tolerance_hash, thresholds = None, {}
+    if feature_tolerances is not None:
+        raw = feature_tolerances.read_bytes()
+        thresholds = json.loads(raw)
+        if mode != "smoke" or set(thresholds) != set(tracks) or any(not isinstance(x, dict) for x in thresholds.values()):
+            raise ValueError("frozen feature tolerances must name exactly the requested smoke tracks")
+        tolerance_hash = hashlib.sha256(raw).hexdigest()
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(f"file:{DB_PATH.as_posix()}?mode=ro", uri=True)
     try:
         matches = _load_matches(conn)
         print(f"[0/{len(matches)}] 已验证 {len(matches):,} 场、{matches.league_id.nunique()} 个 league_id；开始 {mode}/{track}", flush=True)
+        if track == "live_t20":
+            if strict_snapshots is None or mode != "build":
+                raise ValueError("strict T-20 requires --mode build and --strict-snapshots; cannot compare to J1")
+            with strict_snapshots.open(encoding="utf-8") as source:
+                strict = _strict_live_table(matches, (json.loads(line) for line in source))
+            receipt = _write_table(strict, "live", OUT_DIR / "unified_live_t20_slim30.parquet")
+            print(json.dumps({"clock": "live_t20", "source": str(strict_snapshots), **receipt,
+                              "scope": "supplied_frozen_candidates", "training_acceptance": "NOT_VERIFIED",
+                              "label_maturity": "floor_150min_proxy"}), flush=True)
+            return
+        if strict_snapshots is not None:
+            raise ValueError("--strict-snapshots only applies to live_t20")
         if mode == "smoke":
             matches = matches.loc[(matches["domain"] == "big5") & matches["season"].isin(SMOKE_SEASONS)].copy()
             if set(matches.season) != set(SMOKE_SEASONS):
                 raise RuntimeError("smoke BLOCKED: missing declared fixture season")
         tables, summaries, comparisons = {}, {}, {}
-        tracks = ("early", "live") if track == "both" else (track,)
         for one_track in tracks:
             table = _base_table(conn, one_track, matches)
             if not table.empty:
                 table = _compute_features(conn, table, matches, one_track)
             if mode == "smoke":
                 try:
-                    comparisons[one_track] = _compare_frozen(table, one_track, matches.match_id)
+                    comparisons[one_track] = _compare_frozen(table, one_track, matches.match_id,
+                                                              feature_tolerances=thresholds.get(one_track))
                 except (OSError, ValueError, KeyError) as exc:
                     comparisons[one_track] = {"status": "BLOCKED", "reason": str(exc)}
             tables[one_track] = table
             if mode == "build":
-                name = "unified_early1900_slim17.parquet" if one_track == "early" else "unified_live_slim30.parquet"
-                summaries[one_track] = _write_table(table, one_track, OUT_DIR / name)
+                name = "unified_early1900_slim17.parquet" if one_track == "early" else "unified_live_slim30.parquet"  # 历史 J1 原路径不覆盖真实 T-20 表
+                summaries[one_track] = {**_write_table(table, one_track, OUT_DIR / name),
+                                        "clock": "early_1900" if one_track == "early" else "historical_j1_proxy"}
             else:
                 summaries[one_track] = {"rows": len(table), "matches": int(table.match_id.nunique()) if len(table) else 0}
         if mode == "smoke":
-            print(json.dumps({"smoke": summaries, "comparison": comparisons}, ensure_ascii=False, indent=2), flush=True)
+            print(json.dumps({"smoke": summaries, "comparison": comparisons, "feature_tolerances_sha256": tolerance_hash}, ensure_ascii=False, indent=2), flush=True)
             reasons = [f"{key}: {item.get('reason', item['status'])}" for key, item in comparisons.items()
-                       if item["status"] != "PASS"]
+                       if item["status"] not in ("LABEL_KEY_PASS", "FEATURE_PARITY")]
             if reasons:
                 raise RuntimeError("smoke BLOCKED: " + "; ".join(reasons))
         else:
             domains = {domain: int((matches.domain == domain).sum()) for domain in ("big5", "non_big5", "cup", "uefa", "national")}
-            coverage = {one_track: {domain: {season: {market: int(((table.domain == domain) & (table.season == season) & (table.market == market)).sum())
-                                                      for market in ("1x2", "asian_handicap", "goal_line", "corner_line", "corner_asian", "card_line", "card_asian", "asian_handicap_half", "goal_line_half", "corner_line_half")}
-                                                for season in SEASONS} for domain in domains} for one_track, table in tables.items()}
+            coverage = {key: _coverage_counts(table, domains) for key, table in tables.items()}
             league_coverage = {str(league_id): {"league": _canonical(league_id)[0], "domain": _canonical(league_id)[1],
                                                 "matches": int((matches["league_id"] == league_id).sum())}
                                for league_id in sorted(LEAGUE_ID_TO_CANONICAL)}
@@ -711,9 +827,11 @@ def run(mode: str, track: str) -> None:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--mode", choices=("smoke", "build"), required=True)
-    parser.add_argument("--track", choices=("early", "live", "both"), default="both")
+    parser.add_argument("--track", choices=("early", "live", "both", "live_t20"), default="both")
+    parser.add_argument("--strict-snapshots", type=Path, help="冻结赛程/报价/逐特征可用时间的 JSONL")
+    parser.add_argument("--feature-tolerances", type=Path, help="冻结 JSON：每轨逐列绝对误差上限，缺失掩码必须完全相同")
     args = parser.parse_args(argv)
-    run(args.mode, args.track)
+    run(args.mode, args.track, strict_snapshots=args.strict_snapshots, feature_tolerances=args.feature_tolerances)
     return 0
 
 

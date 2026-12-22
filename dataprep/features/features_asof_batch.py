@@ -16,7 +16,7 @@ import polars as pl
 
 from dataprep.clock import utc_time
 from dataprep.features.features_asof import (
-    _ARCHIVE, _EV11, _SCHEDULE, _archive_values, _utc_column, _with_history_readiness, build_asof_features,
+    _ARCHIVE, _EV11, _SCHEDULE, _archive_values, _utc_column, _readiness_summary, _with_history_readiness, build_asof_features,
 )
 
 _METRICS = (
@@ -135,14 +135,16 @@ def build_asof_features_batch(
         return build_asof_features(fixtures, target_fixture_id=fixture_id, decision_at=cutoff,
                                    event_metrics=event_metrics, archive_records=archive_records)
 
-    if not {"fixture_id", "kickoff_utc", "status"} <= set(fixtures.columns):
+    def fallback():
         return [legacy(*request) for request in targets]
-    # Polars 的纳秒边界不可用 to_python datetime 的微秒精度替代。
-    if _ns(fixtures, ("kickoff_utc", "actual_end_at")) or _ns(archive_records, ("recorded_at",)):
-        return [legacy(*request) for request in targets]
-    source, label_source = _with_history_readiness(fixtures)
+
+    # 纳秒边界、特殊 schema、时间相同的球队历史仍由单行 oracle 决定。
+    if (not {"fixture_id", "kickoff_utc", "status"} <= set(fixtures.columns)
+            or _ns(fixtures, ("kickoff_utc", "actual_end_at")) or _ns(archive_records, ("recorded_at",))):
+        return fallback()
+    source = _with_history_readiness(fixtures)
     has_teams = {"home_team", "away_team"} <= set(source.columns)
-    working = source.select("fixture_id", "kickoff_utc", "history_ready_at",
+    working = source.select("fixture_id", "kickoff_utc", "history_ready_at", "history_ready_source",
                             (pl.col("status") == "finished").alias("_finished"),
                             *(("home_team", "away_team") if has_teams else ()))
     rows = working.rows(named=True)
@@ -166,7 +168,7 @@ def build_asof_features_batch(
     metric_map = {}
     if event_metrics is not None and not event_metrics.is_empty():
         if not {"fixture_id"} <= set(event_metrics.columns):
-            return [legacy(*request) for request in targets]
+            return fallback()
         metrics = event_metrics.with_columns(pl.col("fixture_id").cast(pl.Int64, strict=True))
         if {"home_team", "away_team"} <= set(metrics.columns):
             active_fields = [(h, a, k) for h, a, k in _METRICS if h in metrics.columns and a in metrics.columns]
@@ -176,7 +178,7 @@ def build_asof_features_batch(
                     or any(not metrics.schema[c].is_numeric() and metrics.schema[c] not in (pl.Null, pl.Boolean)
                            and not (c in ("h_g90", "a_g90") and metrics.schema[c] == pl.String)
                            for h, a, _ in active_fields for c in (h, a))):
-                return [legacy(*request) for request in targets]
+                return fallback()
             values = sorted({c for h, a, _ in active_fields for c in (h, a)})
             metric_map = {row.pop("fixture_id"): row for row in metrics.select("fixture_id", *values).with_columns(
                 pl.col(c).cast(pl.Float64, strict=False) for c in values
@@ -197,6 +199,7 @@ def build_asof_features_batch(
     last_goals: set[tuple[str, datetime]] = set()
     cursor = 0
     old_count = -1
+    proxy_count = 0
     history_ids: list[int | None] = []
     output: dict[int, dict[str, object]] = {}
     for request_order in sorted(range(len(targets)), key=lambda i: targets[i][1]):
@@ -209,6 +212,7 @@ def build_asof_features_batch(
             links[i], links[predecessor] = links[predecessor], i
             order.add(i)
             cursor += 1
+            proxy_count += row["history_ready_source"] == "floor_150min_proxy"
             if not has_teams:
                 continue
             kickoff = row["kickoff_utc"]
@@ -256,7 +260,7 @@ def build_asof_features_batch(
                     hg, ag = last_five[home], last_five[away]
                     values["ev11_r5_edge"] = sum(x for _, x in hg) / len(hg) - sum(x for _, x in ag) / len(ag)
                     values["has_ev11_mask"] = 1.0
-        values["label_ready_source"] = label_source
+        values["label_ready_source"] = _readiness_summary(cursor, proxy_count)
         values.update(dict.fromkeys(_ARCHIVE, 0.0), archive_provenance="KNOWN_ARCHIVE_PROXY")
         if archives is not None:
             j = bisect_right(archive_keys, cutoff - timedelta(days=1)) - 1

@@ -28,7 +28,7 @@ def _utc_column(frame: pl.DataFrame, column: str) -> pl.DataFrame:
     raise ValueError(f"{column} must be an ISO timestamp or Datetime")
 
 
-def _with_history_readiness(fixtures: pl.DataFrame) -> tuple[pl.DataFrame, str]:
+def _with_history_readiness(fixtures: pl.DataFrame) -> pl.DataFrame:
     """只规范化成熟时钟与既有来源标识，不替单行/批量路径选择历史样本。"""
     required = {"fixture_id", "kickoff_utc", "status"}
     if not required.issubset(fixtures.columns):
@@ -37,22 +37,28 @@ def _with_history_readiness(fixtures: pl.DataFrame) -> tuple[pl.DataFrame, str]:
     source = _utc_column(source, "kickoff_utc")
     source = source.with_columns((pl.col("kickoff_utc") + pl.duration(minutes=150)).alias("history_ready_at"))
     # 可选显式结束时间只会推迟成熟时刻，不会降低 150 分钟硬下界。
-    if "actual_end_at" in source.columns:
+    provenance = pl.lit(LabelReadySource.FLOOR_150MIN_PROXY.value)
+    if "actual_end_at" in source.columns and source.schema["actual_end_at"] != pl.Null:
         source = _utc_column(source, "actual_end_at")
         source = source.with_columns(pl.max_horizontal("history_ready_at", "actual_end_at").alias("history_ready_at"))
-        source_label = LabelReadySource.EXPLICIT_END_TS.value
-    else:
-        source_label = LabelReadySource.FLOOR_150MIN_PROXY.value
-    return source, source_label
+        provenance = pl.when(pl.col("actual_end_at").is_not_null()).then(
+            pl.lit(LabelReadySource.EXPLICIT_END_TS.value)).otherwise(provenance)
+    return source.with_columns(provenance.alias("history_ready_source"))
+
+
+def _readiness_summary(count: int, proxy_count: int) -> str:
+    if not count:
+        return LabelReadySource.UNKNOWN.value
+    return (LabelReadySource.FLOOR_150MIN_PROXY if proxy_count else LabelReadySource.EXPLICIT_END_TS).value
 
 
 def truncate_history(fixtures: pl.DataFrame, decision_at: datetime) -> tuple[pl.DataFrame, str]:
     """严格首步截断：每场历史的成熟时间为 kickoff + 150 分钟硬下界。"""
     cutoff = utc_time(decision_at, "decision_at")
-    source, source_label = _with_history_readiness(fixtures)
+    source = _with_history_readiness(fixtures)
     # 必须先做原始事实截断；后续所有聚合只接收这张表。
     eligible = source.filter((pl.col("status") == "finished") & (pl.col("history_ready_at") <= pl.lit(cutoff)))
-    return eligible, source_label
+    return eligible, _readiness_summary(eligible.height, (eligible["history_ready_source"] == LabelReadySource.FLOOR_150MIN_PROXY.value).sum())
 
 
 def _archive_values(records: pl.DataFrame | None, decision_at: datetime) -> dict[str, float | str]:
