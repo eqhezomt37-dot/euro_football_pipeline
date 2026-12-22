@@ -6,13 +6,13 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
-from v4.data.clock import DecisionContext, ScheduleVersion
-from v4.infrastructure.contracts import CandidateKey
-from v4.data.features.feature_registry import (
+from matchdata.clock import DecisionContext, ScheduleVersion
+from infrastructure.contracts import CandidateKey
+from matchdata.features.feature_registry import (
     FeatureRegistry, FeatureSpec, FeatureStage, FeatureValue, FeatureValueStatus, LabelReadySource,
     MissingPolicy, SourceEvidence,
 )
-from v4.prediction.sample_recipe import (
+from prediction.sample_recipe import (
     Sample, SampleRecipe, SampleWindow, WeightRecipe, five_state_target, prepare_fold,
 )
 

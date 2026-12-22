@@ -6,7 +6,7 @@ import json
 
 import pytest
 
-from v4.data.clock import (
+from matchdata.clock import (
     DecisionContext, DecisionRun, ScheduleVersion, TimedRecord, history_ready_at,
     label_before_cutoff, latest_asof, planned_cutoff, schedule_asof,
 )
@@ -38,7 +38,7 @@ def test_three_planning_anchors_and_five_explicit_clocks():
     assert planned_cutoff("live_t20", kickoff_at=KICKOFF) == ts("2026-12-20T13:40:00+00:00")
     assert planned_cutoff("sale_end_minus_180m",
                           sale_end_at=ts("2026-12-20T21:00:00+08:00")) == ts("2026-12-20T10:00:00+00:00")
-    products = json.loads((Path(__file__).resolve().parents[1] / "v4/products.json").read_text())["products"]
+    products = json.loads((Path(__file__).resolve().parents[1] / "configs/products.json").read_text())["products"]
     assert len(products) == 5
     for product, spec in products.items():
         ctx = context(product=product, clock=spec["clock"])

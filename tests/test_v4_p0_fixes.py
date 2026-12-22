@@ -5,14 +5,14 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from v4.legacy.m3_06_t20_runner import BIG5_LEAGUES, _T20_STATE, _apply_quote_snapshot, _is_quarter_line
-from v4.legacy.m3_12_all20_pool_runner import (
+from legacy.m3_06_t20_runner import BIG5_LEAGUES, _T20_STATE, _apply_quote_snapshot, _is_quarter_line
+from legacy.m3_12_all20_pool_runner import (
     classify_pool_bucket,
     classify_quote_origin,
     merge_dual_seeds_strict,
     split_fit_cal_by_match,
 )
-from v4.data.features.unified_feature_builder import LEAGUE_ID_TO_CANONICAL
+from matchdata.features.unified_feature_builder import LEAGUE_ID_TO_CANONICAL
 
 
 def test_m306_big5_league_ids_match_unified_builder() -> None:

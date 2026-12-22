@@ -5,9 +5,9 @@ from datetime import datetime, timedelta, timezone
 import numpy as np
 import pytest
 
-from v4.prediction.engine import FeatureRow, Label, Snapshot
-from v4.infrastructure.eval_protocol import probability_diagnostics
-from v4.legacy.m3_postprocess import (
+from prediction.engine import FeatureRow, Label, Snapshot
+from infrastructure.eval_protocol import probability_diagnostics
+from legacy.m3_postprocess import (
     RawOOF,
     StrategyReceipt,
     compare_fixed,

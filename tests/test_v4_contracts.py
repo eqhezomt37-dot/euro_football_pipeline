@@ -5,14 +5,14 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 
-from v4.infrastructure.contracts import assert_anchor, assert_asof, digest_file, read_frozen_active, read_json, validate_plan
+from infrastructure.contracts import assert_anchor, assert_asof, digest_file, read_frozen_active, read_json, validate_plan
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
 class V4ContractsTest(unittest.TestCase):
     def setUp(self):
-        self.plan = read_json(ROOT / "v4/plans/architecture_screen.json")
+        self.plan = read_json(ROOT / "configs/plans/architecture_screen.json")
 
     def test_default_plan(self):
         self.assertEqual(validate_plan(self.plan)[0].id, "champion")

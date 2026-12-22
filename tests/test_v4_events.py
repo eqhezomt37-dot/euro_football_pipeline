@@ -1,5 +1,5 @@
 """V4 红牌事件 count 只从完整且对得上的明细重算。"""
-from v4.data.events import load_fixture_events, normalize_red_card_counts
+from matchdata.events import load_fixture_events, normalize_red_card_counts
 
 
 def test_red_card_count_is_reconstructed_from_matching_authoritative_team_total():

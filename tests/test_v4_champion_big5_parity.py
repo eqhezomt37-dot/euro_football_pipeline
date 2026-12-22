@@ -2,7 +2,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from v4.bases.champion import big5_parity as bp
+from bases import big5_parity as bp
 
 MID = 2**31 + 19
 
@@ -96,7 +96,7 @@ def test_fail_closed(mutation):
 
 @pytest.mark.parametrize("product,tree_w", [("big5_early", .25), ("big5_live", 1/6)])
 def test_p2_consumes_frozen_window_contract(monkeypatch, tmp_path, product, tree_w):
-    from v4.infrastructure import replay
+    from infrastructure import replay
     _, c = data(product)
     def fake(track, arms, count, root, weights):
         assert track == ("early" if product == "big5_early" else "live_j1")

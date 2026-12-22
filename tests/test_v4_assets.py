@@ -7,8 +7,8 @@ import sys
 import unittest
 
 from model.pipelines.paths import baseline_oof_paths
-from v4.infrastructure.assets import inspect_assets
-from v4.infrastructure.contracts import digest_file, read_json
+from infrastructure.assets import inspect_assets
+from infrastructure.contracts import digest_file, read_json
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -91,14 +91,14 @@ class V4AssetsTest(unittest.TestCase):
     def test_asset_root_cli_reads_external_assets_without_workspace_changes(self):
         self._fixtures(("early",), tuple(f"w{i:02}" for i in range(1, 37)))
         active_path = ROOT / "model/registry/deployments/active.json"
-        plan_path = ROOT / "v4/plans/architecture_screen.json"
+        plan_path = ROOT / "configs/plans/architecture_screen.json"
         before = {path: path.read_bytes() for path in (active_path, plan_path)}
-        output_root = ROOT / "output/v4"
+        output_root = ROOT / "output/nextgen"
         output_before = ({path.relative_to(ROOT): path.read_bytes()
                           for path in output_root.rglob("*") if path.is_file()}
                          if output_root.exists() else None)
         result = subprocess.run(
-            [sys.executable, "-B", "-m", "v4", "assets", "--track", "early",
+            [sys.executable, "-B", "-m", "football_cli", "assets", "--track", "early",
              "--asset-root", str(self.root)],
             cwd=ROOT, capture_output=True, text=True, encoding="utf-8", check=False,
         )

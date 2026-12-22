@@ -4,8 +4,8 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 
-from v4.infrastructure.contracts import digest_file, digest_json
-from v4.infrastructure.manifest import (
+from infrastructure.contracts import digest_file, digest_json
+from infrastructure.manifest import (
     VERSION_FIELDS,
     build_run_manifest,
     load_strict_yaml,
@@ -36,8 +36,8 @@ class V4ManifestTest(unittest.TestCase):
 
     def test_same_shape_or_same_class_name_does_not_certify_finalist(self):
         from dataclasses import dataclass
-        from v4.infrastructure.manifest import CHECKS, Finding
-        from v4.legacy.m3_finalist_gate import CHECKS as archived_checks
+        from infrastructure.manifest import CHECKS, Finding
+        from legacy.m3_finalist_gate import CHECKS as archived_checks
 
         self.assertEqual(CHECKS, archived_checks)
 

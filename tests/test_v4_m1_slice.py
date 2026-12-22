@@ -9,8 +9,8 @@ from zoneinfo import ZoneInfo
 import numpy as np
 import pandas as pd
 
-from v4.infrastructure.contracts import CandidateKey
-from v4.infrastructure.eval_protocol import count_distribution_metrics, coverage_funnel
+from infrastructure.contracts import CandidateKey
+from infrastructure.eval_protocol import count_distribution_metrics, coverage_funnel
 
 
 class ContractsTests(unittest.TestCase):
@@ -82,7 +82,7 @@ class EvaluationTests(unittest.TestCase):
 class ProductBoundaryTests(unittest.TestCase):
     def test_both_big5_lanes_keep_exact_water_floor(self):
         from test_v4_policy import big5_panel
-        from v4.products.policy import Big5EarlyPolicy, Big5LivePolicy, run_big5_early_policy, run_big5_live_policy
+        from products.policy import Big5EarlyPolicy, Big5LivePolicy, run_big5_early_policy, run_big5_live_policy
 
         legal = big5_panel().iloc[0].to_dict() | {"hk_odds": .76, "score": 2.0}
         invalid = [
@@ -97,7 +97,7 @@ class ProductBoundaryTests(unittest.TestCase):
             self.assertEqual(actual["official"]["line"].tolist(), [2.5])
 
     def test_zc_missing_probability_does_not_block_rj9(self):
-        from v4.products.policy import ZCPolicy, run_zc_policy
+        from products.policy import ZCPolicy, run_zc_policy
 
         partial = [(0.7, .2, .1)] * 12 + [None, None]
         out = run_zc_policy(partial, config=ZCPolicy(rj9_top50_threshold=0))
@@ -106,11 +106,11 @@ class ProductBoundaryTests(unittest.TestCase):
         self.assertEqual(run_zc_policy([None] * 14)["rj9_reason"], "missing_data")
 
     def test_rj9_uses_locked_gate_type(self):
-        from v4.products.policy import ZCPolicy, run_zc_policy
+        from products.policy import ZCPolicy, run_zc_policy
 
         probs = [(0.7, .2, .1)] * 14
-        with patch("v4.products.policy.solve_rj9_rect1", return_value={"h0": .30}), patch(
-            "v4.products.policy.solve_rj9_multi_rects", return_value={"p_pred": .40}
+        with patch("products.policy.solve_rj9_rect1", return_value={"h0": .30}), patch(
+            "products.policy.solve_rj9_multi_rects", return_value={"p_pred": .40}
         ):
             out = run_zc_policy(probs, config=ZCPolicy(rj9_gate="single_ticket_h0", rj9_top50_threshold=.35))
             self.assertEqual(out["rj9_reason"], "below_threshold")
@@ -119,7 +119,7 @@ class ProductBoundaryTests(unittest.TestCase):
             self.assertEqual(out["rj9_reason"], "issued")
 
     def test_zc_official_cancel_and_missing_prize(self):
-        from v4.products.policy import settle_zc_issue
+        from products.policy import settle_zc_issue
 
         outcomes = ["*"] + ["3"] * 13
         nine = {"selected_indices": list(range(9)), "slips": [{"selections": [["3", "1"]] + [["3"]] * 8}]}
@@ -133,7 +133,7 @@ class ProductBoundaryTests(unittest.TestCase):
         self.assertEqual(pending["settled_matches"], 13)
 
     def test_jc_loss_remains_settled_with_one_pending_leg(self):
-        from v4.products.policy import settle_jc_ticket
+        from products.policy import settle_jc_ticket
 
         ticket = {"combined_odds": 2.50,
                   "legs": [{"match_id": "a", "option": "had_h"},

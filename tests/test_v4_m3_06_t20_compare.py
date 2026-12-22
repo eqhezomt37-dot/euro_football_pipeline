@@ -5,7 +5,7 @@ from datetime import datetime, timedelta, timezone
 import numpy as np
 import pytest
 
-from v4.legacy.m3_06_t20_compare import (
+from legacy.m3_06_t20_compare import (
     CLOSING, J1_SIGMA, REAL_T20, Quote, QuoteKey, fit_residuals, pair_quotes,
     paired_differences, training_skews,
 )

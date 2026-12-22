@@ -1,16 +1,19 @@
 """M2 Champion Base 黄金账本基线锁定回归测试。
 
 1. 始终校验官方证据报告与索引存在且关键锚点一致（云端无本地大底表也可通过）。
-2. 若本机存在 `output/v4/m2_p{1,2,3}_parity/*.json` 真数据回执，则严格校验五线 P1 零误差与 P2 `0.000e+00` 不漂移。
+2. 若本机存在 `output/nextgen/m2_p{1,2,3}_parity/*.json` 真数据回执，则严格校验五线 P1 零误差与 P2 `0.000e+00` 不漂移。设置 NEXTGEN_REQUIRE_M2_RECEIPTS=1 时，不允许缺少任何真实回执。
 """
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[1]
-EVIDENCE = ROOT / "v4" / "evidence" / "20261222_m2_champion_base_p1_p2_p3_verification.md"
-EVIDENCE_INDEX = ROOT / "v4" / "evidence" / "README.md"
+EVIDENCE = ROOT / "docs" / "nextgen" / "evidence" / "20261222_m2_champion_base_p1_p2_p3_verification.md"
+EVIDENCE_INDEX = ROOT / "docs" / "nextgen" / "evidence" / "README.md"
 
 GOLDEN_BIG5 = {
     "big5_early": {
@@ -42,43 +45,44 @@ def test_m2_verification_evidence_indexed() -> None:
 
 
 def test_local_m2_p1_p2_p3_receipts_if_present() -> None:
-    p1_big5 = ROOT / "output" / "v4" / "m2_p1_parity" / "big5_p1_summary.json"
-    p1_addons = ROOT / "output" / "v4" / "m2_p1_parity" / "addons_p1_summary.json"
-    p2_big5 = ROOT / "output" / "v4" / "m2_p2_parity" / "big5_p2_smoke_1w.json"
-    p2_addons = ROOT / "output" / "v4" / "m2_p2_parity" / "addons_zc_p2_parity.json"
-    p3_audit = ROOT / "output" / "v4" / "m2_p3_parity" / "p3_source_audit.json"
+    p1_big5 = ROOT / "output" / "nextgen" / "m2_p1_parity" / "big5_p1_summary.json"
+    p1_addons = ROOT / "output" / "nextgen" / "m2_p1_parity" / "addons_p1_summary.json"
+    p2_big5 = ROOT / "output" / "nextgen" / "m2_p2_parity" / "big5_p2_smoke_1w.json"
+    p2_addons = ROOT / "output" / "nextgen" / "m2_p2_parity" / "addons_zc_p2_parity.json"
+    p3_audit = ROOT / "output" / "nextgen" / "m2_p3_parity" / "p3_source_audit.json"
 
-    if p1_big5.is_file():
-        data = json.loads(p1_big5.read_text(encoding="utf-8-sig"))
-        for key, expected in GOLDEN_BIG5.items():
-            metrics = data[key]["metrics"]
-            for field, val in expected.items():
-                assert abs(float(metrics[field]) - val) <= 1e-2, f"{key}.{field}: {metrics[field]} != {val}"
-            assert metrics["reference_26_27"]["picks"] == 0
+    receipts = (p1_big5, p1_addons, p2_big5, p2_addons, p3_audit)
+    missing = [str(p.relative_to(ROOT)) for p in receipts if not p.is_file()]
+    if missing and len(missing) == len(receipts) and os.getenv("NEXTGEN_REQUIRE_M2_RECEIPTS") != "1":
+        pytest.skip("未提供本机 M2 回执，未验证黄金数值")
+    assert not missing, f"缺少 M2 黄金验收回执：{missing}"
 
-    if p1_addons.is_file():
-        data = json.loads(p1_addons.read_text(encoding="utf-8-sig"))
-        assert data["ww_win_dd"]["dev_picks"] == 263
-        assert abs(data["ww_win_dd"]["dev_pnl_u"] - 18.46) < 1e-6
-        assert abs(data["ww_win_dd"]["v4_stability_dual"]["net_profitable_day_rate_pct"] - 63.95) < 1e-6
-        assert data["jc_big5_2x1"]["dev_tickets"] == 85
-        assert abs(data["jc_big5_2x1"]["dev_pnl_cny"] - 23862.0) < 1e-6
-        assert data["zc_leadgen"]["rj9_1296"]["reselected_top50__all4_2023_2026"]["issues"] == 186
-        assert data["zc_leadgen"]["sfc14_6144"]["reselected_top50__all4_2023_2026"]["issues"] == 101
+    data = json.loads(p1_big5.read_text(encoding="utf-8-sig"))
+    for key, expected in GOLDEN_BIG5.items():
+        metrics = data[key]["metrics"]
+        for field, val in expected.items():
+            assert abs(float(metrics[field]) - val) <= 1e-2, f"{key}.{field}: {metrics[field]} != {val}"
+        assert metrics["reference_26_27"]["picks"] == 0
 
-    if p2_big5.is_file():
-        data = json.loads(p2_big5.read_text(encoding="utf-8-sig"))
-        assert data["tracks"]["big5_early"]["max_abs_err"] == 0.0
-        assert data["tracks"]["big5_live_j1"]["max_abs_err"] == 0.0
+    data = json.loads(p1_addons.read_text(encoding="utf-8-sig"))
+    assert data["ww_win_dd"]["dev_picks"] == 263
+    assert abs(data["ww_win_dd"]["dev_pnl_u"] - 18.46) < 1e-6
+    assert abs(data["ww_win_dd"]["v4_stability_dual"]["net_profitable_day_rate_pct"] - 63.95) < 1e-6
+    assert data["jc_big5_2x1"]["dev_tickets"] == 85
+    assert abs(data["jc_big5_2x1"]["dev_pnl_cny"] - 23862.0) < 1e-6
+    assert data["zc_leadgen"]["rj9_1296"]["reselected_top50__all4_2023_2026"]["issues"] == 186
+    assert data["zc_leadgen"]["sfc14_6144"]["reselected_top50__all4_2023_2026"]["issues"] == 101
 
-    if p2_addons.is_file():
-        data = json.loads(p2_addons.read_text(encoding="utf-8-sig"))
-        assert data["ww_jc_55f_full_dev"]["jc_lin_avg_max_abs_err"] == 0.0
-        assert data["ww_jc_55f_full_dev"]["ww_ens_max_abs_err"] == 0.0
-        assert data["zc_m1_full"]["m1_v2_lin120_max_abs_err"] == 0.0
+    data = json.loads(p2_big5.read_text(encoding="utf-8-sig"))
+    assert data["tracks"]["big5_early"]["max_abs_err"] == 0.0
+    assert data["tracks"]["big5_live_j1"]["max_abs_err"] == 0.0
 
-    if p3_audit.is_file():
-        data = json.loads(p3_audit.read_text(encoding="utf-8-sig"))
-        for ds in ("big5_early_ds", "big5_live_ds", "ww_jc_base_cache"):
-            assert data["datasets"][ds]["has_negative_id"] is False
-            assert data["datasets"][ds]["has_gt_int32_id"] is True
+    data = json.loads(p2_addons.read_text(encoding="utf-8-sig"))
+    assert data["ww_jc_55f_full_dev"]["jc_lin_avg_max_abs_err"] == 0.0
+    assert data["ww_jc_55f_full_dev"]["ww_ens_max_abs_err"] == 0.0
+    assert data["zc_m1_full"]["m1_v2_lin120_max_abs_err"] == 0.0
+
+    data = json.loads(p3_audit.read_text(encoding="utf-8-sig"))
+    for ds in ("big5_early_ds", "big5_live_ds", "ww_jc_base_cache"):
+        assert data["datasets"][ds]["has_negative_id"] is False
+        assert data["datasets"][ds]["has_gt_int32_id"] is True

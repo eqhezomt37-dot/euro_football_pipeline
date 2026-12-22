@@ -4,8 +4,8 @@ from datetime import datetime, timedelta, timezone
 import numpy as np
 import pytest
 
-from v4.legacy.m3_08_policy_sweep import Metrics, Opportunity, Outcome, Threshold, run_policy_sweep
-from v4.legacy.m3_protocol import DEV_SEASONS, STRESS_SEASON
+from legacy.m3_08_policy_sweep import Metrics, Opportunity, Outcome, Threshold, run_policy_sweep
+from legacy.m3_protocol import DEV_SEASONS, STRESS_SEASON
 
 
 def _evaluate(rows):

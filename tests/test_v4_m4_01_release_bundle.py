@@ -6,9 +6,9 @@ from pathlib import Path
 
 import pytest
 
-from v4.release import m4_01_release_bundle as release
-from v4.legacy.m3_protocol import PRODUCTS
-from v4.release.release_guard import (
+from release import m4_01_release_bundle as release
+from legacy.m3_protocol import PRODUCTS
+from release.release_guard import (
     ARTIFACT_ROLES, Artifact, ProductionPointer, RegistrySnapshot, ShadowReceipt,
     lock_identity, plan_switch,
 )

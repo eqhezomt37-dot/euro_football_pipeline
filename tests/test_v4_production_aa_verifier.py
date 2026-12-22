@@ -5,7 +5,7 @@ from datetime import datetime, timezone
 import numpy as np
 import pytest
 
-from v4.verification.production_aa_verifier import STAGES, sales_day_for, verify_production_aa
+from verification.production_aa_verifier import STAGES, sales_day_for, verify_production_aa
 
 MATCH = np.int64(2**32 + 1)
 CID = {"fixture_id": MATCH, "key": "corners/FT/away/+0.25/book:1/quote:9"}

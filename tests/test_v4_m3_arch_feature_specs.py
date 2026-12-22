@@ -9,7 +9,7 @@ import pytest
 
 
 ROOT = Path(__file__).resolve().parents[1]
-PLAN = ROOT / "v4/plans/m3_arch_feature_specs.json"
+PLAN = ROOT / "configs/plans/m3_arch_feature_specs.json"
 DEV = ["2022-23", "2023-24", "2024-25", "2025-26"]
 STRESS = {
     "season": "2026-27",
@@ -128,7 +128,7 @@ def _assert_schema(spec):
     }
     assert c["id_dtype"] == "int64"
     assert c["timezone"] == "UTC"
-    products = _read(ROOT / "v4/products.json")["products"]
+    products = _read(ROOT / "configs/products.json")["products"]
     assert c["product_clocks"] == {p: v["clock"] for p, v in products.items()}
     assert _strings(c["time_contract"]) and _strings(c["before_execution"])
     assert c["train_history_start"] == "2019-20" and c["warmup_season"] == "2021-22"

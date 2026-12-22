@@ -4,7 +4,7 @@ import hashlib
 import numpy as np
 import pytest
 
-from v4.prediction.model_adapters import (LightGBMAdapter, LogisticAdapter, RidgeAdapter,
+from prediction.model_adapters import (LightGBMAdapter, LogisticAdapter, RidgeAdapter,
                                load_deterministic_artifact, save_deterministic_artifact)
 
 

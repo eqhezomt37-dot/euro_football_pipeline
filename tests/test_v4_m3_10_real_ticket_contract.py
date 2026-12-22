@@ -4,7 +4,7 @@ from decimal import Decimal
 import numpy as np
 import pytest
 
-from v4.legacy.m3_10_real_ticket_contract import (
+from legacy.m3_10_real_ticket_contract import (
     JC, WW, ZC, Leg, MatchResult, OfficialTicketCash, Quote, ZCDraw, ZCSlip,
     settle_jc, settle_ww, settle_zc, summarize_tickets,
 )

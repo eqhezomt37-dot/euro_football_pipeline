@@ -5,14 +5,14 @@ from datetime import datetime, timedelta, timezone
 import numpy as np
 import pytest
 
-from v4.legacy.m3_04_window_runner import (
+from legacy.m3_04_window_runner import (
     STRESS_ONLY,
     ValidationDecision,
     WindowConfig,
     common_validation,
     plan_windows,
 )
-from v4.legacy.m3_wave_spec import LegalQuote, WaveRow
+from legacy.m3_wave_spec import LegalQuote, WaveRow
 
 
 def at(year, month, day=1):

@@ -4,8 +4,8 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from v4.infrastructure.contracts import read_json
-from v4.legacy.m3_schedule_utils import (
+from infrastructure.contracts import read_json
+from legacy.m3_schedule_utils import (
     RetrainSlice, effective_sample_size, eligible_train_ids, exponential_weights,
     retrain_schedule,
 )
@@ -143,11 +143,11 @@ def test_missing_label_evidence_and_bad_ids_do_not_fall_back():
 
 
 
-V4_ROOT = Path(__file__).resolve().parents[1] / "v4"
+CONFIG_ROOT = Path(__file__).resolve().parents[1] / "configs"
 
 
 def _window_odds_plan():
-    return read_json(V4_ROOT / "plans/m3_window_odds_specs.json")
+    return read_json(CONFIG_ROOT / "plans/m3_window_odds_specs.json")
 
 
 def test_preregistration_enforces_small_independent_screens():
@@ -178,7 +178,7 @@ def test_preregistration_enforces_small_independent_screens():
     assert len({group["group_id"] for group in plan["groups"]}) == len(plan["groups"]) == 6
     seen = set()
     markets = set()
-    products = set(read_json(V4_ROOT / "products.json")["products"])
+    products = set(read_json(CONFIG_ROOT / "products.json")["products"])
     for group in plan["groups"]:
         assert group["dedup_identity_fields"]
         assert len(set(group["products"])) == len(group["products"])

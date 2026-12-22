@@ -9,8 +9,8 @@ import pandas as pd
 
 from model.core.postprocess import apply_zpen
 from model.core.selector import SelectorPolicy, bet_keys, select_official_picks
-from v4.infrastructure.contracts import read_json
-from v4.products.policy import (
+from infrastructure.contracts import read_json
+from products.policy import (
     Big5EarlyPolicy, Big5LivePolicy, ZCPolicy,
     run_big5_early_policy, run_big5_live_policy, run_jc_policy,
     run_ww_policy, run_zc_policy,

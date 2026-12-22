@@ -5,8 +5,8 @@ from itertools import product
 import numpy as np
 import pytest
 
-from v4.infrastructure.executor import FixtureScope
-from v4.bases.research.research_base import CONFIG_PATH, expand_map, hypothesis_record, load_research_base, three_view_summary
+from infrastructure.executor import FixtureScope
+from bases.research_base import CONFIG_PATH, expand_map, hypothesis_record, load_research_base, three_view_summary
 
 
 def scope(year=2025, season="2025-26", day=1):

@@ -5,9 +5,9 @@ from decimal import Decimal
 import numpy as np
 import pytest
 
-from v4.data.clock import DecisionContext, ScheduleVersion, TimedRecord, planned_cutoff
-from v4.infrastructure.contracts import CandidateKey
-from v4.legacy.m3_09_early_live_contract import (
+from matchdata.clock import DecisionContext, ScheduleVersion, TimedRecord, planned_cutoff
+from infrastructure.contracts import CandidateKey
+from legacy.m3_09_early_live_contract import (
     EL_ARMS,
     MarketIdentity,
     Opportunity,

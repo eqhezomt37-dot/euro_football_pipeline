@@ -10,8 +10,8 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from v4.legacy import m3_05_expanded_and_history_runner as runner
-from v4.legacy.m3_schedule_utils import effective_sample_size, exponential_weights
+from legacy import m3_05_expanded_and_history_runner as runner
+from legacy.m3_schedule_utils import effective_sample_size, exponential_weights
 
 
 def test_fold_fit_drops_all_empty_feature(monkeypatch):

@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from scripts import eval_benchmark
-from v4.infrastructure.eval_protocol import (
+from infrastructure.eval_protocol import (
     evaluate_15col_bridge,
     load_protocol,
     paired_block_bootstrap,
@@ -211,7 +211,7 @@ class HandCalculatedEvalTests(unittest.TestCase):
     def test_integer_mass_hand_scores_with_opposite_signed_errors(self):
         from math import log
 
-        from v4.infrastructure.eval_protocol import count_distribution_metrics
+        from infrastructure.eval_protocol import count_distribution_metrics
 
         metrics = count_distribution_metrics([[0.25, 0.5, 0.25], [0.5, 0.25, 0.25]], [0, 2])
         self.assertAlmostEqual(metrics["nll"], log(4))
@@ -223,7 +223,7 @@ class HandCalculatedEvalTests(unittest.TestCase):
                 count_distribution_metrics(mass, result)
 
     def test_coverage_funnel_on_four_legal_keys(self):
-        from v4.infrastructure.eval_protocol import coverage_funnel
+        from infrastructure.eval_protocol import coverage_funnel
 
         a, b, c, d = (np.int64(3_000_000_001 + i) for i in range(4))
         metrics = coverage_funnel({a, b, c, d}, {"quality": {a, b, c}, "score": {a, c}, "selected": {c}})

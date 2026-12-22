@@ -5,8 +5,8 @@ from math import nextafter
 import polars as pl
 import pytest
 
-from v4.infrastructure.contracts import CandidateKey
-from v4.data.polars_ops import (
+from infrastructure.contracts import CandidateKey
+from matchdata.polars_ops import (
     UTC_US, aggregate_numeric, join_quote_values, line_quarters, normalize_ids, parse_utc,
 )
 

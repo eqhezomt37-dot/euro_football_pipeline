@@ -5,7 +5,7 @@ import json
 import numpy as np
 import pytest
 
-from v4.release.shadow_diff import ShadowRow, reconcile_shadow, shadow_json, shadow_markdown
+from release.shadow_diff import ShadowRow, reconcile_shadow, shadow_json, shadow_markdown
 
 
 _AT = datetime(2026, 12, 7, 11, tzinfo=timezone.utc)

@@ -22,7 +22,7 @@ from model.pipelines.predict_addons import (
     solve_rj9_multi_rects,
     solve_sfc14_rect1,
 )
-from v4.products.policy import (
+from products.policy import (
     Big5EarlyPolicy,
     Big5LivePolicy,
     JCPolicy,

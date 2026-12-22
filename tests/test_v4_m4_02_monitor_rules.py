@@ -4,8 +4,8 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from v4.legacy.m3_protocol import PRODUCTS
-from v4.release.m4_02_monitor_rules import (
+from legacy.m3_protocol import PRODUCTS
+from release.m4_02_monitor_rules import (
     DIMENSIONS, Advice, DegradationProof, MonitorKey, MonitorRule, NoticeKind,
     Observation, Signal, Stage, advance_monitor,
 )

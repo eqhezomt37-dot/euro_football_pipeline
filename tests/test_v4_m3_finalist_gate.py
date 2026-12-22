@@ -2,11 +2,11 @@ from dataclasses import replace
 
 import pytest
 
-from v4.legacy.m3_finalist_gate import (
+from legacy.m3_finalist_gate import (
     GatePlan, Metrics, ScreenReceipt, SeasonUse, SeedReceipt, SliceReceipt,
     ThresholdLock, assess_finalist, render_decision,
 )
-from v4.legacy.m3_protocol import DEV_SEASONS, STRESS_SEASON
+from legacy.m3_protocol import DEV_SEASONS, STRESS_SEASON
 
 
 BASE = Metrics(.70, 4, 10)

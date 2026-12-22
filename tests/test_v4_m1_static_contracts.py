@@ -10,7 +10,17 @@ from urllib.parse import parse_qs, urlsplit
 import pytest
 
 
-V4 = Path(__file__).resolve().parents[1] / "v4"
+ROOT = Path(__file__).resolve().parents[1]
+NEXTGEN_DOCS = ROOT / "docs" / "nextgen"
+# 唯一反向层级例外仍须参加全图环检测。
+LAYERS = ("infrastructure", "matchdata", "prediction", "products", "bases", "verification", "release")
+PACKAGES = frozenset((*LAYERS, "legacy"))
+CLOCK_EDGE = ("infrastructure.executor", "matchdata.clock")
+
+
+def _sources():
+    return [ROOT / "football_cli.py", *(p for name in sorted(PACKAGES)
+                                       for p in sorted((ROOT / name).rglob("*.py")))]
 UNFROZEN = "unfrozen_pending_m2_dual_base"
 DOCS = ("HANDOFF.md", "EXECUTION_PLAN.md", "DECISIONS.md")
 # cc5912c 固定树实盘：27 个 M3、3 个 M4；不从被测目录动态生成白名单。
@@ -30,9 +40,9 @@ IDS = {"match_id", "fixture_id"}
 def test_historical_inventory():
     expected = {("legacy" if name.startswith("m3_") else "release") + "/" + name + ".py"
                 for name in HISTORICAL}
-    actual = {p.relative_to(V4).as_posix() for p in V4.rglob("m[34]_*.py")}
+    paths = [*_sources(), *ROOT.glob("m[34]_*.py")]
+    actual = {p.relative_to(ROOT).as_posix() for p in paths if re.match(r"m[34]_", p.name)}
     assert actual == expected, f"新增={actual - expected}, 缺失={expected - actual}"
-    assert {p.name for p in V4.glob("*.py")} == {"__init__.py", "__main__.py"}
 
 
 def _has_id(node, aliases):
@@ -158,9 +168,9 @@ def test_ast_examples(src, expected):
 
 
 def test_core_red_lines():
-    errors = [(str(p.relative_to(V4)), line, code)
-              for p in sorted(V4.rglob("*.py"))
-              if p.relative_to(V4).parts[0] != "legacy"
+    errors = [(str(p.relative_to(ROOT)), line, code)
+              for p in _sources()
+              if p.relative_to(ROOT).parts[0] != "legacy"
               for line, code in scan_source(p.read_text(encoding="utf-8-sig"))]
     assert not errors, errors
 
@@ -253,21 +263,16 @@ def test_config_fails_closed():
 
 def test_repository_phase2_documents():
     # 两个并行分支的合并顺序独立：仅旧版已知状态跳过；拼错或删除门控字段不能绿灯。
-    cfg = json.loads((V4 / "configs/m3_preregistration.yaml").read_text(encoding="utf-8-sig"))
+    cfg = json.loads((ROOT / "configs/m3_preregistration.yaml").read_text(encoding="utf-8-sig"))
     protocol = cfg["protocol"]
     if protocol["version"] == "v4_m3_preregistration_v1" and protocol["status"] == "PREREGISTRATION_ONLY":
         pytest.skip("cc5912c 旧配置：文档分支合入后自动校验")
     assert protocol["status"] == UNFROZEN
-    errors = status_errors({n: (V4 / n).read_text(encoding="utf-8-sig") for n in DOCS}, cfg)
+    errors = status_errors({n: (NEXTGEN_DOCS / n).read_text(encoding="utf-8-sig") for n in DOCS}, cfg)
     assert not errors, errors
 
 
-# 入口只做编排；除 executor 已有的共享时钟校验外，目录依赖只向下。
-LAYERS = ("infrastructure", "data", "prediction", "products", "bases", "verification", "release")
-CLOCK_EDGE = ("v4.infrastructure.executor", "v4.data.clock")
-
-
-def _v4_imports(source, package, modules):
+def _project_imports(source, package, modules):
     """绝对/相对、直接/别名、from package import module 均还原为同一个模块名。"""
     deps = set()
     for node in ast.walk(ast.parse(source)):
@@ -278,39 +283,46 @@ def _v4_imports(source, package, modules):
             for alias in node.names:
                 child = f"{base}.{alias.name}"
                 deps.add(child if child in modules else base)
-    return {d for d in deps if d == "v4" or d.startswith("v4.")}
+    return {dep for dep in deps if dep.partition(".")[0] in PACKAGES | {"football_cli", "v4"}}
+
+
+def test_top_level_package_inventory():
+    # 现役 model 不属于下一代工程，仍须保留；不容许用旧壳或空包凑数。
+    assert not (ROOT / "v4").exists() and not (ROOT / "v4.py").exists()
+    assert {p.parent.name for p in ROOT.glob("*/__init__.py")} == PACKAGES | {"model"}
+    assert {p.name for p in ROOT.glob("*.py")} == {"football_cli.py"}
+    for name in PACKAGES:
+        assert any(p.name != "__init__.py" for p in (ROOT / name).rglob("*.py")), name
 
 
 def test_v4_import_layer_boundaries():
-    files = {}
-    for path in V4.rglob("*.py"):
-        module = ".".join(path.relative_to(V4.parent).with_suffix("").parts).removesuffix(".__init__")
-        files[module] = path
+    files = {".".join(path.relative_to(ROOT).with_suffix("").parts).removesuffix(".__init__"): path
+             for path in _sources()}
     graph = {}
     for module, path in files.items():
-        if module == "v4.legacy" or module.startswith("v4.legacy."):
-            continue
+        layer = module.partition(".")[0]
         package = module if path.name == "__init__.py" else module.rpartition(".")[0]
-        deps = _v4_imports(path.read_text(encoding="utf-8-sig"), package, files)
+        deps = _project_imports(path.read_text(encoding="utf-8-sig"), package, files)
         assert deps <= files.keys(), (module, deps - files.keys())
+        if layer == "legacy":
+            continue
         graph[module] = deps
         for dep in deps:
-            assert dep != "v4.legacy" and not dep.startswith("v4.legacy."), (module, dep)
-            if module not in ("v4", "v4.__main__") and dep != "v4":
-                assert dep != "v4.__main__", (module, dep)
-                # 唯一跨层依赖保留执行窗口的真实时钟/赛季隔离；不豁免其参与环检测。
-                if (module, dep) != CLOCK_EDGE:
-                    assert LAYERS.index(dep.split(".")[1]) <= LAYERS.index(module.split(".")[1]), (module, dep)
-    # 含局部 import、任意长度的环、自环；不能用目录内允许互调跳过环检查。
+            target = dep.partition(".")[0]
+            assert target != "legacy", (module, dep)
+            if module != "football_cli" and (module, dep) != CLOCK_EDGE:
+                assert target in LAYERS and LAYERS.index(target) <= LAYERS.index(layer), (module, dep)
+    # 空扫描、空边集或某一层消失均不得通过；跨目录例外不免除环检查。
+    assert {mod.partition(".")[0] for mod in graph} == set(LAYERS) | {"football_cli"}
+    assert any(graph.values()), "未发现任何工程内依赖"
     tuple(TopologicalSorter(graph).static_order())
 
 
-@pytest.mark.parametrize("statement", [
-    "import v4.legacy.m3_protocol as proto",
-    "from v4.legacy import m3_protocol as proto",
-    "from ..legacy.m3_protocol import PRODUCTS",
-    "from ..legacy import m3_protocol",
+@pytest.mark.parametrize("statement,package,target", [
+    ("import legacy.m3_protocol as proto", "matchdata", "legacy.m3_protocol"),
+    ("from legacy import m3_protocol as proto", "matchdata", "legacy.m3_protocol"),
+    ("from . import clock", "matchdata", "matchdata.clock"),
+    ("from ..clock import DecisionContext", "matchdata.features", "matchdata.clock"),
 ])
-def test_ast_recognizes_legacy_imports(statement):
-    target = "v4.legacy.m3_protocol"
-    assert _v4_imports(statement, "v4.data", {target}) == {target}
+def test_ast_recognizes_project_imports(statement, package, target):
+    assert _project_imports(statement, package, {target}) == {target}

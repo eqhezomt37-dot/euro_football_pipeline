@@ -5,11 +5,11 @@ from datetime import datetime, timezone
 import numpy as np
 import pytest
 
-from v4.legacy import m3_eval_fast as fast
-from v4.prediction.engine import FeatureRow, Label, Snapshot
-from v4.legacy.m3_eval_cards import build_eval_card
-from v4.legacy.m3_postprocess import RawOOF, StrategyReceipt, fit_postprocess, predict_postprocess
-from v4.legacy.m3_protocol import DEV_SEASONS, STRESS_SEASON
+from legacy import m3_eval_fast as fast
+from prediction.engine import FeatureRow, Label, Snapshot
+from legacy.m3_eval_cards import build_eval_card
+from legacy.m3_postprocess import RawOOF, StrategyReceipt, fit_postprocess, predict_postprocess
+from legacy.m3_protocol import DEV_SEASONS, STRESS_SEASON
 
 CLOCKS = {"big5_early": "early_1900", "big5_live": "live_t20", "ww_win_dd": "early_1900",
           "jc_big5_2x1": "early_1900", "zc_leadgen": "sale_end_minus_180m"}

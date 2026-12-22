@@ -8,13 +8,13 @@ import pandas as pd
 import pytest
 
 from model.core.evaluation import drawdown_curve
-from v4.data.clock import planned_cutoff, utc_time
-from v4.products.policy import ZCPolicy, run_zc_policy, settle_jc_ticket, settle_ww_pick
+from matchdata.clock import planned_cutoff, utc_time
+from products.policy import ZCPolicy, run_zc_policy, settle_jc_ticket, settle_ww_pick
 
 
 ROOT = Path(__file__).resolve().parents[1]
-PLAN = ROOT / "v4/plans/m3_side_products_specs.json"
-PRODUCTS = ROOT / "v4/products.json"
+PLAN = ROOT / "configs/plans/m3_side_products_specs.json"
+PRODUCTS = ROOT / "configs/products.json"
 
 
 @pytest.fixture(scope="module")
