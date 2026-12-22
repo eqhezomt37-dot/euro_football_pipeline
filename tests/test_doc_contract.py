@@ -41,7 +41,17 @@ OLD_V2_MODEL_IDS = (
 
 
 def _strip_code_fences(text: str) -> str:
-    return re.sub(r'```[\s\S]*?```', '', text)
+    lines, fence = [], ''
+    for line in text.splitlines(keepends=True):
+        marker = re.match(r' {0,3}(`{3,}|~{3,})(.*)', line)
+        if fence:
+            if marker and marker[1].startswith(fence) and not marker[2].strip():
+                fence = ''
+        elif marker:
+            fence = marker[1]
+        else:
+            lines.append(line)
+    return ''.join(lines)
 
 
 def test_docs_directory_uses_chinese_names_only():
@@ -225,3 +235,78 @@ def test_docs_do_not_use_merged_v2_model_ids():
         text = doc.read_text(encoding='utf-8')
         for model_id in OLD_V2_MODEL_IDS:
             assert model_id not in text, f'{doc.relative_to(ROOT)} 仍残留未拆分的模型 ID {model_id}'
+
+
+NEXTGEN = ROOT / 'docs' / 'nextgen'
+MAIN_DOCS = 'HANDOFF ARCHITECTURE MASTER_PLAN EXECUTION_PLAN DECISIONS FINDINGS AGENTS'.split()
+
+
+def _local_doc_links(text):
+    """主文档使用行内 Markdown 链接；锚点/外链不参与本地文件核对。"""
+    for raw in re.findall(r'\[[^\]\n]*\]\(\s*(<[^>\n]+>|[^\s)]+)(?:\s+["\'][^\n]*?["\'])?\s*\)', text):
+        path = raw.strip('<>').split('#', 1)[0]
+        if path and not path.startswith(('https://', 'http://', 'mailto:')):
+            yield path
+
+
+def test_nextgen_main_links():
+    broken = []
+    for name in MAIN_DOCS:
+        doc = NEXTGEN / f'{name}.md'
+        text = _strip_code_fences(doc.read_text(encoding='utf-8'))
+        for path in _local_doc_links(text):
+            target = (NEXTGEN / path).resolve()
+            if not target.is_relative_to(ROOT) or not target.exists():
+                broken.append(f'{doc.name} -> {path}')
+    assert not broken, broken
+
+
+def test_nextgen_retired_paths():
+    for name in ('HANDOFF', 'ARCHITECTURE'):
+        text = _strip_code_fences((NEXTGEN / f'{name}.md').read_text(encoding='utf-8'))
+        # 固定提交的历史链接有效；“去 v4/ 外壳”是历史说明，不是本地文件引用。
+        text = re.sub(r'(?:\[[^\]\n]*\]\()?https://github\.com/eqhezomt37-dot/euro_football_pipeline/blob/'
+                      r'[0-9a-f]{40}/[^\s)`>]+', '', text)
+        assert 'scripts/render_v4_board.py' not in text, name
+        assert not re.search(r'(?<![\w/-])(?:\.\.?/)*v4/[\w.-]', text), name
+        assert not any(re.match(r'^(?:\.\.?/)*v4(?:/|$)', p) for p in _local_doc_links(text)), name
+
+
+def test_nextgen_architecture_code_map():
+    retired = set("""
+        m3_02_arch_runner m3_03_ablation_runner m3_05_expanded_and_history_runner
+        m3_b1_big5_runner m3_b1_pipeline m3_b1_addons_runner m3_10_real_ticket_runner
+        m3_07_09_zero_retrain_runner m3_11_finalist_freeze_runner m3_pre_freeze_controls
+        m3_06_t20_runner m3_12_all20_pool_runner
+    """.split())
+    text = _strip_code_fences((NEXTGEN / 'ARCHITECTURE.md').read_text(encoding='utf-8'))
+    modules = [(NEXTGEN / p).resolve() for p in _local_doc_links(text) if p.endswith('.py')]
+    assert modules, '架构文档缺少本地代码映射'
+    for module in modules:
+        assert module.is_file(), module
+        assert not (module.parent == ROOT / 'legacy' and module.stem in retired), module
+
+
+def test_nextgen_handoff_contract():
+    from bases.research_base import CONFIG_PATH
+    from infrastructure.manifest import load_strict_yaml
+
+    text = _strip_code_fences((NEXTGEN / 'HANDOFF.md').read_text(encoding='utf-8'))
+    links = {(NEXTGEN / p).resolve() for p in _local_doc_links(text)}
+    for ref in re.findall(r'`((?:configs/[\w./-]+|[\w.-]+)\.ya?ml)`', text):
+        path = ROOT / ref if ref.startswith('configs/') else ROOT / 'configs' / ref
+        assert path.is_file(), ref
+        links.add(path)
+    configs = {p for p in links if p.parent == ROOT / 'configs' and p.name.startswith('research_base_')}
+    assert configs == {CONFIG_PATH}, f'HANDOFF 配置链接与实际入口不符: {configs}'
+    cfg, _ = load_strict_yaml(CONFIG_PATH)
+    assert cfg['version'] == CONFIG_PATH.stem
+    for label, path in re.findall(r'\[(research_base_[\w.-]+\.yaml)\]\(([^)]+)\)', text):
+        assert label == Path(path).name, (label, path)
+    for name in ('test_decision_invariants.py', 'test_v4_m2_baseline_lock.py'):
+        rel = f'tests/{name}'
+        assert (ROOT / rel in links or f'`{rel}`' in text) and (ROOT / rel).is_file(), rel
+    assert re.search(r'\bpython\s+(?:-[Bu]+\s+)*-m\s+football_cli\s+doctor\b', text)
+    assert (ROOT / 'football_cli.py').is_file()
+    assert re.search(r'2026-27[^。；\n]*只读压测', text), '缺少暴露季只读红线'
+    assert re.search(r'active\.json[^。；\n]*冻结', text), '缺少生产指针冻结红线'
