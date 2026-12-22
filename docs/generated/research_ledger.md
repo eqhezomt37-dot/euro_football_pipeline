@@ -80,11 +80,11 @@
 | `EXP-V35-W12-POLICY-AUDIT` | 2026-12-15 | `big5_early` | `verified_clean` / `E3` | `inconclusive` | `INCONCLUSIVE` / `ADAPTED_FAIL` / `RESEARCH_ONLY` | 5041 | 64.85 | 12.82 | [摘要](../../research/experiments/EXP-V35-W12-POLICY-AUDIT/report.md) |
 | `EXP-V35-M1M2-POLICY-AUDIT` | 2026-12-15 | `big5_live` | `verified_clean` / `E3` | `rejected` | `NO_MATERIAL_GAIN` / `ADAPTED_FAIL` / `ADR_CLOSED` | 5041 | 64.87 | 10.22 | [摘要](../../research/experiments/EXP-V35-M1M2-POLICY-AUDIT/report.md) |
 | `EXP-V35-RESEARCH-RESET` | 2026-12-15 | `engineering` | `verified_clean` / `E3` | `supported` | `NOT_APPLICABLE` / `MATCH` / `INCUMBENT` | 5041 | 65.55 | 12.82 | [摘要](../../research/audits/V35_RESEARCH_RESET/20261215_reset/MASTER_REPORT.md) |
-| `EXP-V4-M302-ARCH-FINALIST` | 2026-12-20 | `big5_dual_or_multi` | `verified_clean` / `E3` | `supported` | `IMPROVES` / `NOT_TESTED` / `RESEARCH_ONLY` | 6866 | 65.10 |  | [摘要](../../v4/evidence/20261220_m302_arch_screen_and_finalist.md) |
-| `EXP-V4-M303-FEATURE-ABLATION` | 2026-12-20 | `big5_dual_or_multi` | `verified_clean` / `E3` | `supported` | `IMPROVES` / `NOT_TESTED` / `RESEARCH_ONLY` | 6866 | 66.58 |  | [摘要](../../v4/evidence/20261220_m303_feature_ablation.md) |
-| `EXP-V4-M305-HISTORY-EXPANDED` | 2026-12-20 | `big5_dual_or_multi` | `verified_clean` / `E3` | `supported` | `IMPROVES` / `NOT_TESTED` / `RESEARCH_ONLY` | 6864 | 63.00 |  | [摘要](../../v4/evidence/20261220_m305_expanded_and_history.md) |
-| `EXP-V4-M306-PRE-FREEZE-CTRL` | 2026-12-20 | `big5_dual_or_multi` | `verified_clean` / `E3` | `supported` | `IMPROVES` / `NOT_TESTED` / `RESEARCH_ONLY` | 6864 | 63.04 |  | [摘要](../../v4/evidence/20261220_m306_and_pre_freeze_controls.md) |
-| `EXP-V4-M307-M311-FREEZE` | 2026-12-20 | `big5_dual_or_multi` | `verified_clean` / `E3` | `supported` | `IMPROVES` / `NOT_TESTED` / `RESEARCH_ONLY` | 6864 | 63.26 |  | [摘要](../../v4/evidence/20261220_m307_to_m311_finalist_freeze.md) |
+| `EXP-V4-M302-ARCH-FINALIST` | 2026-12-20 | `big5_dual_or_multi` | `verified_clean` / `E3` | `supported` | `IMPROVES` / `NOT_TESTED` / `RESEARCH_ONLY` | 6866 | 65.10 |  | 摘要缺失 |
+| `EXP-V4-M303-FEATURE-ABLATION` | 2026-12-20 | `big5_dual_or_multi` | `verified_clean` / `E3` | `supported` | `IMPROVES` / `NOT_TESTED` / `RESEARCH_ONLY` | 6866 | 66.58 |  | 摘要缺失 |
+| `EXP-V4-M305-HISTORY-EXPANDED` | 2026-12-20 | `big5_dual_or_multi` | `verified_clean` / `E3` | `supported` | `IMPROVES` / `NOT_TESTED` / `RESEARCH_ONLY` | 6864 | 63.00 |  | 摘要缺失 |
+| `EXP-V4-M306-PRE-FREEZE-CTRL` | 2026-12-20 | `big5_dual_or_multi` | `verified_clean` / `E3` | `supported` | `IMPROVES` / `NOT_TESTED` / `RESEARCH_ONLY` | 6864 | 63.04 |  | 摘要缺失 |
+| `EXP-V4-M307-M311-FREEZE` | 2026-12-20 | `big5_dual_or_multi` | `verified_clean` / `E3` | `supported` | `IMPROVES` / `NOT_TESTED` / `RESEARCH_ONLY` | 6864 | 63.26 |  | 摘要缺失 |
 
 ## 发现索引
 

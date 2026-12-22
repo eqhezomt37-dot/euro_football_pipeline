@@ -197,7 +197,7 @@ def test_json_subset_documents_and_rejects_inline_comments(tmp_path):
 
 @pytest.mark.parametrize("name", ["arch_feature", "side_products", "window_odds"])
 def test_spec_templates_use_one_budget_and_product_vocabulary(name):
-    path = PROTOCOL_PATH.parent.parent / "plans" / f"m3_{name}_specs.json"
+    path = PROTOCOL_PATH.parent / "plans" / f"m3_{name}_specs.json"
     spec = json.loads(path.read_text(encoding="utf-8"))
     assert spec["constraints"]["min_arms"] == SCREEN_ARMS_MIN
     assert spec["constraints"]["max_arms"] == SCREEN_ARMS_MAX

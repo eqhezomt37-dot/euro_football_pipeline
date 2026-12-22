@@ -304,16 +304,16 @@ def test_v4_import_layer_boundaries():
         package = module if path.name == "__init__.py" else module.rpartition(".")[0]
         deps = _project_imports(path.read_text(encoding="utf-8-sig"), package, files)
         assert deps <= files.keys(), (module, deps - files.keys())
-        if layer == "legacy":
-            continue
         graph[module] = deps
+        if layer == "legacy":
+            continue  # 历史代码可引用核心，但仍参与全图环检查。
         for dep in deps:
             target = dep.partition(".")[0]
             assert target != "legacy", (module, dep)
             if module != "football_cli" and (module, dep) != CLOCK_EDGE:
                 assert target in LAYERS and LAYERS.index(target) <= LAYERS.index(layer), (module, dep)
     # 空扫描、空边集或某一层消失均不得通过；跨目录例外不免除环检查。
-    assert {mod.partition(".")[0] for mod in graph} == set(LAYERS) | {"football_cli"}
+    assert {mod.partition(".")[0] for mod in graph} == PACKAGES | {"football_cli"}
     assert any(graph.values()), "未发现任何工程内依赖"
     tuple(TopologicalSorter(graph).static_order())
 

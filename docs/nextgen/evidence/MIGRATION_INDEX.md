@@ -49,3 +49,15 @@
 | `v4/evidence/20261220_v4_perf_audit.md` | [docs/nextgen/evidence/20261220_v4_perf_audit.md](20261220_v4_perf_audit.md) |
 | `v4/evidence/20261222_m2_champion_base_p1_p2_p3_verification.md` | [docs/nextgen/evidence/20261222_m2_champion_base_p1_p2_p3_verification.md](20261222_m2_champion_base_p1_p2_p3_verification.md) |
 | `v4/evidence/README.md` | [docs/nextgen/evidence/README.md](README.md) |
+
+## 实验总账：5 个历史摘要入口
+
+冻结的 `research/ledger.csv` 仍保存旧路径，因此机器视图把以下五项列为“摘要缺失”。缺的是旧路径，不是原始报告；请从这里打开已核对的同一份证据。
+
+| 实验 ID | 原始报告（新位置） |
+|---|---|
+| `EXP-V4-M302-ARCH-FINALIST` | [20261220_m302_arch_screen_and_finalist.md](20261220_m302_arch_screen_and_finalist.md) |
+| `EXP-V4-M303-FEATURE-ABLATION` | [20261220_m303_feature_ablation.md](20261220_m303_feature_ablation.md) |
+| `EXP-V4-M305-HISTORY-EXPANDED` | [20261220_m305_expanded_and_history.md](20261220_m305_expanded_and_history.md) |
+| `EXP-V4-M306-PRE-FREEZE-CTRL` | [20261220_m306_and_pre_freeze_controls.md](20261220_m306_and_pre_freeze_controls.md) |
+| `EXP-V4-M307-M311-FREEZE` | [20261220_m307_to_m311_finalist_freeze.md](20261220_m307_to_m311_finalist_freeze.md) |
