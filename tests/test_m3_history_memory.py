@@ -140,3 +140,16 @@ def test_b0_validates_signed_keys(pack,tmp_path,monkeypatch):
     sign(pred.iloc[1:])
     with pytest.raises(ValueError,match="evaluation keys"):
         h.load_c1(tmp_path,LANE,cfg,exp,False)
+
+
+def test_parallel_workers_matches_serial(pack,tmp_path):
+    cfg,_=pack
+    exps=[h.B2,"H72_GC16_CommonFeat_72M","HALL_GC16_CommonFeat_All"]
+    out1,out2=tmp_path/"w1",tmp_path/"w2"
+    l1=h.run(tmp_path,out1,LANE,exps,["UNB"],1,workers=1,cfg=cfg)
+    l2=h.run(tmp_path,out2,LANE,exps,["UNB"],1,workers=2,cfg=cfg)
+    assert [r["dedup_reused_from"] for r in l1]==[r["dedup_reused_from"] for r in l2]
+    for exp in exps:
+        a=pd.read_parquet(out1/f"{LANE}_{exp}_UNB.parquet")
+        b=pd.read_parquet(out2/f"{LANE}_{exp}_UNB.parquet")
+        pd.testing.assert_frame_equal(a,b,check_exact=True)

@@ -3,12 +3,14 @@
 全窗与冒烟必须使用不同 RUN。历史地板代理仅在显式 --allow-m008-floor-proxy 时可用。
 """
 import argparse
+from concurrent.futures import ProcessPoolExecutor, as_completed
 from hashlib import sha256
 from importlib.metadata import version
 import json
 import os
 from pathlib import Path
 import sys
+import time
 
 for name in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS", "NUMEXPR_NUM_THREADS"):
     os.environ[name] = "1"
@@ -136,6 +138,34 @@ def fingerprint(data_sha, tr_hash, va_hash, cols, target, weight_mode, params, s
     return base.semantic([data_sha, tr_hash, va_hash, list(cols), target, weight_mode, params, list(seeds)])
 
 
+# 进程池共享只读底表；每进程启动时按需加载一次，避免跨进程序列化大表。
+_WORKER_STATE = {}
+
+
+def _init_worker(parquet_path, lane, cfg, allow_proxy):
+    for _k in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS", "NUMEXPR_NUM_THREADS"):
+        os.environ[_k] = "1"
+    raw = pd.read_parquet(parquet_path)
+    _WORKER_STATE["df"] = prepare(raw, lane, cfg, allow_proxy)
+    _WORKER_STATE["cfg"] = cfg
+
+
+def _run_fold_task(task):
+    key, t_idx, v_idx, cols, target, cutoff, part_str, sign_str, owner = task
+    t0 = time.time()
+    df = _WORKER_STATE["df"]
+    va = df.loc[v_idx]
+    preds = batch.fit_fold(df.loc[t_idx], va, cols, _WORKER_STATE["cfg"], TARGET[target], cutoff)
+    if not preds.index.equals(va.index):
+        raise ValueError("prediction rows differ from valid fold")
+    part, sign = Path(part_str), Path(sign_str)
+    tmp = part.with_suffix(f".tmp.{os.getpid()}.parquet")
+    preds.to_parquet(tmp, index=True)
+    tmp.replace(part)
+    batch.save_json(sign, dict(key=key, sha=base.file_sha(part), owner=owner))
+    return key, owner, time.time() - t0
+
+
 def load_c1(directory, lane, cfg, expected, proxy):
     if directory is None:
         raise ValueError("B0 requires --reuse-c1-dir; never fit a substitute")
@@ -164,8 +194,10 @@ def load_c1(directory, lane, cfg, expected, proxy):
     return p.reset_index()[[*keys,"raw_score","seed_std","prob_unb",*ev.SEEDS]], base.file_sha(path)
 
 
-def run(data_dir, out_dir, lane, exps, targets, smoke=0, resume=False, c1_dir=None, proxy=False, *, cfg=None):
+def run(data_dir, out_dir, lane, exps, targets, smoke=0, resume=False, c1_dir=None, proxy=False, workers=1, *, cfg=None):
     cfg = cfg or base.load_config()
+    if workers < 1:
+        raise ValueError("workers must be >= 1")
     if set(exps)-MONTHS.keys() or set(targets)-TARGET.keys() or not exps or not targets:
         raise ValueError("unknown experiments/targets")
     if exps == [B0] and "UNB" not in targets:
@@ -196,6 +228,49 @@ def run(data_dir, out_dir, lane, exps, targets, smoke=0, resume=False, c1_dir=No
                   runtime=signature["env"], code=signature["code"], lane=lane)
     plans = {}
     owners = {}
+    precomputed = set()
+    if workers > 1:
+        # 预先去重收集所有待训唯一折，由多进程池并行落盘到 fold_cache；每进程内部仍严格单线程。
+        pending, planned_keys = [], set()
+        for exp in exps:
+            months = MONTHS[exp]
+            if months not in plans:
+                plans[months] = base.windows(df, dict(cfg, reference=dict(cfg["reference"], history_months=months)), smoke)
+            if exp == B0:
+                continue
+            cols = cfg["tracks"][lane]["full_features"] if exp == B1 else common
+            for target in targets:
+                name = f"{lane}_{exp}_{target}"
+                rc = out_dir / (name + ".receipt.json")
+                if rc.exists() and resume:
+                    continue
+                for w, t, v in plans[months]:
+                    th, vh = row_hash(t), row_hash(v)
+                    key = fingerprint(sha, th, vh, cols, target, "equal", params, cfg["seeds"])
+                    if key in planned_keys:
+                        continue
+                    part, sign = cache / (key + ".parquet"), cache / (key + ".json")
+                    if resume and sign.exists() and part.exists():
+                        planned_keys.add(key)
+                        continue
+                    planned_keys.add(key)
+                    cutoff = batch.cutoff_for(w, df.loc[v])
+                    pending.append((key, np.asarray(t), np.asarray(v), list(cols), target, cutoff,
+                                    str(part), str(sign), name + "/" + w))
+        if pending:
+            t_pool = time.time()
+            print(f"[{lane}] parallel fit: {len(pending)} unique folds with workers={workers}", flush=True)
+            done = 0
+            with ProcessPoolExecutor(max_workers=workers, initializer=_init_worker,
+                                     initargs=(str(path), lane, cfg, proxy)) as ex:
+                futs = [ex.submit(_run_fold_task, task) for task in pending]
+                for fut in as_completed(futs):
+                    k_done, own_done, dt = fut.result()
+                    precomputed.add(k_done)
+                    done += 1
+                    elapsed = time.time() - t_pool
+                    eta_min = (elapsed / done) * (len(pending) - done) / 60.0
+                    print(f"[{lane}] [{done}/{len(pending)}] {own_done} ({dt:.1f}s, ETA {eta_min:.1f}m)", flush=True)
     for exp in exps:
         months = MONTHS[exp]
         if months not in plans:
@@ -233,12 +308,13 @@ def run(data_dir, out_dir, lane, exps, targets, smoke=0, resume=False, c1_dir=No
                     owner = "original_night_C1"
                 else:
                     part, sign = cache/(key+".parquet"), cache/(key+".json")
-                    if key in owners or (resume and sign.exists()):
+                    if key in owners or key in precomputed or (resume and sign.exists()):
                         signed = ev.read_json(sign)
                         if signed["key"] != key or signed["sha"] != base.file_sha(part):
                             raise ValueError("corrupt fold cache: "+key)
                         preds = pd.read_parquet(part)
-                        owner = signed["owner"]
+                        # 首次写入该折的归属者不算复用；与单进程 dedup_reused_from 口径保持一致。
+                        owner = None if signed["owner"] == name+"/"+w else signed["owner"]
                     else:
                         preds = batch.fit_fold(tr,va,cols,cfg,TARGET[target],cutoff)
                         tmp = part.with_suffix(".tmp.parquet")
@@ -286,7 +362,8 @@ if __name__ == "__main__":
     p.add_argument("--smoke-windows",type=int,default=0)
     p.add_argument("--resume",action="store_true")
     p.add_argument("--allow-m008-floor-proxy",action="store_true")
+    p.add_argument("--workers",type=int,default=1)
     a = p.parse_args()
     exps = choices(a.experiments,MONTHS) if a.experiments else list(MONTHS)[{"all":slice(None),"bridge":slice(3),"history":slice(2,None)}[a.stage]]
     for track in choices(a.tracks,ev.LANES):
-        run(a.data_dir,a.out_dir,track,exps,choices(a.targets,TARGET),a.smoke_windows,a.resume,a.reuse_c1_dir,a.allow_m008_floor_proxy)
+        run(a.data_dir,a.out_dir,track,exps,choices(a.targets,TARGET),a.smoke_windows,a.resume,a.reuse_c1_dir,a.allow_m008_floor_proxy,a.workers)
