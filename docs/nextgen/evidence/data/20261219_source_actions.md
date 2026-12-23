@@ -62,7 +62,7 @@
 
 ## 3. 线上资料回流路径与限制
 
-- 现有 [云端增量同步脚本](../../scripts/sync_cloud_delta_weekly.ps1) 通过 `code/app/sync_cloud_delta.py` 回流六张 ECS 实盘表：`odds_snapshots`、`lineup_snapshots`、`v2_forecasts`、`v2_quotes`、`v2_decisions`、`v2_settlements`。它默认近 14 天，可用 `-Days 30` 覆盖 12-02 起的 M0.06 档案期；回流范围不包含 `source_raw`、`context_raw`、`pitch_raw`、`fd_matches`、`fixtures`、`elo_club_ratings` 或独立竞彩库。
+- 现有 [云端增量同步脚本](../../../../scripts/sync_cloud_delta_weekly.ps1) 通过 `code/app/sync_cloud_delta.py` 回流六张 ECS 实盘表：`odds_snapshots`、`lineup_snapshots`、`v2_forecasts`、`v2_quotes`、`v2_decisions`、`v2_settlements`。它默认近 14 天，可用 `-Days 30` 覆盖 12-02 起的 M0.06 档案期；回流范围不包含 `source_raw`、`context_raw`、`pitch_raw`、`fd_matches`、`fixtures`、`elo_club_ratings` 或独立竞彩库。
 - 对 M0.06 缺失的 Live/WW/JC/ZC 生产票面，增量 SQLite 包不能替代具体候选、发布 JSON/CSV 和结算文件。应先从现有 ECS `output/studio_feed` 档案路径回流原文件，再核 SHA、日期、lane、match/fixture ID 与来源时间。不要把候选审计快照当正式票面。
 - ESPN/PitchAPI/5Dollar 缺少的赛前数据不在上述线上增量包内。当前本地数据库已证明的回流前沿如第 1 节所示；本核查不访问 ECS 或外站，也不宣称这些来源的后续资料已经可回流。补充只能复用项目现有各来源采集与映射入口，完成后重算同一组覆盖矩阵。
 

@@ -6,7 +6,7 @@
 
 ## ① M0.08 / 轨道 D：`PARTIAL`
 
-- 依据：[四季联键矩阵](20261220_dev_join_matrix.md)、[特征血缘静态审计](20261220_feature_lineage_static.md)、[特征时点审计](20261220_feature_asof_audit.md)。早盘 Parquet 实测 schema 143 列；静态台账列出 90 项显式数值候选与 9 项上下文字段，顺序清单指纹 `012ba5582f1d0324f6acf872dbac4b7ad1c5fe84116e758bc7f044ad3381c3d6`。这只是静态盘点的有序清单，原试点实际被选中的 99 列身份仍是 `UNKNOWN`，不能声称已恢复旧试点原清单。
+- 依据：[四季联键矩阵](../data/20261220_dev_join_matrix.md)、[特征血缘静态审计](../data/20261220_feature_lineage_static.md)、[特征时点审计](../data/20261220_feature_asof_audit.md)。早盘 Parquet 实测 schema 143 列；静态台账列出 90 项显式数值候选与 9 项上下文字段，顺序清单指纹 `012ba5582f1d0324f6acf872dbac4b7ad1c5fe84116e758bc7f044ad3381c3d6`。这只是静态盘点的有序清单，原试点实际被选中的 99 列身份仍是 `UNKNOWN`，不能声称已恢复旧试点原清单。
 - `2022-23` 英超 `asian_handicap` 真实底表：760 行 / 380 场；跨轨精确同线结构交集 576 行 / 288 场；早盘 `observed` 且报价不晚于决策截点 760 行；99 项诊断列全部非空 740 行。该结构交集不等于准入。
 - `_target_history` 实测：760 行的 `label_available_at` 均等于开球后 150 分钟代理；目标历史按同一 `kickoff + 150min <= cutoff_1900_utc` 规则计算。出现目标线变更的侧边行 184 行 / 92 场；用该代理条件回查历史候选使用为 3,802 次，但没有任何一次具有独立的实际成熟来源证明。因源成熟时间字段未落盘，不能断言真实晚到标签已经被纳入或没有被纳入。
 - 其余边界见矩阵：逐特征 `available_at` 缺失，`compute_ready_at()` 仅保留合成最终时间而不保留成熟来源；临盘是 closing proxy。结论不升级 M0.08 `VERIFIED`。

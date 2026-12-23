@@ -5,8 +5,8 @@
 ## 1. 底座防御修补与 M3.05 连续月重训快检 + `cal_tail` 落盘
 
 - **防御与记账修补**：
-  - [v4/m3_b1_pipeline.py](../m3_b1_pipeline.py) 准入黑名单补入 `"model_derived"`；
-  - [v4/unified_feature_builder.py](../unified_feature_builder.py) 修复 `_labels()` 中 1X2 平局/主客走盘记账缺陷并支持优先读取 `fixture_events`；
+  - [v4/m3_b1_pipeline.py](https://github.com/eqhezomt37-dot/euro_football_pipeline/blob/777ef214bbcd7a859477fb877d5ace3630c78a54/v4/m3_b1_pipeline.py) 准入黑名单补入 `"model_derived"`；
+  - [v4/unified_feature_builder.py](https://github.com/eqhezomt37-dot/euro_football_pipeline/blob/777ef214bbcd7a859477fb877d5ace3630c78a54/v4/unified_feature_builder.py) 修复 `_labels()` 中 1X2 平局/主客走盘记账缺陷并支持优先读取 `fixture_events`；
   - 对应不变量单测全部通过（`23 passed`）。
 - **连续 41 窗 Dev + 5 窗压测 `1M / 2M / 3M` 重训快检（固定 `36M` 无衰减，seed `37`）**：
 
@@ -25,7 +25,7 @@
 
 ## 2. Check 1：TGT 目标函数受控对照（17/30 维 + `36M`，双 seed 均值）
 
-脚本：[v4/m3_pre_freeze_controls.py](../m3_pre_freeze_controls.py)（`--mode tgt`），输出 `output/v4/pre_freeze_controls/check1_tgt_summary.json`。
+脚本：[v4/m3_pre_freeze_controls.py](https://github.com/eqhezomt37-dot/euro_football_pipeline/blob/777ef214bbcd7a859477fb877d5ace3630c78a54/v4/m3_pre_freeze_controls.py)（`--mode tgt`），输出 `output/v4/pre_freeze_controls/check1_tgt_summary.json`。
 
 | 轨道 | 目标臂 | Top-25% | LogLoss | IC | 纯单位 | 回撤 | 26/27 (s37) | 双 seed 门禁 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -63,7 +63,7 @@
 
 ## 4. Check 3：M3.06 真 `T-20` vs 终盘代理 `J0/J1/J2/J3`
 
-脚本：[v4/m3_06_t20_runner.py](../m3_06_t20_runner.py)（复用 [v4/m3_06_t20_compare.py](../m3_06_t20_compare.py) 合同），输出 `output/v4/m3_06_t20/m3_06_t20_compare_summary.json`。
+脚本：[v4/m3_06_t20_runner.py](https://github.com/eqhezomt37-dot/euro_football_pipeline/blob/777ef214bbcd7a859477fb877d5ace3630c78a54/v4/m3_06_t20_runner.py)（复用 [v4/m3_06_t20_compare.py](https://github.com/eqhezomt37-dot/euro_football_pipeline/blob/777ef214bbcd7a859477fb877d5ace3630c78a54/v4/m3_06_t20_compare.py) 合同），输出 `output/v4/m3_06_t20/m3_06_t20_compare_summary.json`。
 
 - **主库逐刻真 T-20 提取与严格配对**：Big5 共提取 `13,769` 条真 T-20 双边报价、`13,769` 条终盘报价，同庄家/玩法/盘口线/赛程严配 **`13,237`** 对（单侧未配各 `532`）。
 - **分市场报价年龄（`age_seconds`）与 Dev `skew` 残差**：

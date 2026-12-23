@@ -11,7 +11,7 @@
 ## 2. 冻结输入与运行环境
 
 - 冻结数据集：`model/artifacts/datasets/big5_v32_early1900_dataset.parquet`（SHA-256 `1c7a4d2e68be943c74ee920cf367545917e4cdc38bdf233249e6f61cc0a744af`）。
-- 切片口径：`league == "英超"` 且 `market_key == "asian_handicap"`，43 列 `V3_3_EARLY_CLEAN` 特征，`match_id` 全程 Polars `Int64`；三段 slice SHA-256 与 [M2 下半场验收](20261220_m2_part2_local_verification.md) 冻结值一致：
+- 切片口径：`league == "英超"` 且 `market_key == "asian_handicap"`，43 列 `V3_3_EARLY_CLEAN` 特征，`match_id` 全程 Polars `Int64`；三段 slice SHA-256 与 [M2 下半场验收](../engineering/20261220_m2_part2_local_verification.md) 冻结值一致：
   - 2022-23 train（760 行）：`bb56523b1d70f5d9dd3d65ea05844af332ca01374692fe723fb900828a800cc1`
   - 2023-24 cal-tail（760 行）：`bc99b9b9a04607732c00ca9384bb0a55c1ea937075fbc47234beea4b17ed30cc`
   - 2024-25 predict（760 行）：`3b81cf4b94fd75521a06316e2f2095a38f7b762d52dda44f3a8a7d1bc3940749`

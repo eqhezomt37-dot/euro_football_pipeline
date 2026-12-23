@@ -1,81 +1,83 @@
 # V4 历史证据索引
 
-原证据正文保持不变。下列状态描述“在新研究体系可用来证明什么”，不是对原文件标题、日期或原实验数值的改写。当前状态以[交接](../HANDOFF.md)为准；[研究结论](../FINDINGS.md)逐项解释[实验台账](../../research/ledger.csv)中 5 条 `EXP-V4-*` 的历史适用范围：原表不动，晋级均 HOLD。
+原证据正文保持不变。下列状态描述“在新研究体系可用来证明什么”，不是对原文件标题、日期或原实验数值的改写。当前状态以[交接](../HANDOFF.md)为准；[研究结论](../FINDINGS.md)逐项解释[实验台账](../../../research/ledger.csv)中 5 条 `EXP-V4-*` 的历史适用范围：原表不动，晋级均 HOLD。
 
 KEEP＝可继承此条事实或合同；CONDITIONAL＝仅在所列分母/时点/协议成立；REVOKED＝撤销指定结论，不删除其收据；DIAGNOSTIC_ONLY＝仅用于诊断或追溯。
+
+46 份日期证据分属 [data](data/)、[engineering](engineering/)、[baseline](baseline/) 和 [research](research/)；下表按原阶段保留各条证据的适用边界。
 
 ## M0 · 冻结盘点与数据覆盖
 
 | 原始证据 | 核心主题 | 新体系处置 | 适用限定 |
 | --- | --- | --- | --- |
-| [20261218_db001_benchmark.md](20261218_db001_benchmark.md) | SQLite / Parquet 与 DB-001 技术选型 | DIAGNOSTIC_ONLY | 单次 SQLite/Parquet 耗时不代表全部窗口或选型验收。 |
-| [20261218_early_f1_root_cause.md](20261218_early_f1_root_cause.md) | Early 585 vs 714 根因核查 | KEEP | 保留对 585/714 差异的历史归因；新 P1 仍逐键比。 |
-| [20261218_odds_freshness_audit.md](20261218_odds_freshness_audit.md) | 赔率时效审计 | CONDITIONAL | 覆盖与时效率仅限当时源和样本，不能推出可执行价格。 |
-| [20261218_products_h02_audit.md](20261218_products_h02_audit.md) | 五产品调用链与配方审计 | KEEP | 五线调用点作查找入口；配方须与冻结包核对。 |
-| [20261218_r0_aa_check.md](20261218_r0_aa_check.md) | 冻结资产哈希与 36 窗 A/A | CONDITIONAL | 冻结资产与同输入 R0 可复用，不是生产档案 A/A。 |
-| [20261218_research_h03_h05_audit.md](20261218_research_h03_h05_audit.md) | 历史研究索引与缺陷审计初稿 | DIAGNOSTIC_ONLY | 初稿用于检索；结论核对后续原报告精读。 |
-| [20261218_sqlite_table_audit.md](20261218_sqlite_table_audit.md) | SQLite 表分类与保留建议 | KEEP | 分类清单可复用，不是删库或迁移许可。 |
-| [20261219_m0_physical_assets_and_h06.md](20261219_m0_physical_assets_and_h06.md) | 锁包结构、H06 与磁盘物理资产 | KEEP | 仅历史锁包、落盘大小与 H06 盘点，现存身份仍需核验。 |
-| [20261219_m03_deep_research_audit.md](20261219_m03_deep_research_audit.md) | 79 份原报告精读与缺陷映射 | KEEP | 原报告与缺陷索引可追溯；评级不直接升为新协议证据。 |
-| [20261219_m06_m08_local_acceptance.md](20261219_m06_m08_local_acceptance.md) | M0.06 / M0.08 本机验收入口 | CONDITIONAL | 验收入口和缺输入清单；不补齐生产全候选或时点来源。 |
-| [20261219_m06_production_aa.md](20261219_m06_production_aa.md) | 五线生产档案 A/A 与缺失字段 | KEEP | 保留 Early 47 结算、WW 2 单、JC 1 票和 ZC 26183；不外推五线全量。 |
+| [20261218_db001_benchmark.md](engineering/20261218_db001_benchmark.md) | SQLite / Parquet 与 DB-001 技术选型 | DIAGNOSTIC_ONLY | 单次 SQLite/Parquet 耗时不代表全部窗口或选型验收。 |
+| [20261218_early_f1_root_cause.md](baseline/20261218_early_f1_root_cause.md) | Early 585 vs 714 根因核查 | KEEP | 保留对 585/714 差异的历史归因；新 P1 仍逐键比。 |
+| [20261218_odds_freshness_audit.md](data/20261218_odds_freshness_audit.md) | 赔率时效审计 | CONDITIONAL | 覆盖与时效率仅限当时源和样本，不能推出可执行价格。 |
+| [20261218_products_h02_audit.md](engineering/20261218_products_h02_audit.md) | 五产品调用链与配方审计 | KEEP | 五线调用点作查找入口；配方须与冻结包核对。 |
+| [20261218_r0_aa_check.md](engineering/20261218_r0_aa_check.md) | 冻结资产哈希与 36 窗 A/A | CONDITIONAL | 冻结资产与同输入 R0 可复用，不是生产档案 A/A。 |
+| [20261218_research_h03_h05_audit.md](research/20261218_research_h03_h05_audit.md) | 历史研究索引与缺陷审计初稿 | DIAGNOSTIC_ONLY | 初稿用于检索；结论核对后续原报告精读。 |
+| [20261218_sqlite_table_audit.md](data/20261218_sqlite_table_audit.md) | SQLite 表分类与保留建议 | KEEP | 分类清单可复用，不是删库或迁移许可。 |
+| [20261219_m0_physical_assets_and_h06.md](engineering/20261219_m0_physical_assets_and_h06.md) | 锁包结构、H06 与磁盘物理资产 | KEEP | 仅历史锁包、落盘大小与 H06 盘点，现存身份仍需核验。 |
+| [20261219_m03_deep_research_audit.md](research/20261219_m03_deep_research_audit.md) | 79 份原报告精读与缺陷映射 | KEEP | 原报告与缺陷索引可追溯；评级不直接升为新协议证据。 |
+| [20261219_m06_m08_local_acceptance.md](engineering/20261219_m06_m08_local_acceptance.md) | M0.06 / M0.08 本机验收入口 | CONDITIONAL | 验收入口和缺输入清单；不补齐生产全候选或时点来源。 |
+| [20261219_m06_production_aa.md](engineering/20261219_m06_production_aa.md) | 五线生产档案 A/A 与缺失字段 | KEEP | 保留 Early 47 结算、WW 2 单、JC 1 票和 ZC 26183；不外推五线全量。 |
 
 ## M1 · 评估、策略与运行收据
 
 | 原始证据 | 核心主题 | 新体系处置 | 适用限定 |
 | --- | --- | --- | --- |
-| [20261220_dot_local_verification.md](20261220_dot_local_verification.md) | M0.08、M1.01/04/06/07 及 M2 隔离验收 | CONDITIONAL | 区分合成合同、静态血缘与少量本机切片；不作全量验收。 |
-| [20261220_m101_formula_dict.md](20261220_m101_formula_dict.md) | M1.01 / M1.04 公式字典与手算收据 | KEEP | 公式与手算范围可复用；五线真数据分母待 M1。 |
+| [20261220_dot_local_verification.md](engineering/20261220_dot_local_verification.md) | M0.08、M1.01/04/06/07 及 M2 隔离验收 | CONDITIONAL | 区分合成合同、静态血缘与少量本机切片；不作全量验收。 |
+| [20261220_m101_formula_dict.md](engineering/20261220_m101_formula_dict.md) | M1.01 / M1.04 公式字典与手算收据 | KEEP | 公式与手算范围可复用；五线真数据分母待 M1。 |
 
 ## M2 · 数据、治理与工程核心
 
 | 原始证据 | 核心主题 | 新体系处置 | 适用限定 |
 | --- | --- | --- | --- |
-| [20261220_m2_static_audit.md](20261220_m2_static_audit.md) | SYNC01 与 Pandas 依赖前置静态审计 | KEEP | 限静态同步行为与 Pandas 清单，不推断线上数据损失。 |
-| [20261220_m2_local_verification.md](20261220_m2_local_verification.md) | M2.03–M2.07 四轨真数据验收 | CONDITIONAL | 临时库、接口和本机子集对账有效；不等于全链退出。 |
-| [20261220_m2_part2_local_verification.md](20261220_m2_part2_local_verification.md) | M2.01/02/08/09 与 M1.07 清洁复用 | CONDITIONAL | 来源、单窗和干净复用各按原收据范围；未验全线。 |
-| [20261220_m2_pre_m3_closure.md](20261220_m2_pre_m3_closure.md) | M2.05 72 窗 Polars、M2.02 103 场扩样、M2.06/07 成熟来源与 M1 冻结 36 窗集成 | CONDITIONAL | 72 窗 Polars 等价、局部成熟来源及旧协议集成保留；不证明 ALL_20 或源时点全面可得。 |
-| [20261220_m208_adapter_repro.md](20261220_m208_adapter_repro.md) | M2.08 五族单线程适配器与确定性序列化（英超 760 行三季切片 0.0 复现误差） | KEEP | 英超 760 行、五族单线程序列化误差 0.0 的复现合同；不证明模型优劣。 |
-| [20261220_v4_perf_audit.md](20261220_v4_perf_audit.md) | V4 24 文件全链路无损提速静态审计 Top 5 | DIAGNOSTIC_ONLY | 静态热点与加速上限是建议，非真实全链性能回执。 |
-| [20261220_m201_source_matrix.md](20261220_m201_source_matrix.md) | M2.01 来源与运行责任静态矩阵 | KEEP | 来源和运行责任按代码清单；ECS 部署实况未由此验证。 |
-| [20261222_m2_champion_base_p1_p2_p3_verification.md](20261222_m2_champion_base_p1_p2_p3_verification.md) | M2 Champion Base 五线 P1/P2/P3 真数据验收与源头分账回执 | KEEP | 五线 P1 全量零误差、P2 五线 `0.000e+00`、P3 分账与 M0.06/M0.08 诚实例外已落盘。 |
+| [20261220_m2_static_audit.md](engineering/20261220_m2_static_audit.md) | SYNC01 与 Pandas 依赖前置静态审计 | KEEP | 限静态同步行为与 Pandas 清单，不推断线上数据损失。 |
+| [20261220_m2_local_verification.md](engineering/20261220_m2_local_verification.md) | M2.03–M2.07 四轨真数据验收 | CONDITIONAL | 临时库、接口和本机子集对账有效；不等于全链退出。 |
+| [20261220_m2_part2_local_verification.md](engineering/20261220_m2_part2_local_verification.md) | M2.01/02/08/09 与 M1.07 清洁复用 | CONDITIONAL | 来源、单窗和干净复用各按原收据范围；未验全线。 |
+| [20261220_m2_pre_m3_closure.md](engineering/20261220_m2_pre_m3_closure.md) | M2.05 72 窗 Polars、M2.02 103 场扩样、M2.06/07 成熟来源与 M1 冻结 36 窗集成 | CONDITIONAL | 72 窗 Polars 等价、局部成熟来源及旧协议集成保留；不证明 ALL_20 或源时点全面可得。 |
+| [20261220_m208_adapter_repro.md](baseline/20261220_m208_adapter_repro.md) | M2.08 五族单线程适配器与确定性序列化（英超 760 行三季切片 0.0 复现误差） | KEEP | 英超 760 行、五族单线程序列化误差 0.0 的复现合同；不证明模型优劣。 |
+| [20261220_v4_perf_audit.md](engineering/20261220_v4_perf_audit.md) | V4 24 文件全链路无损提速静态审计 Top 5 | DIAGNOSTIC_ONLY | 静态热点与加速上限是建议，非真实全链性能回执。 |
+| [20261220_m201_source_matrix.md](data/20261220_m201_source_matrix.md) | M2.01 来源与运行责任静态矩阵 | KEEP | 来源和运行责任按代码清单；ECS 部署实况未由此验证。 |
+| [20261222_m2_champion_base_p1_p2_p3_verification.md](baseline/20261222_m2_champion_base_p1_p2_p3_verification.md) | M2 Champion Base 五线 P1/P2/P3 真数据验收与源头分账回执 | KEEP | 五线 P1 全量零误差、P2 五线 `0.000e+00`、P3 分账与 M0.06/M0.08 诚实例外已落盘。 |
 
 ## M3 · 科学研究（Research Base v1）
 
 | 原始证据 | 核心主题 | 新体系处置 | 适用限定 |
 | --- | --- | --- | --- |
-| [20261222_m3_six_cell_capability_map.md](20261222_m3_six_cell_capability_map.md) | M3 首轮 Big5 Early / Live 31 窗 3×2 六格能力地图四层诊断（12 格全量 + 双种子独立追溯 + 冻结策略桥接） | CONDITIONAL | 限 Research Base v1 31 Dev 窗；Live 为 `closing_J1_proxy` 非真 T−20；成熟时间记账 `m008_floor_proxy_150m`；仅作能力地图，不作冠军选拔或发布依据。 |
-| [20261223_m3_night_batch_experiments.md](20261223_m3_night_batch_experiments.md) | M3 第一批夜间 58 项单变量科学实验（P0 目标/消融/市场拆分 + P1 历史/衰减/权重）与修正评价合同看板 | CONDITIONAL | 限 Research Base v1 31 Dev 窗 LightGBM Full；Live 为 `closing_J1_proxy`；成熟时间 `m008_floor_proxy_150m`；严格区分已验证规律与探索性发现，不晋升 Champion。 |
+| [20261222_m3_six_cell_capability_map.md](research/20261222_m3_six_cell_capability_map.md) | M3 首轮 Big5 Early / Live 31 窗 3×2 六格能力地图四层诊断（12 格全量 + 双种子独立追溯 + 冻结策略桥接） | CONDITIONAL | 限 Research Base v1 31 Dev 窗；Live 为 `closing_J1_proxy` 非真 T−20；成熟时间记账 `m008_floor_proxy_150m`；仅作能力地图，不作冠军选拔或发布依据。 |
+| [20261223_m3_night_batch_experiments.md](research/20261223_m3_night_batch_experiments.md) | M3 第一批夜间 58 项单变量科学实验（P0 目标/消融/市场拆分 + P1 历史/衰减/权重）与修正评价合同看板 | CONDITIONAL | 限 Research Base v1 31 Dev 窗 LightGBM Full；Live 为 `closing_J1_proxy`；成熟时间 `m008_floor_proxy_150m`；严格区分已验证规律与探索性发现，不晋升 Champion。 |
 
 ## 历史 M3 · 候选与失效裁决
 
 | 原始证据 | 核心主题 | 新体系处置 | 适用限定 |
 | --- | --- | --- | --- |
-| [20261220_m301_step_a_smoke.md](20261220_m301_step_a_smoke.md) | M3.01 Step A 双轨单窗端到端冒烟与耗时 Profiling（Early 11.9s / Live 25.8s，续跑 0 fit，复现 0.0） | DIAGNOSTIC_ONLY | 单窗可运行/性能记录，不是生产准入。 |
-| [20261220_m301_b1_five_lines.md](20261220_m301_b1_five_lines.md) | M3.01 Step B 五线冻结 B1 基线全量实证（Early/Live 94 窗 167.3s + WW/JC/ZC 1.7s）与非劣效门槛锁定提案 | DIAGNOSTIC_ONLY | 原 B1 与阈值是旧基线；双基座未建成，不锁新门槛。 |
-| [20261220_m302_arch_screen_and_finalist.md](20261220_m302_arch_screen_and_finalist.md) | M3.02 五线架构初筛（12 代表窗）与全量 47 窗 × 双 seed 决赛四者对照（`B1/A2/A4/A5` + 市场分组 + 三副线） | CONDITIONAL | A4 是旧筛选支持的候选，非唯一冠军；副线占位票规不晋级。 |
-| [20261220_m303_feature_ablation.md](20261220_m303_feature_ablation.md) | M3.03 五大主线特征家族消融（12 窗快筛 + 41 窗双 seed 决赛 + `goal/corner/card` 分市场切片 + `26/27` 压测） | CONDITIONAL | 17/30 仅作瘦身候选；新池需与合法 Full 重比。 |
-| [20261220_m305_expanded_and_history.md](20261220_m305_expanded_and_history.md) | M3.05 纯血五大历史权重周期（41 窗双 seed 决赛）与全生态扩池 6 组独立基线（对齐 `y_unb` 口径） | CONDITIONAL | 限旧六盘分母、时窗及独立域；不永久冻结周期或淘汰联赛。 |
-| [20261220_m306_and_pre_freeze_controls.md](20261220_m306_and_pre_freeze_controls.md) | M3.05 连续月重训快检 + `cal_tail` 落盘、M3.06 真 T-20 vs J0/J1/J2/J3 及 TGT/老特征/扩池三强 4 项前置对照 | CONDITIONAL | 保留目标/补测/周期对照；旧小分母 T-20 和 J1 淘汰解读失效。 |
-| [20261220_m307_to_m311_finalist_freeze.md](20261220_m307_to_m311_finalist_freeze.md) | 旧 M3.07–M3.11 冻结提案 | REVOKED | 撤销五线冠军与发布放行，M3.11 HOLD；算子及诊断数字仍可追溯。 |
-| [20261220_p0_reconciliation_and_step1_t20.md](20261220_p0_reconciliation_and_step1_t20.md) | P0 核查与步骤 1 早期 T-20 逐键重跑 | CONDITIONAL | 保留 P0 问题复核；正文 §2.4 旧 J1 淘汰建议已被 85aa7d6 后大分母回执覆盖，CI 跨零；副线 55F 只适用于 WW/JC，ZC 为 5F。 |
+| [20261220_m301_step_a_smoke.md](baseline/20261220_m301_step_a_smoke.md) | M3.01 Step A 双轨单窗端到端冒烟与耗时 Profiling（Early 11.9s / Live 25.8s，续跑 0 fit，复现 0.0） | DIAGNOSTIC_ONLY | 单窗可运行/性能记录，不是生产准入。 |
+| [20261220_m301_b1_five_lines.md](baseline/20261220_m301_b1_five_lines.md) | M3.01 Step B 五线冻结 B1 基线全量实证（Early/Live 94 窗 167.3s + WW/JC/ZC 1.7s）与非劣效门槛锁定提案 | DIAGNOSTIC_ONLY | 原 B1 与阈值是旧基线；双基座未建成，不锁新门槛。 |
+| [20261220_m302_arch_screen_and_finalist.md](baseline/20261220_m302_arch_screen_and_finalist.md) | M3.02 五线架构初筛（12 代表窗）与全量 47 窗 × 双 seed 决赛四者对照（`B1/A2/A4/A5` + 市场分组 + 三副线） | CONDITIONAL | A4 是旧筛选支持的候选，非唯一冠军；副线占位票规不晋级。 |
+| [20261220_m303_feature_ablation.md](baseline/20261220_m303_feature_ablation.md) | M3.03 五大主线特征家族消融（12 窗快筛 + 41 窗双 seed 决赛 + `goal/corner/card` 分市场切片 + `26/27` 压测） | CONDITIONAL | 17/30 仅作瘦身候选；新池需与合法 Full 重比。 |
+| [20261220_m305_expanded_and_history.md](baseline/20261220_m305_expanded_and_history.md) | M3.05 纯血五大历史权重周期（41 窗双 seed 决赛）与全生态扩池 6 组独立基线（对齐 `y_unb` 口径） | CONDITIONAL | 限旧六盘分母、时窗及独立域；不永久冻结周期或淘汰联赛。 |
+| [20261220_m306_and_pre_freeze_controls.md](baseline/20261220_m306_and_pre_freeze_controls.md) | M3.05 连续月重训快检 + `cal_tail` 落盘、M3.06 真 T-20 vs J0/J1/J2/J3 及 TGT/老特征/扩池三强 4 项前置对照 | CONDITIONAL | 保留目标/补测/周期对照；旧小分母 T-20 和 J1 淘汰解读失效。 |
+| [20261220_m307_to_m311_finalist_freeze.md](baseline/20261220_m307_to_m311_finalist_freeze.md) | 旧 M3.07–M3.11 冻结提案 | REVOKED | 撤销五线冠军与发布放行，M3.11 HOLD；算子及诊断数字仍可追溯。 |
+| [20261220_p0_reconciliation_and_step1_t20.md](research/20261220_p0_reconciliation_and_step1_t20.md) | P0 核查与步骤 1 早期 T-20 逐键重跑 | CONDITIONAL | 保留 P0 问题复核；正文 §2.4 旧 J1 淘汰建议已被 85aa7d6 后大分母回执覆盖，CI 跨零；副线 55F 只适用于 WW/JC，ZC 为 5F。 |
 
 ## 数据治理与覆盖
 
 | 原始证据 | 核心主题 | 新体系处置 | 适用限定 |
 | --- | --- | --- | --- |
-| [20261219_corner_overlay.md](20261219_corner_overlay.md) | 球探角球 Open / Close 补充资产底稿 | CONDITIONAL | 仅 Open/Close 资产，未证明决策时点可用。 |
-| [20261219_data_recheck.md](20261219_data_recheck.md) | 补录前数据复核 | DIAGNOSTIC_ONLY | 补录前快照，不当当前覆盖分母。 |
-| [20261219_dev_clock_coverage.md](20261219_dev_clock_coverage.md) | 五大四季历史时点库存 | CONDITIONAL | 历史时点库存，不等于合法快照；与后续联键矩阵合看。 |
-| [20261219_dev_join_coverage.md](20261219_dev_join_coverage.md) | 英超亚盘 Dev 联键试点 | CONDITIONAL | 英超亚盘试点，不外推五大或 ALL_20。 |
-| [20261219_fixture_exceptions.md](20261219_fixture_exceptions.md) | 比赛结果与源记录例外 | KEEP | 保留已识别的赛果及源异常；按场和时间版本复证。 |
-| [20261219_full_data_gap_and_titan_audit.md](20261219_full_data_gap_and_titan_audit.md) | 全库缺口与球探角球审计 | CONDITIONAL | 球探审计及全库缺口属当时盘点；不放宽准入。 |
-| [20261219_history_gaps.md](20261219_history_gaps.md) | 五大历史逐笔盘口缺口 | CONDITIONAL | 五大逐笔缺口随补录变化；未观察不得填造报价。 |
-| [20261219_source_actions.md](20261219_source_actions.md) | 补录后跨源对齐 | DIAGNOSTIC_ONLY | 补录操作与跨源对齐记录，不替代逐时点价证。 |
-| [20261219_titan_recovery.md](20261219_titan_recovery.md) | Titan 角球剩余缺口定向复核 | CONDITIONAL | 定向核查的角球缺口不能代表全市场、全时间可用。 |
-| [20261219_tm_mapping.md](20261219_tm_mapping.md) | TM 历史名单球队映射底稿 | KEEP | 球队映射按文件版本保留；不解除隔离项。 |
-| [20261220_data_governance_fixes.md](20261220_data_governance_fixes.md) | TM 命名空间、重复赔率 ID、红牌、标签成熟来源及资产边界 | KEEP | 已识别的映射、重复、红牌及修订问题保留；不覆盖缺来源行。 |
-| [20261220_dev_join_matrix.md](20261220_dev_join_matrix.md) | 四季×10 市场联键覆盖矩阵 | CONDITIONAL | 四季×10 市场账只说明矩阵内覆盖，不是 M0.08 联合准入。 |
-| [20261220_feature_asof_audit.md](20261220_feature_asof_audit.md) | 特征可用时间与标签成熟来源审计 | KEEP | 记录可用时点与成熟来源的边界；150 分钟代理仍单列。 |
-| [20261220_feature_lineage_static.md](20261220_feature_lineage_static.md) | 早盘特征血缘与标签成熟静态审计 | KEEP | 证明生成链可定位；静态 UNKNOWN 不得按已知处理。 |
-| [20261220_full_db_coverage_matrix.md](20261220_full_db_coverage_matrix.md) | SQLite 全库原始覆盖总表 | CONDITIONAL | 原始覆盖是库内库存，不代表决策时钟可用。 |
+| [20261219_corner_overlay.md](data/20261219_corner_overlay.md) | 球探角球 Open / Close 补充资产底稿 | CONDITIONAL | 仅 Open/Close 资产，未证明决策时点可用。 |
+| [20261219_data_recheck.md](data/20261219_data_recheck.md) | 补录前数据复核 | DIAGNOSTIC_ONLY | 补录前快照，不当当前覆盖分母。 |
+| [20261219_dev_clock_coverage.md](data/20261219_dev_clock_coverage.md) | 五大四季历史时点库存 | CONDITIONAL | 历史时点库存，不等于合法快照；与后续联键矩阵合看。 |
+| [20261219_dev_join_coverage.md](data/20261219_dev_join_coverage.md) | 英超亚盘 Dev 联键试点 | CONDITIONAL | 英超亚盘试点，不外推五大或 ALL_20。 |
+| [20261219_fixture_exceptions.md](data/20261219_fixture_exceptions.md) | 比赛结果与源记录例外 | KEEP | 保留已识别的赛果及源异常；按场和时间版本复证。 |
+| [20261219_full_data_gap_and_titan_audit.md](data/20261219_full_data_gap_and_titan_audit.md) | 全库缺口与球探角球审计 | CONDITIONAL | 球探审计及全库缺口属当时盘点；不放宽准入。 |
+| [20261219_history_gaps.md](data/20261219_history_gaps.md) | 五大历史逐笔盘口缺口 | CONDITIONAL | 五大逐笔缺口随补录变化；未观察不得填造报价。 |
+| [20261219_source_actions.md](data/20261219_source_actions.md) | 补录后跨源对齐 | DIAGNOSTIC_ONLY | 补录操作与跨源对齐记录，不替代逐时点价证。 |
+| [20261219_titan_recovery.md](data/20261219_titan_recovery.md) | Titan 角球剩余缺口定向复核 | CONDITIONAL | 定向核查的角球缺口不能代表全市场、全时间可用。 |
+| [20261219_tm_mapping.md](data/20261219_tm_mapping.md) | TM 历史名单球队映射底稿 | KEEP | 球队映射按文件版本保留；不解除隔离项。 |
+| [20261220_data_governance_fixes.md](data/20261220_data_governance_fixes.md) | TM 命名空间、重复赔率 ID、红牌、标签成熟来源及资产边界 | KEEP | 已识别的映射、重复、红牌及修订问题保留；不覆盖缺来源行。 |
+| [20261220_dev_join_matrix.md](data/20261220_dev_join_matrix.md) | 四季×10 市场联键覆盖矩阵 | CONDITIONAL | 四季×10 市场账只说明矩阵内覆盖，不是 M0.08 联合准入。 |
+| [20261220_feature_asof_audit.md](data/20261220_feature_asof_audit.md) | 特征可用时间与标签成熟来源审计 | KEEP | 记录可用时点与成熟来源的边界；150 分钟代理仍单列。 |
+| [20261220_feature_lineage_static.md](data/20261220_feature_lineage_static.md) | 早盘特征血缘与标签成熟静态审计 | KEEP | 证明生成链可定位；静态 UNKNOWN 不得按已知处理。 |
+| [20261220_full_db_coverage_matrix.md](data/20261220_full_db_coverage_matrix.md) | SQLite 全库原始覆盖总表 | CONDITIONAL | 原始覆盖是库内库存，不代表决策时钟可用。 |

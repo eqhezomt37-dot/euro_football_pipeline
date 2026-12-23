@@ -1,12 +1,12 @@
 # M0.06 / M0.08 本机只读验收
 
-基线 `c1882bb367d4f8cb5b04874cc1a202323b450a13`。本页核对远端代码与既有回执，未读取本机原始资产或运行真实验收。沿用[执行手册](../EXECUTION_PLAN.md)的门禁，不另设通过条件。
+基线 `c1882bb367d4f8cb5b04874cc1a202323b450a13`。本页核对远端代码与既有回执，未读取本机原始资产或运行真实验收。沿用[执行手册](https://github.com/eqhezomt37-dot/euro_football_pipeline/blob/777ef214bbcd7a859477fb877d5ace3630c78a54/v4/EXECUTION_PLAN.md)的门禁，不另设通过条件。
 
 ## 已知与待验
 
-- **M0.06 `PARTIAL`**：[交接](../HANDOFF.md) 已记录 48 份回流文件校验、早盘 47/47 条结算（188 项差异 0），以及 12 月 12 日早盘稳选 2 单、竞彩 1 张双腿票的样本回放。旧 [22/47 盘点](20261219_m06_production_aa.md) 只作前序记录。五大 Early/Live 全候选选单仍缺同源策略输入；WW 与 JC 的非空逐键回执仅覆盖 12 月 12 日样本。
+- **M0.06 `PARTIAL`**：[交接](../../HANDOFF.md) 已记录 48 份回流文件校验、早盘 47/47 条结算（188 项差异 0），以及 12 月 12 日早盘稳选 2 单、竞彩 1 张双腿票的样本回放。旧 [22/47 盘点](20261219_m06_production_aa.md) 只作前序记录。五大 Early/Live 全候选选单仍缺同源策略输入；WW 与 JC 的非空逐键回执仅覆盖 12 月 12 日样本。
 - **传足**：远端只记录 26182 的 14 场官方结果及场次 12、13 的原概率缺失。保留原始 `null`，不从赛后补分；任9/任14 分开核原因、票面和结算。26183 已独立重放正式票面，五项中奖和派彩字段与官方档案一致。复验口径见[生产 A/A 报告](20261219_m06_production_aa.md)。
-- **M0.08 未完成**：[四季覆盖](20261219_dev_clock_coverage.md) 的 20 联赛赛季×10 市场只做 Bet365 历史 tick 时点重建核查。补录、非空 tick、可重建、当时生产采到，以及报价、特征、标签同键合法，是不同口径。Titan Open/Close 不充作 Bet365 或真实 19:00/T−20；历史重建与实抓分别标记。四季 Dev 逐玩法联合准入、杯赛与暖机范围待核；26/27 不参与调参或独立盲测。
+- **M0.08 未完成**：[四季覆盖](../data/20261219_dev_clock_coverage.md) 的 20 联赛赛季×10 市场只做 Bet365 历史 tick 时点重建核查。补录、非空 tick、可重建、当时生产采到，以及报价、特征、标签同键合法，是不同口径。Titan Open/Close 不充作 Bet365 或真实 19:00/T−20；历史重建与实抓分别标记。四季 Dev 逐玩法联合准入、杯赛与暖机范围待核；26/27 不参与调参或独立盲测。
 
 ## 最小冻结输入与计数
 
@@ -41,6 +41,6 @@ python -B -u scripts/audit_production_parity.py "$audit" --packages "$packages"
 
 该命令只复算联合 WW/JC 包、概率及选择，不核结算或单线缺失档案；不能用输出票倒推候选。在 `c1882bb` 上不要拿该脚本的传足输出替代 26183 验收：它只用多票 `p_pred` 判任9，现役冻结包若含 `hist_rj9_h0` 则用单票 `h0`；脚本也不核开奖派彩。复验保留已归档门槛/预算/方式，复用现役纯算子，不跑会写快照的预测/结算入口。该 SHA 未见可直接签署四季同键联合准入的 runner；需要本机按上表产出实际键集合及排除回执，缺一项保持阻塞。
 
-M1.07：真实离线 screen 已写每轴开始及终态回执。Early 与 Live J1 各 36 窗的回执已验证输出 SHA 和逐窗重放，保留 SCREEN_ONLY_NOT_PROMOTABLE。资产路径身份和历史 as-of 证明仍未完整，详见[交接](../HANDOFF.md)。
+M1.07：真实离线 screen 已写每轴开始及终态回执。Early 与 Live J1 各 36 窗的回执已验证输出 SHA 和逐窗重放，保留 SCREEN_ONLY_NOT_PROMOTABLE。资产路径身份和历史 as-of 证明仍未完整，详见[交接](../../HANDOFF.md)。
 
 源定位：`v4/HANDOFF.md` L7–9/L200–207/L233–240；`v4/EXECUTION_PLAN.md` L74–96/L150–163；`v4/__main__.py` L35–85；`scripts/audit_production_parity.py` L16–74；`model/pipelines/predict_addons.py` L2575–2621；`model/pipelines/predict_daily.py` L1503–1517/L1797–1814。

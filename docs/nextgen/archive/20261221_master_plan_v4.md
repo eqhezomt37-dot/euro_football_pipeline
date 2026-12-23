@@ -82,7 +82,7 @@ Executor、Eval Protocol、Manifest、Replay 为跨层基础设施，不为两�
 
 先收敛 M1 可信合同与公共基建，再做 M2 Champion Base P1 五线逐键账本；逐线资产、阻塞与接手次序见 [交接页](HANDOFF.md)，退出门禁见 [执行手册](EXECUTION_PLAN.md)。本次仅整合文档，不启动训练、归档删除或发布。
 
-参考：[DB001 盘点评估](evidence/20261218_db001_benchmark.md)、[赔率时效审计](evidence/20261218_odds_freshness_audit.md)。
+参考：[DB001 盘点评估](../evidence/engineering/20261218_db001_benchmark.md)、[赔率时效审计](../evidence/data/20261218_odds_freshness_audit.md)。
 
 ## 第01章详细进度（以下保留 2026-12-18 的计划与历史问题，不是当前状态）
 

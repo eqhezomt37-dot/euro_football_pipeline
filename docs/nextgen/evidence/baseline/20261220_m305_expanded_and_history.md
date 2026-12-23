@@ -1,6 +1,6 @@
 # M3.05 纯血五大历史权重周期与全生态扩池独立基线实证
 
-日期：2026-12-20（北京时间）｜分支：`refactor/v4-clean-architecture`｜底座：`A4_STD_LGBM_XGB` + 锁定精简特征（Early 17 维 / Live 30 维）｜数据：`output/v4/unified_features/`（8 季 42,537 场原生真盘，0 合成盘）｜脚本：[v4/m3_05_expanded_and_history_runner.py](../m3_05_expanded_and_history_runner.py)
+日期：2026-12-20（北京时间）｜分支：`refactor/v4-clean-architecture`｜底座：`A4_STD_LGBM_XGB` + 锁定精简特征（Early 17 维 / Live 30 维）｜数据：`output/v4/unified_features/`（8 季 42,537 场原生真盘，0 合成盘）｜脚本：[v4/m3_05_expanded_and_history_runner.py](https://github.com/eqhezomt37-dot/euro_football_pipeline/blob/777ef214bbcd7a859477fb877d5ace3630c78a54/v4/m3_05_expanded_and_history_runner.py)
 
 > **口径说明**：本轮全部指标均严格对齐 M3.01–M3.03 不败率主尺 `y_unb = (unit >= 0.0)`（赢/半赢/走盘 = 1，半输/全输 = 0）。与 M3.03 冻结表（~68–70%）的绝对值差异（~61–63%）源于新统一表仅含 5Dollar 原生 10 市场真盘、不含高不败率的 `Derived_Star` 单队派生盘，池结构更纯净，同表内跨臂/跨域完全可比。
 
