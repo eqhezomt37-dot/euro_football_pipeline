@@ -37,12 +37,28 @@ def choices(raw, allowed):
     return items
 
 
+def manifest_seasons(manifest, lane):
+    raw = manifest.get("seasons")
+    if raw is None:
+        raw = ((manifest.get("files") or {}).get(f"{lane}_hist1926.parquet") or {}).get("seasons")
+    if isinstance(raw, dict):
+        return sorted(raw.keys())
+    return sorted(raw) if isinstance(raw, list) else []
+
+
+def manifest_sha(manifest, lane):
+    top = manifest.get("data_sha256")
+    if isinstance(top, dict) and lane in top:
+        return top[lane]
+    return ((manifest.get("files") or {}).get(f"{lane}_hist1926.parquet") or {}).get("data_sha256")
+
+
 def common_features(manifest, cfg, lane):
     cols = manifest["common_legal_features"][lane]
     if (not isinstance(cols, list) or not cols or len(set(cols)) != len(cols)
             or not set(cols) <= set(cfg["tracks"][lane]["full_features"])
             or sorted(manifest["common_markets_mcat"]) != ["corner", "goal"]
-            or sorted(manifest["seasons"]) != SEASONS):
+            or manifest_seasons(manifest, lane) != SEASONS):
         raise ValueError("invalid historical manifest: features/markets/seasons")
     return cols
 
@@ -54,6 +70,10 @@ def prepare(raw, lane, cfg, allow_proxy):
     if df.empty or not df.columns.is_unique or str(df.match_id.dtype) not in {"int64","Int64"} or df.match_id.isna().any() or df.match_id.min() < 1:
         raise ValueError("empty/duplicate columns or expected positive int64 match_id")
     df["match_id"] = df.match_id.astype(np.int64)
+    if "side" not in df.columns and "side_tag" in df.columns:
+        df["side"] = df["side_tag"]
+    if "market_name" not in df.columns and "market" in df.columns:
+        df["market_name"] = df["market"]
     if (not df.season.isin(SEASONS).all() or not df.market_key.isin(base.ALL20).all()
             or (df.market.isin(base.ALL20) & df.market.ne(df.market_key)).any()
             or df.market.astype(str).str.casefold().isin(["btts", "双方进球"]).any()
@@ -156,7 +176,7 @@ def run(data_dir, out_dir, lane, exps, targets, smoke=0, resume=False, c1_dir=No
     common = common_features(manifest, cfg, lane)
     path = data_dir/f"{lane}_hist1926.parquet"
     sha = base.file_sha(path)
-    if sha != manifest["data_sha256"][lane]:
+    if sha != manifest_sha(manifest, lane):
         raise ValueError(f"{lane}: history pack SHA mismatch")
     cache = out_dir/"fold_cache"
     cache.mkdir(parents=True,exist_ok=True)
@@ -168,7 +188,7 @@ def run(data_dir, out_dir, lane, exps, targets, smoke=0, resume=False, c1_dir=No
         raise ValueError("output scope changed; choose a fresh directory")
     batch.save_json(stamp,signature)
     raw = pd.read_parquet(path)
-    if set(raw.season) != set(manifest["seasons"]):
+    if set(raw.season) != set(manifest_seasons(manifest, lane)):
         raise ValueError("manifest seasons disagree with history pack")
     df = prepare(raw,lane,cfg,proxy)
     del raw
