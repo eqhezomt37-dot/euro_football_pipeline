@@ -11,6 +11,7 @@ import json
 import os
 from pathlib import Path
 import sys
+import time
 
 for _name in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS", "NUMEXPR_NUM_THREADS"):
     os.environ[_name] = "1"
@@ -394,7 +395,11 @@ def evaluate(dirs, *, data_dir=None, active=ACTIVE, config=CONFIG):
         raise ValueError("未找到 C1 或夜间实验")
     tracks = {lane: {} for lane in LANES}
     refs, total_sec, timed = {}, 0., 0
-    for lane, exp in keys:
+    total_items = len(keys)
+    eval_start = time.perf_counter()
+    print(f"[0/{total_items}] 开始评价 {total_items} 项实验", flush=True)
+    for idx, (lane, exp) in enumerate(keys, 1):
+        item_start = time.perf_counter()
         k = (lane, exp)
         status = statuses.get(k, {})
         try:
@@ -438,6 +443,13 @@ def evaluate(dirs, *, data_dir=None, active=ACTIVE, config=CONFIG):
             total_sec += float(elapsed)
             timed += 1
         tracks[lane][exp] = row
+        step_sec = time.perf_counter() - item_start
+        elapsed_wall = time.perf_counter() - eval_start
+        eta_sec = (elapsed_wall / idx) * (total_items - idx)
+        print(
+            f"[{idx}/{total_items}] {lane} {exp} {row['status']} | 本步 {step_sec:.1f}s | 预计剩余 {eta_sec:.1f}s",
+            flush=True,
+        )
     failures = sum(row["status"] == "FAILED" for cells in tracks.values() for row in cells.values())
     return {"scope": BOUNDARY, "active_watchlist_sha256": frozen.file_sha(active),
             "incomplete_summaries": unfinished, "experiments": len(keys), "completed": len(keys)-failures,
