@@ -18,7 +18,7 @@
 
 - P1 逐键重放：`artifacts/m2_p1_parity/`。P2 冻结底表重训：`artifacts/m2_p2_parity/`。
 - Big5 全窗结果以 `artifacts/m2_p2_parity/big5_p2_full_36w.json` 为准；P3 源头分账见 `artifacts/m2_p3_parity/`。
-- [五线历史验收回执](evidence/20261222_m2_champion_base_p1_p2_p3_verification.md)保留当时的单窗范围，不用旧报告替代后续全窗机器回执。
+- [五线历史验收回执](evidence/baseline/20261222_m2_champion_base_p1_p2_p3_verification.md)保留当时的单窗范围，不用旧报告替代后续全窗机器回执。
 - [基线锁定测试](../../tests/test_v4_m2_baseline_lock.py)是入口；本机必须备齐真实资产并设置 `NEXTGEN_REQUIRE_M2_RECEIPTS=1`。
 - 全窗复刻须区分 Dev 窗和暴露季评估窗；暴露季对账不等于允许用该季数据拟合或选择配方。
 
@@ -30,9 +30,9 @@
 
 ## M3：首轮六格与第一批 58 项夜间实验已完成
 
-1. [冻结配置](../../configs/research_base_v1.yaml)仍是四组有序特征、模型参数、双 seed、数据指纹与成熟规则的唯一真源；首轮 12 格产物在 `artifacts/m3_six_cell_v1/`，报告见 [20261222_m3_six_cell_capability_map.md](evidence/20261222_m3_six_cell_capability_map.md)。
+1. [冻结配置](../../configs/research_base_v1.yaml)仍是四组有序特征、模型参数、双 seed、数据指纹与成熟规则的唯一真源；首轮 12 格产物在 `artifacts/m3_six_cell_v1/`，报告见 [20261222_m3_six_cell_capability_map.md](evidence/research/20261222_m3_six_cell_capability_map.md)。
 2. 第一批夜间 58 项单变量实验（Early 28 项 + Live 30 项，LightGBM Full）已在 Kaggle 私有环境完成（58/58 DONE，0 失败，总挂钟 7h53m），产物落盘于 `artifacts/m3_night_batch_v1/`；经修正评价合同 [eval_m3_batch_contract.py](../../scripts/eval_m3_batch_contract.py) 验证 58/58 全绿，且本轮双轨 `C1` 与首轮 `C1` 逐键完全一致。
-3. 完整对照矩阵、F2 推测盘水位残差核查、H7 零重训探针回执（`5STATE → EV_unit` 及 `0.5*T02 + 0.5*5STATE_EVu` 在 Early Top25 实水均 95% CI 显著优于 C1）与下一批假设见 [20261223_m3_night_batch_experiments.md](evidence/20261223_m3_night_batch_experiments.md)，核心结论已同步至 [FINDINGS](FINDINGS.md)。
+3. 完整对照矩阵、F2 推测盘水位残差核查、H7 零重训探针回执（`5STATE → EV_unit` 及 `0.5*T02 + 0.5*5STATE_EVu` 在 Early Top25 实水均 95% CI 显著优于 C1）与下一批假设见 [20261223_m3_night_batch_experiments.md](evidence/research/20261223_m3_night_batch_experiments.md)，核心结论已同步至 [FINDINGS](FINDINGS.md)。
 4. Live 仍固定为 `closing_J1_proxy_not_true_T20` 历史对照，成熟时间仍显式记账 `m008_floor_proxy_150m`；不自动晋升 Champion，不修改 Research Base v1。
 
 `2026-27` 永久只读压测：不进 Kaggle 开发包，不参与训练、校准、选参或晋级。

@@ -1,9 +1,9 @@
 # M1.01 / M1.04 评估公式字典与手算收据
 
-- **源码基线**：`21d226899d3f2adc40bd099f98d785467f1eb5c2`。决策：[D11–D12、D142、D151–D154](../DECISIONS.md)、[执行手册 M1.01 / M1.04](../EXECUTION_PLAN.md)。
-- **证据范围**：静态源码核对 + [无缓存合成手算](../../tests/test_v4_eval_protocol.py)。未读真实 OOF、SQLite、Parquet、锁包或生产快照；不确认业务覆盖、产品晋级或非劣效阈值。
+- **源码基线**：`21d226899d3f2adc40bd099f98d785467f1eb5c2`。决策：[D11–D12、D142、D151–D154](https://github.com/eqhezomt37-dot/euro_football_pipeline/blob/777ef214bbcd7a859477fb877d5ace3630c78a54/v4/DECISIONS.md)、[执行手册 M1.01 / M1.04](https://github.com/eqhezomt37-dot/euro_football_pipeline/blob/777ef214bbcd7a859477fb877d5ace3630c78a54/v4/EXECUTION_PLAN.md)。
+- **证据范围**：静态源码核对 + [无缓存合成手算](../../../../tests/test_v4_eval_protocol.py)。未读真实 OOF、SQLite、Parquet、锁包或生产快照；不确认业务覆盖、产品晋级或非劣效阈值。
 - **云端收据**：`python -B -m pytest -p no:cacheprovider tests/test_v4_eval_protocol.py -q`，13 通过 + 3 subtests；`python -B -m v4 doctor`：`CONFIG_OK_ONLY`。轨道状态上限 `UNIT_PASS`（仅合成）。
-- **权威分工**：[现役评估规范](../../docs/模型评估与实验规范.md) 定义报告要求；[现役评估器](../../scripts/eval_benchmark.py) 仍是标准表的计算源；[V4 协议](../configs/eval_protocol.yaml) 标记 `provisional_until_m3_lock`，[V4 诊断](../eval_protocol.py) 不替代标准表或五产品结算器。下文分别记录规范、现行实现和仍未冻结/验收的差异。
+- **权威分工**：[现役评估规范](../../../模型评估与实验规范.md) 定义报告要求；[现役评估器](../../../../scripts/eval_benchmark.py) 仍是标准表的计算源；[V4 协议](https://github.com/eqhezomt37-dot/euro_football_pipeline/blob/777ef214bbcd7a859477fb877d5ace3630c78a54/v4/configs/eval_protocol.yaml) 标记 `provisional_until_m3_lock`，[V4 诊断](https://github.com/eqhezomt37-dot/euro_football_pipeline/blob/777ef214bbcd7a859477fb877d5ace3630c78a54/v4/eval_protocol.py) 不替代标准表或五产品结算器。下文分别记录规范、现行实现和仍未冻结/验收的差异。
 
 ## 1. 统一单位及标准 15 列
 

@@ -1,8 +1,8 @@
 # M3 首轮 Big5 Early / Live 六格能力地图四层诊断报告（Research Base v1）
 
 - **实验定位**：V4 M3 科学研究第一步——Big5 Early / Live 初始 3×2 能力地图（`C1–C6 × 2 轨 = 12 格`，各 31 个 Dev 月窗，双种子 `[42, 2024]`）。本轮是**能力地图，不是冠军选拔赛**，不据此冻结冠军或触发发布。
-- **冻结基座与范围**：严格执行 [configs/research_base_v1.yaml](../../../configs/research_base_v1.yaml)，零临时调参、零分母改写；未触碰 `main`、ECS、现役 V3.4、`active.json` 及永久只读压测季 `2026-27`。
-- **机器回执与产物**：Kaggle 私有数据集 `caliyritwagner/euro-football-v4-m3-research-pack-v1`、私有 Kernel `caliyritwagner/euro-football-v4-m3-six-cell-map`（v1，CPU 全量耗时 **5764.7 秒 / 96.1 分钟**，全程零异常）；本机完整评估回执见 `artifacts/m3_six_cell_v1/m3_six_cell_eval.json`，评价脚本见 [scripts/eval_m3_six_cell_map.py](../../../scripts/eval_m3_six_cell_map.py)。
+- **冻结基座与范围**：严格执行 [configs/research_base_v1.yaml](../../../../configs/research_base_v1.yaml)，零临时调参、零分母改写；未触碰 `main`、ECS、现役 V3.4、`active.json` 及永久只读压测季 `2026-27`。
+- **机器回执与产物**：Kaggle 私有数据集 `caliyritwagner/euro-football-v4-m3-research-pack-v1`、私有 Kernel `caliyritwagner/euro-football-v4-m3-six-cell-map`（v1，CPU 全量耗时 **5764.7 秒 / 96.1 分钟**，全程零异常）；本机完整评估回执见 `artifacts/m3_six_cell_v1/m3_six_cell_eval.json`，评价脚本见 [scripts/eval_m3_six_cell_map.py](../../../../scripts/eval_m3_six_cell_map.py)。
 
 ## 1. 验收回执与方法论边界
 

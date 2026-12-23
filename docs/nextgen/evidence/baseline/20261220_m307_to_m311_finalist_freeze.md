@@ -4,7 +4,7 @@
 
 ## 1. M3.07 零重训校准与融合（双 seed `37 & 101` 均值，Dev 41 窗）
 
-脚本：[v4/m3_07_09_zero_retrain_runner.py](../m3_07_09_zero_retrain_runner.py)，输出 `output/v4/m3_07_09_zero_retrain/m3_07_calibration_summary.json`。
+脚本：[v4/m3_07_09_zero_retrain_runner.py](https://github.com/eqhezomt37-dot/euro_football_pipeline/blob/777ef214bbcd7a859477fb877d5ace3630c78a54/v4/m3_07_09_zero_retrain_runner.py)，输出 `output/v4/m3_07_09_zero_retrain/m3_07_calibration_summary.json`。
 
 | 轨道 / 历史臂 | 校准/融合臂 | Top-25% | LogLoss | ECE | IC | 纯单位 | 回撤 | 26/27 (s37) |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -56,7 +56,7 @@
 
 ## 4. M3.10 三副线真实票规与官方浮动奖金验收（双 seed `37 & 101`）
 
-脚本：[v4/m3_10_real_ticket_runner.py](../m3_10_real_ticket_runner.py)，输出 `output/v4/m3_10_real_tickets/m3_10_real_tickets_summary.json`。
+脚本：[v4/m3_10_real_ticket_runner.py](https://github.com/eqhezomt37-dot/euro_football_pipeline/blob/777ef214bbcd7a859477fb877d5ace3630c78a54/v4/m3_10_real_ticket_runner.py)，输出 `output/v4/m3_10_real_tickets/m3_10_real_tickets_summary.json`。
 
 | 产品线 | `B1_LOGIT_C05` | `A1_LOGIT_C01` | `A4_BLEND_LIN_LGBM` | M3.10 真实票规裁决 |
 | --- | --- | --- | --- | --- |

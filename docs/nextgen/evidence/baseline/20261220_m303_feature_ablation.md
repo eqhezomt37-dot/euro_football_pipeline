@@ -1,6 +1,6 @@
 # M3.03 五大主线特征家族消融与全量双 Seed 决赛复核实证
 
-日期：2026-12-20（北京时间）｜分支：`refactor/v4-clean-architecture`｜底座：`A4_STD_LGBM_XGB`（全市场共享，M3.02 晋级架构）｜脚本：[v4/m3_03_ablation_runner.py](../m3_03_ablation_runner.py)
+日期：2026-12-20（北京时间）｜分支：`refactor/v4-clean-architecture`｜底座：`A4_STD_LGBM_XGB`（全市场共享，M3.02 晋级架构）｜脚本：[v4/m3_03_ablation_runner.py](https://github.com/eqhezomt37-dot/euro_football_pipeline/blob/777ef214bbcd7a859477fb877d5ace3630c78a54/v4/m3_03_ablation_runner.py)
 
 ## 1. 实验设计（两阶段预注册）
 

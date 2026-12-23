@@ -30,4 +30,4 @@
 ## 执行记录
 
 - 真数据与隔离脚本使用 `python -B -u`，并设 `OMP_NUM_THREADS=1`、`OPENBLAS_NUM_THREADS=1`、`MKL_NUM_THREADS=1`、`NUMEXPR_NUM_THREADS=1`。单测命令及准确数量见本节开头和 HANDOFF。
-- 全库原始覆盖矩阵见[全库覆盖总表](20261220_full_db_coverage_matrix.md)。赛事桶是探索性归类；终盘、tick 和辅助源存在性不代表盘口完整、成熟或 M3 准入。
+- 全库原始覆盖矩阵见[全库覆盖总表](../data/20261220_full_db_coverage_matrix.md)。赛事桶是探索性归类；终盘、tick 和辅助源存在性不代表盘口完整、成熟或 M3 准入。

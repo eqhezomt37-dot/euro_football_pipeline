@@ -14,7 +14,7 @@
 
 ## V4 M3 首轮六格能力地图发现（Research Base v1）
 
-限 Research Base v1 31 个 Dev 窗（`2023-24` 至 `2025-26`、`ALL_20`、双种子 `[42, 2024]`、`m008_floor_proxy_150m`）；Live 为 `closing_J1_proxy` 历史对照，不代表真 T−20。完整四层回执见[六格能力地图报告](evidence/20261222_m3_six_cell_capability_map.md)。
+限 Research Base v1 31 个 Dev 窗（`2023-24` 至 `2025-26`、`ALL_20`、双种子 `[42, 2024]`、`m008_floor_proxy_150m`）；Live 为 `closing_J1_proxy` 历史对照，不代表真 T−20。完整四层回执见[六格能力地图报告](evidence/research/20261222_m3_six_cell_capability_map.md)。
 
 - **非线性树模型显著优于线性基线**：Early 与 Live 两条轨上，LightGBM 与 XGBoost 相对 Logistic 的全池 LogLoss/Brier 改善均通过按销售日成对块自助法 95% 显著性检验（CI 不跨零），Rank IC 高出 `0.020–0.028`，且 31/31 窗零负 IC。
 - **Full vs Slim 存在“全局等价、尾部背离”**：全池 LogLoss/Brier 上 Full 与 Slim 差异均跨零，但进入水门与冻结策略后，Full 在 Early（`C1/C5` vs `C2/C6`）与 Live LGBM（`C1` vs `C2`）显著胜出；不能仅因全池 LogLoss 接近而裁减至 Slim。
@@ -24,7 +24,7 @@
 
 ## V4 M3 第一批夜间 58 项单变量实验发现（Research Base v1）
 
-限 Research Base v1 31 个 Dev 窗、LightGBM Full、双种子 `[42, 2024]`、`ALL_20`（无 BTTS）、`m008_floor_proxy_150m`，Live 为 `closing_J1_proxy`；完整看板与切面数据见[第一批夜间实验报告](evidence/20261223_m3_night_batch_experiments.md)。
+限 Research Base v1 31 个 Dev 窗、LightGBM Full、双种子 `[42, 2024]`、`ALL_20`（无 BTTS）、`m008_floor_proxy_150m`，Live 为 `closing_J1_proxy`；完整看板与切面数据见[第一批夜间实验报告](evidence/research/20261223_m3_night_batch_experiments.md)。
 
 - **长记忆与无衰减为已验证硬规律**：历史长度 `12m → 18m → 24m → 36m → All` 双轨 LogLoss 与双种子稳定性单调改善；Live `18m/24m` 与 `decay_12m` Top25 实水及纯单位 95% CI 显著劣于 36M 无衰减 `C1`，不引入短窗或指数衰减。
 - **特征底座与尾部关键族已定位**：`F2_market_odds` 为双轨绝对基石（移除后纯单位与不败率双轨显著恶化）；Live 移除 `F4_table_context` 导致 Top25 实水/纯单位/不败率三项同时显著恶化（`+21.2u → -42.9u`）；`F6_referee_cards` 与 Live `F8_live_lineup` 虽几乎不影响全池 LogLoss，但移除后因果选单收益暴跌超半。
@@ -38,20 +38,20 @@
 
 ### 模型架构：保留异质对照
 
-- [旧架构筛选](evidence/20261220_m302_arch_screen_and_finalist.md)在原五大子池、原预算下观察到 A4 对 B1 的 Top-25% 优势。
+- [旧架构筛选](evidence/baseline/20261220_m302_arch_screen_and_finalist.md)在原五大子池、原预算下观察到 A4 对 B1 的 Top-25% 优势。
 - A4 因此值得保留作挑战者；它不是唯一冠军。Early 单树可以是成本较低的参照。
 - 某族在旧预算失利，不等于它在相同合法新池中永久无效。
 
 ### 特征宽度：两个实验不是同一张考卷
 
-- [M3.03 家族消融](evidence/20261220_m303_feature_ablation.md)支持 Slim 在旧池中有轻量价值，不支持永久固定宽度。
+- [M3.03 家族消融](evidence/baseline/20261220_m303_feature_ablation.md)支持 Slim 在旧池中有轻量价值，不支持永久固定宽度。
 - [M3.12 历史执行器](https://github.com/eqhezomt37-dot/euro_football_pipeline/blob/815324e7cefb51f299638ac3408ba034bceebec6/legacy/m3_12_all20_pool_runner.py)定义了另一张考卷：ALL_20、水门后同量 Top-25%、无 zpen、无产品策略。
 - 后者在双轨各自切面内 Full 胜过 Slim；Early 与 Live 所用季窗不同，不能跨轨相减。
 - 下次冻结同轨共同的机会键和折内列序，再比较同模型的两种宽度。两个历史观察都不能提前决定结果。
 
 ### 历史长度与扩域：记忆和覆盖分开问
 
-- [M3.05 历史对照](evidence/20261220_m305_expanded_and_history.md)支持长记忆、月训作为原六盘池的起点，其他周期仍有比较价值。
+- [M3.05 历史对照](evidence/baseline/20261220_m305_expanded_and_history.md)支持长记忆、月训作为原六盘池的起点，其他周期仍有比较价值。
 - 先保持域和时钟不变比较窗口；再保持配方不变比较扩域。某个域单独排序靠前，不等于混入后主线受益。
 
 ### 真 T−20：重新配对改变了结论
@@ -59,11 +59,11 @@
 - [修复记录](https://github.com/eqhezomt37-dot/euro_football_pipeline/commit/85aa7d6)对齐联赛和庄家；盘口漂移不能硬配。
 - 修正后的 J0 对 J1 配对区间跨零：不能据此淘汰 J1，也不能反过来宣称两者等价。
 - 全量报价覆盖分母与真正参与配对评估的分母不同；共同真实样本和含收盘回退的样本分别报。
-- [早期对账](evidence/20261220_p0_reconciliation_and_step1_t20.md)使用较小队列，不得拼接成同一条收益曲线。
+- [早期对账](evidence/research/20261220_p0_reconciliation_and_step1_t20.md)使用较小队列，不得拼接成同一条收益曲线。
 
 ### 融合与策略：保留算子，撤回晋级
 
-- [零重训对照](evidence/20261220_m307_to_m311_finalist_freeze.md)留下了融合、cal-tail 标尺和校准的可重用算子，不是产品放行回执。
+- [零重训对照](evidence/baseline/20261220_m307_to_m311_finalist_freeze.md)留下了融合、cal-tail 标尺和校准的可重用算子，不是产品放行回执。
 - 裸不败概率高可能只是赔率低；纯单位改善要与同一机会集合上的实水、回撤及覆盖并读。
 - M3.08 曾使用前视阈值和单 seed；M3.09 的回溯交集也不能当作决策时已冻结的 Early 选单。
 - 要重验先冻结预测，阈值只用历史内窗；两时钟只有实际方向、盘口、来源可配对才比较。
@@ -79,7 +79,7 @@
 
 ## 副线：选对结算单位再比较
 
-- 旧 16F 三分类壳不足以支持三条副线赢家结论。[复核](evidence/20261220_p0_reconciliation_and_step1_t20.md)指出了指标误读。
+- 旧 16F 三分类壳不足以支持三条副线赢家结论。[复核](evidence/research/20261220_p0_reconciliation_and_step1_t20.md)指出了指标误读。
 - WW 的命中日是当天至少中一票，净盈利日是当天净收益为正；两者要双报，后者才衡量盈利稳定性。
 - JC 按 Rule B 整票实赔和日回撤；命中率是诊断，不是以单腿命中替代整票回报。
 - ZC 按期次和官方浮动奖金结算；增加预算后多中奖不等于更赚钱，未来滚存不能影响当期。
@@ -101,7 +101,7 @@
 
 | 旧说法 | 保留与撤销 |
 | --- | --- |
-| M3.01 的 B1 是永久标尺 | [旧 B1](evidence/20261220_m301_b1_five_lines.md)只作历史参照，不锁死新研究基座。 |
+| M3.01 的 B1 是永久标尺 | [旧 B1](evidence/baseline/20261220_m301_b1_five_lines.md)只作历史参照，不锁死新研究基座。 |
 | 原六盘能代表 ALL_20 | 撤销。原池没有完整覆盖半场和派生盘，切面分母不同。 |
 | M3.11 冻结卡已经证明可以上线 | 撤销。逐线晋级证据不足，旧卡不产生发布资格。 |
 

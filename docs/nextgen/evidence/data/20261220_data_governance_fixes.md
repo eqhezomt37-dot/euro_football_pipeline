@@ -4,7 +4,7 @@
 
 ## TM 31 个历史俱乐部与来源命名空间
 
-- 输入：[TM 复核底稿](20261219_tm_mapping.md)、[球队对照.csv](../../data/reference/球队对照.csv)、[球队别名.csv](../../data/reference/球队别名.csv)、本机 `D:\euro_football_pipeline\data\runtime\tm_roster_staging\legacy_tm_club_listing.json` 和只读主库 `fixtures`。
+- 输入：[TM 复核底稿](20261219_tm_mapping.md)、[球队对照.csv](../../../../data/reference/球队对照.csv)、[球队别名.csv](../../../../data/reference/球队别名.csv)、本机 `D:\euro_football_pipeline\data\runtime\tm_roster_staging\legacy_tm_club_listing.json` 和只读主库 `fixtures`。
 - 以精确英文队名、TM 清单中的赛季/联赛及主库同赛季/联赛唯一球队 ID 交叉核对后，新增 10 个确凿实体映射：`94→ESPN-3849`、`349→5D-3031832444`、`1085→5D-3381218204`、`1557→ESPN-17491`、`4083→5D-1096932239`、`4331→5D-674333178`、`4795→5D-978702126`、`16486→5D-860243882`、`21331→5D-835478318`、`24420→ESPN-7206`。别名表保留 TM 原始 ID 与 5Dollar/ESPN 命名空间 ID。
 - 其余 21 个历史小俱乐部只以 `TM:<club_id>` 登记，不推断其对应标准 ID。初始 6 个精确候选中，94、1557、24420 有历史赛季主库唯一键支撑；52、2805、10868 未达到“历史赛季/联赛主库唯一键”要求，因此不升级候选。候选表中的精确队名相同不足以替代赛季与赛事证据。
 - `code/core/team_lookup.py::source_team_key` 现在要求裸数字 ID 同时给出 `source`，或传入带命名空间的 ID；来源与显式命名空间不一致时拒绝。单测覆盖 ESPN `349` 与 TM `349` 分别成为 `espn:349`、`tm:349`，阻断 Bournemouth/Barnsley 裸数字串用。CSV 共新增 28 行球队对照与 41 行来源别名。
