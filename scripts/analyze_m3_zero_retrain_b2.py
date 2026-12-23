@@ -41,6 +41,11 @@ def load_lane(folder, lane, cfg):
         if exp == "F8_live_lineup" and lane == "big5_early":
             continue
         path = folder / f"{lane}_{exp}.receipt.json"
+        if not path.exists():
+            matches = sorted(folder.rglob(f"{lane}_{exp}.receipt.json"))
+            if len(matches) != 1:
+                raise FileNotFoundError(f"{exp}: expected 1 receipt under {folder}, found {len(matches)}")
+            path = matches[0]
         f, ident, _ = ev.load_cell(path, lane, exp, cfg, None)
         if (ident.get("exp_id") != exp or ident.get("verify_sha256") is not True
                 or ident.get("smoke_windows") != 0 or not ident.get("clock") or not ident.get("maturity_evidence")):
