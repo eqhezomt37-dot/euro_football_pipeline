@@ -1,6 +1,6 @@
-# 下一代工程交接：M3 第一批 58 项单变量实验收官
+# 下一代工程交接：M3 Batch 2 历史记忆专项与零重训审计收官
 
-这是当前进度的唯一入口。上半场工程收敛、M2 五线历史复刻、Research Base v1 冻结、M3 首轮 12 格能力地图及 M3 第一批夜间 58 项单变量实验（P0 学习目标/特征族消融/市场拆分 + P1 历史长度/时间衰减/样本权重）已全部完成；当前处于 M3 科学研究阶段（非发布切流）。
+这是当前进度的唯一入口。上半场工程收敛、M2 五线历史复刻、Research Base v1 冻结、M3 首轮 12 格能力地图、Batch 1 夜间 58 项单变量实验及 **Batch 2 历史记忆专项（30 组 Kaggle 4 核并行实验）+ 零重训纯 Unit 产品地图 + Evidence 分类整理** 已全部完成；当前处于 M3 科学研究阶段（非发布切流）。
 现役 V3.4、`main`、`active.json` 和生产部署保持冻结；线上实际运行状态查[根交接](../../HANDOFF.md)。
 
 ## 阶段一览
@@ -11,7 +11,7 @@
 | M1 公共合同 | 时钟、数据、独立配方、结算与评估受合同保护；38 条 [Decision 不变量测试](../../tests/test_decision_invariants.py)覆盖关键反例 | 改实现先跑相应合同 |
 | M2 双基座 | 五线 Champion Base 锁死；Big5 Early / Live 各 36 窗、合计 72 窗 P2 真重训，最大绝对差 `0.000e+00` | 对账读本机回执，不把历史 J1 当真 T−20 |
 | ARCH-2 架构 | Wave 0–3 全部收官 | 停止主动扩大重构，只为具体研究需求改工程 |
-| M3 研究 | 首轮 12 格能力地图、第一批 58 项单变量实验（58/58 完成、0 失败）及 F2 推测盘机制 / H7（`5STATE → EV_unit`）零重训探针均已完成归档 | 下一阶段启动 M3 Batch 2：围绕 `EV_unit`（`5STATE → EV_unit` + `T02_UNIT` 多种子）、`M01_split_mcat` 分治融合、`W02_weight_market` 及面向 `EV_unit` 的独立因果选单桥接开展正式复验，并待真 T−20 资产闭环后做降级校准 |
+| M3 研究 | 首轮 12 格能力地图、Batch 1 58 项实验与 Batch 2 历史记忆专项（30/30 完成）+ 零重训纯 Unit 地图 + Evidence 整理均已完成归档 | 下一阶段围绕 `M01_split_mcat`（进球 `36M–60M`、角球 `60M–72M`、牌盘 `36M`）× `T02_UNIT + 5STATE_EV_unit` 多种子融合、独立因果选单桥接与本机 4 个高敏族预热消融推进；不补采更早外部盘口 |
 | M4 发布 | 旧 M3.11 冻结卡 HOLD，发布暂停 | 不切流；不把单测当作影子期验收 |
 
 ## M2 回执：哪里看数字
@@ -28,11 +28,14 @@
 - **M0.08**：历史成熟时间含地板代理。`historical_parity` 保留原账，`causal_fixed` 必须另有可得时间与成熟证据。
 - 真 T−20 的报价/特征时点、标签成熟、市场与来源覆盖分开核对。通过其中一项不等于完成其余两项。
 
-## M3：首轮六格与第一批 58 项夜间实验已完成
+## M3：Batch 1 与 Batch 2 历史专项均已完成
 
 1. [冻结配置](../../configs/research_base_v1.yaml)仍是四组有序特征、模型参数、双 seed、数据指纹与成熟规则的唯一真源；首轮 12 格产物在 `artifacts/m3_six_cell_v1/`，报告见 [20261222_m3_six_cell_capability_map.md](evidence/research/20261222_m3_six_cell_capability_map.md)。
-2. 第一批夜间 58 项单变量实验（Early 28 项 + Live 30 项，LightGBM Full）已在 Kaggle 私有环境完成（58/58 DONE，0 失败，总挂钟 7h53m），产物落盘于 `artifacts/m3_night_batch_v1/`；经修正评价合同 [eval_m3_batch_contract.py](../../scripts/eval_m3_batch_contract.py) 验证 58/58 全绿，且本轮双轨 `C1` 与首轮 `C1` 逐键完全一致。
-3. 完整对照矩阵、F2 推测盘水位残差核查、H7 零重训探针回执（`5STATE → EV_unit` 及 `0.5*T02 + 0.5*5STATE_EVu` 在 Early Top25 实水均 95% CI 显著优于 C1）与下一批假设见 [20261223_m3_night_batch_experiments.md](evidence/research/20261223_m3_night_batch_experiments.md)，核心结论已同步至 [FINDINGS](FINDINGS.md)。
+2. 第一批夜间 58 项单变量实验（58/58 DONE）报告见 [20261223_m3_night_batch_experiments.md](evidence/research/20261223_m3_night_batch_experiments.md)，产物在 `artifacts/m3_night_batch_v1/`。
+3. **Batch 2 三线并行收官**（详见主报告 [20261224_m3_batch2_history_and_zero_retrain.md](evidence/research/20261224_m3_batch2_history_and_zero_retrain.md)，核心规律已沉淀至 [FINDINGS](FINDINGS.md)）：
+   - **工作流 A（历史记忆专项）**：Kaggle 4 核并行（`caliyritwagner/euro-football-v4-m3-hist-full-gpu4w`）30/30 完成，评估落盘于 `artifacts/m3_history_memory_v1/eval_full/`。明确结论：**现阶段不补采 `15/16–18/19` 外部盘口**，`UNIT` 在 `60M` 达双轨峰值，角球优先用分治吃满本地 `60M–72M`。
+   - **工作流 B（零重训纯 Unit 产品地图）**：0 次重训完成 Early/Live 每日 1/2/3/5/10 手因果容量矩阵、有无水门对照、消融选单差异与连续盘口格点审计，落盘于 `artifacts/m3_zero_retrain_b2/`。
+   - **工作流 C（Evidence 整理）**：46 份历史证据按 `data/engineering/baseline/research` 归位（0 断链，`archive/` 未动）。
 4. Live 仍固定为 `closing_J1_proxy_not_true_T20` 历史对照，成熟时间仍显式记账 `m008_floor_proxy_150m`；不自动晋升 Champion，不修改 Research Base v1。
 
 `2026-27` 永久只读压测：不进 Kaggle 开发包，不参与训练、校准、选参或晋级。

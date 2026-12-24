@@ -4,7 +4,7 @@
 
 KEEP＝可继承此条事实或合同；CONDITIONAL＝仅在所列分母/时点/协议成立；REVOKED＝撤销指定结论，不删除其收据；DIAGNOSTIC_ONLY＝仅用于诊断或追溯。
 
-46 份日期证据分属 [data](data/)、[engineering](engineering/)、[baseline](baseline/) 和 [research](research/)；下表按原阶段保留各条证据的适用边界。
+47 份日期证据分属 [data](data/)、[engineering](engineering/)、[baseline](baseline/) 和 [research](research/)；下表按原阶段保留各条证据的适用边界。
 
 ## M0 · 冻结盘点与数据覆盖
 
@@ -48,6 +48,7 @@ KEEP＝可继承此条事实或合同；CONDITIONAL＝仅在所列分母/时点/
 | --- | --- | --- | --- |
 | [20261222_m3_six_cell_capability_map.md](research/20261222_m3_six_cell_capability_map.md) | M3 首轮 Big5 Early / Live 31 窗 3×2 六格能力地图四层诊断（12 格全量 + 双种子独立追溯 + 冻结策略桥接） | CONDITIONAL | 限 Research Base v1 31 Dev 窗；Live 为 `closing_J1_proxy` 非真 T−20；成熟时间记账 `m008_floor_proxy_150m`；仅作能力地图，不作冠军选拔或发布依据。 |
 | [20261223_m3_night_batch_experiments.md](research/20261223_m3_night_batch_experiments.md) | M3 第一批夜间 58 项单变量科学实验（P0 目标/消融/市场拆分 + P1 历史/衰减/权重）与修正评价合同看板 | CONDITIONAL | 限 Research Base v1 31 Dev 窗 LightGBM Full；Live 为 `closing_J1_proxy`；成熟时间 `m008_floor_proxy_150m`；严格区分已验证规律与探索性发现，不晋升 Champion。 |
+| [20261224_m3_batch2_history_and_zero_retrain.md](research/20261224_m3_batch2_history_and_zero_retrain.md) | M3 Batch 2 历史记忆专项（30 组桥接/长度/目标对照 + 预热审计 + 分市场补采决策）与零重训纯 Unit 产品地图 | CONDITIONAL | 限 7 季本地历史包（GC16 共同合法特征、31 Dev 窗）与 Batch 1 已有 OOF；Live 为 `closing_J1_proxy`；成熟时间 `m008_floor_proxy_150m`；不补采外部历史、不晋升 Champion。 |
 
 ## 历史 M3 · 候选与失效裁决
 
