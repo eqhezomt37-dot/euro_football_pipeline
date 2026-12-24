@@ -1,0 +1,173 @@
+"""无外部资产：手算、成对统计与临时带摘要的 OOF 端到端校验。"""
+import json
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from scripts import eval_m3_batch4 as e
+from scripts.kaggle_m3_batch3_runner import score_frame
+
+
+def cell(folder, name, shift=0, lane="big5_early", target="5STATE"):
+    rows=[]
+    for i in range(16):
+        kick=pd.Timestamp("2024-08-03T17:00Z")+pd.Timedelta(days=i)
+        for j in range(2):
+            unit=([-1.,1.,0.,1.] if not j else [1.,1.,-1.,-1.])[i%4]
+            rows.append(dict(match_id=np.int64(2**34+i),unit=unit,y_unb=int(unit>=0),
+                 window_id="2024-25_2024-08",season="2024-25",market="goal_line" if not j else "corner_line",
+                 mcat="goal" if not j else "corner",kind="total",side="over",line=2. if not j else 9.5,is_half=0,
+                 kickoff_utc=kick,ready_at=kick+pd.Timedelta(hours=3),hk_odds=.8+.1*j,
+                 window_cutoff_utc=pd.Timestamp("2024-08-01T00:00Z"),is_star=0,pool_tag="Real_Asian",
+                 price_origin="observed",legal_mask=21 if not j else 17))
+    f=pd.DataFrame(rows).astype({"match_id":"int64"})
+    x=.35+((np.arange(len(f))+shift)%9)/30
+    seeds=[17];w=np.column_stack([1-x,np.zeros(len(x)),np.zeros(len(x)),np.zeros(len(x)),x])
+    f=f.join(score_frame({17:w if target=="5STATE" else x},seeds,target,f.index))
+    path=folder/f"{lane}_{name}.parquet";f.to_parquet(path,index=False)
+    cfg=e.ev.frozen.load_config(e.ev.CONFIG);lc=cfg["tracks"][lane]
+    i=dict(track=lane,exp_id=name,target_type=target,seeds=seeds,windows=list(f.window_id.unique()),
+           data_sha256="0"*64,config_sha256="1"*64,feature_order_sha256="2"*64,smoke_windows=1,
+           verify_sha256=False,maturity_evidence="explicit_publication",clock=lc.get("historical_proxy_note",lc["clock"]))
+    r=dict(status="DONE",rows=len(f),identity=i,model_count=1,feature_count=3,oof_sha256=e.ev.frozen.file_sha(path))
+    path.with_suffix(".receipt.json").write_text(json.dumps(r));return path,r
+
+
+def test_ordered_rps_and_invalid():
+    eye=np.eye(5)
+    assert e.ordered_rps(eye,e.ev.STATES)==0
+    assert e.ordered_rps(eye[[4]],[-1])==1
+    assert e.ordered_rps(eye[[1]],[-1])==.25
+    with pytest.raises(ValueError): e.ordered_rps([[1,1,0,0,0]],[-1])
+    with pytest.raises(ValueError): e.ordered_rps(eye[:1],[.2])
+
+
+@pytest.mark.parametrize("n0,u0,n1,u1",[(4,2.,10,3.),(10,3.,4,2.),(8,-3.,0,0.)])
+def test_volume_plus_quality(n0,u0,n1,u1):
+    v=e.quantity_quality(n0,u0,n1,u1)
+    assert v["quantity"]+v["quality"]==pytest.approx(u1-u0)
+    assert e.quantity_quality(0,0.,4,2.)["quantity"] is None
+
+
+def test_corrections_and_pareto_hand_computed():
+    p=[.2,.01,.04,.03]
+    assert e.adjust_pvalues(p,"holm")==pytest.approx([.2,.04,.09,.09])
+    assert e.adjust_pvalues(p,"bh")==pytest.approx([.2,.04,.16/3,.16/3])
+    assert e.pareto_flags([[1,4],[0,3],[2,2],[None,4],[2,2]])==[True,False,True,None,True]
+    with pytest.raises(ValueError): e.adjust_pvalues([np.nan],"bh")
+
+
+def test_win_denominators_and_profitable_days(tmp_path):
+    path,r=cell(tmp_path,"A")
+    f=e._load(path,r)
+    s=f.loc[f.mcat.eq("goal")].iloc[:4].copy()
+    assert s.unit.tolist()==[-1.,1.,0.,1.]
+    d=e.book(s,set(f.sales_day))
+    assert d["win_rate_all"]==.5 and d["win_rate_non_push"]==pytest.approx(2/3)
+    assert d["unit"]["profitable_days_all"]==2/16 and d["unit"]["profitable_days_active"]==.5
+    assert d["unit"]["drawdown_pick"]==1 and d["water"]["drawdown_daily"]==1
+    assert e.book(s.loc[s.unit.eq(0)],set(f.sales_day))["win_rate_non_push"] is None
+
+
+def test_cli_ablation_signed_summary_and_independent_lanes(tmp_path):
+    a,rec=cell(tmp_path,"A");cell(tmp_path,"B",5);cell(tmp_path,"A",6,lane="big5_live",target="UNB")
+    cfg={"big5_early":{"E0":{"components":["A"]},"E1":{"components":{"A":1,"B":2},"family":"confirmatory"}}}
+    meta={"track":"big5_early","exp_id":"A","scope":"offline_window_top25","oof_sha256":rec["oof_sha256"],
+          "rows":[dict(window_id="2024-25_2024-08",mode="one_side",delta=0,n=32,prob_mad=0.,prob_p95=0.,prob_p99=0.,
+                       ev_unit_drift=0.,spearman=1.,top25_overlap=1.,candidate_jaccard=1.,selection_flip_rate=0.,pure_unit_delta=0.,water_net_delta=0.)]}
+    meta["rows"]=[{**meta["rows"][0],"mode":m,"delta":d} for m in ("one_side","both_same","both_opposite","realistic_random")
+                  for d in (0.,.005,-.005,.01,-.01,.02,-.02,.03,-.03,.05,-.05,.1,-.1)]
+    pp=tmp_path/"big5_early_A_perturb.json";pp.write_text(json.dumps(meta));rec["perturb_sha256"]=e.ev.frozen.file_sha(pp)
+    a.with_suffix(".receipt.json").write_text(json.dumps(rec))
+    zero=tmp_path/"external.json";zero.write_text('{"task":"synthetic"}')
+    dest=tmp_path/"out"
+    e.main(["--oof-dir",str(tmp_path),"--out-dir",str(dest),"--candidates-json",json.dumps(cfg),"--perturb-dir",str(tmp_path),"--zero-retrain-json",str(zero)])
+    p=dest/"batch4_eval_summary.json";assert p.read_bytes().startswith(b"\xef\xbb\xbf")
+    r=json.loads(p.read_text(encoding="utf-8-sig"));c=r["tracks"]["big5_early"]["candidates"]["E1"]
+    assert set(c["ablations"])=={"A","B"} and type(c["pareto"])==bool
+    x,y=c["ablations"].values()
+    for v in (x,y):
+        assert v["n_resamples"]==2000 and v["n"]==16 and v["days"]==16
+        assert v["scope"]=="top25_pure_units_per_common_fixture" and v["ci_low"]<=v["ci_high"]
+        assert v["p_adjusted"]>=v["p_raw"]
+        assert v["quantity_quality"]["delta_u"]==pytest.approx(v["difference_mean"]*16)
+    assert r["tracks"]["big5_live"]["candidates"]=={}
+    assert r["chart_rows"]["perturbation"][0]["prob_mad"]==0.
+    assert r["zero_retrain"]["scope"]=="external_summary_not_pooled"
+    assert len(r["chart_rows"]["legal_comparison"])==2 and r["chart_rows"]["ev_deciles"]
+    assert "历史" in (dest/"batch4_eval_summary.md").read_text()
+    pp.write_text("{}")
+    with pytest.raises((KeyError,ValueError)): e.evaluate([tmp_path],cfg,[tmp_path])
+    a.with_suffix(".receipt.json").unlink()
+    with pytest.raises(ValueError,match="receipt"): e.evaluate([tmp_path])
+
+
+def test_no_intersection_or_seed_clock_mixing(tmp_path):
+    p,r=cell(tmp_path,"A"); f=e._load(p,r);x=f.iloc[1:].copy()
+    with pytest.raises(ValueError,match="分母"): e.fuse({"A":(f,r),"B":(x,r)},{"components":["A","B"]})
+    q={**r,"identity":{**r["identity"],"clock":"other"}}
+    with pytest.raises(ValueError,match="scope"): e.fuse({"A":(f,r),"B":(f,q)},{"components":["A","B"]})
+    with pytest.raises(ValueError,match="clock"): e._load(p,q)
+    assert not e.evaluate([tmp_path],{"big5_early":{"E2":{"components":["A","missing"]}}})["tracks"]["big5_early"]["candidates"]["E2"]["reason"]==""
+
+
+def test_calibration_handfit_and_no_manufactured_mle():
+    p=[.25]*4+[.75]*4
+    known=e.calibration(p,[0,0,0,1,0,1,1,1])
+    assert known["intercept"]==pytest.approx(0.,abs=1e-7)
+    assert known["slope"]==pytest.approx(1.,abs=1e-7)
+    assert e.calibration(p,[0]*4+[1]*4)["slope"] is None
+
+
+def test_stress_alias_and_native_units_fail_closed(tmp_path):
+    p,r=cell(tmp_path,"binary",target="UNB"); f=e._load(p,r)
+    with pytest.raises(ValueError,match="incompatible native"):
+        e.fuse({"binary":(f,r)},{"components":["binary"],"scale":"ev_unit"})
+    with pytest.raises(ValueError,match="no mature"):
+        e.fuse({"binary":(f,r)},{"components":["binary"],"scale":"past_z"})
+    frame=pd.read_parquet(p); frame["season"]="2026-27"; frame.to_parquet(p,index=False)
+    r["oof_sha256"]=e.ev.frozen.file_sha(p)
+    with pytest.raises(ValueError,match="stress-only"):
+        e._load(p,r)
+
+
+def test_real_asian_half_corner_can_have_model_derived_prices(tmp_path):
+    path,r=cell(tmp_path,"half_corner")
+    f=pd.read_parquet(path)
+    m=f.market.eq("corner_line")
+    f.loc[m,"market"]="corner_asian_half"
+    f.loc[m,"kind"]="hcap"
+    f.loc[m,"side"]="home"
+    f.loc[m,"line"]=-1.5
+    f.loc[m,"is_half"]=1
+    f.loc[m,"is_star"]=1
+    f.loc[m,"price_origin"]="model_derived"
+    # Batch3 历史 OOF 无 bitset，必须从已签的原几何重建。
+    f=f.drop(columns="legal_mask")
+    f.to_parquet(path,index=False)
+    r["oof_sha256"]=e.ev.frozen.file_sha(path)
+    path.with_suffix(".receipt.json").write_text(json.dumps(r))
+    loaded=e._load(path,r)
+    rows=loaded.loc[loaded.market.eq("corner_asian_half")]
+    assert len(rows)==16 and rows.is_star.eq(1).all()
+    assert rows.pool_tag.eq("Real_Asian").all() and rows.price_origin.eq("model_derived").all()
+    assert rows.legal_mask.eq(17).all() and rows.legal_mask_source.eq("derived_from_signed_geometry").all()
+    result=e.evaluate([tmp_path])["tracks"]["big5_early"]["cells"]["half_corner"]
+    assert result["L0_scope"]["source_counts"]=={"observed":16,"model_derived":16}
+    assert set(result["L4_stability"]["price_origin"])=={"observed","model_derived"}
+
+
+def test_mask_tampering_and_invalid_geometry_fail(tmp_path):
+    path,r=cell(tmp_path,"mask")
+    f=pd.read_parquet(path)
+    f.loc[f.market.eq("corner_line"),"legal_mask"]=31
+    f.to_parquet(path,index=False)
+    r["oof_sha256"]=e.ev.frozen.file_sha(path)
+    with pytest.raises(ValueError,match="legal_mask disagrees"):
+        e._load(path,r)
+    f=f.drop(columns="legal_mask")
+    f.loc[f.market.eq("corner_line"),"line"]=9.125  # 非派生真盘不允许未知八分之一档
+    f.to_parquet(path,index=False)
+    r["oof_sha256"]=e.ev.frozen.file_sha(path)
+    with pytest.raises(ValueError): e._load(path,r)
