@@ -1,0 +1,34 @@
+name: V4 architecture gate
+
+on:
+  pull_request:
+    branches: [refactor/v4-clean-architecture]
+  push:
+    branches: [refactor/v4-clean-architecture]
+
+permissions:
+  contents: read
+
+jobs:
+  architecture:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      PYTHONDONTWRITEBYTECODE: '1'
+      OPENBLAS_NUM_THREADS: '1'
+      OMP_NUM_THREADS: '1'
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: '3.11'
+      - name: Install contract test dependencies
+        run: python -m pip install -r requirements.lock.txt polars==1.44.2 PyYAML==6.0.3
+      - name: Run architectural and decision contracts
+        run: >-
+          python -B -m pytest tests/test_architecture_fitness.py tests/test_architecture_health.py
+          tests/test_v4_m1_static_contracts.py tests/test_decision_invariants.py -p no:cacheprovider -q
+      - name: Check generated documentation
+        run: python -B code/app/sync_docs.py --root . --check
