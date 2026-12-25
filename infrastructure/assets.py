@@ -4,11 +4,32 @@ from __future__ import annotations
 from pathlib import Path
 import re
 
-from model.pipelines.paths import baseline_oof_paths
 from infrastructure.contracts import digest_file, read_json
 
 
 _RAW_PARTS = ("valid_raw", "cal_tail_raw")
+
+# 冻结双轨的资产身份由预检和逐窗回放共用，禁止回退到旧底表。
+_PROJECT_ROOT = Path(__file__).resolve().parents[1]
+_DATASETS_DIR = _PROJECT_ROOT / "model" / "artifacts" / "datasets"
+EARLY_OOF_DIR = _PROJECT_ROOT / "research/experiments/EXP-V33-CLEAN-REBASE/raw_oof_early"
+EARLY_NAME = "CLEAN_EARLY_1900"
+EARLY_DS = _DATASETS_DIR / "big5_v32_early1900_dataset.parquet"
+J1_OOF_DIR = _PROJECT_ROOT / "research/experiments/EXP-V33-ODDS-SHIFT/raw_oof_j1"
+J1_NAME = "J1_CLOSING_on_CLOSING"
+J1_DS = _DATASETS_DIR / "big5_v32_dataset.parquet"
+
+
+def baseline_oof_paths(track: str, root: Path = _PROJECT_ROOT) -> tuple[Path, str, Path]:
+    """按相同相对路径访问不同独立工作树；不允许回退退役底表。"""
+    root = Path(root).expanduser().resolve()
+    if track == "early":
+        directory, name, dataset = EARLY_OOF_DIR, EARLY_NAME, EARLY_DS
+    elif track == "live_j1":
+        directory, name, dataset = J1_OOF_DIR, J1_NAME, J1_DS
+    else:
+        raise ValueError(f"unsupported frozen baseline track: {track}")
+    return root / directory.relative_to(_PROJECT_ROOT), name, root / dataset.relative_to(_PROJECT_ROOT)
 
 
 def _file_receipt(root: Path, path: Path, verify: bool, expected: str | None = None) -> dict:

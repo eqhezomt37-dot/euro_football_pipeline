@@ -1,14 +1,9 @@
 from __future__ import annotations
 
 import unittest
-from pathlib import Path
-import sys
 
 import numpy as np
 import pandas as pd
-
-ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT))
 
 from scripts import eval_benchmark
 from infrastructure.eval_protocol import (

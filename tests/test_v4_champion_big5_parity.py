@@ -119,3 +119,27 @@ def test_frozen_penalty_applied_once_even_after_peer_fails_water_gate():
     assert first.score_policy == pytest.approx(1.7) and not first.selected
     with pytest.raises(ValueError, match="zpen_gamma"):
         run(p.assign(zpen_gamma=.3), c)
+
+
+@pytest.mark.parametrize("star_dtype,expected", [
+    ("float64", [0, 3, 4]),
+    ("Int64", [0, 4]),
+])
+def test_replay_early_mask_preserves_sparse_indices_and_nullable_stars(star_dtype, expected):
+    from infrastructure.replay import _eligibility
+
+    # 旧布尔索引只排除 nullable 的未知角球；可空星标也不能误删非角球。
+    _, frame = data("big5_early")
+    frame = frame.assign(
+        sales_week="2025-01", sales_day="2025-01-02",
+        pair_id=["g1", "g2", "c1", "c2", "g3"], price_origin="observed", round_no=9,
+        kind=["total", "total", "team_total", "team_total", "team_total"],
+        mcat=["goal", "goal", "corner", "corner", "goal"], hk_odds=[.8, .75, .8, .8, .8],
+    )
+    frame["is_star"] = pd.array([0, 0, 1, None, None], dtype=star_dtype)
+    active = dict(pool="all_20", min_hk=.76, min_season_round=5, early_drop_derived_corner=True)
+    base, early, *_ = _eligibility(frame, active, "early")
+    assert base.index.tolist() == [0, 2, 3, 4]
+    assert early.index.tolist() == expected
+    _, live, *_ = _eligibility(frame, active, "live_j1")
+    assert live.index.tolist() == base.index.tolist()

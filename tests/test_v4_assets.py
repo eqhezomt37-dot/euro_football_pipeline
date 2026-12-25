@@ -6,7 +6,7 @@ import subprocess
 import sys
 import unittest
 
-from model.pipelines.paths import baseline_oof_paths
+from infrastructure.assets import baseline_oof_paths
 from infrastructure.assets import inspect_assets
 from infrastructure.contracts import digest_file, read_json
 

@@ -14,7 +14,7 @@ import numpy as np
 import pandas as pd
 from scipy.stats import spearmanr
 
-from infrastructure.assets import validate_window_metadata
+from infrastructure.assets import baseline_oof_paths, validate_window_metadata
 from infrastructure.contracts import DEV, REFERENCE, Arm, assert_anchor, digest_file, read_json
 from infrastructure.eval_protocol import (
     _r5_pool, _track_baseline_config, _track_market_regular_thresholds,
@@ -23,10 +23,9 @@ from infrastructure.eval_protocol import (
 from infrastructure.manifest import validate_artifact_bytes
 from model.core.raw_oof_store import RawOOFStore
 from model.core.selector import (
-    SelectorPolicy, bet_keys, select_official_picks, select_official_variants,
+    SelectorPolicy, bet_keys, is_derived_corner_mask, select_official_picks, select_official_variants,
+    split_tiers_by_policy,
 )
-from model.pipelines.paths import baseline_oof_paths
-from model.pipelines.predict_daily import _is_derived_corner_mask, split_daily_tiers
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -242,7 +241,12 @@ def _eligibility(out, active, track):
         raise ValueError("unexpected season")
     product = base
     if track == "early" and active["early_drop_derived_corner"]:
-        product = base.loc[~_is_derived_corner_mask(base)].copy()
+        mask_input = base
+        if pd.api.types.is_extension_array_dtype(base["is_star"].dtype):
+            # 旧索引掩码把无法判定的角球排除；位置 bool 掩码需要先确定空值。
+            star = pd.to_numeric(base["is_star"], errors="coerce").eq(1).fillna(True)
+            mask_input = base.assign(is_star=star)
+        product = base.loc[~is_derived_corner_mask(mask_input)].copy()
     return base, product, weeks, season_weeks, matches
 
 
@@ -259,7 +263,7 @@ def _legacy_parity(product, active, track, policy):
     formal = product.loc[~product["market"].isin(policy.watchlist)].copy()
     thresholds = dict(active["thresholds"])
     thresholds["regular"] = policy.regular_threshold
-    legacy, _, _ = split_daily_tiers(
+    legacy, _, _ = split_tiers_by_policy(
         formal, score_col="score_champion", thresholds=thresholds,
         match_cap=policy.match_cap, watchlist_top_n=active["daily_watchlist_top_n"],
         market_regular_thresholds=policy.market_regular_thresholds,

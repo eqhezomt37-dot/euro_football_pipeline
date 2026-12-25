@@ -28,6 +28,7 @@ from infrastructure.eval_protocol import (  # noqa: E402
     evaluate_15col_bridge,
     paired_block_bootstrap,
     probability_diagnostics,
+    risk_metrics,
     score_diagnostics,
 )
 from infrastructure.manifest import verify_oof_receipt_bytes_and_scope  # noqa: E402
@@ -41,7 +42,6 @@ from products.policy import (  # noqa: E402
 )
 from products.settlement import settlement_pnl  # noqa: E402
 from scripts import kaggle_m3_six_cell_map as runner  # noqa: E402
-from scripts.eval_benchmark import risk_metrics  # noqa: E402
 
 DATA_DIR = ROOT / "artifacts" / "kaggle_research_pack"
 OOF_DIR = ROOT / "artifacts" / "m3_six_cell_v1"
