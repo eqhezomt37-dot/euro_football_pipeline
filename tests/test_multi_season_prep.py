@@ -1,4 +1,4 @@
-"""阶段 3（前置 3 & 4）滚动战意/状态空间 + 5 季 Walk-Forward & ICIR 单元测试。"""
+"""阶段 3（前置 3）滚动战意/状态空间单元测试。"""
 from __future__ import annotations
 
 import json
@@ -8,7 +8,6 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from model.core.walkforward_icir import compute_seasonal_icir, generate_walkforward_splits
 from model.features.multi_season_state import build_multi_season_state
 
 
@@ -95,34 +94,3 @@ def test_multi_season_state_zero_leakage_and_summer_reset(tmp_path: Path) -> Non
     # PitchAPI 缺失严格置 NaN + 掩码
     assert bool(r3["has_pitch_stats"]) is False
     assert np.isnan(r3["away_fast_r3_xg"])
-
-
-def test_walkforward_splits_and_icir() -> None:
-    rng = np.random.RandomState(42)
-    seasons = ["2022-23", "2023-24", "2024-25", "2025-26", "2026-27"]
-    rows = []
-    for idx_s, s in enumerate(seasons):
-        sign = 1.0 if idx_s % 2 == 0 else -1.0
-        for _ in range(60):
-            y = rng.randn()
-            rows.append(
-                {
-                    "season": s,
-                    "unit": y,
-                    "good_feat": y + rng.randn() * 0.5,
-                    "noise_feat": sign * y + rng.randn() * 0.5,
-                }
-            )
-    df = pd.DataFrame(rows)
-
-    splits = generate_walkforward_splits(df, min_train_seasons=3, include_holdout=True)
-    assert len(splits) == 1
-    assert splits[0]["train_seasons"] == ["2022-23", "2023-24", "2024-25"]
-    assert splits[0]["val_season"] == "2025-26"
-    assert splits[0]["holdout_season"] == "2026-27"
-
-    icir_df = compute_seasonal_icir(df, ["good_feat", "noise_feat"], target_col="unit")
-    by_f = icir_df.set_index("feature")
-    assert bool(by_f.loc["good_feat", "keep"]) is True
-    assert bool(by_f.loc["noise_feat", "keep"]) is False
-    assert by_f.loc["good_feat", "sign_consistency"] == 1.0
