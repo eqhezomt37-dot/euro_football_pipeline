@@ -149,7 +149,7 @@ def book(f, legal_days):
     return out
 
 
-def _load(path, cfg=None, clean_manifest=None):
+def _load(path, cfg=None, clean_manifest=None, *, clean_snapshot=None):
     f, meta = verify_oof_receipt_bytes_and_scope(path, path.with_suffix(".receipt.json"))
     ident = meta["identity"]; lane, exp, target = (ident.get(k) for k in ("track","exp_id","target_type"))
     if (lane not in ev.LANES or target not in b3.SCORE or path.name != f"{lane}_{exp}.parquet"):
@@ -169,7 +169,10 @@ def _load(path, cfg=None, clean_manifest=None):
         if ident.get("clean_manifest") is not None or ident["data_sha256"] != lc["data_sha256"]:
             raise ValueError("signed dataset differs from frozen lane; clean OOF requires --clean-manifest")
     else:
-        _, clean_identity = load_clean_manifest(clean_manifest, lane, lc)
+        if clean_snapshot is None:
+            _, clean_identity = load_clean_manifest(clean_manifest, lane, lc)
+        else:
+            clean_identity = clean_snapshot(lane)
         if ident.get("clean_manifest") != clean_identity or ident["data_sha256"] != clean_identity["clean_sha256"]:
             raise ValueError("clean manifest SHA-256 or lane identity disagrees with receipt")
     required = {"price_origin", "is_star", "pool_tag", "mcat", "kickoff_utc", "window_cutoff_utc", "ready_at"}
@@ -222,7 +225,7 @@ def _reliability(tables, prefix, outcome, p, y):
                                           pred=float(p[m].mean()), observed=float(y[m].mean())))
 
 
-def describe(f, lane, name, target, complexity, tables):
+def describe(f, lane, name, target, complexity, tables, *, universe=None):
     prefix = dict(track=lane, exp_id=name)
     y = f.y_unb.to_numpy(dtype=np.int8); u = f.unit.to_numpy(dtype=float)
     prob, order = {}, {"rank_ic_unit":ev.rank_ic(f.score, f.unit), "rank_ic_unb":ev.rank_ic(f.score, f.y_unb)}
@@ -288,7 +291,9 @@ def describe(f, lane, name, target, complexity, tables):
     order.update(daily_ic_days=len(daily), daily_icir=float(np.mean(daily)/np.std(daily,ddof=1))
                  if len(daily)>1 and np.std(daily,ddof=1)>0 else None)
     # 同场最优 1 单后的候选是 Lift/Gains 的固定全集，不用整张多盘口表作分母。
-    universe = _top(f,1.); total_pos = int(universe.y_unb.sum())
+    if universe is None:
+        universe = _top(f,1.)
+    total_pos = int(universe.y_unb.sum())
     days = set(f.sales_day)
     ladder = {}
     bywin=universe.groupby("window_id",sort=False); pos=bywin.cumcount(); size=bywin.match_id.transform("size")
@@ -330,10 +335,11 @@ def complexity(meta):
                 fits_per_window_per_seed=fit/(nwin*nseeds) if fit is not None else None)
 
 
-def _paired(a,b):
+def _paired(a,b, *, full_picks=None):
     """差值是每个共同比赛的净贡献，不是每手变化，也不是总和的区间。"""
     _, b = ev._aligned(a,b); a=_ensure_sorted_by_key(a, b3.KEY)
-    ap,bp = (_top(g,.25) for g in (a,b))
+    ap = _top(a,.25)
+    bp = _top(b,.25) if full_picks is None else full_picks
     days, pairs = paired_common_fixture_day_bootstrap(a, ap, bp, ("unit",))
     old, new, ci = pairs["unit"]
     # 两侧配对日级符号翻转检验：整日保留相关性；粒度过低时不宣称显著。
@@ -354,7 +360,7 @@ def _paired(a,b):
                                            for s in sorted(a.price_origin.unique())}}
 
 
-def fuse(cells, spec):
+def fuse(cells, spec, *, return_ranking=False):
     names = spec["components"]
     if isinstance(names,dict): weights=np.asarray(list(names.values()),dtype=float); names=list(names)
     elif isinstance(names,list): weights=np.ones(len(names))
@@ -390,17 +396,22 @@ def fuse(cells, spec):
         if mode=="ev_unit": result["ev_unit"]=result.score
         return result.reset_index(drop=True)
     full=build(np.arange(len(names)))
+    # 此顺序只属于本次融合：候选键、共同分母、预测、切窗在 build 后均已固定。
+    ranking = _top(full, 1.)
     cuts={}
     if len(names)>1:
+        windows = ranking.groupby("window_id", sort=False)
+        full_picks = ranking.loc[windows.cumcount() < np.ceil(.25 * windows.match_id.transform("size"))]
         for j,name in enumerate(names):
             without=build(np.flatnonzero(np.arange(len(names))!=j))
-            cuts[name]=_paired(without,full)
+            cuts[name]=_paired(without,full,full_picks=full_picks)
     info=[complexity(r) for r in receipts]
     count=[i["model_count"] for i in info]; feats=[i["feature_count"] for i in info]
     cplx={"model_count":sum(count) if None not in count else None,"seed_count":len(identities[0]["seeds"]),
           "feature_count":feats[0] if len({i["feature_order_sha256"] for i in identities})==1 and len(set(feats))==1 else None,
           "component_feature_counts":dict(zip(names,feats)),"model_fits_x_features":sum(n*f for n,f in zip(count,feats)) if None not in count and all(feats) else None}
-    return full,cuts,cplx,int((~keep).sum())
+    result = (full, cuts, cplx, int((~keep).sum()))
+    return (*result, ranking) if return_ranking else result
 
 
 def _perturb(path,cells,tables):
@@ -434,11 +445,21 @@ def evaluate(oof_dirs, specs=None, perturb_dirs=(), zero_path=None, config=ev.CO
           "unavailable":[]}
     tables=report["chart_rows"];specs=specs or {}
     if set(specs)-set(ev.LANES): raise ValueError("unknown lane in candidate configuration")
+    # 每次调用只认一份内容验签快照；不按目录或 mtime 跨次复用。每个 OOF 仍单独验签。
+    snapshots = {}
+    def clean_snapshot(lane):
+        if lane not in snapshots:
+            _, identity = load_clean_manifest(clean_manifest, lane, cfg["tracks"][lane])
+            if any(s["manifest_sha256"] != identity["manifest_sha256"] for s in snapshots.values()):
+                raise ValueError("clean manifest changed between lane snapshots")
+            snapshots[lane] = identity
+        return snapshots[lane]
+
     for folder in map(Path,oof_dirs):
         if not folder.is_dir(): raise FileNotFoundError(folder)
         for path in sorted(folder.rglob("*.parquet")):
             if not any(path.name.startswith(lane+"_") for lane in ev.LANES): continue
-            f,r = _load(path, cfg, clean_manifest)
+            f,r = _load(path, cfg, clean_manifest, clean_snapshot=clean_snapshot)
             i = r["identity"]; lane,name = i["track"],i["exp_id"]
             if name in cells[lane]: raise ValueError(f"duplicate experiment: {lane}/{name}")
             cells[lane][name]=f,r
@@ -458,10 +479,10 @@ def evaluate(oof_dirs, specs=None, perturb_dirs=(), zero_path=None, config=ev.CO
             if group not in {"confirmatory","exploratory"}: raise ValueError("invalid inference family")
             family=families.setdefault(group,{"complete":True,"rows":[]})
             try:
-                f,cuts,c,warm=fuse(exps,spec)
+                f,cuts,c,warm,ranking=fuse(exps,spec,return_ranking=True)
             except (KeyError,ValueError) as exc:
                 rec["candidates"][name]=ev.blocked(exc); family["complete"]=False; continue
-            card=describe(f,lane,name,spec.get("scale","ev_unit"),c,tables)
+            card=describe(f,lane,name,spec.get("scale","ev_unit"),c,tables,universe=ranking)
             card.update(components=spec["components"],warmup_excluded_rows=warm,ablations=cuts)
             rec["candidates"][name]=card
             first=exps[next(iter(spec["components"]))][1]["identity"]

@@ -218,3 +218,86 @@ def test_is_lexsorted_and_ensure_sorted_skip_redundant_sort():
     df_nan = pd.DataFrame({"a": [1.0, np.nan, 2.0], "b": [1, 2, 3]})
     assert e._is_lexsorted(df_nan, ["a", "b"]) is False
 
+
+
+def test_clean_snapshot_shared_only_within_run_and_oofs_always_verified(tmp_path, monkeypatch):
+    from collections import Counter
+    folder = tmp_path/"oofs"
+    folder.mkdir()
+    cfg = e.ev.frozen.load_config(e.ev.CONFIG)
+    manifest = {"tracks":{}, "original_sha256":{}}
+    mp = tmp_path/"clean.json"
+    for lane in e.ev.LANES:
+        lc = cfg["tracks"][lane]
+        clean_file = (tmp_path/lc["data_file"]).stem+"_clean.parquet"
+        (tmp_path/clean_file).write_bytes(lane.encode())
+        manifest["tracks"][lane] = dict(file=clean_file, sha256=e.ev.frozen.file_sha(tmp_path/clean_file))
+        manifest["original_sha256"]["output/v4/kaggle_research_pack/"+lc["data_file"]] = lc["data_sha256"]
+    mp.write_text(json.dumps(manifest))
+    for lane in e.ev.LANES:
+        _, identity = e.load_clean_manifest(mp,lane,cfg["tracks"][lane])
+        for name in ("A","B"):
+            p,r = cell(folder,name,lane=lane)
+            r["identity"].update(clean_manifest=identity,data_sha256=identity["clean_sha256"])
+            p.with_suffix(".receipt.json").write_text(json.dumps(r))
+    real_clean,real_oof=e.load_clean_manifest,e.verify_oof_receipt_bytes_and_scope
+    checked,read=Counter(),Counter()
+    def clean(path,lane,lc):
+        checked[lane]+=1
+        return real_clean(path,lane,lc)
+    def oof(path,receipt):
+        read[path.name]+=1
+        return real_oof(path,receipt)
+    monkeypatch.setattr(e,"load_clean_manifest",clean)
+    monkeypatch.setattr(e,"verify_oof_receipt_bytes_and_scope",oof)
+    e.evaluate([folder],clean_manifest=mp)
+    assert checked=={lane:1 for lane in e.ev.LANES}
+    assert read=={f"{lane}_{n}.parquet":1 for lane in e.ev.LANES for n in ("A","B")}
+    payload=p.read_bytes()
+    p.write_bytes(payload+b"x")
+    with pytest.raises(ValueError, match="changed artifact"):
+        e.evaluate([folder],clean_manifest=mp)
+    p.write_bytes(payload)
+    (tmp_path/identity["clean_file"]).write_bytes(b"mutated")
+    with pytest.raises(ValueError, match="clean input SHA"):
+        e.evaluate([folder],clean_manifest=mp)
+
+
+def test_loco_full_rank_once_exact_common_window_ceil_and_seed(tmp_path, monkeypatch):
+    cells = {}
+    for i,name in enumerate("ABC"):
+        p,r=cell(tmp_path,name,i)
+        f,_=e._load(p)
+        # 两个非整除窗口、错序、同分，避免只验证整齐无平局的输入。
+        f.loc[f.match_id < 2**34+5, "window_id"]="2024-25_2024-07"
+        f["ev_unit"]=f.ev_unit.round(1)
+        cells[name]=f.sample(frac=1,random_state=i),r
+    spec={"components":{"A":1,"B":2,"C":3}}
+    paired,top=e._paired,e._top
+    comparisons=[]
+    def reference(a,b,*,full_picks):
+        old_top=top(b.sort_values(e.b3.KEY).reset_index(drop=True),.25)
+        pd.testing.assert_frame_equal(old_top,full_picks,check_exact=True)
+        old=paired(a,b)
+        new=paired(a,b,full_picks=full_picks)
+        assert new==old
+        comparisons.append(old)
+        return new
+    with monkeypatch.context() as mp:
+        mp.setattr(e,"_paired",reference)
+        old_full,old_cuts,_,_=e.fuse(cells,spec)
+    assert len(comparisons)==3
+    calls=[]
+    def count(f,frac):
+        calls.append(frac)
+        return top(f,frac)
+    monkeypatch.setattr(e,"_top",count)
+    full,cuts,c,_,rank=e.fuse(cells,spec,return_ranking=True)
+    assert cuts==old_cuts
+    pd.testing.assert_frame_equal(old_full,full,check_exact=True)
+    e.describe(full,"big5_early","E1","ev_unit",c,{k:[] for k in e.TABLES},universe=rank)
+    assert calls==[1.,.25,.25,.25]
+    other = dict(cells)
+    other["B"] = cells["B"][0].iloc[1:],cells["B"][1]
+    with pytest.raises(ValueError,match="分母"):
+        e.fuse(other,spec)

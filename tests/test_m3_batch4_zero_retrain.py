@@ -144,3 +144,37 @@ def test_historical_state_prior_handles_early_ready_fallback_without_leakage():
     w2 = frame.window_id.eq("2024-09").to_numpy()
     np.testing.assert_allclose(prior[w2, 4], (20 + 1) / (60 + 2))
 
+
+
+@pytest.mark.parametrize("clock", ["early", "live", "live_missing_column"])
+def test_d04_cached_ladders_match_per_cap_sorts(clock):
+    from scripts.analyze_m3_batch4_zero_retrain import _capacity_ladders
+
+    # 同场同分保留相反的市场输入顺序；非法低水高分不能抢占名额。
+    df = pd.DataFrame([
+        (2**34+i, market, "over", i//12, pd.NaT if i==3 else pd.Timestamp("2024-08-01T10:00Z")+pd.Timedelta(minutes=i%3),
+         .99 if market=="x" else (.04,.2,.1,.2)[i%4], .57 if market=="x" else .83)
+        for i in range(27) for market in ["z", "a", "x"]
+    ], columns=["match_id","market_key","side_tag","sales_day","decision_at","score","hk_odds"]
+    ).astype({"match_id":"int64"}).sample(frac=1, random_state=42)
+    if clock=="live_missing_column":
+        df = df.drop(columns="decision_at")
+    sub = df.loc[df.hk_odds >= .60]
+    threshold = np.where(sub.market_key=="a", .15, .03)
+    got = {(pool,label): picks for pool,label,picks in _capacity_ladders(sub,"score",threshold,clock!="early")}
+    for pool, cut in (("causal_q25_hk060",threshold), ("causal_abs005_hk060",.05),
+                      ("oracle_daily_topN_hk060",None)):
+        for cap in (1,2,3,5,10,None):
+            if cut is None:
+                if cap is None:
+                    continue
+                best = sub.sort_values(["score","match_id"], ascending=[False,True],kind="mergesort").drop_duplicates("match_id")
+                cols,asc = ["sales_day","score"], [True,False]
+            else:
+                eligible = sub.loc[sub.score >= cut]
+                best = eligible.sort_values(["score","match_id","market_key","side_tag"],
+                    ascending=[False,True,True,True],kind="mergesort").drop_duplicates("match_id")
+                cols,asc = (["sales_day","decision_at","score"],[True,True,False]) if clock=="live" else (["sales_day","score","match_id"],[True,False,True])
+            want = best if cap is None else best.sort_values(cols,ascending=asc,kind="mergesort").groupby("sales_day",sort=False).head(cap)
+            pd.testing.assert_frame_equal(got[pool,"unlimited" if cap is None else f"cap_{cap}"],want,check_exact=True)
+    assert len(got)==17

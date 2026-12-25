@@ -349,12 +349,32 @@ def select_match_top1_and_cap(
     top1 = sub.sort_values([score_col, "match_id", "market_key", "side_tag"], ascending=[False, True, True, True], kind="mergesort")
     top1 = top1.drop_duplicates(subset=["match_id"], keep="first")
     if cap is not None:
-        if is_live and "decision_at" in top1.columns:
-            top1 = top1.sort_values(["sales_day", "decision_at", score_col], ascending=[True, True, False], kind="mergesort")
-        else:
-            top1 = top1.sort_values(["sales_day", score_col, "match_id"], ascending=[True, False, True], kind="mergesort")
-        top1 = top1.groupby("sales_day", sort=False).head(int(cap))
+        top1 = _daily_order(top1, score_col, is_live).groupby("sales_day", sort=False).head(int(cap))
     return top1
+
+
+def _daily_order(top1, score_col, is_live):
+    if is_live and "decision_at" in top1.columns:
+        return top1.sort_values(["sales_day", "decision_at", score_col], ascending=[True, True, False], kind="mergesort")
+    return top1.sort_values(["sales_day", score_col, "match_id"], ascending=[True, False, True], kind="mergesort")
+
+
+def _capacity_ladders(sub60, score_col, thr_q25, is_live):
+    # 先过滤再取同场最高分。无限档保留原分数顺序；限量档只共用本池的日内顺序。
+    for pool, threshold in (("causal_q25_hk060", thr_q25), ("causal_abs005_hk060", .05),
+                            ("oracle_daily_topN_hk060", None)):
+        if threshold is None:
+            # 事后参照的同分项保留输入顺序，不沿用因果池的市场/方向排序。
+            best = sub60.sort_values([score_col, "match_id"], ascending=[False, True], kind="mergesort").drop_duplicates("match_id")
+            daily = best.sort_values(["sales_day", score_col], ascending=[True, False], kind="mergesort")
+        else:
+            best = select_match_top1_and_cap(sub60, score_col, min_score=threshold)
+            daily = _daily_order(best, score_col, is_live)
+        days = daily.groupby("sales_day", sort=False)
+        for cap in (1, 2, 3, 5, 10):
+            yield pool, f"cap_{cap}", days.head(cap)
+        if threshold is not None:
+            yield pool, "unlimited", best
 
 
 def select_top_pct(df: pd.DataFrame, score_col: str, pct: float = 0.25, min_hk: float = 0.0) -> pd.DataFrame:
@@ -699,17 +719,8 @@ def run_decision_policies(df: pd.DataFrame, lane: str, model_name: str, score_co
     d04_results = {"causal_q25_hk060": {}, "causal_abs005_hk060": {}, "oracle_daily_topN_hk060": {}}
     sub60 = df.loc[df["hk_odds"] >= 0.60]
     thr_q25 = _causal_quantile_thresholds(sub60, score_col, 0.25)
-    for cap in (1, 2, 3, 5, 10, None):
-        lbl = "unlimited" if cap is None else f"cap_{cap}"
-        p_q = select_match_top1_and_cap(sub60, score_col, min_hk=0.0, min_score=thr_q25, cap=cap, is_live=is_live)
-        p_a = select_match_top1_and_cap(sub60, score_col, min_hk=0.0, min_score=0.05, cap=cap, is_live=is_live)
-        d04_results["causal_q25_hk060"][lbl] = eval_picks_ledger(p_q, all_days)
-        d04_results["causal_abs005_hk060"][lbl] = eval_picks_ledger(p_a, all_days)
-        if cap is not None:
-            # 事后固定每日 TopN（明确标注非实时策略）
-            top1_day = sub60.sort_values([score_col, "match_id"], ascending=[False, True], kind="mergesort").drop_duplicates("match_id", keep="first")
-            top1_day = top1_day.sort_values(["sales_day", score_col], ascending=[True, False], kind="mergesort").groupby("sales_day", sort=False).head(cap)
-            d04_results["oracle_daily_topN_hk060"][lbl] = eval_picks_ledger(top1_day, all_days)
+    for pool, label, picks in _capacity_ladders(sub60, score_col, thr_q25, is_live):
+        d04_results[pool][label] = eval_picks_ledger(picks, all_days)
 
     return {
         "lane": lane, "model": model_name, "score_col": score_col,
