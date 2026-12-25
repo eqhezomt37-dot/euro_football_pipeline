@@ -269,7 +269,7 @@ def test_fresh_load_binds_consumed_parquet_and_large_id(monkeypatch, tmp_path):
     pd.DataFrame({"match_id": np.array([fixture_id], dtype=np.int64),
                   "team_played_min": [4], "league": ["EPL"]}).to_parquet(dataset, index=False)
     monkeypatch.setattr(replay, "_window_ids", lambda *_args: [window])
-    monkeypatch.setattr(replay.eb, "_zpen_parts", lambda valid, *_args: (np.zeros(len(valid)), np.zeros(len(valid))))
+    monkeypatch.setattr(replay, "_zpen_parts", lambda valid, *_args: (np.zeros(len(valid)), np.zeros(len(valid))))
     monkeypatch.setattr(replay.RawOOFStore, "_replay_frame", lambda _self, valid, *_args, **_kwargs: np.zeros(len(valid)))
     frame, receipt = replay.load_scores("early", (), 1, tmp_path)
     assert frame["match_id"].dtype == np.int64

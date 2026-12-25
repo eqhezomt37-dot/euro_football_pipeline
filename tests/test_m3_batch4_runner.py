@@ -239,18 +239,18 @@ def test_clean_runner_eval_single_window_and_tamper(tmp_path, data, monkeypatch)
     report = e.main(["--oof-dir", str(out), "--out-dir", str(tmp_path / "eval"), "--clean-manifest", str(mp)])
     assert report["tracks"][lane]["cells"][rec["exp_id"]]["receipt"]["clean_manifest"] == identity
     with pytest.raises(ValueError, match="requires --clean-manifest"):
-        e._load(path, rec, c)
+        e._load(path, c)
 
     clean_path.write_bytes(clean_bytes + b"tamper")
     with pytest.raises(ValueError, match="clean input SHA-256 mismatch"):
         r.run(tmp_path, out, c, **kwargs)
     with pytest.raises(ValueError, match="clean input SHA-256 mismatch"):
-        e._load(path, rec, c, mp)
+        e._load(path, c, mp)
     clean_path.write_bytes(clean_bytes)
 
     mp.write_bytes(mp.read_bytes() + b" ")
     with pytest.raises(ValueError, match="manifest SHA-256"):
-        e._load(path, rec, c, mp)
+        e._load(path, c, mp)
 
     # 冻结 SHA 出现在清单的另一轨，不能为本轨授权。
     manifest["original_sha256"] = {own_key: "b" * 64, other_key: frozen_sha}
@@ -258,7 +258,7 @@ def test_clean_runner_eval_single_window_and_tamper(tmp_path, data, monkeypatch)
     with pytest.raises(ValueError, match="original_sha256"):
         r.run(tmp_path, out, c, **kwargs)
     with pytest.raises(ValueError, match="original_sha256"):
-        e._load(path, rec, c, mp)
+        e._load(path, c, mp)
 
     manifest["original_sha256"][own_key] = frozen_sha
     manifest["tracks"][lane]["file"] = "big5_live_dev_clean.parquet"
@@ -266,7 +266,7 @@ def test_clean_runner_eval_single_window_and_tamper(tmp_path, data, monkeypatch)
     with pytest.raises(ValueError, match="track file"):
         r.run(tmp_path, out, c, **kwargs)
     with pytest.raises(ValueError, match="track file"):
-        e._load(path, rec, c, mp)
+        e._load(path, c, mp)
 
 
 def test_handicap_total_features_isolate_future_quotes(data):

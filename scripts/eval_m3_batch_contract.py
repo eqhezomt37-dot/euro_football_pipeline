@@ -346,7 +346,7 @@ def load_cell(path, lane, exp, cfg, data_dir):
     ident = r["identity"]
     if (ident["track"] != lane or ident["seeds"] != [42, 2024]
             or ident.get("exp_id", ident.get("cell")) != exp):
-        raise ValueError("回执身份不符")
+        raise ValueError("signed night batch 回执身份不符")
     if ident["config_sha256"] != frozen.semantic(cfg):
         raise ValueError("不是冻结的 v1 配置")
     if ident.get("verify_sha256", True) and ident["data_sha256"] != cfg["tracks"][lane]["data_sha256"]:

@@ -43,7 +43,7 @@ class ContractsTests(unittest.TestCase):
             {"line": 2.24}, {"line": float("nan")}, {"line": float("inf")},
             {"line": Decimal("2.25000000000000000000000000001")},
         ):
-            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+            with self.subTest(invalid=repr(invalid)), self.assertRaises(ValueError):
                 self.key(**invalid)
 
     def test_asof_checks_absolute_instants_at_dst_fold(self):
