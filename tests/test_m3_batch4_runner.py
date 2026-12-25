@@ -370,3 +370,110 @@ def test_disk_cache_corrupt_rejection_and_version_isolation(tmp_path, data, monk
     after_names = {p.name for p in cache_dir.glob("*.cache")}
     assert len(after_names - before_names) >= 2
 
+
+
+@pytest.fixture(scope="module")
+def shocked_window(data):
+    f = r.contract_quotes(data)
+    # 故意使用错序、非连续索引和缺失模型输入；预测必须按原位切回。
+    va = f.iloc[640:940:5].sample(frac=1, random_state=7).copy()
+    va.loc[va.index[::7], cfg()["tracks"]["big5_early"]["full_features"][-1]] = np.nan
+    theory = r.market_features(va, preserve_eff=False)
+    cases = [(m, d, *r.shock(va, m, d, 42, original_theory=theory, return_features=True))
+             for m in r.MODES for d in r.DELTAS if d]
+    return f.iloc[:640], va, cases
+
+
+@pytest.mark.parametrize("exp,model,chunk", [
+    ("B02_C_grid_split_xgb", "xgboost", 48),
+    ("B02_D_hier_lgbm", "lightgbm", 13),
+    ("B03_F_combo_lgbm", "lightgbm", 48),
+    ("B04_B_5state_init_score", "xgboost", 48),
+    ("B04_C_hist_freq_prior_resid_lgbm", "lightgbm", 48),
+    ("C08_reg_strong", "lightgbm", 48),
+])
+def test_48_shocks_batch_equals_individual_predictions_and_metrics(shocked_window, exp, model, chunk):
+    train, va, cases = shocked_window
+    c = cfg()
+    cols = [*c["tracks"]["big5_early"]["full_features"], *r.extra(exp)]
+    fitted = {s: r.fit_seed(train, exp, cols, c, s, model, "cpu")[0] for s in (7, 42)}
+    original = r.enrich(va, exp)
+    ctx = r._make_eval_ctx(original, cols)
+    orig = np.mean([fn(original, _ctx=ctx) for fn in fitted.values()], axis=0)
+    calls = []
+    def counted(fn):
+        def record(frame, *, _ctx):
+            calls.append(len(frame))
+            return fn(frame, _ctx=_ctx)
+        return record
+    got = r._predict_shocks(cases, exp, cols, {s: counted(fn) for s, fn in fitted.items()},
+                            len(va), max_rows=chunk*len(va))
+    observed = []
+    for (m, d, changed, calc), (mode, delta, ledger, new) in zip(cases, got, strict=True):
+        assert (mode, delta) == (m, d)
+        reference = r.enrich(changed, exp, calc)
+        old_ctx = r._make_eval_ctx(reference, cols)
+        old = np.mean([fn(reference, _ctx=old_ctx) for fn in fitted.values()], axis=0)
+        observed.append(np.max(np.abs(old-new)))
+        assert r.perturb_metrics(va, changed, orig, old) == r.perturb_metrics(va, ledger, orig, new)
+    assert len(observed) == 48 and max(observed) == 0.0
+    assert len(calls) == len(fitted)*((48+chunk-1)//chunk) and max(calls) <= chunk*len(va)
+
+
+def test_signed_projection_matches_full_plan_features_and_oof(tmp_path, data, monkeypatch):
+    c, lane = cfg(), "big5_early"
+    lc = c["tracks"][lane]
+    path = tmp_path/lc["data_file"]
+    frame = data.copy()
+    frame["unused_payload"] = "not needed by this arm"
+    frame["eff_line"] = frame.line + .01
+    frame["label_ready_source"] = "official"
+    frame["source_bookmaker"] = "frozen"
+    frame["snapshot_id"] = "s1"
+    frame.loc[frame.index[::7], lc["full_features"][-1]] = np.nan
+    frame = frame.sample(frac=1, random_state=101)
+    frame.to_parquet(path, index=True)
+    sha = lc["data_sha256"] = r.base.file_sha(path)
+    args = (path, sha, lane, json.dumps(c), False, 1)
+    full, old_plan = r.b3.track_plan(*args)
+    reads = []
+    parquet_read = pd.read_parquet
+    def traced(*a, **kwargs):
+        reads.append(kwargs.get("columns"))
+        return parquet_read(*a, **kwargs)
+    for quote in (False, True):
+        with monkeypatch.context() as mp:
+            mp.setattr(pd, "read_parquet", traced)
+            projected, plan = r._track_plan(*args, quote)
+        assert "unused_payload" not in reads[-1] and ("opp_hk_odds" in reads[-1]) == quote
+        assert "unused_payload" not in projected and ("opp_hk_odds" in projected) == quote
+        pd.testing.assert_frame_equal(projected, full[projected.columns], check_exact=True)
+        assert r._extract_f64(projected, lc["full_features"]).tobytes() == r._extract_f64(full, lc["full_features"]).tobytes()
+        assert projected.match_id.dtype == np.int64 and projected.match_id.min() > 2**31
+        for (window, tr, va), (old_window, old_tr, old_va) in zip(plan, old_plan, strict=True):
+            assert window == old_window
+            pd.testing.assert_index_equal(tr, old_tr)
+            pd.testing.assert_index_equal(va, old_va)
+    exps = ["B02_C_grid_split_xgb", "B03_F_combo_lgbm", "B04_B_5state_init_score", "C08_odds_noise_aug"]
+    kwargs = dict(track=lane, exps=exps, seeds=[42], smoke=True)
+    def run(out):
+        r._PREP_CACHE.clear()
+        monkeypatch.setenv("M3_BATCH4_CACHE_DIR", str(out/"cache"))
+        return r.run(tmp_path, out, c, **kwargs)
+    pruned = run(tmp_path/"pruned")
+    with monkeypatch.context() as mp:
+        mp.setattr(r, "_track_plan", lambda *a: r.b3.track_plan(*a[:-1]))
+        full_run = run(tmp_path/"full")
+    for key, rec in pruned.items():
+        other = full_run[key]
+        assert rec["status"] == other["status"] == "DONE", (rec, other)
+        assert rec["oof_sha256"] == other["oof_sha256"]
+        pd.testing.assert_frame_equal(pd.read_parquet(tmp_path/"pruned"/rec["oof_file"]),
+                                      pd.read_parquet(tmp_path/"full"/other["oof_file"]), check_exact=True)
+    # 即使只改一个未投影的字段，原包验签也不能放行。
+    frame.assign(unused_payload="changed").to_parquet(path, index=True)
+    r._track_plan.cache_clear()
+    with pytest.raises(ValueError, match="SHA-256 mismatch before column projection"):
+        r._track_plan(*args, True)
+    with pytest.raises(ValueError, match="frozen input SHA-256 mismatch"):
+        run(tmp_path/"tampered")

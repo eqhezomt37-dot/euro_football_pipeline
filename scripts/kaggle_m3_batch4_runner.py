@@ -8,6 +8,7 @@ import argparse
 from concurrent.futures import ProcessPoolExecutor
 from functools import lru_cache
 from hashlib import sha256
+from itertools import islice
 from importlib.metadata import version
 import json
 import multiprocessing
@@ -790,6 +791,14 @@ def _cached_contract_and_features(key, f, need_features, *, disk_identity=None):
     return entry["quoted"], entry["features"]
 
 
+def _remember_shock(key, value):
+    # 跨臂可重读带哈希的磁盘缓存，不在 RAM 中累积 48 份整表 × 窗数。
+    if len(_SHOCK_CACHE) >= 2:
+        _SHOCK_CACHE.pop(next(iter(_SHOCK_CACHE)))
+    _SHOCK_CACHE[key] = value
+    return value
+
+
 def _cached_orig_theory(th_key, va, *, disk_identity=None, window=None):
     hit = _SHOCK_CACHE.get(th_key)
     if hit is not None:
@@ -802,8 +811,7 @@ def _cached_orig_theory(th_key, va, *, disk_identity=None, window=None):
         hit = market_features(va, preserve_eff=False)
         if digest is not None:
             _disk_cache_put(digest, hit)
-    _SHOCK_CACHE[th_key] = hit
-    return hit
+    return _remember_shock(th_key, hit)
 
 
 def _cached_shock(shock_key, va, mode, delta, original_theory, *, disk_identity=None, window=None):
@@ -826,8 +834,67 @@ def _cached_shock(shock_key, va, mode, delta, original_theory, *, disk_identity=
         hit = shock(va, mode, delta, 42, original_theory=original_theory, return_features=True)
         if digest is not None:
             _disk_cache_put(digest, hit)
-    _SHOCK_CACHE[shock_key] = hit
-    return hit
+    return _remember_shock(shock_key, hit)
+
+
+@lru_cache(maxsize=1)
+def _track_plan(path, data_sha, lane, cfg_json, proxy, smoke, need_quote):
+    """仅投影本臂消费的列；用同一文件描述符先验全包字节，再解析 Parquet。"""
+    from pyarrow.parquet import read_schema
+
+    cfg = json.loads(cfg_json)
+    track = cfg["tracks"][lane]
+    required = {*track["full_features"], *base.KEY, *batch.META, *MP, "unit", "y_unb", "season",
+                "is_star", "label_ready_source", "match_date"}
+    if track["filter_opening_covered"]:
+        required.add("opening_covered")
+    if need_quote:
+        required.update(("opp_hk_odds", "quote_bookmaker", "quote_timing", "quote_timestamp",
+                         "source_bookmaker", "snapshot_id", "quote_at_utc", "pair_id", "eff_line",
+                         "water_edge_eff", "mkt_water_skew"))
+    with path.open("rb") as src:
+        h = sha256()
+        for block in iter(lambda: src.read(1 << 20), b""):
+            h.update(block)
+        if h.hexdigest() != data_sha:
+            raise ValueError("Dev Parquet SHA-256 mismatch before column projection")
+        src.seek(0)
+        names = read_schema(src).names
+        if len(set(names)) != len(names):
+            raise ValueError("duplicate input columns")
+        src.seek(0)
+        raw = pd.read_parquet(src, engine="pyarrow", columns=[c for c in names if c in required])
+    raw["market_name"] = raw["market"]
+    df = base.prepare(raw, lane, cfg, allow_m008_floor_proxy=proxy)
+    # 与 batch.prepared 的验收相同，投影不放松资格、元数据或原水位校验。
+    for col, allowed in batch.VALUES.items():
+        if not df[col].isin(allowed).all():
+            raise ValueError(f"invalid {col} after eligibility")
+    if df[batch.META].isna().any().any() or not np.isfinite(df.hk_odds).all() or df.hk_odds.le(0).any():
+        raise ValueError("missing evaluation metadata / invalid HK odds after eligibility")
+    return df, base.windows(df, cfg, smoke)
+
+
+def _predict_shocks(cases, exp, cols, fitted, nrows, *, max_rows=400_000):
+    """先按原顺序逐情景 enrich，再拼预测矩阵。计分仍使用原验证索引和本情景实水。"""
+    scenarios = iter(cases)
+    step = max(1, min(48, max_rows // nrows))
+    pred_cols = list(dict.fromkeys([*cols, "kind", "side", "line", "is_star",
+                                    *(MP if exp.startswith("B04_") else ())]))
+    while True:
+        frames, meta = [], []
+        for mode, delta, changed, calc in islice(scenarios, step):
+            frames.append(enrich(changed, exp, calc)[pred_cols])
+            meta.append((mode, delta, changed[[*base.KEY, "hk_odds", "unit"]]))
+        if not frames:
+            return
+        joined = pd.concat(frames, ignore_index=True)
+        del frames
+        ctx = _make_eval_ctx(joined, cols)
+        avg = np.mean([fn(joined, _ctx=ctx) for fn in fitted.values()], axis=0)
+        del ctx, joined  # 释放 DMatrix 后才构造下一块
+        for j, (mode, delta, ledger) in enumerate(meta):
+            yield mode, delta, ledger, avg[j*nrows:(j+1)*nrows]
 
 
 def execute(job):
@@ -835,7 +902,9 @@ def execute(job):
     name = f"{lane}_{exp}"
     out,receipt,per = [outdir/(name+suffix) for suffix in (".parquet",".receipt.json","_perturb.json")]
     try:
-        f, plan = b3.track_plan(path,ident["data_sha256"],lane,json.dumps(cfg),ident["maturity_evidence"]=="m008_floor_proxy_150m",ident["smoke_windows"])
+        need_quote = ident["eval_perturb"] or exp.startswith(("B03_","B04_","C08_odds"))
+        f, plan = _track_plan(path, ident["data_sha256"], lane, json.dumps(cfg),
+                              ident["maturity_evidence"]=="m008_floor_proxy_150m", ident["smoke_windows"], need_quote)
         bits = geometry(f)[2]
         if not np.all(bits & (1 << np.searchsorted(UNITS, f.unit))):
             raise ValueError("frozen unit inconsistent with signed market/side/line settlement grid")
@@ -849,7 +918,6 @@ def execute(job):
                         and per.is_file()==ident["eval_perturb"]):
                     return dict(exp_id=exp,track=lane,status="SKIPPED_REUSE",oof_file=out.name)
             raise ValueError("stale/incomplete/conflicting artifact; use matching --resume or new output directory")
-        need_quote = ident["eval_perturb"] or exp.startswith(("B03_","B04_","C08_odds"))
         need_mkt = exp.startswith(("B03_","B04_"))
         cache_key = (ident["data_sha256"], lane, ident["quote_sidecar"]["quotes_sha256"] if ident["quote_sidecar"] else None, ident["smoke_windows"])
         disk_identity = None
@@ -894,20 +962,15 @@ def execute(job):
                 base_state = _perturb_baseline(va, orig)
                 th_key = (*cache_key, window, "orig_theory")
                 original_theory = _cached_orig_theory(th_key, va, disk_identity=disk_identity, window=window)
-                for mode in MODES:
-                    for delta in DELTAS:
-                        changed = va
-                        if delta:
-                            changed, calc = _cached_shock(
-                                (*cache_key, window, mode, delta), va, mode, delta, original_theory,
-                                disk_identity=disk_identity, window=window,
-                            )
-                            pert = enrich(changed,exp,calc)
-                            pert_ctx = _make_eval_ctx(pert, cols)
-                            new = np.mean([fn(pert, _ctx=pert_ctx) for fn in fitted.values()],axis=0)
-                        else:
-                            new = orig
-                        rows.append(dict(window_id=window,mode=mode,delta=delta,**perturb_metrics(va,changed,orig,new,_baseline=base_state)))
+                cases = ((mode, delta, *_cached_shock(
+                    (*cache_key, window, mode, delta), va, mode, delta, original_theory,
+                    disk_identity=disk_identity, window=window))
+                    for mode in MODES for delta in DELTAS if delta)
+                metrics = {(m, d): perturb_metrics(va, changed, orig, new, _baseline=base_state)
+                           for m, d, changed, new in _predict_shocks(cases, exp, cols, fitted, len(va))}
+                zero = perturb_metrics(va, va, orig, orig, _baseline=base_state)
+                rows.extend(dict(window_id=window, mode=m, delta=d, **(metrics[m,d] if d else zero))
+                            for m in MODES for d in DELTAS)
             print(f"{name} {window} n={len(va)}",flush=True)
         oof = pd.concat(frames,ignore_index=True)
         if oof.match_id.dtype != np.dtype("int64") or oof.duplicated(b3.ROW_KEY).any():
