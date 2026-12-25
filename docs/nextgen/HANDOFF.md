@@ -5,11 +5,12 @@
 
 M3-D0 本机回执在 `artifacts/m3_d0_clean/`，包括 D01–D08 全局质量矩阵、独立 RB v1 清洗包、隔离账本和既有 OOF 候选池对照。复跑入口为 `python -B -u -m scripts.audit_m3_d0`。盘口规则与 Live 历史代理限制见 [M3-D0 研究发现](FINDINGS.md#m3-d0-原始质量与-rb-v1-候选清洗)。
 
-## 当前多线并行进展（2026-12-25 17:45）
+## 当前多线并行进展（2026-12-26 04:15）
 
-1. **科研主线 — M3 Batch 4（34 臂四路并行训练中）**：
-   - 已合入并推送 `46659fb`（Plan 1：缺同场总盘保留全部合法行、理论辅助特征置 `NaN`、显式记录扰动覆盖率；62 项测试与本机 Early/Live 6/6 真数据单窗 Smoke 通过）。
-   - 当前 **双 Kaggle 4 核 CPU（26 臂 LGBM）+ 双 Google Colab T4 GPU（8 臂 XGB）** 四路并发运行中，由本机零 AI 额度 Python 守护脚本每 5 分钟保活、去重拉取正式产物、完赛自动停机并单次唤醒主会话验收。
+1. **科研主线 — M3 Batch 4（34/34 臂全部收官，六层评估已完成，详见[Batch 4 34 臂主报告](evidence/research/20261226_m3_batch4_34arm_evaluation.md)）**：
+   - 全部 34 臂（Early 17 + Live 17，含 34 份水位扰动回执）已 100% 收齐并通过统一六层科学评估（`artifacts/m3_batch4_v1/eval_full_34arms/batch4_eval_summary.{json,md}`），所有云端算力已释放、本地临时缓存已清理。
+   - **核心胜出机制**：五态先验残差族（`B04_B_5state_init_score`、`B04_C_hist_freq_prior_resid_{lgbm,xgb}`）在零新增复杂度下实现 `0.0000` 非法质量、全池 LogLoss 再降 `-0.0062 ~ -0.0080`、扰动 `prob_mad` 减半，Live 单臂达 **`+258.5u / +111.51 实水`**（日回撤 `8.0u`）；零重训异构诊断组合在 Live `≥0.76`（`+247.5u, p=0.010`）与 Early `≥0.60`（`+257.5u, p=0.027`）显著领先 Batch 3 基线。淘汰 `B02_C / B02_D` 高复杂度拆模与 `UNB` 单特征分支。
+   - **当前状态**：暂未自动启动下一轮实验，待用户审阅 Batch 4 正式报告后，启动 **机制组合与反向消融 → Optuna/PSO → 完整验证与新 Champion** 深度收敛阶段。
 2. **M3 特征表示学习研究 — JEPA / LeJEPA（Phase J0–J2 已收官，31 窗 J3 判 `HOLD`，详见[收敛实证报告](evidence/research/20261225_jepa_lejepa_poc_j0_to_j2.md)）**：
    - 正式归位为 `M3 — Feature Representation Research`，严守统一 V4 Research Pipeline，不另建独立 J3 Pipeline。
    - **J1.1–J2 实证结论**：K2（Epps–Pulley SIGReg）成功修复纯 EMA 维度塌缩，跨三季双 Seed 测试有效秩稳定由 `1.16–1.35` 提升至 Early `7.66–7.93` / Live `7.28–8.15`（**H3 `CONDITIONAL_GO`**）；但 24 项主损失族经 Holm 校正后 0 项显著胜出，仅 `Early UNIT`（尤其 0.5/0.5 OOF 零重训融合）存在弱描述性互补信号，Live 与 5STATE 无增量（**H1/H2/H4/H5 `MORE_EVIDENCE`、H6 `HOLD`、31 窗 J3 `HOLD`**）。停止 K0 压缩与 K3 扩展；R05（结构记忆与预测记忆分离）登记为低优先级后续候选假设。

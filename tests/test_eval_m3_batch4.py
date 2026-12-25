@@ -301,3 +301,22 @@ def test_loco_full_rank_once_exact_common_window_ceil_and_seed(tmp_path, monkeyp
     other["B"] = cells["B"][0].iloc[1:],cells["B"][1]
     with pytest.raises(ValueError,match="分母"):
         e.fuse(other,spec)
+
+
+def test_describe_allows_all_nan_market_prior_and_rejects_partial_nan(tmp_path):
+    p, r = cell(tmp_path, "nanprior")
+    f, _ = e._load(p)
+    # 模拟 Plan 1：缺同场总盘行将全部 5 列理论先验置 NaN，应正常通过并显式记录覆盖率。
+    for col, val in zip(e.MKT, [0.2, 0.1, 0.2, 0.1, 0.4]):
+        f[col] = val
+    f.loc[0, e.MKT] = np.nan
+    tables = {k: [] for k in e.TABLES}
+    e.describe(f, "big5_early", "nanprior", "5state", {}, tables)
+    assert len(tables["market_model"]) == 5
+    row0 = tables["market_model"][0]
+    assert row0["n"] == len(f) - 1 and row0["n_total"] == len(f)
+    assert np.isclose(row0["prior_coverage"], (len(f) - 1) / len(f))
+    # 部分 NaN 行仍应严格阻断。
+    f.loc[1, e.MKT[0]] = np.nan
+    with pytest.raises(ValueError, match="部分 NaN"):
+        e.describe(f, "big5_early", "nanprior", "5state", {}, {k: [] for k in e.TABLES})

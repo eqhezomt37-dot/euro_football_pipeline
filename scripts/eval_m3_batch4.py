@@ -245,14 +245,25 @@ def describe(f, lane, name, target, complexity, tables, *, universe=None):
         truth = np.searchsorted(ev.STATES,u)
         prob.update(rps=ordered_rps(p,u), multiclass_log_loss=float(-np.log(np.clip(p[np.arange(len(p)),truth],1e-15,1)).mean()))
         prior = f[MKT].to_numpy(dtype=float) if set(MKT) <= set(f) else None
-        if prior is not None: b3.validate_mass(prior)
+        prior_valid = None
+        if prior is not None:
+            # Plan 1 允许缺同场总盘的合法行将理论先验整体置 NaN；半缺失或 Inf 仍报错。
+            row_all_nan = np.isnan(prior).all(axis=1)
+            row_any_nan = np.isnan(prior).any(axis=1)
+            if (row_any_nan & ~row_all_nan).any():
+                raise ValueError("理论先验五态概率出现部分 NaN 行")
+            prior_valid = ~row_all_nan
+            if prior_valid.any():
+                b3.validate_mass(prior[prior_valid])
         for j, state in enumerate(STATES):
             hit = truth == j
             _reliability(tables,prefix,state,p[:,j],hit)
-            if prior is not None:
-                tables["market_model"].append(dict(**prefix,outcome=state,n=len(f), market_prob=float(prior[:,j].mean()),
-                    model_prob=float(p[:,j].mean()),market_brier=float(((prior[:,j]-hit)**2).mean()),
-                    model_brier=float(((p[:,j]-hit)**2).mean())))
+            if prior is not None and prior_valid.any():
+                pv = prior_valid
+                tables["market_model"].append(dict(**prefix,outcome=state,n=int(pv.sum()),n_total=len(f),
+                    prior_coverage=float(pv.mean()),market_prob=float(prior[pv,j].mean()),
+                    model_prob=float(p[pv,j].mean()),market_brier=float(((prior[pv,j]-hit[pv])**2).mean()),
+                    model_brier=float(((p[pv,j]-hit[pv])**2).mean())))
         if "legal_mask" in f:
             bits = f.legal_mask.to_numpy()
             if not np.issubdtype(bits.dtype,np.integer) or not ((bits > 0) & (bits < 32)).all():
