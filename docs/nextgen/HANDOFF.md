@@ -5,13 +5,13 @@
 
 M3-D0 本机回执在 `artifacts/m3_d0_clean/`，包括 D01–D08 全局质量矩阵、独立 RB v1 清洗包、隔离账本和既有 OOF 候选池对照。复跑入口为 `python -B -u -m scripts.audit_m3_d0`。盘口规则与 Live 历史代理限制见 [M3-D0 研究发现](FINDINGS.md#m3-d0-原始质量与-rb-v1-候选清洗)。
 
-## M3-C0 Final Convergence 与永久无损性能优化进度（2026-12-25 12:45）
+## M3-C0 Final Convergence 与永久无损性能优化进度（2026-12-25 14:35）
 
 - **已完成（本地 `refactor/v4-clean-architecture`，详见[最终收敛总账](evidence/engineering/20261225_m3_c0_final_convergence_ledger.md)）**：
   - **Wave 1 整块退役与全仓绿灯**：退役 A0 死代码与 B1–B2 无 V4 依赖模块及纯 V3.4 测试（恢复 3 个仍由 `cloud_scheduler.py` subprocess 调用的采集脚本避免悬空）；恢复 79 条历史 v1 协议测试与 10 条假绿负例；`sys_path` 棘轮从 **278 收紧至 204**（0 违规）。
-  - **Wave 2 薄桥切断与科研资产清理**：切断 V4 核心层至 `predict_addons`、`predict_daily`、`auto_adapt`、`deployment`、`sync_ultra_5dollar`、旧 `paths` 与 `eval_benchmark` 的薄桥并由架构门禁永久锁死（抽检概率/票面/结算与 Big5 双轨冻结窗 `0.0` 漂移）；在逐件内容核验后安全退役 35 个非科研临时/重复测试文件（保留 15 个科研价值文件与 4 个仍被台账/文档引用文件）。
-  - **跨会话永久无损性能优化**：`pytest.ini` 默认 `-p no:cacheprovider -n auto --dist worksteal`（全仓测试 `590.6s → 148.2s`，**3.98×**，`test_v4_sync01` **16.6×**）；`unified_feature_builder` **3.22×**、`analyze_m3_batch4_zero_retrain` **13.72×**、`early1900_builder` **1.63×**、Batch 4 原子磁盘缓存冷→热 **1.46×**（全部 `0.0` 漂移 / 逐字节 SHA 一致）；全链路 11 项 Profiling 剖析已完成。
-- **M3-D0 与 Batch 4 科学状态**：`M3-D0` 清洗包与合同测试已闭环；Batch 4 Kaggle GPU v3 任务在云端独立运行（按用户要求不轮询，待收菜）；当前 `M3-C0` 核心收敛与性能包验收完备，剩余 C3 只读特征薄桥（Commit 4）及 M4 生产切流后物理退役队列已登记于总账。
+  - **Wave 2 薄桥切断、C3 只读特征解耦与科研资产清理**：切断 V4 核心层至 `predict_addons`、`predict_daily`、`auto_adapt`、`deployment`、`sync_ultra_5dollar`、旧 `paths` 与 `eval_benchmark` 的薄桥并由架构门禁永久锁死；完成 C3 只读特征薄桥解耦（`03c4649`，`BIG5_LEAGUES` / water κ / 11v11 纯算子迁入 `dataprep/odds.py` 与 `dataprep/events.py`，旧 `model/features/` 保持同名 `re-export`）；在逐件内容核验后安全退役 35 个非科研临时/重复测试文件（保留 15 个科研价值文件与 4 个仍被台账/文档引用文件）。
+  - **跨会话永久无损性能优化**：`pytest.ini` 默认 `-p no:cacheprovider -n auto --dist worksteal`（全仓测试 `590.6s → 68.41s`，2,470 passed）；`unified_feature_builder` **3.22×**、`analyze_m3_batch4_zero_retrain` **13.72×**、`early1900_builder` **1.63×**、Batch 4 原子磁盘缓存冷→热 **1.46×**；`aee5a14` 合入 Batch 4 Parquet 按需列裁剪（OS 峰值内存 `1,876.0 → 928.1 MiB`，**-50.5%**，OOF SHA-256 逐字节一致）与 48 组扰动批推（CPU 单线程 LightGBM `66.92s → 60.92s` / Python 峰值内存 `-48.2%`，52 项扰动指标严格 `0.000e+00` 差）。
+- **M3-D0 与 Batch 4 科学状态**：`M3-D0` 清洗包与合同测试已闭环；Batch 4 Kaggle GPU v2（`caliyritwagner/euro-football-v4-m3-batch-4-gpu-xgb-v2`，8 臂）在云端稳跑中；`M3-C0` 核心收敛与 C3 解耦已验收完备，剩余 M4 生产切流后物理退役队列已登记于总账。
 
 ## Batch 4 / M3-C0 / M3-D0 夜间断点（2026-12-25 01:07，历史记录）
 
