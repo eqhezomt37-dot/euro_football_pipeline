@@ -10,8 +10,7 @@ CODE_DIR = Path(__file__).resolve().parents[1] / "code"
 if str(CODE_DIR) not in sys.path:
     sys.path.insert(0, str(CODE_DIR))
 
-from core.common import FIXTURE_OVERRIDES, FIVEDOLLAR_LEAGUES, save_fixture
-from ingest.sync_ultra_5dollar import SEASON_WINDOWS
+from core.common import FIXTURE_OVERRIDES, FIVEDOLLAR_LEAGUES, SEASON_WINDOWS, save_fixture
 
 # 该 5Dollar 西甲源 ID 报 12/09 15:59:32Z；ESPN 与 PitchAPI 核实 Rayo–Athletic 为 19:00Z。
 # 保留原始源时间并隔离此 ID，不用其他来源时间覆盖。

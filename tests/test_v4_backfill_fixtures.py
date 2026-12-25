@@ -1,11 +1,10 @@
 """V4 定向赛程补库的窄窗口、来源过滤和只新增合同。"""
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import sqlite3
 
-from ingest.sync_ultra_5dollar import SEASON_WINDOWS
-from dataprep.backfill_fixtures import build_windows, fetch_candidates, insert_missing
+from dataprep.backfill_fixtures import SEASON_WINDOWS, build_windows, fetch_candidates, insert_missing
 
 
 def _fixture(fid=3_500_000_001, league_id=3614399544, kickoff="2026-04-19T12:00:00+00:00",
@@ -32,6 +31,15 @@ def _db():
         );
     """)
     return conn
+
+
+def test_5dollar_season_windows_keep_inclusive_utc_boundaries():
+    # 19/20 疫情复赛延长，但相邻赛季仍无缺口、无重复秒。
+    windows = list(SEASON_WINDOWS.values())
+    for (_, end), (next_start, _) in zip(windows, windows[1:]):
+        assert datetime.fromisoformat(end) + timedelta(seconds=1) == datetime.fromisoformat(next_start)
+    assert SEASON_WINDOWS["19/20"][1] == "2020-08-19T23:59:59Z"
+    assert SEASON_WINDOWS["20/21"][0] == "2020-08-20T00:00:00Z"
 
 
 def test_windows_are_limited_to_confirmed_date_and_competition_scope():
