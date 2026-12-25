@@ -86,9 +86,8 @@ def fit_seeds(train, valid, cols, cfg, model, target, seeds, weight, split):
     else:
         from xgboost import XGBClassifier as Classifier, XGBRegressor as Regressor
 
-    params = dict(cfg["models"][model], objective=OBJECTIVES[model][target], n_jobs=1)
-    if model == "lightgbm":
-        params.update(verbosity=-1, force_col_wise=True)
+    params = base.estimator_params(cfg, model)
+    params["objective"] = OBJECTIVES[model][target]
     missing = []
     y = train.y_unb if target == "UNB" else train.unit
     if target == "UNB" and y.nunique() != 2:
@@ -260,12 +259,6 @@ def publish(staged, dest):
         shutil.copyfile(staged, dest)
 
 
-def publish_json(cache, path, value):
-    staged = cache / path.name
-    save_json(staged, value)
-    publish(staged, path)
-
-
 def execute(job):
     exp, lane, cfg_json, common, path, out_dir, cache_dir, reuse_dir, resume = job
     start = time.monotonic()
@@ -344,11 +337,12 @@ def execute(job):
                           realized_water_total=float(settlement_pnl(oof.unit, oof.hk_odds).sum()))
             if target == "5STATE":
                 report["score_semantics"] = SCORE_5STATE
-            # 预先序列化，避免无效 JSON 导致产出没有可用回执。
-            staged_receipt = cache / receipt.name
-            save_json(staged_receipt, report)
-            publish(staged, out)
-            publish(staged_receipt, receipt)
+            # 缓存可能跨挂载点。回执在输出目录预写，Parquet 发布后再原子替换回执。
+            with TemporaryDirectory(dir=receipt.parent) as receipt_dir:
+                staged_receipt = Path(receipt_dir) / receipt.name
+                save_json(staged_receipt, report)
+                publish(staged, out)
+                staged_receipt.replace(receipt)
         return done
     except Exception as err:
         return dict(record, status="FAILED", elapsed_sec=time.monotonic()-start,
@@ -417,29 +411,28 @@ def run(data_dir, out_dir, cfg, group="all", tracks=("big5_early", "big5_live"),
     out_dir.mkdir(parents=True, exist_ok=True)
     cache_dir.mkdir(parents=True, exist_ok=True)
     summary = dict(group=group, total=total, experiments={})
-    with TemporaryDirectory(dir=cache_dir) as temp:
-        def record(row):
-            summary["experiments"][f"{row['track']}_{row['exp_id']}"] = row
-            finished, elapsed = len(summary["experiments"]), time.monotonic()-start
-            print(f"[{finished}/{total}] {row['track']} {row['exp_id']} {row['status']} 耗时 {elapsed:.1f}s "
-                  f"预计剩余 {elapsed / finished * (total - finished):.1f}s {row.get('error', '')}", flush=True)
-            publish_json(Path(temp), out_dir / f"batch_summary_{group}.json", summary)
+    def record(row):
+        summary["experiments"][f"{row['track']}_{row['exp_id']}"] = row
+        finished, elapsed = len(summary["experiments"]), time.monotonic()-start
+        print(f"[{finished}/{total}] {row['track']} {row['exp_id']} {row['status']} 耗时 {elapsed:.1f}s "
+              f"预计剩余 {elapsed / finished * (total - finished):.1f}s {row.get('error', '')}", flush=True)
+        save_json(out_dir / f"batch_summary_{group}.json", summary)
 
-        if workers == 1:
-            for job in jobs:
-                record(execute(job))
-        else:
-            with ProcessPoolExecutor(max_workers=workers, mp_context=multiprocessing.get_context("spawn"),
-                                     initializer=worker_init) as pool:
-                pending = {pool.submit(execute, job): job for job in jobs}
-                for future in as_completed(pending):
-                    try:
-                        row = future.result()
-                    except Exception as err:
-                        exp, lane, _, identity, *_ = pending[future]
-                        row = dict(track=lane, exp_id=exp, target_type=identity["target_type"], status="FAILED",
-                                   elapsed_sec=None, error=f"worker failure: {type(err).__name__}: {err}")
-                    record(row)
+    if workers == 1:
+        for job in jobs:
+            record(execute(job))
+    else:
+        with ProcessPoolExecutor(max_workers=workers, mp_context=multiprocessing.get_context("spawn"),
+                                 initializer=worker_init) as pool:
+            pending = {pool.submit(execute, job): job for job in jobs}
+            for future in as_completed(pending):
+                try:
+                    row = future.result()
+                except Exception as err:
+                    exp, lane, _, identity, *_ = pending[future]
+                    row = dict(track=lane, exp_id=exp, target_type=identity["target_type"], status="FAILED",
+                               elapsed_sec=None, error=f"worker failure: {type(err).__name__}: {err}")
+                record(row)
     return summary
 
 

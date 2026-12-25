@@ -12,7 +12,8 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from infrastructure.eval_protocol import binary_log_loss_rows
+from infrastructure.eval_protocol import binary_log_loss_rows, paired_common_fixture_day_bootstrap
+from infrastructure.manifest import verify_oof_receipt_bytes_and_scope
 from scripts import eval_m3_batch_contract as ev
 from scripts.eval_m3_batch_contract import validate_mass
 from scripts.kaggle_m3_batch3_runner import B1_SEEDS, BALANCE, GROUPS, LEGACY_SEEDS
@@ -110,25 +111,21 @@ def find_oof(folder, name):
     return matches[0] if matches else None
 
 
-def read_oof(path, lane, exp, target, seeds, *, data_dir=None):
+def read_oof(path, lane, exp, target, seeds, *, data_dir=None, allow_unsigned=False):
     if path is None:
         raise FileNotFoundError(f"缺少 {lane} {exp} OOF")
     receipt = path.with_suffix(".receipt.json")
-    identity, digest, record = {}, None, {}
-    if receipt.is_file():
-        record = ev.read_json(receipt)
-        identity = record["identity"]
-        digest = record["oof_sha256"]
-        if (record.get("status", "DONE") not in {"DONE", "SKIPPED_REUSE"}
-                or identity["track"] != lane or tuple(identity["seeds"]) != seeds
+    if allow_unsigned and not receipt.exists():
+        # 仅显式诊断允许读取历史无回执样本，已存在的回执仍必须验真。
+        frame, identity, digest = pd.read_parquet(path), {}, None
+    else:
+        legacy = exp in {"C1", "M01_split_mcat", "W02_weight_market"}
+        frame, record = verify_oof_receipt_bytes_and_scope(path, receipt, allow_legacy=legacy)
+        identity, digest = record["identity"], record["oof_sha256"]
+        if (identity["track"] != lane or tuple(identity["seeds"]) != seeds
                 or identity.get("exp_id", identity.get("cell")) != exp
-                or identity.get("target_type", record.get("target_type", target)) != target
-                or digest != ev.frozen.file_sha(path)):
+                or identity.get("target_type", record.get("target_type", target)) != target):
             raise ValueError(f"{path.name} 回执与 OOF 不匹配")
-    frame = pd.read_parquet(path)
-    if identity and (sorted(frame.window_id.unique()) != identity["windows"]
-                     or record.get("rows", len(frame)) != len(frame)):
-        raise ValueError(f"{path.name} 的窗口或行数与回执不匹配")
     policy_meta = {"kickoff_utc", "hk_odds", "mcat", "kind", "is_half", "season_round",
                    "market_name", "price_origin", "pool_tag", "is_star"}
     needs_hydration = not policy_meta <= set(frame) or not {"label_available_at", "ready_at"} & set(frame)
@@ -230,20 +227,12 @@ def score_books(frame, lane, score_col, watch, *, standardized=False):
 
 
 def pick_ci(frame, reference, candidate, n_boot):
-    day = frame.drop_duplicates("match_id").set_index("match_id").sales_day
-    if day.empty:
+    if frame.empty:
         return ev.blocked("共同机会池为空")
-    if day.index.dtype != np.dtype("int64"):
-        raise ValueError("Bootstrap 比赛 ID 必须是 int64")
-    ref, cand = (x.set_index("match_id", verify_integrity=True) for x in (reference, candidate))
-    if not ref.index.isin(day.index).all() or not cand.index.isin(day.index).all():
-        raise ValueError("配对选单包含共同机会池之外的比赛")
-    output = {}
-    # 未选中场次只记零贡献。重抽相同销售日时保留该日的全部共同场次。
-    for col, name in (("unit", "units"), ("_pnl", "water_pnl"), ("y_unb", "unbeaten_picks")):
-        a, b = (book[col].reindex(day.index, fill_value=0) for book in (ref, cand))
-        output[name] = {"delta_total": float(b.sum() - a.sum()),
-                        **ev.paired_block_bootstrap(day, a, b, n_resamples=n_boot, seed=42)}
+    metrics = {"unit": "units", "_pnl": "water_pnl", "y_unb": "unbeaten_picks"}
+    day, pairs = paired_common_fixture_day_bootstrap(frame, reference, candidate, metrics, n_resamples=n_boot)
+    output = {metrics[col]: {"delta_total": float(b.sum() - a.sum()), **ci}
+              for col, (a, b, ci) in pairs.items()}
     return {"common_fixtures": len(day), "sales_days": int(day.nunique()), "delta_per_common_fixture": output}
 
 

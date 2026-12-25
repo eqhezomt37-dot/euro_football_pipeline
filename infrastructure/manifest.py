@@ -8,9 +8,12 @@ import os
 from pathlib import Path
 import re
 import tempfile
-from typing import Any, Mapping
+from typing import TYPE_CHECKING, Any, Mapping
 
 import yaml
+
+if TYPE_CHECKING:
+    import pandas as pd
 
 from infrastructure.contracts import digest_file, digest_json, season_is_exposed
 
@@ -243,6 +246,45 @@ def validate_artifact_bytes(path: Path, expected_sha: str) -> None:
     if (not isinstance(expected_sha, str) or not _SHA256.fullmatch(expected_sha)
             or not path.is_file() or digest_file(path) != expected_sha):
         raise ValueError(f"missing or changed artifact: {path}")
+
+
+def verify_oof_receipt_bytes_and_scope(
+    path: Path, receipt_path: Path, *, allow_legacy: bool = False,
+) -> tuple[pd.DataFrame, dict[str, Any]]:
+    """验真 OOF 字节，再读取候选行并核对回执签发的范围。"""
+    import pandas as pd
+
+    if not receipt_path.is_file() or not path.is_file():
+        raise ValueError(f"missing OOF parquet or receipt: {path.name}")
+    try:
+        receipt = json.loads(receipt_path.read_text(encoding="utf-8-sig"))
+    except (ValueError, UnicodeError) as exc:
+        raise ValueError(f"invalid OOF receipt JSON: {receipt_path.name}") from exc
+    if not isinstance(receipt, dict):
+        raise ValueError(f"invalid OOF receipt: {receipt_path.name}")
+    status = receipt.get("status", "DONE" if allow_legacy else None)
+    # 旧六格无 status/rows，部分历史复用回执标记为 SKIPPED_REUSE。
+    if status != "DONE" and not (allow_legacy and status == "SKIPPED_REUSE"):
+        raise ValueError(f"OOF receipt is not DONE: {path.name}")
+    identity = receipt.get("identity")
+    if not isinstance(identity, dict) or any(
+        not isinstance(identity.get(key), str) or not identity[key].strip()
+        for key in ("track", "data_sha256", "config_sha256")
+    ):
+        raise ValueError(f"incomplete OOF receipt identity: {path.name}")
+    seeds = identity.get("seeds")
+    if (not isinstance(seeds, list) or not seeds
+            or any(type(seed) is not int or seed < 0 for seed in seeds)
+            or len(set(seeds)) != len(seeds)):
+        raise ValueError(f"invalid OOF receipt seeds: {path.name}")
+    validate_artifact_bytes(path, receipt.get("oof_sha256"))
+    frame = pd.read_parquet(path)
+    rows = receipt.get("rows", len(frame) if allow_legacy else None)
+    if (type(rows) is not int or rows != len(frame) or frame.empty
+            or "window_id" not in frame or frame.window_id.isna().any()
+            or sorted(frame.window_id.unique()) != identity.get("windows")):
+        raise ValueError(f"receipt rows/windows mismatch: {path.name}")
+    return frame, receipt
 
 
 def validate_reuse_manifest(manifest: Mapping[str, Any], expected: RunManifest,

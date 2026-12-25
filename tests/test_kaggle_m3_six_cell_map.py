@@ -125,6 +125,9 @@ def test_local_standalone_smoke_and_checkpoint(tmp_path, cfg, monkeypatch):
     assert summary["verify_sha256"] is False
     assert cell["identity"]["clock"] == "closing_J1_proxy_not_true_T20"
     oof = pd.read_parquet(out / cell["oof_file"])
+    signed = json.loads((out / f"{name}.receipt.json").read_text(encoding="utf-8"))
+    assert signed["status"] == "DONE" and signed["rows"] == len(oof)
+    assert signed["oof_sha256"] == runner.file_sha(out / cell["oof_file"])
     assert len(oof) == 100 and oof.match_id.dtype == np.dtype("int64") and oof.match_id.min() > 2**31
     assert oof.prob_unb.between(0., 1.).all() and oof.seed_std.eq(0).all()
     assert {"prob_unb_seed_42", "prob_unb_seed_2024"} <= set(oof)

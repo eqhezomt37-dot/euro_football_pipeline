@@ -20,7 +20,9 @@ import pandas as pd
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from infrastructure.eval_protocol import binary_log_loss_rows, paired_block_bootstrap, probability_diagnostics
+from infrastructure.eval_protocol import (binary_log_loss_rows, paired_block_bootstrap,
+                                          paired_common_fixture_day_bootstrap, probability_diagnostics)
+from infrastructure.manifest import verify_oof_receipt_bytes_and_scope
 from products.policy import (Big5EarlyPolicy, Big5LivePolicy, apply_zpen,
                              run_big5_early_policy, run_big5_live_policy)
 from products.settlement import settlement_pnl
@@ -291,13 +293,10 @@ def paired(f, ref, target):
     """跨目标也有定义：同一机会空间内，按场比较 Top25 策略的贡献，而非比较不同标签的 LL。"""
     a, b = _aligned(ref, f)
     output = {}
-    day = a.drop_duplicates("match_id").set_index("match_id").sales_day
-    ta, tb = (picks(x).set_index("match_id") for x in (a, b))
-    for val, metric in [("unit", "units"), ("_pnl", "water_pnl"), ("y_unb", "unbeaten_picks")]:
-        # 同场只记一次；没被策略选中是 0 贡献，绝不当作输票或改写实际标签。
-        output["top25_" + metric + "_per_common_fixture"] = paired_block_bootstrap(
-            day, ta[val].reindex(day.index, fill_value=0), tb[val].reindex(day.index, fill_value=0),
-            n_resamples=2000, seed=42)
+    metrics = {"unit": "units", "_pnl": "water_pnl", "y_unb": "unbeaten_picks"}
+    day, pairs = paired_common_fixture_day_bootstrap(a, picks(a), picks(b), metrics)
+    for col, (_, _, ci) in pairs.items():
+        output["top25_" + metrics[col] + "_per_common_fixture"] = ci
     if target in ("UNB", "5STATE"):
         y = a.y_unb.to_numpy(dtype=float)
         loss_a, loss_b = (binary_log_loss_rows(x.prob_unb.to_numpy(dtype=float), y) for x in (a, b))
@@ -342,11 +341,11 @@ def _scope(identity):
 
 
 def load_cell(path, lane, exp, cfg, data_dir):
-    r = read_json(path)
+    pq = path.with_name(path.name.removesuffix(".receipt.json") + ".parquet")
+    raw, r = verify_oof_receipt_bytes_and_scope(pq, path, allow_legacy=True)
     ident = r["identity"]
-    if r.get("status", "DONE") not in ("DONE", "SKIPPED_REUSE"):
-        raise ValueError(r.get("error") or r["status"])
-    if ident["track"] != lane or ident["seeds"] != [42, 2024] or not ident.get("data_sha256"):
+    if (ident["track"] != lane or ident["seeds"] != [42, 2024]
+            or ident.get("exp_id", ident.get("cell")) != exp):
         raise ValueError("回执身份不符")
     if ident["config_sha256"] != frozen.semantic(cfg):
         raise ValueError("不是冻结的 v1 配置")
@@ -360,13 +359,8 @@ def load_cell(path, lane, exp, cfg, data_dir):
     expected_target = {"T01_WIN": "WIN", "T02_UNIT": "UNIT", "T03_5STATE": "5STATE", "T04_WATER": "WATER"}.get(exp, "UNB")
     if target != expected_target or ident.get("target_type", target) != target:
         raise ValueError("实验与回执目标语义冲突")
-    pq = path.with_name(path.name.removesuffix(".receipt.json") + ".parquet")
-    if r["oof_sha256"] != frozen.file_sha(pq):
-        raise ValueError("OOF SHA256 与回执不一致")
-    f = normalize(hydrate(pd.read_parquet(pq), data_dir, lane, ident, cfg), lane, target)
-    windows = sorted(f.window_id.unique())
-    if windows != ident["windows"]:
-        raise ValueError("OOF 窗口清单不匹配")
+    f = normalize(hydrate(raw, data_dir, lane, ident, cfg), lane, target)
+    windows = ident["windows"]
     smoke = ident.get("smoke_windows", 0)
     if len(windows) != (smoke or cfg["windowing"]["dev_window_count"]):
         raise ValueError("正式/冒烟窗口数不匹配")

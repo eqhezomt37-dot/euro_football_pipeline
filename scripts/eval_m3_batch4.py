@@ -16,7 +16,8 @@ import pandas as pd
 from scipy.optimize import minimize
 from scipy.special import expit, logit
 from sklearn.metrics import roc_auc_score, roc_curve
-from infrastructure.eval_protocol import paired_block_bootstrap, probability_diagnostics
+from infrastructure.eval_protocol import paired_common_fixture_day_bootstrap, probability_diagnostics
+from infrastructure.manifest import verify_oof_receipt_bytes_and_scope
 from products.settlement import five_state_geometry
 from scripts import eval_m3_batch3 as b3
 from scripts import eval_m3_batch_contract as ev
@@ -122,17 +123,16 @@ def book(f, legal_days):
     return out
 
 
-def _load(path, meta, cfg=None, clean_manifest=None):
-    ident = meta["identity"]; lane, exp, target = (ident[k] for k in ("track","exp_id","target_type"))
-    if (lane not in ev.LANES or target not in b3.SCORE or path.name != f"{lane}_{exp}.parquet"
-            or meta.get("status") != "DONE" or meta.get("oof_sha256") != ev.frozen.file_sha(path)):
-        raise ValueError(f"incorrect OOF identity/hash: {path.name}")
+def _load(path, cfg=None, clean_manifest=None):
+    f, meta = verify_oof_receipt_bytes_and_scope(path, path.with_suffix(".receipt.json"))
+    ident = meta["identity"]; lane, exp, target = (ident.get(k) for k in ("track","exp_id","target_type"))
+    if (lane not in ev.LANES or target not in b3.SCORE or path.name != f"{lane}_{exp}.parquet"):
+        raise ValueError(f"incorrect OOF identity: {path.name}")
     seeds = ident["seeds"]
-    if (not isinstance(seeds, list) or not seeds or any(type(s) != int or s < 0 for s in seeds)
-            or len(set(seeds)) != len(seeds) or any(not ident.get(k) for k in SCOPE if k != "verify_sha256")
+    if (not all(ident.get(k) for k in ("clock", "maturity_evidence"))
             or any(not re.fullmatch(r"[0-9a-f]{64}", str(ident.get(k, ""))) for k in ("data_sha256","config_sha256","feature_order_sha256"))
             or ident.get("verify_sha256") is not True):
-        raise ValueError(f"incomplete receipt scope/seeds: {path.name}")
+        raise ValueError(f"incomplete receipt scope: {path.name}")
     cfg = cfg if cfg is not None else ev.frozen.load_config(ev.CONFIG)
     lc = cfg["tracks"][lane]
     if (ident["clock"] != lc.get("historical_proxy_note", lc["clock"])
@@ -146,9 +146,6 @@ def _load(path, meta, cfg=None, clean_manifest=None):
         _, clean_identity = load_clean_manifest(clean_manifest, lane, lc)
         if ident.get("clean_manifest") != clean_identity or ident["data_sha256"] != clean_identity["clean_sha256"]:
             raise ValueError("clean manifest SHA-256 or lane identity disagrees with receipt")
-    f = pd.read_parquet(path)
-    if len(f) != meta.get("rows") or sorted(f.window_id.unique()) != ident["windows"]:
-        raise ValueError(f"receipt rows/windows mismatch: {path.name}")
     required = {"price_origin", "is_star", "pool_tag", "mcat", "kickoff_utc", "window_cutoff_utc", "ready_at"}
     if not required <= set(f) or f[list(required)].isna().any().any():
         raise ValueError("missing source, scope or temporal evidence")
@@ -187,7 +184,8 @@ def _load(path, meta, cfg=None, clean_manifest=None):
             normalized["legal_mask"] = exact
             normalized["legal_mask_source"] = "derived_from_signed_geometry"
     normalized["score"] = normalized[b3.SCORE[target]]
-    return normalized.drop(columns=[k for k in normalized if "_seed_" in k or k == "seed_std"]).sort_values(b3.KEY).reset_index(drop=True)
+    frame = normalized.drop(columns=[k for k in normalized if "_seed_" in k or k == "seed_std"])
+    return frame.sort_values(b3.KEY).reset_index(drop=True), meta
 
 
 def _reliability(tables, prefix, outcome, p, y):
@@ -308,12 +306,11 @@ def complexity(meta):
 def _paired(a,b):
     """差值是每个共同比赛的净贡献，不是每手变化，也不是总和的区间。"""
     _, b = ev._aligned(a,b); a=a.sort_values(b3.KEY).reset_index(drop=True)
-    ap,bp = (_top(g,.25).set_index("match_id") for g in (a,b))
-    days=a.drop_duplicates("match_id").set_index("match_id").sales_day
-    old,new=(s.unit.reindex(days.index,fill_value=0).to_numpy() for s in (ap,bp))
-    ci=paired_block_bootstrap(days,old,new,n_resamples=2000,seed=42)
+    ap,bp = (_top(g,.25) for g in (a,b))
+    days, pairs = paired_common_fixture_day_bootstrap(a, ap, bp, ("unit",))
+    old, new, ci = pairs["unit"]
     # 两侧配对日级符号翻转检验：整日保留相关性；粒度过低时不宣称显著。
-    sums=pd.Series(new-old,index=days.to_numpy()).groupby(level=0).sum().to_numpy()
+    sums = (new - old).groupby(days.to_numpy()).sum().to_numpy()
     pval=None
     if len(sums)>=2:
         rng=np.random.default_rng(42); hits=0
@@ -414,10 +411,8 @@ def evaluate(oof_dirs, specs=None, perturb_dirs=(), zero_path=None, config=ev.CO
         if not folder.is_dir(): raise FileNotFoundError(folder)
         for path in sorted(folder.rglob("*.parquet")):
             if not any(path.name.startswith(lane+"_") for lane in ev.LANES): continue
-            receipt=path.with_suffix(".receipt.json")
-            if not receipt.is_file(): raise ValueError(f"missing signed receipt: {path.name}")
-            r=ev.read_json(receipt);i=r["identity"];lane,name=i["track"],i["exp_id"]
-            f=_load(path,r,cfg,clean_manifest)
+            f,r = _load(path, cfg, clean_manifest)
+            i = r["identity"]; lane,name = i["track"],i["exp_id"]
             if name in cells[lane]: raise ValueError(f"duplicate experiment: {lane}/{name}")
             cells[lane][name]=f,r
     if not any(cells.values()): raise ValueError("no signed Batch3/4 OOF")

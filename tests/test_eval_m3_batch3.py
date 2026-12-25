@@ -150,6 +150,22 @@ def test_water_gate_reselects_without_changing_top25_budget_or_causal_scale():
     assert chosen["causal"].hk_odds.ge(.76).all()
 
 
+def test_read_oof_rejects_unsigned_by_default(tmp_path):
+    lane, exp, target, seeds = "big5_early", "example", "UNB", batch.LEGACY_SEEDS
+    pool = make_pool(lane)
+    f = pool.drop(columns=["_pnl", "test_score"])
+    f = f.join(score_frame(dict.fromkeys(seeds, pool.test_score.to_numpy()), seeds, target, f.index))
+    path = tmp_path / f"{lane}_{exp}.parquet"
+    f.to_parquet(path, index=False)
+    with pytest.raises(ValueError, match="receipt"):
+        batch.read_oof(path, lane, exp, target, seeds)
+    frame, source = batch.read_oof(path, lane, exp, target, seeds, allow_unsigned=True)
+    assert len(frame) == len(f) and source["oof_sha256"] is None
+    path.with_suffix(".receipt.json").write_text("{", encoding="utf-8")
+    with pytest.raises(ValueError, match="receipt JSON"):
+        batch.read_oof(path, lane, exp, target, seeds, allow_unsigned=True)
+
+
 def test_synthetic_cli_writes_complete_reports_and_ensemble_oof(tmp_path):
     b3, batch1, six, out = (tmp_path / name for name in ("batch3", "batch1", "six", "out"))
     for path in (b3, batch1 / "markets", batch1 / "weights", six):
@@ -178,11 +194,12 @@ def test_synthetic_cli_writes_complete_reports_and_ensemble_oof(tmp_path):
                 oof = oof.drop(columns="raw_score").rename(
                     columns={f"raw_score_seed_{seed}": f"prob_unb_seed_{seed}" for seed in seeds})
             oof.sample(frac=1., random_state=13).to_parquet(path, index=False)
-            if name in ("C1", batch.B2[0], "W02_weight_market"):
-                identity = {"track": lane, "seeds": seeds, "windows": sorted(f.window_id.unique())}
-                identity.update({"cell": "C1"} if name == "C1" else {"exp_id": exp})
-                receipt = {"identity": identity, "oof_sha256": batch.ev.frozen.file_sha(path)}
-                path.with_suffix(".receipt.json").write_text(json.dumps(receipt), encoding="utf-8-sig")
+            identity = {"track": lane, "seeds": seeds, "windows": sorted(f.window_id.unique()),
+                        "data_sha256": "a" * 64, "config_sha256": "b" * 64}
+            identity.update({"cell": "C1"} if name == "C1" else {"exp_id": exp, "target_type": target})
+            receipt = {"identity": identity, "status": "DONE", "rows": len(oof),
+                       "oof_sha256": batch.ev.frozen.file_sha(path)}
+            path.with_suffix(".receipt.json").write_text(json.dumps(receipt), encoding="utf-8-sig")
     assert batch.main(["--b3-dir", str(b3), "--batch1-dir", str(batch1), "--six-cell-dir", str(six),
                        "--out-dir", str(out), "--n-boot", "9", "--save-ensemble-oof"]) == 0
     path = out / "eval_m3_batch3_summary.json"

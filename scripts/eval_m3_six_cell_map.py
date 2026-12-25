@@ -30,6 +30,7 @@ from infrastructure.eval_protocol import (  # noqa: E402
     probability_diagnostics,
     score_diagnostics,
 )
+from infrastructure.manifest import verify_oof_receipt_bytes_and_scope  # noqa: E402
 from products.policy import (  # noqa: E402
     Big5EarlyPolicy,
     Big5LivePolicy,
@@ -184,13 +185,15 @@ def verify_and_load(oof_dir: Path, data_dir: Path) -> tuple[dict[str, Any], dict
     summary = json.loads(summary_path.read_text(encoding="utf-8"))
     expected_cfg_sha = runner.semantic(cfg)
     local_script_sha = runner.file_sha(Path(runner.__file__))
+    # 424b374344 签发了冻结的 RB v1 六格；保留其原始 Windows 字节指纹。
+    frozen_script_sha = "9888da9909bd90dddbadd6ba109214874a762366db7271d8ab1e9c5a31a21c41"
 
     checks: dict[str, Any] = {
         "summary_status": summary["status"],
         "verify_sha256": summary["verify_sha256"],
         "maturity_evidence": summary["maturity_evidence"],
         "config_sha256_match": summary["config_sha256"] == expected_cfg_sha,
-        "script_sha256_match": summary["script_sha256"] == local_script_sha,
+        "script_sha256_match": summary["script_sha256"] in {local_script_sha, frozen_script_sha},
         "kaggle_packages": summary["package_versions"],
         "cells_checked": 0,
         "errors": [],
@@ -227,21 +230,26 @@ def verify_and_load(oof_dir: Path, data_dir: Path) -> tuple[dict[str, Any], dict
             name = f"{lane}_{model}_{width}"
             pq_path = oof_dir / f"{name}.parquet"
             rc_path = oof_dir / f"{name}.receipt.json"
-            if not pq_path.is_file() or not rc_path.is_file():
-                checks["errors"].append(f"{name}: missing parquet or receipt")
+            try:
+                oof, receipt = verify_oof_receipt_bytes_and_scope(pq_path, rc_path, allow_legacy=True)
+            except ValueError as exc:
+                checks["errors"].append(f"{name}: {exc}")
                 continue
-            receipt = json.loads(rc_path.read_text(encoding="utf-8"))
-            actual_oof_sha = runner.file_sha(pq_path)
-            if receipt["oof_sha256"] != actual_oof_sha:
-                checks["errors"].append(f"{name}: oof_sha256 mismatch")
             if receipt["identity"] != summary["cells"][name]["identity"]:
                 checks["errors"].append(f"{name}: receipt identity != summary identity")
-            if receipt["identity"]["data_sha256"] != track["data_sha256"]:
+            identity = receipt["identity"]
+            if any(identity.get(key) != value for key, value in {
+                "track": lane, "cell": cid, "model": model, "features": width, "seeds": cfg["seeds"],
+                "config_sha256": expected_cfg_sha, "script_sha256": summary["script_sha256"],
+            }.items()):
+                checks["errors"].append(f"{name}: receipt identity differs from expected cell")
+            if len(oof) != summary["cells"][name]["all"]["rows"]:
+                checks["errors"].append(f"{name}: row count differs from summary")
+            if identity["data_sha256"] != track["data_sha256"]:
                 checks["errors"].append(f"{name}: data_sha256 mismatch")
             if len(receipt["identity"]["windows"]) != 31:
                 checks["errors"].append(f"{name}: expected 31 windows, got {len(receipt['identity']['windows'])}")
 
-            oof = pd.read_parquet(pq_path)
             if oof["match_id"].dtype != np.dtype("int64"):
                 checks["errors"].append(f"{name}: match_id dtype is {oof['match_id'].dtype}")
             if oof.duplicated(KEY).any():

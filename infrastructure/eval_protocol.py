@@ -232,6 +232,21 @@ def paired_block_bootstrap(sales_day: Sequence[Any], baseline: Sequence[float],
     }
 
 
+def paired_common_fixture_day_bootstrap(frame, reference, candidate, columns, *, n_resamples=2000):
+    """共同机会池中的每场占一行，未入选的一侧补零，按销售日抽块。"""
+    days = frame.drop_duplicates("match_id").set_index("match_id").sales_day
+    if days.index.dtype != np.dtype("int64"):
+        raise ValueError("Bootstrap 比赛 ID 必须是 int64")
+    ref, cand = (book.set_index("match_id", verify_integrity=True) for book in (reference, candidate))
+    if not ref.index.isin(days.index).all() or not cand.index.isin(days.index).all():
+        raise ValueError("配对选单包含共同机会池之外的比赛")
+    paired = {}
+    for col in columns:
+        a, b = (book[col].reindex(days.index, fill_value=0) for book in (ref, cand))
+        paired[col] = (a, b, paired_block_bootstrap(days, a, b, n_resamples=n_resamples, seed=42))
+    return days, paired
+
+
 def count_distribution_metrics(mass: Sequence[Sequence[float]],
                                outcomes: Sequence[int]) -> dict[str, float]:
     """对固定整数支撑 0..K 的结果分布计算 NLL/MAE/Bias/离散 CRPS。

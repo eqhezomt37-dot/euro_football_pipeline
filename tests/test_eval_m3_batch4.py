@@ -60,7 +60,7 @@ def test_corrections_and_pareto_hand_computed():
 
 def test_win_denominators_and_profitable_days(tmp_path):
     path,r=cell(tmp_path,"A")
-    f=e._load(path,r)
+    f,_=e._load(path)
     s=f.loc[f.mcat.eq("goal")].iloc[:4].copy()
     assert s.unit.tolist()==[-1.,1.,0.,1.]
     d=e.book(s,set(f.sales_day))
@@ -104,11 +104,13 @@ def test_cli_ablation_signed_summary_and_independent_lanes(tmp_path):
 
 
 def test_no_intersection_or_seed_clock_mixing(tmp_path):
-    p,r=cell(tmp_path,"A"); f=e._load(p,r);x=f.iloc[1:].copy()
+    p,r=cell(tmp_path,"A"); f,_=e._load(p);x=f.iloc[1:].copy()
     with pytest.raises(ValueError,match="分母"): e.fuse({"A":(f,r),"B":(x,r)},{"components":["A","B"]})
     q={**r,"identity":{**r["identity"],"clock":"other"}}
     with pytest.raises(ValueError,match="scope"): e.fuse({"A":(f,r),"B":(f,q)},{"components":["A","B"]})
-    with pytest.raises(ValueError,match="clock"): e._load(p,q)
+    p.with_suffix(".receipt.json").write_text(json.dumps(q))
+    with pytest.raises(ValueError,match="clock"): e._load(p)
+    p.with_suffix(".receipt.json").write_text(json.dumps(r))
     assert not e.evaluate([tmp_path],{"big5_early":{"E2":{"components":["A","missing"]}}})["tracks"]["big5_early"]["candidates"]["E2"]["reason"]==""
 
 
@@ -121,15 +123,16 @@ def test_calibration_handfit_and_no_manufactured_mle():
 
 
 def test_stress_alias_and_native_units_fail_closed(tmp_path):
-    p,r=cell(tmp_path,"binary",target="UNB"); f=e._load(p,r)
+    p,r=cell(tmp_path,"binary",target="UNB"); f,_=e._load(p)
     with pytest.raises(ValueError,match="incompatible native"):
         e.fuse({"binary":(f,r)},{"components":["binary"],"scale":"ev_unit"})
     with pytest.raises(ValueError,match="no mature"):
         e.fuse({"binary":(f,r)},{"components":["binary"],"scale":"past_z"})
     frame=pd.read_parquet(p); frame["season"]="2026-27"; frame.to_parquet(p,index=False)
     r["oof_sha256"]=e.ev.frozen.file_sha(p)
+    p.with_suffix(".receipt.json").write_text(json.dumps(r))
     with pytest.raises(ValueError,match="stress-only"):
-        e._load(p,r)
+        e._load(p)
 
 
 def test_real_asian_half_corner_can_have_model_derived_prices(tmp_path):
@@ -148,7 +151,7 @@ def test_real_asian_half_corner_can_have_model_derived_prices(tmp_path):
     f.to_parquet(path,index=False)
     r["oof_sha256"]=e.ev.frozen.file_sha(path)
     path.with_suffix(".receipt.json").write_text(json.dumps(r))
-    loaded=e._load(path,r)
+    loaded,_=e._load(path)
     rows=loaded.loc[loaded.market.eq("corner_asian_half")]
     assert len(rows)==16 and rows.is_star.eq(1).all()
     assert rows.pool_tag.eq("Real_Asian").all() and rows.price_origin.eq("model_derived").all()
@@ -164,13 +167,15 @@ def test_mask_tampering_and_invalid_geometry_fail(tmp_path):
     f.loc[f.market.eq("corner_line"),"legal_mask"]=31
     f.to_parquet(path,index=False)
     r["oof_sha256"]=e.ev.frozen.file_sha(path)
+    path.with_suffix(".receipt.json").write_text(json.dumps(r))
     with pytest.raises(ValueError,match="legal_mask disagrees"):
-        e._load(path,r)
+        e._load(path)
     f=f.drop(columns="legal_mask")
     f.loc[f.market.eq("corner_line"),"line"]=9.125  # 非派生真盘不允许未知八分之一档
     f.to_parquet(path,index=False)
     r["oof_sha256"]=e.ev.frozen.file_sha(path)
-    with pytest.raises(ValueError): e._load(path,r)
+    path.with_suffix(".receipt.json").write_text(json.dumps(r))
+    with pytest.raises(ValueError): e._load(path)
 
 
 @pytest.mark.parametrize("change", ["unsigned", "wrong_frozen_sha", "wrong_config_sha"])
@@ -181,5 +186,20 @@ def test_frozen_scope_fails_closed(tmp_path, change):
     else:
         field = "data_sha256" if change == "wrong_frozen_sha" else "config_sha256"
         receipt["identity"][field] = "0" * 64
+    path.with_suffix(".receipt.json").write_text(json.dumps(receipt))
     with pytest.raises(ValueError, match="scope|frozen"):
-        e._load(path, receipt)
+        e._load(path)
+
+
+@pytest.mark.parametrize(("field", "value", "message"), [
+    ("status", "SKIPPED_REUSE", "not DONE"),
+    ("rows", 1, "rows/windows"),
+    ("windows", ["2024-25_2024-09"], "rows/windows"),
+    ("oof_sha256", "0" * 64, "changed artifact"),
+])
+def test_receipt_binds_status_bytes_and_scope(tmp_path, field, value, message):
+    path, receipt = cell(tmp_path, "scope")
+    (receipt["identity"] if field == "windows" else receipt)[field] = value
+    path.with_suffix(".receipt.json").write_text(json.dumps(receipt), encoding="utf-8-sig")
+    with pytest.raises(ValueError, match=message):
+        e._load(path)

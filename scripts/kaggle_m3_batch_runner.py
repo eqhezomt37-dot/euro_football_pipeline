@@ -86,7 +86,7 @@ def weights(train, cutoff, exp):
 def fit_fold(train, valid, cols, cfg, exp, cutoff):
     from lightgbm import LGBMClassifier, LGBMRegressor
     target = TARGETS.get(exp, "UNB")
-    params = dict(cfg["models"]["lightgbm"], n_jobs=1, verbosity=-1, force_col_wise=True)
+    params = base.estimator_params(cfg, "lightgbm")
     if target in ("UNIT", "WATER"):
         cls = LGBMRegressor
         y = train.unit if target == "UNIT" else settlement_pnl(train.unit, train.hk_odds)
@@ -197,9 +197,8 @@ def reuse_c1(directory, df, plan, identity):
 
 
 def save_json(path, value):
-    tmp = path.with_suffix(".tmp.json")
-    tmp.write_text(json.dumps(value, ensure_ascii=False, allow_nan=False, indent=2) + "\n", encoding="utf-8-sig")
-    tmp.replace(path)
+    # Batch 回执沿用 UTF-8 BOM，原子发布与六格共用。
+    base.save_json(path, value, encoding="utf-8-sig")
 
 
 # 每个工作进程最多驻留一条轨的数据；不把整张表按每个实验 pickle 传入进程池。

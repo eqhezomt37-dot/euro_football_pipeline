@@ -284,8 +284,16 @@ def windows(df, cfg, smoke):
     return result
 
 
+def estimator_params(cfg, model):
+    """复制冻结参数和公共运行设置，目标专属参数由各训练配方决定。"""
+    params = dict(cfg["models"][model], n_jobs=1)
+    if model == "lightgbm":
+        params.update(verbosity=-1, force_col_wise=True)
+    return params
+
+
 def fit_probs(model, x, y, v, cfg):
-    pars = dict(cfg["models"][model])
+    pars = estimator_params(cfg, model)
     if model == "logistic":
         from sklearn.impute import SimpleImputer
         from sklearn.linear_model import LogisticRegression as Estimator
@@ -300,12 +308,11 @@ def fit_probs(model, x, y, v, cfg):
         # lbfgs 通常同解，仍按合同分别拟合两次，不把同解解释成额外独立证据。
     elif model == "lightgbm":
         from lightgbm import LGBMClassifier as Estimator
-        pars.update(verbosity=-1, force_col_wise=True)
     else:
         from xgboost import XGBClassifier as Estimator
     predictions = {}
     for seed in cfg["seeds"]:
-        clf = Estimator(**pars, random_state=seed, n_jobs=1)
+        clf = Estimator(**pars, random_state=seed)
         predictions[seed] = clf.fit(x, y).predict_proba(v)[:, 1].astype(np.float64)
     stacked = np.vstack([predictions[seed] for seed in cfg["seeds"]])
     return np.mean(stacked, axis=0), np.std(stacked, axis=0), predictions
@@ -335,10 +342,14 @@ def metrics(rows):
             "top25_pure_units": float(top.unit.sum())}
 
 
-def save_json(path, obj):
+def save_json(path, obj, *, encoding="utf-8"):
+    """在目标目录原子替换 JSON，保留各批次既有的 BOM 约定。"""
     tmp = path.with_suffix(path.suffix + ".tmp")
-    tmp.write_text(json.dumps(obj, ensure_ascii=False, indent=2, allow_nan=False) + "\n", encoding="utf-8")
-    os.replace(tmp, path)
+    try:
+        tmp.write_text(json.dumps(obj, ensure_ascii=False, indent=2, allow_nan=False) + "\n", encoding=encoding)
+        os.replace(tmp, path)
+    finally:
+        tmp.unlink(missing_ok=True)
 
 
 def run(data_dir, out_dir, cfg, tracks, cells, smoke_windows=0, verify_sha256=True,
@@ -426,7 +437,8 @@ def run(data_dir, out_dir, cfg, tracks, cells, smoke_windows=0, verify_sha256=Tr
                 tmp = output.with_suffix(".tmp.parquet")
                 oof.to_parquet(tmp, index=False)
                 os.replace(tmp, output)
-                save_json(receipt, {"identity": identity, "oof_sha256": file_sha(output)})
+                save_json(receipt, {"identity": identity, "status": "DONE", "rows": len(oof),
+                                    "oof_sha256": file_sha(output)})
             seed_stability = {
                 "mean_seed_std": float(oof.seed_std.mean()),
                 "max_seed_std": float(oof.seed_std.max()),
