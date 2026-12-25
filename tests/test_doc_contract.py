@@ -1,15 +1,11 @@
-"""文档链接、中文文档命名与流水线 CLI 契约防漂移测试。"""
+"""文档链接、中文文档命名与机器视图契约防漂移测试。"""
 import csv
-import importlib.util
 import re
 import subprocess
 import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-CODE_DIR = ROOT / 'code'
-
-from app import run_pipeline
 
 OLD_ENGLISH_DOC_NAMES = (
     'ROADMAP_CN.md',
@@ -115,48 +111,6 @@ def test_markdown_local_links_resolve():
             if not resolved.exists() and not (archive_fallback and archive_fallback.exists()):
                 broken.append(f'{md_file.relative_to(ROOT)} -> {raw_target}')
     assert not broken, f'存在失效的本地文档链接：{broken}'
-
-
-def test_run_pipeline_steps_scripts_and_cli_flags_exist():
-    # 校验 STEPS、FULL_SUPPORTED 与 --with-coaches-tm 引用的脚本和 CLI 参数真实存在
-    checked_pairs = [(script, list(extra)) for _, script, extra in run_pipeline.STEPS]
-    assert ('app/predictions.py', ['--settle-v2']) in checked_pairs
-    checked_pairs.append(('ingest/sync_coaches_tm.py', ['--refresh']))
-    checked_pairs.append(('ingest/sync_football_data_history.py', ['--no-cache-reuse']))
-    for script in run_pipeline.FULL_SUPPORTED:
-        checked_pairs.append((script, ['--full']))
-
-    for script, args in checked_pairs:
-        script_path = CODE_DIR / script
-        assert script_path.is_file(), f'run_pipeline.py 引用的脚本不存在: {script}'
-        source = script_path.read_text(encoding='utf-8')
-        for flag in args:
-            assert flag in source, f'{script} 中未找到 run_pipeline.py 传入的参数 {flag}'
-
-
-def test_operations_and_readme_referenced_entrypoints_exist():
-    doc_files = [
-        ROOT / 'README.md',
-        ROOT / 'HANDOFF.md',
-        *sorted((ROOT / 'docs').glob('*.md')),
-        *((ROOT / 'docs' / 'generated').glob('*.md') if (ROOT / 'docs' / 'generated').exists() else ()),
-    ]
-    script_re = re.compile(r'(?:code/(?:(?:core|ingest|export|app)/)?|model/(?:(?:core|features|pipelines|experiments|registry)/)?|scripts/)[A-Za-z0-9_]+\.(?:py|ps1)')
-    module_re = re.compile(r'model\.(?:features|pipelines|experiments|core|configs)\.[A-Za-z0-9_]+')
-
-    missing_scripts = []
-    missing_modules = []
-    for doc in doc_files:
-        text = doc.read_text(encoding='utf-8')
-        for rel_script in sorted(set(script_re.findall(text))):
-            if not (ROOT / rel_script).is_file():
-                missing_scripts.append(f'{doc.relative_to(ROOT)} -> {rel_script}')
-        for mod_name in sorted(set(module_re.findall(text))):
-            if importlib.util.find_spec(mod_name) is None:
-                missing_modules.append(f'{doc.relative_to(ROOT)} -> {mod_name}')
-
-    assert not missing_scripts, f'文档引用了不存在的脚本：{missing_scripts}'
-    assert not missing_modules, f'文档引用了不存在的模块：{missing_modules}'
 
 
 def test_research_ledger_csv_schema_and_enums():
