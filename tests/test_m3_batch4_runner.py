@@ -4,6 +4,8 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from products.settlement import SCORE_UNIT, settle
+from scripts import eval_m3_batch4 as e
 from scripts import kaggle_m3_batch4_runner as r
 
 
@@ -21,7 +23,7 @@ def data():
                 side = ("home" if first else "away") if k=="hcap" else ("over" if first else "under")
                 line = -ln if not first and k=="hcap" else ln
                 val = -fact if not first and k=="hcap" else fact
-                u = r.SCORE_UNIT[r.settle(val,-line if k=="hcap" else line,"under" if side=="under" else "over")]
+                u = SCORE_UNIT[settle(val,-line if k=="hcap" else line,"under" if side=="under" else "over")]
                 kick = pd.Timestamp("2023-08-15T17:00Z" if m>=16 else "2023-01-15T17:00Z")
                 rows.append(dict(match_id=np.int64(2**32+m),market_key=market,market=market,side=side,side_tag=side,
                     line=line,kind=k,is_star=int(star),hk_odds=a if first else b,opp_hk_odds=b if first else a,
@@ -206,24 +208,92 @@ def test_external_quote_sidecar_exact_keys_clock_and_content_hash(tmp_path,data)
             r.attach_quotes(f,qp,r.base.file_sha(qp),lc["clock"])
 
 
-def test_clean_manifest_validation_and_tamper_rejection(tmp_path,data):
-    c=cfg(); lane="big5_early"; lc=c["tracks"][lane]
-    clean_file="big5_early_dev_clean.parquet"
-    clean_path=tmp_path/clean_file
-    data.to_parquet(clean_path,index=False)
-    clean_sha=r.base.file_sha(clean_path)
-    frozen_sha="a"*64
-    lc["data_sha256"]=frozen_sha
-    mp=tmp_path/"manifest.json"
-    r.batch.save_json(mp,{"original_sha256":{"orig":frozen_sha},"tracks":{lane:{"file":clean_file,"sha256":clean_sha}}})
-    rec=next(iter(r.run(tmp_path,tmp_path/"ok_clean",c,track=lane,exps=["B04_C_hist_freq_prior_resid_lgbm"],
-                        seeds=[42],smoke=True,clean_manifest=mp).values()))
-    assert rec["status"]=="DONE" and rec["identity"]["clean_manifest"]["source_frozen_sha256"]==frozen_sha
-    r.batch.save_json(mp,{"original_sha256":{"orig":"b"*64},"tracks":{lane:{"file":clean_file,"sha256":clean_sha}}})
-    with pytest.raises(ValueError,match="original_sha256"):
-        r.run(tmp_path,tmp_path/"bad_orig",c,track=lane,exps=["B04_C_hist_freq_prior_resid_lgbm"],
-              seeds=[42],smoke=True,clean_manifest=mp)
-    r.batch.save_json(mp,{"original_sha256":{"orig":frozen_sha},"tracks":{lane:{"file":clean_file,"sha256":"0"*64}}})
-    with pytest.raises(ValueError,match="clean input SHA-256 mismatch"):
-        r.run(tmp_path,tmp_path/"bad_sha",c,track=lane,exps=["B04_C_hist_freq_prior_resid_lgbm"],
-              seeds=[42],smoke=True,clean_manifest=mp)
+def test_clean_runner_eval_single_window_and_tamper(tmp_path, data, monkeypatch):
+    c = cfg()
+    lane, other = "big5_early", "big5_live"
+    lc = c["tracks"][lane]
+    clean_path = tmp_path / "big5_early_dev_clean.parquet"
+    data.to_parquet(clean_path, index=False)
+    clean_bytes = clean_path.read_bytes()
+    clean_sha = r.base.file_sha(clean_path)
+    frozen_sha = lc["data_sha256"]
+    prefix = "output/v4/kaggle_research_pack/"
+    own_key, other_key = (prefix + c["tracks"][key]["data_file"] for key in (lane, other))
+    mp = tmp_path / "manifest.json"
+    manifest = {
+        "original_sha256": {own_key: frozen_sha, other_key: c["tracks"][other]["data_sha256"]},
+        "tracks": {lane: {"file": clean_path.name, "sha256": clean_sha}},
+    }
+    r.batch.save_json(mp, manifest)
+    out = tmp_path / "runner"
+    kwargs = dict(track=lane, exps=["B02_C_grid_split_lgbm"], seeds=[42], smoke=True, clean_manifest=mp)
+    rec = next(iter(r.run(tmp_path, out, c, **kwargs).values()))
+    assert rec["status"] == "DONE", rec
+    identity = rec["identity"]["clean_manifest"]
+    assert identity == dict(lane=lane, original_sha256=frozen_sha, clean_sha256=clean_sha,
+                            clean_file=clean_path.name, manifest_sha256=r.base.file_sha(mp))
+    path = out / rec["oof_file"]
+
+    # 合成测试只替换冻结配置入口，runner、CLI 和逐字节验真走真实路径。
+    monkeypatch.setattr(e.ev.frozen, "load_config", lambda path: c)
+    report = e.main(["--oof-dir", str(out), "--out-dir", str(tmp_path / "eval"), "--clean-manifest", str(mp)])
+    assert report["tracks"][lane]["cells"][rec["exp_id"]]["receipt"]["clean_manifest"] == identity
+    with pytest.raises(ValueError, match="requires --clean-manifest"):
+        e._load(path, rec, c)
+
+    clean_path.write_bytes(clean_bytes + b"tamper")
+    with pytest.raises(ValueError, match="clean input SHA-256 mismatch"):
+        r.run(tmp_path, out, c, **kwargs)
+    with pytest.raises(ValueError, match="clean input SHA-256 mismatch"):
+        e._load(path, rec, c, mp)
+    clean_path.write_bytes(clean_bytes)
+
+    mp.write_bytes(mp.read_bytes() + b" ")
+    with pytest.raises(ValueError, match="manifest SHA-256"):
+        e._load(path, rec, c, mp)
+
+    # 冻结 SHA 出现在清单的另一轨，不能为本轨授权。
+    manifest["original_sha256"] = {own_key: "b" * 64, other_key: frozen_sha}
+    r.batch.save_json(mp, manifest)
+    with pytest.raises(ValueError, match="original_sha256"):
+        r.run(tmp_path, out, c, **kwargs)
+    with pytest.raises(ValueError, match="original_sha256"):
+        e._load(path, rec, c, mp)
+
+    manifest["original_sha256"][own_key] = frozen_sha
+    manifest["tracks"][lane]["file"] = "big5_live_dev_clean.parquet"
+    r.batch.save_json(mp, manifest)
+    with pytest.raises(ValueError, match="track file"):
+        r.run(tmp_path, out, c, **kwargs)
+    with pytest.raises(ValueError, match="track file"):
+        e._load(path, rec, c, mp)
+
+
+def test_handicap_total_features_isolate_future_quotes(data):
+    earlier = data.season.eq("2022-23")
+    later_quote = ~earlier & data.kind.eq("total")
+    frame = data.copy()
+    frame.loc[later_quote, ["hk_odds", "opp_hk_odds"]] = 1.35
+    before_rows = r.contract_quotes(data).loc[earlier]
+    after_rows = r.contract_quotes(frame).loc[earlier]
+    before, after = r.market_features(before_rows), r.market_features(after_rows)
+    pd.testing.assert_frame_equal(before, after, check_exact=True)
+
+    c = cfg()
+    exp = "B03_B_cont_lambda"
+    cols = c["tracks"]["big5_early"]["full_features"] + r.extra(exp)
+    prepared = r.enrich(before_rows, exp, before)
+    pred, _ = r.fit_seed(before_rows, exp, cols, c, 42, "lightgbm", "cpu", prepared)
+    np.testing.assert_array_equal(pred(prepared), pred(r.enrich(after_rows, exp, after)))
+
+    # 有同场全场进球盘时，只为半场进球让盘使用折半代理；两者都缺则阻断。
+    first = data.match_id.eq(data.match_id.iloc[0])
+    missing_half = data.loc[~(first & data.market.eq("goal_line_half"))]
+    contracted = r.contract_quotes(missing_half)
+    goal = contracted.loc[first & contracted.market.eq("goal_line") & contracted.side.eq("over")]
+    half_handicap = contracted.loc[first & contracted.market.eq("asian_handicap_half")]
+    np.testing.assert_allclose(half_handicap.market_total_mean, r.market_features(goal).market_lambda.iloc[0] * 0.5)
+    missing = first & data.market.isin(["goal_line", "goal_line_half"])
+    for quotes in (data, frame):
+        with pytest.raises(ValueError, match="BLOCKED: missing identified"):
+            r.contract_quotes(quotes.loc[~missing])

@@ -7,6 +7,7 @@ for _var in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS", "NUME
 import argparse
 from concurrent.futures import ProcessPoolExecutor
 from functools import lru_cache
+from hashlib import sha256
 from importlib.metadata import version
 import json
 import multiprocessing
@@ -21,7 +22,8 @@ from scipy.special import expit, logit, softmax
 from scipy.stats import poisson, skellam
 
 ROOT = Path(__file__).resolve().parents[1]
-from products.settlement import SCORE_UNIT, settle, settle_theoretical, settlement_pnl
+from products.settlement import five_state_geometry as geometry
+from products.settlement import settlement_pnl
 from scripts import kaggle_m3_batch3_runner as b3
 from scripts import kaggle_m3_batch_runner as batch
 from scripts import kaggle_m3_six_cell_map as base
@@ -39,32 +41,6 @@ GROUPS = {
 }
 MODES = ("one_side", "both_same", "both_opposite", "realistic_random")
 DELTAS = (0., *[s*d for d in (.005, .01, .02, .03, .05, .10) for s in (-1, 1)])
-
-
-@lru_cache(maxsize=4096)
-def pivot_states(kind, side, line, star):
-    """三段整数支持域：球队让盘 line 已按本侧定向，不能再把客让盘取反。"""
-    hcap = kind in ("hcap", "handicap")
-    if (not np.isfinite(line) or abs(line) > 10000 or
-            (hcap and side not in ("home", "away")) or
-            (not hcap and (kind not in ("team_total", "total") or side not in ("over", "under") or line < 0))):
-        raise ValueError(f"invalid kind/side/line {kind}/{side}/{line}")
-    t = -line if hcap else line
-    k = int(np.floor(t + .5))
-    fn = settle_theoretical if star else settle
-    return k, tuple(int(2 * SCORE_UNIT[fn(k+j, t, "under" if side == "under" else "over")] + 2)
-                    for j in (-1, 0, 1))
-
-
-def geometry(df):
-    vals = [pivot_states(k,s,float(l),bool(z)) for k,s,l,z in
-            df[["kind","side","line","is_star"]].itertuples(index=False,name=None)]
-    k = np.array([x[0] for x in vals], dtype=np.int64)
-    states = np.array([x[1] for x in vals], dtype=np.int64)
-    bits = (1 << states)
-    # 总数下界为 0；k==0 时没有左尾。整数零盘可无全输或全赢。
-    bits[(~df.kind.isin(["hcap","handicap"]).to_numpy()) & (k == 0), 0] = 0
-    return k, states, np.bitwise_or.reduce(bits, axis=1)
 
 
 def with_opposites(df):
@@ -228,31 +204,23 @@ def contract_quotes(df):
     if h.any():
         # 不信任外部同名均值（可能使用赛后或另一来源）；总均值从签名表中的同期总盘反解。
         f["market_total_mean"] = np.nan
-        missing = h
-        if missing.any():
-            src = f.loc[f.kind.eq("total") & ~f.is_star.astype(bool) & f.side.eq("over")].copy()
-            if len(src):
-                src["mu"], _ = _invert(src)
-                # 优先同场同品类同时段精准匹配，缺失时按全场总盘×0.5或品类先验中位兜底。
-                base_keys = ["match_id", "mcat", "is_half"]
-                lookup = src.groupby(base_keys, sort=False)["mu"].mean()
-                f.loc[missing, "market_total_mean"] = lookup.reindex(
-                    pd.MultiIndex.from_frame(f.loc[missing, base_keys])
-                ).to_numpy()
-                still = missing & ~np.isfinite(f["market_total_mean"])
-                if still.any():
-                    ft_lookup = src.loc[src["is_half"].eq(0)].groupby(["match_id", "mcat"], sort=False)["mu"].mean()
-                    ft_vals = ft_lookup.reindex(pd.MultiIndex.from_frame(f.loc[still, ["match_id", "mcat"]])).to_numpy()
-                    scale = np.where(f.loc[still, "is_half"].eq(1), 0.5, 1.0)
-                    f.loc[still, "market_total_mean"] = ft_vals * scale
-                still2 = missing & ~np.isfinite(f["market_total_mean"])
-                if still2.any():
-                    cat_med = src.groupby(["mcat", "is_half"], sort=False)["mu"].median()
-                    f.loc[still2, "market_total_mean"] = cat_med.reindex(
-                        pd.MultiIndex.from_frame(f.loc[still2, ["mcat", "is_half"]])
-                    ).fillna(2.5).to_numpy()
-        if not np.all(np.isfinite(f.loc[h,"market_total_mean"]) & f.loc[h,"market_total_mean"].gt(0)):
-            raise ValueError("BLOCKED: missing identified same-fixture total for handicap")
+        src = f.loc[f.kind.eq("total") & ~f.is_star.astype(bool) & f.side.eq("over")].copy()
+        keys = ["match_id", "_decision", "mcat", "is_half"]
+        if len(src):
+            src["mu"], _ = _invert(src)
+            same_period = src.groupby(keys, sort=False)["mu"].mean()
+            f.loc[h, "market_total_mean"] = same_period.reindex(
+                pd.MultiIndex.from_frame(f.loc[h, keys])
+            ).to_numpy()
+            # 半场进球是唯一获准的跨时段代理：同场全场 goal_line 的均值折半。
+            half_goal = h & f.is_half.eq(1) & f.mcat.eq("goal") & f.market_total_mean.isna()
+            full_goal = src.loc[src.market.eq("goal_line") & src.is_half.eq(0)].groupby(keys[:2], sort=False)["mu"].mean()
+            f.loc[half_goal, "market_total_mean"] = 0.5 * full_goal.reindex(
+                pd.MultiIndex.from_frame(f.loc[half_goal, keys[:2]])
+            ).to_numpy()
+        unresolved = h & (~np.isfinite(f.market_total_mean) | f.market_total_mean.le(0))
+        if unresolved.any():
+            raise ValueError(f"BLOCKED: missing identified same-fixture total for handicap ({unresolved.sum()} rows)")
     return f
 
 
@@ -596,9 +564,11 @@ def execute(job):
         cache_key = (ident["data_sha256"], lane, ident["quote_sidecar"]["quotes_sha256"] if ident["quote_sidecar"] else None, ident["smoke_windows"])
         cached_calc = None
         if need_quote:
+            # 只准备本次计划实际读到的行。先验和扰动均依赖同场、同决策点的配套盘口。
             if quote_path is not None:
                 f = attach_quotes(f,quote_path,ident["quote_sidecar"]["quotes_sha256"],ident["clock"])
-            f, cached_calc = _cached_contract_and_features(cache_key, f, need_mkt)
+            needed = np.unique(np.concatenate([idx for _, ti, vi in plan for idx in (ti, vi)]))
+            f, cached_calc = _cached_contract_and_features(cache_key, f.loc[needed], need_mkt)
         # 解析不读标签，仅依赖本行/同一快照配套报价，跨窗可复用；增强仍仅在训练切片内。
         enriched_all = enrich(f,exp,cached_calc) if need_mkt else f
         frames,rows,fit_count = [],[],0
@@ -667,20 +637,32 @@ def execute(job):
                     error=f"{type(err).__name__}: {err}")
 
 
-def load_clean_manifest(clean_manifest, lane, frozen_sha):
-    """校验 M3-D0 独立清洗清单源自冻结 RB v1，返回 (clean_file, clean_sha256, identity_meta)。"""
+def load_clean_manifest(clean_manifest, lane, lane_config):
+    """绑定指定轨的冻结原包与清洗包，并核验清洗包的实际字节。"""
     mp = Path(clean_manifest)
-    manifest = json.loads(mp.read_text(encoding="utf-8-sig"))
-    orig_shas = set(manifest.get("original_sha256", {}).values())
-    if frozen_sha not in orig_shas:
-        raise ValueError(f"{lane}: clean manifest original_sha256 does not match frozen research_base_v1")
+    raw = mp.read_bytes()
+    manifest = json.loads(raw.decode("utf-8-sig"))
+    frozen_file = lane_config["data_file"]
+    frozen_sha = lane_config["data_sha256"]
+    orig_key = f"output/v4/kaggle_research_pack/{frozen_file}"
+    originals = [digest for key, digest in manifest.get("original_sha256", {}).items()
+                 if key.replace("\\", "/") == orig_key]
+    if originals != [frozen_sha]:
+        raise ValueError(f"{lane}: clean manifest original_sha256 does not match frozen lane")
     track_meta = manifest.get("tracks", {}).get(lane)
-    if not isinstance(track_meta, dict) or "file" not in track_meta or "sha256" not in track_meta:
-        raise ValueError(f"{lane}: clean manifest missing track entry")
-    return track_meta["file"], track_meta["sha256"], {
-        "manifest_sha256": base.file_sha(mp),
-        "source_frozen_sha256": frozen_sha,
-        "clean_file": track_meta["file"],
+    clean_file = f"{Path(frozen_file).stem}_clean.parquet"
+    if not isinstance(track_meta, dict) or track_meta.get("file") != clean_file:
+        raise ValueError(f"{lane}: clean manifest track file does not match lane")
+    path = mp.parent / clean_file
+    clean_sha = base.file_sha(path)
+    if clean_sha != track_meta.get("sha256"):
+        raise ValueError(f"{lane}: clean input SHA-256 mismatch")
+    return path, {
+        "lane": lane,
+        "original_sha256": frozen_sha,
+        "clean_sha256": clean_sha,
+        "manifest_sha256": sha256(raw).hexdigest(),
+        "clean_file": clean_file,
     }
 
 
@@ -699,15 +681,17 @@ def run(data_dir,out_dir,cfg,*,track="all",group="all",exps=None,workers=1,seeds
     jobs = []
     for lane in tracks:
         lc = cfg["tracks"][lane]
-        frozen_sha = lc["data_sha256"]
         if clean_manifest is not None:
-            data_file, expected_sha, clean_meta = load_clean_manifest(clean_manifest, lane, frozen_sha)
+            path, clean_meta = load_clean_manifest(clean_manifest, lane, lc)
+            if path.parent.resolve() != Path(data_dir).resolve():
+                raise ValueError(f"{lane}: --data-dir must contain the clean manifest and its Parquet")
+            sha = clean_meta["clean_sha256"]
         else:
-            data_file, expected_sha, clean_meta = lc["data_file"], frozen_sha, None
-        path = Path(data_dir)/data_file
-        sha = base.file_sha(path)
-        if sha!=expected_sha:
-            raise ValueError(f"{lane}: {'clean' if clean_manifest is not None else 'frozen'} input SHA-256 mismatch")
+            clean_meta = None
+            path = Path(data_dir) / lc["data_file"]
+            sha = base.file_sha(path)
+            if sha != lc["data_sha256"]:
+                raise ValueError(f"{lane}: frozen input SHA-256 mismatch")
         clock = lc.get("historical_proxy_note",lc["clock"])
         quote_path, quote_identity = quote_sidecar(quote_dir,quote_manifest_sha256,lane,sha,clock)
         for exp in exps:

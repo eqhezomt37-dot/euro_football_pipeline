@@ -17,8 +17,10 @@ from scipy.optimize import minimize
 from scipy.special import expit, logit
 from sklearn.metrics import roc_auc_score, roc_curve
 from infrastructure.eval_protocol import paired_block_bootstrap, probability_diagnostics
+from products.settlement import five_state_geometry
 from scripts import eval_m3_batch3 as b3
 from scripts import eval_m3_batch_contract as ev
+from scripts.kaggle_m3_batch4_runner import load_clean_manifest
 
 STATES = ("FL", "HL", "P", "HW", "FW")
 MKT = [f"p{s}_mkt" for s in STATES]
@@ -120,7 +122,7 @@ def book(f, legal_days):
     return out
 
 
-def _load(path, meta, cfg=None):
+def _load(path, meta, cfg=None, clean_manifest=None):
     ident = meta["identity"]; lane, exp, target = (ident[k] for k in ("track","exp_id","target_type"))
     if (lane not in ev.LANES or target not in b3.SCORE or path.name != f"{lane}_{exp}.parquet"
             or meta.get("status") != "DONE" or meta.get("oof_sha256") != ev.frozen.file_sha(path)):
@@ -129,14 +131,21 @@ def _load(path, meta, cfg=None):
     if (not isinstance(seeds, list) or not seeds or any(type(s) != int or s < 0 for s in seeds)
             or len(set(seeds)) != len(seeds) or any(not ident.get(k) for k in SCOPE if k != "verify_sha256")
             or any(not re.fullmatch(r"[0-9a-f]{64}", str(ident.get(k, ""))) for k in ("data_sha256","config_sha256","feature_order_sha256"))
-            or ident.get("verify_sha256") is not True and not (ident.get("verify_sha256") is False and ident.get("smoke_windows", 0) > 0)):
+            or ident.get("verify_sha256") is not True):
         raise ValueError(f"incomplete receipt scope/seeds: {path.name}")
     cfg = cfg if cfg is not None else ev.frozen.load_config(ev.CONFIG)
     lc = cfg["tracks"][lane]
     if (ident["clock"] != lc.get("historical_proxy_note", lc["clock"])
             or ident["maturity_evidence"] not in {"explicit_publication", "m008_floor_proxy_150m"}
-            or ident["verify_sha256"] and (ident["data_sha256"] != lc["data_sha256"] or ident["config_sha256"] != ev.frozen.semantic(cfg))):
-        raise ValueError("signed dataset/config/clock differs from frozen lane")
+            or ident["config_sha256"] != ev.frozen.semantic(cfg)):
+        raise ValueError("signed config/clock differs from frozen lane")
+    if clean_manifest is None:
+        if ident.get("clean_manifest") is not None or ident["data_sha256"] != lc["data_sha256"]:
+            raise ValueError("signed dataset differs from frozen lane; clean OOF requires --clean-manifest")
+    else:
+        _, clean_identity = load_clean_manifest(clean_manifest, lane, lc)
+        if ident.get("clean_manifest") != clean_identity or ident["data_sha256"] != clean_identity["clean_sha256"]:
+            raise ValueError("clean manifest SHA-256 or lane identity disagrees with receipt")
     f = pd.read_parquet(path)
     if len(f) != meta.get("rows") or sorted(f.window_id.unique()) != ident["windows"]:
         raise ValueError(f"receipt rows/windows mismatch: {path.name}")
@@ -168,8 +177,7 @@ def _load(path, meta, cfg=None):
     # 池标签、派生标记与报价来源是三个独立维度，例如半场角球原生盘也可采用理论派生报价。
     # 旧 Batch3 没有 bitset，但已签几何与现有结算合同足以重建，不猜盘口。
     if target == "5STATE" or "legal_mask" in normalized:
-        from scripts.kaggle_m3_batch4_runner import geometry
-        _, _, exact = geometry(normalized)
+        _, _, exact = five_state_geometry(normalized)
         if "legal_mask" in normalized:
             given = normalized.legal_mask.to_numpy()
             if not np.issubdtype(given.dtype, np.integer) or not np.array_equal(given, exact):
@@ -395,7 +403,7 @@ def _perturb(path,cells,tables):
     return {"sha256":r["perturb_sha256"],"n":len(seen)}
 
 
-def evaluate(oof_dirs, specs=None, perturb_dirs=(), zero_path=None, config=ev.CONFIG):
+def evaluate(oof_dirs, specs=None, perturb_dirs=(), zero_path=None, config=ev.CONFIG, *, clean_manifest=None):
     cfg=ev.frozen.load_config(config)
     cells={lane:{} for lane in ev.LANES}; report={"schema_version":1,"tracks":{},"chart_rows":{k:[] for k in TABLES},
           "scope":SELECTION,"inference":"fixed-roster sales-day paired percentile CI; 2000 draws, seed 42. Two-sided day sign flip p; Holm confirmatory or BH exploratory, separate by lane and declared family.",
@@ -409,7 +417,7 @@ def evaluate(oof_dirs, specs=None, perturb_dirs=(), zero_path=None, config=ev.CO
             receipt=path.with_suffix(".receipt.json")
             if not receipt.is_file(): raise ValueError(f"missing signed receipt: {path.name}")
             r=ev.read_json(receipt);i=r["identity"];lane,name=i["track"],i["exp_id"]
-            f=_load(path,r,cfg)
+            f=_load(path,r,cfg,clean_manifest)
             if name in cells[lane]: raise ValueError(f"duplicate experiment: {lane}/{name}")
             cells[lane][name]=f,r
     if not any(cells.values()): raise ValueError("no signed Batch3/4 OOF")
@@ -419,6 +427,8 @@ def evaluate(oof_dirs, specs=None, perturb_dirs=(), zero_path=None, config=ev.CO
         for name,(f,r) in exps.items():
             rec["cells"][name]=describe(f,lane,name,r["identity"]["target_type"],complexity(r),tables)
             rec["cells"][name]["receipt"]={**ev._scope(r["identity"]),"oof_sha256":r["oof_sha256"],"feature_order_sha256":r["identity"]["feature_order_sha256"]}
+            if clean_manifest is not None:
+                rec["cells"][name]["receipt"]["clean_manifest"] = r["identity"]["clean_manifest"]
         families={}; comparison_rows=[]; candidate_scopes={}
         for name,spec in specs.get(lane,{}).items():
             if not re.fullmatch("E[0-5]",name) or name in exps: raise ValueError("expected distinct E0..E5 names")
@@ -497,9 +507,10 @@ def main(argv=None):
     g=p.add_mutually_exclusive_group();g.add_argument("--candidates",type=Path);g.add_argument("--candidates-json")
     p.add_argument("--perturb-dir",action="append",type=Path,default=[])
     p.add_argument("--config",type=Path,default=ev.CONFIG,help="Frozen research-base YAML used by the input receipts")
+    p.add_argument("--clean-manifest", type=Path, help="M3-D0 manifest beside its verified clean Parquets")
     p.add_argument("--zero-retrain-json",type=Path);p.add_argument("--out-dir",type=Path,required=True)
     a=p.parse_args(argv); config=(ev.read_json(a.candidates) if a.candidates else json.loads(a.candidates_json) if a.candidates_json else {})
-    report=evaluate(a.oof_dir,config,a.perturb_dir,a.zero_retrain_json,a.config)
+    report=evaluate(a.oof_dir,config,a.perturb_dir,a.zero_retrain_json,a.config,clean_manifest=a.clean_manifest)
     text=json.dumps(report,ensure_ascii=False,allow_nan=False,indent=2)
     a.out_dir.mkdir(parents=True,exist_ok=True)
     (a.out_dir/"batch4_eval_summary.json").write_text(text+"\n",encoding="utf-8-sig")

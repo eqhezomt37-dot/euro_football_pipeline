@@ -28,8 +28,8 @@ def cell(folder, name, shift=0, lane="big5_early", target="5STATE"):
     path=folder/f"{lane}_{name}.parquet";f.to_parquet(path,index=False)
     cfg=e.ev.frozen.load_config(e.ev.CONFIG);lc=cfg["tracks"][lane]
     i=dict(track=lane,exp_id=name,target_type=target,seeds=seeds,windows=list(f.window_id.unique()),
-           data_sha256="0"*64,config_sha256="1"*64,feature_order_sha256="2"*64,smoke_windows=1,
-           verify_sha256=False,maturity_evidence="explicit_publication",clock=lc.get("historical_proxy_note",lc["clock"]))
+           data_sha256=lc["data_sha256"],config_sha256=e.ev.frozen.semantic(cfg),feature_order_sha256="2"*64,smoke_windows=1,
+           verify_sha256=True,maturity_evidence="explicit_publication",clock=lc.get("historical_proxy_note",lc["clock"]))
     r=dict(status="DONE",rows=len(f),identity=i,model_count=1,feature_count=3,oof_sha256=e.ev.frozen.file_sha(path))
     path.with_suffix(".receipt.json").write_text(json.dumps(r));return path,r
 
@@ -96,7 +96,7 @@ def test_cli_ablation_signed_summary_and_independent_lanes(tmp_path):
     assert r["chart_rows"]["perturbation"][0]["prob_mad"]==0.
     assert r["zero_retrain"]["scope"]=="external_summary_not_pooled"
     assert len(r["chart_rows"]["legal_comparison"])==2 and r["chart_rows"]["ev_deciles"]
-    assert "历史" in (dest/"batch4_eval_summary.md").read_text()
+    assert "历史" in (dest/"batch4_eval_summary.md").read_text(encoding="utf-8")
     pp.write_text("{}")
     with pytest.raises((KeyError,ValueError)): e.evaluate([tmp_path],cfg,[tmp_path])
     a.with_suffix(".receipt.json").unlink()
@@ -171,3 +171,15 @@ def test_mask_tampering_and_invalid_geometry_fail(tmp_path):
     f.to_parquet(path,index=False)
     r["oof_sha256"]=e.ev.frozen.file_sha(path)
     with pytest.raises(ValueError): e._load(path,r)
+
+
+@pytest.mark.parametrize("change", ["unsigned", "wrong_frozen_sha", "wrong_config_sha"])
+def test_frozen_scope_fails_closed(tmp_path, change):
+    path, receipt = cell(tmp_path, "frozen")
+    if change == "unsigned":
+        receipt["identity"]["verify_sha256"] = False
+    else:
+        field = "data_sha256" if change == "wrong_frozen_sha" else "config_sha256"
+        receipt["identity"][field] = "0" * 64
+    with pytest.raises(ValueError, match="scope|frozen"):
+        e._load(path, receipt)

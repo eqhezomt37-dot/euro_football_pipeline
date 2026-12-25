@@ -1,13 +1,20 @@
 """Batch 4 零重训分析的结算掩码与评分恒等式。"""
 
+import json
+
 import numpy as np
 import pandas as pd
+import pytest
 
 from scripts.analyze_m3_batch4_zero_retrain import (
+    P5,
     UNIT_TO_IDX,
+    build_market_baselines,
+    historical_state_prior,
     legal_state_mask_for_rows,
     ordered_rps,
     quality_quantity_decomp,
+    run_causal_calibration,
 )
 from products.settlement import settle
 
@@ -17,22 +24,24 @@ def test_legal_state_mask_matches_settlement_for_all_asian_lines():
     for line in (-2.75, -2.5, -2.25, -2.0, -0.5, -0.25, 0.0, 0.25, 0.5, 2.0, 2.25, 2.5, 2.75):
         for side in ("over", "under", "home", "away"):
             kind = "handicap" if side in ("home", "away") else "total"
-            rows.append({"line": line, "side_tag": side, "kind": kind})
+            if kind == "total" and line < 0:
+                continue
+            rows.append({"line": line, "side_tag": side, "kind": kind, "is_star": 0})
     frame = pd.DataFrame(rows)
     mask = legal_state_mask_for_rows(frame)
     labels = ("全输", "半输", "走盘", "半赢", "全赢")
 
-    for i, row in frame.iterrows():
-        observed = set()
-        for value in range(-6, 7):
-            if row.side_tag == "home":
-                label = settle(value, -row.line, "over")
-            elif row.side_tag == "away":
-                label = settle(-value, row.line, "over")
-            else:
-                label = settle(value, row.line, row.side_tag)
-            observed.add(label)
+    for i, (line, side, kind, _) in enumerate(frame.itertuples(index=False, name=None)):
+        values = range(-6, 7) if kind == "handicap" else range(7)
+        if kind == "handicap":
+            observed = {settle(value, -line, "over") for value in values}
+        else:
+            observed = {settle(value, line, side) for value in values}
         assert mask[i].tolist() == [label in observed for label in labels]
+
+    invalid = pd.DataFrame([dict(line=-0.25, side_tag="over", kind="total", is_star=0)])
+    with pytest.raises(ValueError, match="invalid kind/side/line"):
+        legal_state_mask_for_rows(invalid)
 
 
 def test_ordered_rps_matches_cumulative_five_state_definition():
@@ -52,3 +61,72 @@ def test_quality_quantity_decomposition_is_an_identity():
     for n0, u0, n1, u1 in cases:
         result = quality_quantity_decomp(n0, u0, n1, u1)
         assert np.isclose(result["qty_contrib"] + result["qual_contrib"], result["delta_u"])
+
+
+def calibration_rows():
+    windows = pd.date_range("2024-08-01", periods=4, freq="MS", tz="UTC")
+    rows = []
+    for w, cutoff in enumerate(windows):
+        for i in range(60):
+            unit = 1.0 if i % 3 == 0 else -1.0
+            prob = 0.15 + .7 * i / 60
+            rows.append(dict(window_id=cutoff.strftime("%Y-%m"), window_cutoff_utc=cutoff,
+                             ready_at=cutoff + pd.Timedelta(days=2), match_id=np.int64(2**32 + w*60 + i),
+                             market_key="goal_line", side_tag="over", kind="total", line=2.5, is_star=0,
+                             hk_odds=.8, unit=unit, y_unb=int(unit > 0), prob_unb=prob, ev_unit=2*prob-1,
+                             **dict(zip(P5, (1-prob, 0., 0., 0., prob)))))
+    return pd.DataFrame(rows)
+
+
+def test_delayed_labels_and_cutoff_ties_cannot_change_historical_prior_or_calibration():
+    frame = calibration_rows()
+    cutoff = frame.window_cutoff_utc.max()
+    is_current = frame.window_cutoff_utc.eq(cutoff)
+    late = frame.window_id.eq("2024-10")
+    frame.loc[late, "ready_at"] = cutoff
+    frame.loc[late & frame.y_unb.eq(0), "ready_at"] += pd.Timedelta(seconds=1)
+    mutated = frame.copy()
+    mutated.loc[late, "unit"] *= -1
+    mutated.loc[late, "y_unb"] = 1 - mutated.loc[late, "y_unb"]
+
+    legal = legal_state_mask_for_rows(frame)
+    outcomes = frame.unit.map(UNIT_TO_IDX).to_numpy(dtype=np.int64)
+    changed = mutated.unit.map(UNIT_TO_IDX).to_numpy(dtype=np.int64)
+    prior = historical_state_prior(frame, legal, outcomes)
+    prior_mutated = historical_state_prior(mutated, legal, changed)
+    np.testing.assert_array_equal(prior[is_current], prior_mutated[is_current])
+    np.testing.assert_allclose(prior[is_current, 4], (40 + 1) / (120 + 2))
+
+    result = run_causal_calibration(frame, "big5_early", "sample")
+    assert result["eval_windows"] == 1 and result["eval_rows"] == 60
+    assert result == run_causal_calibration(mutated, "big5_early", "sample")
+    matured = mutated.copy()
+    matured.loc[late, "ready_at"] = cutoff - pd.Timedelta(seconds=1)
+    assert result != run_causal_calibration(matured, "big5_early", "sample")
+
+
+def test_missing_opposite_quotes_stay_out_of_novig_metrics():
+    frame = calibration_rows().iloc[:4].copy()
+    quotes = frame.assign(opp_hk_odds=[1.2, .6, np.nan, np.nan])
+    report = build_market_baselines(frame, quotes)
+    for key in ("novig_implied", "legal_market_prior_5state"):
+        assert report[key]["rows"] == report[key]["missing_rows"] == 2
+        assert report[key]["coverage"] == 0.5
+    p = (1 + np.array([1.2, .6])) / (2.8 + np.array([1.2, .6]))
+    assert report["novig_implied"]["brier_unb"] == pytest.approx(np.mean((p - [1, 0]) ** 2))
+    assert report["raw_implied"]["rows"] == 4
+    assert build_market_baselines(frame, quotes.assign(opp_hk_odds=np.nan))["novig_implied"]["status"] == "NO_COVERAGE"
+    only_one = quotes.assign(opp_hk_odds=[1.2, np.nan, np.nan, np.nan])
+    single = build_market_baselines(frame, only_one)
+    assert single["novig_implied"]["auc_unb"] is None
+    json.dumps(single, allow_nan=False)
+
+
+def test_calibration_requires_ev_and_maturity_evidence():
+    frame = calibration_rows()
+    with pytest.raises(KeyError, match="ev_unit"):
+        run_causal_calibration(frame.drop(columns="ev_unit").assign(raw_score=0.), "big5_live", "sample")
+    with pytest.raises(KeyError, match="ready_at"):
+        run_causal_calibration(frame.drop(columns="ready_at"), "big5_live", "sample")
+    late = frame.assign(ready_at=frame.window_cutoff_utc.max())
+    assert run_causal_calibration(late, "big5_live", "sample")["status"] == "NO_MATURE_CALIBRATION"

@@ -5,7 +5,6 @@
 from __future__ import annotations
 
 import json
-import math
 import os
 import time
 from pathlib import Path
@@ -25,7 +24,7 @@ from sklearn.metrics import brier_score_loss, log_loss, roc_auc_score
 
 from infrastructure.eval_protocol import paired_block_bootstrap
 from model.core.evaluation import drawdown_curve
-from products.settlement import settle, settlement_pnl
+from products.settlement import five_state_geometry, settlement_pnl
 
 ROOT = Path(__file__).resolve().parents[1]
 ARTIFACTS = ROOT / "artifacts"
@@ -46,44 +45,27 @@ def log(msg: str) -> None:
 
 
 def legal_state_mask_for_rows(df: pd.DataFrame) -> np.ndarray:
-    """按唯一结算器 products.settlement.settle 的精确语义生成每行 5 态合法布尔掩码 [FL, HL, P, HW, FW]。"""
-    lines = df["line"].to_numpy(dtype=np.float64)
-    sides = df["side_tag"].astype(str).to_numpy()
-    kinds = df["kind"].astype(str).to_numpy() if "kind" in df else np.full(len(df), "total")
-    # 盘口类型只由小数部分与方向唯一决定；缓存每个 (frac_q, side_group) 并由 settle() 现场校验。
-    mask = np.zeros((len(df), 5), dtype=bool)
-    frac_q = np.round(np.abs(lines) * 4.0).astype(np.int64) % 4
-    # 验证 settle() 枚举一致性（仅在标准四分之一格点上）
-    cache: dict[tuple[int, str], np.ndarray] = {}
-    label_to_idx = {"全输": 0, "半输": 1, "走盘": 2, "半赢": 3, "全赢": 4}
-    for fq in (0, 1, 2, 3):
-        test_line = 2.0 + fq * 0.25
-        for side_norm in ("over", "under"):
-            legal = np.zeros(5, dtype=bool)
-            for val in (0, 1, 2, 3, 4, 5):
-                lbl = settle(val, test_line, side=side_norm)
-                legal[label_to_idx[lbl]] = True
-            cache[(fq, side_norm)] = legal
+    """统一使用结算几何，展开 FL、HL、P、HW、FW 的 bitmask。"""
+    rows = df.rename(columns={"side_tag": "side"}) if "side" not in df else df
+    return (five_state_geometry(rows)[2][:, None] & (1 << np.arange(5))) != 0
 
-    # 注意让球/让角盘：side_tag == 'home' 等价于 (home - away) > -line (over -line)；
-    # 当 line 为 -0.25 时，-line = +0.25 -> over 0.25 -> 0 分差时半输 (HL)；
-    # 当 line 为 +0.25 时，-line = -0.25 -> over -0.25 -> 0 分差时半赢 (HW)。
-    # 因此对 handicap 盘，精确按 (-line, 'over') / (+line, 'over') 的小数部分确定！
-    is_hcap = np.isin(kinds, ["handicap", "asian_handicap", "corner_asian", "card_asian"])
-    for i in range(len(df)):
-        ln = lines[i]
-        sd = sides[i]
-        if is_hcap[i] or sd in ("home", "away"):
-            # settle_corner_handicap / asian handicap: home -> settle(diff, -line, 'over'), away -> settle(-diff, line, 'over')
-            eff_ln = -ln if sd == "home" else ln
-            # 取 eff_ln 相对整数的小数部分 [0, 1)
-            rem = round((eff_ln - math.floor(eff_ln)) * 4) % 4
-            mask[i] = cache[(rem, "over")]
-        else:
-            rem = round((ln - math.floor(ln)) * 4) % 4
-            side_norm = "under" if sd == "under" else "over"
-            mask[i] = cache[(rem, side_norm)]
-    return mask
+
+def window_evidence(df: pd.DataFrame):
+    """每个窗口只接受一个有值的 cutoff，缺成熟证据直接停止。"""
+    ready = pd.to_datetime(df["ready_at"], utc=True, format="mixed", errors="raise")
+    cutoff = pd.to_datetime(df["window_cutoff_utc"], utc=True, format="mixed", errors="raise")
+    windows = df["window_id"]
+    if ready.isna().any() or cutoff.isna().any() or windows.isna().any():
+        raise ValueError("missing ready_at or window cutoff evidence")
+    by_window = cutoff.groupby(windows, sort=True)
+    if by_window.nunique().ne(1).any():
+        raise ValueError("conflicting cutoff within a window")
+    return ready, by_window.first()
+
+
+def require_score(df: pd.DataFrame, column: str) -> None:
+    if column not in df:
+        raise KeyError(f"缺少指定评分列 {column}")
 
 
 def line_grid_labels(df: pd.DataFrame) -> np.ndarray:
@@ -103,8 +85,10 @@ def ordered_rps(probs5: np.ndarray, unit_vals: np.ndarray) -> np.ndarray:
     return np.mean((cdf_p - cdf_y) ** 2, axis=1)
 
 
-def calibration_slope_intercept(prob: np.ndarray, y: np.ndarray) -> tuple[float, float]:
+def calibration_slope_intercept(prob: np.ndarray, y: np.ndarray) -> tuple[float | None, float | None]:
     """Logistic 校准截距与斜率（在 logit(p) 上拟合逻辑回归）。"""
+    if np.unique(y).size < 2:
+        return None, None
     p = np.clip(prob, 1e-6, 1.0 - 1e-6)
     logit = np.log(p / (1.0 - p)).reshape(-1, 1)
     lr = LogisticRegression(C=1e9, solver="lbfgs", max_iter=500)
@@ -155,115 +139,94 @@ def load_dev_meta(lane: str) -> pd.DataFrame:
     """读取冻结开发包元数据并补充双边 opp_hk_odds。"""
     df = pd.read_parquet(PACK_DIR / f"{lane}_dev.parquet")
     df["match_id"] = df["match_id"].astype(np.int64)
-    # 若缺少 opp_hk_odds，在完整双边 pair_id 上向量化补齐
-    if "opp_hk_odds" not in df.columns or df["opp_hk_odds"].isna().mean() > 0.5:
+    # 已有的真实报价优先，只在原生双边 pair_id 对上补缺。
+    opp = df.get("opp_hk_odds", pd.Series(np.nan, index=df.index))
+    if opp.isna().any() and "pair_id" in df:
         pair_sum = df.groupby(["match_id", "pair_id"], sort=False)["hk_odds"].transform("sum")
         pair_cnt = df.groupby(["match_id", "pair_id"], sort=False)["hk_odds"].transform("count")
-        df["opp_hk_odds"] = np.where(pair_cnt == 2, pair_sum - df["hk_odds"], np.nan)
+        opp = opp.fillna((pair_sum - df["hk_odds"]).where(pair_cnt.eq(2)))
+    df["opp_hk_odds"] = opp
     return df
 
 
+def historical_state_prior(df: pd.DataFrame, legal_mask: np.ndarray, y_idx: np.ndarray) -> np.ndarray:
+    """按盘口格点和合法状态分组，只使用已经在本窗开始前成熟的历史窗结算。"""
+    ready, cutoffs = window_evidence(df)
+    grids = line_grid_labels(df)
+    p5_hist = legal_mask / legal_mask.sum(axis=1, keepdims=True)
+    for window, cutoff in cutoffs.items():
+        cur = df["window_id"].eq(window).to_numpy()
+        prev = (df["window_id"].lt(window) & ready.lt(cutoff)).to_numpy()
+        for grid in np.unique(grids[cur]):
+            rows = np.flatnonzero(cur & (grids == grid))
+            for pattern in np.unique(legal_mask[rows], axis=0):
+                matches = np.all(legal_mask == pattern, axis=1) & (grids == grid)
+                hist = prev & matches
+                if hist.sum() >= 50:
+                    counts = np.bincount(y_idx[hist], minlength=5)
+                    dist = np.where(pattern, counts + 1.0, 0.0)
+                    p5_hist[cur & matches] = dist / dist.sum()
+    return p5_hist
+
+
 def build_market_baselines(oof_ref: pd.DataFrame, dev_meta: pd.DataFrame) -> dict[str, dict[str, Any]]:
-    """构造 4 种市场基准（原始隐含、去水概率、盘口理论五态先验、因果历史频率基准）。"""
-    # 对齐 opp_hk_odds
-    meta_sub = dev_meta[["match_id", "market_key", "side_tag", "line", "opp_hk_odds", "eff_line", "kind"]].drop_duplicates(
-        subset=["match_id", "market_key", "side_tag", "line"]
-    )
-    m = oof_ref.merge(meta_sub, on=["match_id", "market_key", "side_tag", "line"], how="left", suffixes=("", "_meta"))
-    if "kind_meta" in m.columns and "kind" not in oof_ref.columns:
-        m["kind"] = m["kind_meta"]
+    """构造原始隐含、去水、合法市场先验和历史频率基准。"""
+    keys = ["match_id", "market_key", "side_tag", "line"]
+    meta_sub = dev_meta[[*keys, "opp_hk_odds", "kind", "is_star"]].drop_duplicates(subset=keys)
+    m = oof_ref.merge(meta_sub, on=keys, how="left", suffixes=("", "_meta"))
     hk = m["hk_odds"].to_numpy(dtype=np.float64)
     opp = m["opp_hk_odds"].to_numpy(dtype=np.float64)
+    covered = np.isfinite(opp) & (opp > 0)
     y_unb = m["y_unb"].to_numpy(dtype=np.int8)
     unit = m["unit"].to_numpy(dtype=np.float64)
     y_idx = np.vectorize(UNIT_TO_IDX.get)(np.round(unit * 2.0) / 2.0)
 
-    # 1) 原始隐含概率 1 / (1 + hk)
     p_raw = np.clip(1.0 / (1.0 + hk), 1e-6, 1.0 - 1e-6)
-    # 2) 双边去水隐含概率
-    p_opp = 1.0 / (1.0 + np.where(np.isfinite(opp) & (opp > 0), opp, hk))
-    p_novig = np.clip(p_raw / (p_raw + p_opp), 1e-6, 1.0 - 1e-6)
-
-    # 3) 因果历史频率基准（按 window_id 严格用历史窗、按盘口格点估算五态先验）
-    grids = line_grid_labels(m)
+    # 双边真价缺失时只记覆盖率；去水概率和依赖去水的市场先验使用同一个覆盖子集。
+    p_opp = 1.0 / (1.0 + opp[covered])
+    p_novig = np.clip(p_raw[covered] / (p_raw[covered] + p_opp), 1e-6, 1.0 - 1e-6)
     legal_mask = legal_state_mask_for_rows(m)
-    windows = sorted(m["window_id"].unique())
-    p5_hist = np.full((len(m), 5), np.nan, dtype=np.float64)
-    # 统一先验兜底（首窗用合法状态均匀分布）
-    for wi, w in enumerate(windows):
-        cur = m["window_id"].eq(w).to_numpy()
-        if wi == 0:
-            lm = legal_mask[cur].astype(np.float64)
-            p5_hist[cur] = lm / lm.sum(axis=1, keepdims=True)
-            continue
-        prev = m["window_id"].isin(windows[:wi]).to_numpy()
-        for g in ("half", "integer", "quarter"):
-            # 按 (grid, legal_pattern) 精确估计合法五态频率
-            c_idx = np.flatnonzero(cur & (grids == g))
-            if len(c_idx) == 0:
-                continue
-            p_idx = np.flatnonzero(prev & (grids == g))
-            # 按不同合法掩码模式（区分 quarter HW vs HL）分组
-            patterns = {}
-            for row_i in c_idx:
-                pat = tuple(legal_mask[row_i].tolist())
-                patterns.setdefault(pat, []).append(row_i)
-            for pat, rlist in patterns.items():
-                pat_arr = np.array(pat, dtype=bool)
-                # 历史相同合法掩码的样本
-                same_pat = p_idx[np.all(legal_mask[p_idx] == pat_arr, axis=1)]
-                if len(same_pat) >= 50:
-                    counts = np.bincount(y_idx[same_pat], minlength=5).astype(np.float64)
-                    counts = np.where(pat_arr, counts + 1.0, 0.0)
-                    dist = counts / counts.sum()
-                else:
-                    dist = pat_arr.astype(np.float64) / pat_arr.sum()
-                p5_hist[rlist] = dist
+    p5_hist = historical_state_prior(m, legal_mask, y_idx)
+    p5_mkt = p5_hist[covered].copy()
+    rem_mass = 1.0 - p5_mkt[:, 1:4].sum(axis=1)
+    p5_mkt[:, 0] = rem_mass * (1.0 - p_novig)
+    p5_mkt[:, 4] = rem_mass * p_novig
+    p5_mkt = np.where(legal_mask[covered], p5_mkt, 0.0)
+    p5_mkt /= p5_mkt.sum(axis=1, keepdims=True)
 
-    # 4) 合法五态市场先验：用 p_novig 结合盘口合法状态走水/半赢输历史比例构造
-    # 若去水胜率 p_novig 对应条件非走水胜率，则在允许走水/半赢输的盘口上按因果历史比例分配质量
-    p5_mkt = np.zeros((len(m), 5), dtype=np.float64)
-    for i in range(len(m)):
-        lm = legal_mask[i]
-        base_dist = p5_hist[i]
-        # 保留历史走水/半赢/半输占比，用 p_novig 调整主胜/主负比例
-        p_mid = base_dist[1] + base_dist[2] + base_dist[3]
-        rem_mass = max(1e-6, 1.0 - p_mid)
-        p5_mkt[i] = base_dist.copy()
-        p5_mkt[i, 4] = rem_mass * p_novig[i]
-        p5_mkt[i, 0] = rem_mass * (1.0 - p_novig[i])
-        p5_mkt[i] = np.where(lm, p5_mkt[i], 0.0)
-        p5_mkt[i] /= p5_mkt[i].sum()
-
-    def _eval_prob(name: str, p_unb: np.ndarray, p5: np.ndarray | None = None) -> dict[str, Any]:
-        ece, _ = compute_ece(p_unb, y_unb)
-        ic_slope = calibration_slope_intercept(p_unb, y_unb)
-        res = {
-            "name": name,
-            "log_loss_unb": float(log_loss(y_unb, np.clip(p_unb, 1e-15, 1 - 1e-15))),
-            "brier_unb": float(brier_score_loss(y_unb, p_unb)),
-            "ece_unb": ece,
-            "cal_intercept": ic_slope[0],
-            "cal_slope": ic_slope[1],
-            "auc_unb": float(roc_auc_score(y_unb, p_unb)),
-            "gini_unb": float(2.0 * roc_auc_score(y_unb, p_unb) - 1.0),
-            "ks_unb": ks_statistic(p_unb, y_unb),
-            "rank_ic_unit": float(spearmanr(p_unb, unit).statistic),
-        }
+    def _eval_prob(name: str, p_unb: np.ndarray, rows: np.ndarray,
+                   p5: np.ndarray | None = None) -> dict[str, Any]:
+        n = int(rows.sum())
+        res = {"name": name, "rows": n, "missing_rows": len(m) - n, "coverage": n / len(m)}
+        if not n:
+            return {**res, "status": "NO_COVERAGE"}
+        y, u = y_unb[rows], unit[rows]
+        ece, _ = compute_ece(p_unb, y)
+        intercept, slope = calibration_slope_intercept(p_unb, y)
+        auc = float(roc_auc_score(y, p_unb)) if np.unique(y).size == 2 else None
+        res.update(
+            log_loss_unb=float(log_loss(y, np.clip(p_unb, 1e-15, 1 - 1e-15), labels=[0, 1])),
+            brier_unb=float(brier_score_loss(y, p_unb)), ece_unb=ece,
+            cal_intercept=intercept, cal_slope=slope, auc_unb=auc,
+            gini_unb=None if auc is None else 2.0 * auc - 1.0,
+            ks_unb=None if auc is None else ks_statistic(p_unb, y),
+            rank_ic_unit=float(spearmanr(p_unb, u).statistic) if np.ptp(p_unb) and np.ptp(u) else None,
+        )
         if p5 is not None:
             ev_u = p5 @ UNITS
-            res["rps_5state"] = float(ordered_rps(p5, unit).mean())
-            res["log_loss_5state"] = float(log_loss(y_idx, np.clip(p5, 1e-15, 1.0), labels=[0, 1, 2, 3, 4]))
-            res["ev_rmse"] = float(np.sqrt(np.mean((ev_u - unit) ** 2)))
-            res["ev_mae"] = float(np.mean(np.abs(ev_u - unit)))
-            res["rank_ic_ev"] = float(spearmanr(ev_u, unit).statistic)
+            res["rps_5state"] = float(ordered_rps(p5, u).mean())
+            res["log_loss_5state"] = float(log_loss(y_idx[rows], np.clip(p5, 1e-15, 1.0), labels=[0, 1, 2, 3, 4]))
+            res["ev_rmse"] = float(np.sqrt(np.mean((ev_u - u) ** 2)))
+            res["ev_mae"] = float(np.mean(np.abs(ev_u - u)))
+            res["rank_ic_ev"] = float(spearmanr(ev_u, u).statistic) if np.ptp(ev_u) and np.ptp(u) else None
         return res
 
+    all_rows = np.ones(len(m), dtype=bool)
     return {
-        "raw_implied": _eval_prob("raw_implied", p_raw),
-        "novig_implied": _eval_prob("novig_implied", p_novig),
-        "causal_hist_freq_5state": _eval_prob("causal_hist_freq_5state", p5_hist[:, 2:].sum(axis=1), p5_hist),
-        "legal_market_prior_5state": _eval_prob("legal_market_prior_5state", p5_mkt[:, 2:].sum(axis=1), p5_mkt),
+        "raw_implied": _eval_prob("raw_implied", p_raw, all_rows),
+        "novig_implied": _eval_prob("novig_implied", p_novig, covered),
+        "causal_hist_freq_5state": _eval_prob("causal_hist_freq_5state", p5_hist[:, 2:].sum(axis=1), all_rows, p5_hist),
+        "legal_market_prior_5state": _eval_prob("legal_market_prior_5state", p5_mkt[:, 2:].sum(axis=1), covered, p5_mkt),
     }
 
 
@@ -465,7 +428,8 @@ def audit_illegal_5state(df: pd.DataFrame, lane: str, model_name: str) -> dict[s
 
 def run_causal_calibration(df: pd.DataFrame, lane: str, model_name: str) -> dict[str, Any]:
     """D01 严格因果滚动概率与 EV_unit 校准（只使用早于当前窗的已成熟 OOF）。"""
-    windows = sorted(df["window_id"].unique())
+    require_score(df, "ev_unit")
+    ready, cutoffs = window_evidence(df)
     p_unb = df["prob_unb"].to_numpy(dtype=np.float64)
     p5 = df[P5].to_numpy(dtype=np.float64)
     ev_raw = df["ev_unit"].to_numpy(dtype=np.float64)
@@ -483,10 +447,14 @@ def run_causal_calibration(df: pd.DataFrame, lane: str, model_name: str) -> dict
     log_p5 = np.log(np.clip(p5, 1e-12, 1.0))
     # 留出前 3 个窗口作为校准冷启动，只评价第 4..31 窗（严格因果）
     eval_mask = np.zeros(len(df), dtype=bool)
-    for wi in range(3, len(windows)):
-        w = windows[wi]
+    skipped_windows = []
+    for w, cutoff in cutoffs.iloc[3:].items():
         cur = df["window_id"].eq(w).to_numpy()
-        prev = df["window_id"].isin(windows[:wi]).to_numpy()
+        prev = (df["window_id"].lt(w) & ready.lt(cutoff)).to_numpy()
+        # 没有完整的二分类拟合证据时，该窗不混入校准前后比较。
+        if np.unique(y_unb[prev]).size < 2:
+            skipped_windows.append(w)
+            continue
         eval_mask |= cur
 
         # 1) Platt (Logistic)
@@ -523,6 +491,10 @@ def run_causal_calibration(df: pd.DataFrame, lane: str, model_name: str) -> dict
         iso_ev.fit(ev_raw[prev], unit[prev])
         ev_iso[cur] = iso_ev.predict(ev_raw[cur])
 
+    coverage = {"lane": lane, "model": model_name, "eval_rows": int(eval_mask.sum()),
+                "eval_windows": int(df.loc[eval_mask, "window_id"].nunique()), "skipped_windows": skipped_windows}
+    if not eval_mask.any():
+        return {**coverage, "status": "NO_MATURE_CALIBRATION"}
     sub = df.loc[eval_mask].copy()
     sub_y = y_unb[eval_mask]
     sub_u = unit[eval_mask]
@@ -533,7 +505,7 @@ def run_causal_calibration(df: pd.DataFrame, lane: str, model_name: str) -> dict
         ci, cs = calibration_slope_intercept(pr, sub_y)
         return {
             "method": name,
-            "log_loss": float(log_loss(sub_y, np.clip(pr, 1e-15, 1 - 1e-15))),
+            "log_loss": float(log_loss(sub_y, np.clip(pr, 1e-15, 1 - 1e-15), labels=[0, 1])),
             "brier": float(brier_score_loss(sub_y, pr)),
             "ece": ece, "cal_intercept": ci, "cal_slope": cs,
             "reliability": rel,
@@ -552,7 +524,7 @@ def run_causal_calibration(df: pd.DataFrame, lane: str, model_name: str) -> dict
             "method": name,
             "rps": float(ordered_rps(pr5, sub_u).mean()),
             "log_loss_5state": float(log_loss(sub_yi, np.clip(pr5, 1e-15, 1.0), labels=[0, 1, 2, 3, 4])),
-            "unb_log_loss": float(log_loss(sub_y, np.clip(pr5[:, 2:].sum(axis=1), 1e-15, 1 - 1e-15))),
+            "unb_log_loss": float(log_loss(sub_y, np.clip(pr5[:, 2:].sum(axis=1), 1e-15, 1 - 1e-15), labels=[0, 1])),
             "ev_rmse": float(np.sqrt(np.mean((ev_c - sub_u) ** 2))),
             "top25_unit": float(top25["unit"].sum()),
             "top25_water": float(settlement_pnl(top25["unit"].to_numpy(), top25["hk_odds"].to_numpy()).sum()),
@@ -562,7 +534,7 @@ def run_causal_calibration(df: pd.DataFrame, lane: str, model_name: str) -> dict
     # EV_unit 预测与实际收益 10 分位分箱
     q_bins = pd.qcut(ev_raw[eval_mask], q=10, labels=False, duplicates="drop")
     ev_bins = []
-    for b in sorted(np.unique(q_bins)):
+    for b in np.unique(q_bins[np.isfinite(q_bins)]):
         m = q_bins == b
         ev_bins.append({
             "bin": int(b + 1), "n": int(m.sum()),
@@ -572,7 +544,7 @@ def run_causal_calibration(df: pd.DataFrame, lane: str, model_name: str) -> dict
         })
 
     return {
-        "lane": lane, "model": model_name, "eval_windows": len(windows) - 3, "eval_rows": int(eval_mask.sum()),
+        **coverage,
         "unb_methods": [
             _summarize_unb("raw", p_unb[eval_mask]),
             _summarize_unb("platt", p_platt[eval_mask]),
@@ -714,8 +686,8 @@ def main() -> None:
         ("B1_06_xgb_5STATE", B3_DIR / "{lane}_B1_06_xgb_5STATE.parquet", "5STATE", "ev_unit", 1, 5, 43, 54),
         ("ENS_LGBM_XGB_5STATE_EV", B3_EVAL_DIR / "{lane}_ENS_LGBM_XGB_5STATE_EV.parquet", "5STATE", "ev_unit", 2, 5, 43, 54),
         ("ENS_LGBM_XGB_UNIT", B3_EVAL_DIR / "{lane}_ENS_LGBM_XGB_UNIT.parquet", "UNIT", "pred_unit", 2, 5, 43, 54),
-        ("ENS_LGBM_UNIT_5STATE", B3_EVAL_DIR / "{lane}_ENS_LGBM_UNIT_5STATE.parquet", "UNIT", "ev_unit", 2, 5, 43, 54),
-        ("ENS_QUAD_PURE_UNIT", B3_EVAL_DIR / "{lane}_ENS_QUAD_PURE_UNIT.parquet", "UNIT", "ev_unit", 4, 5, 43, 54),
+        ("ENS_LGBM_UNIT_5STATE", B3_EVAL_DIR / "{lane}_ENS_LGBM_UNIT_5STATE.parquet", "UNIT", "pred_unit", 2, 5, 43, 54),
+        ("ENS_QUAD_PURE_UNIT", B3_EVAL_DIR / "{lane}_ENS_QUAD_PURE_UNIT.parquet", "UNIT", "pred_unit", 4, 5, 43, 54),
         ("B2_01_mcat_UNB", B3_DIR / "{lane}_B2_01_mcat_UNB.parquet", "UNB", "prob_unb", 3, 2, 43, 54),
         ("B2_03_mcat_5STATE", B3_DIR / "{lane}_B2_03_mcat_5STATE.parquet", "5STATE", "ev_unit", 3, 2, 43, 54),
     ]
@@ -739,21 +711,18 @@ def main() -> None:
                 # 按北京时间 12:00 切日 (UTC 04:00)
                 ko = pd.to_datetime(df["kickoff_utc"], utc=True)
                 df["sales_day"] = (ko - pd.Timedelta(hours=4)).dt.strftime("%Y-%m-%d")
-            # 按候选合同选择评分列；融合表可能只保留 pred_unit 或 ranking_score。
-            score_candidates = [scol, "raw_score", "pred_unit", "ev_unit", "ranking_score", "prob_unb"]
-            actual_scol = next((name for name in score_candidates if name in df.columns), None)
-            if actual_scol is None:
-                raise KeyError(f"{p.name} 缺少可用评分列，实际列为：{list(df.columns)}")
+            # 候选声明直接绑定其原生分数，缺列立即显式报错。
+            require_score(df, scol)
             if ref_df is None and cid == "B1_03_lgbm_5STATE":
                 ref_df = df
 
             all_days = int(df["sales_day"].nunique())
             y_unb = df["y_unb"].to_numpy(dtype=np.int8)
             unit = df["unit"].to_numpy(dtype=np.float64)
-            score_arr = df[actual_scol].to_numpy(dtype=np.float64)
+            score_arr = df[scol].to_numpy(dtype=np.float64)
 
             # L1 预测层
-            l1: dict[str, Any] = {"rank_ic_unit": float(spearmanr(score_arr, unit).statistic), "icir_unit": compute_icir(df, actual_scol)}
+            l1: dict[str, Any] = {"rank_ic_unit": float(spearmanr(score_arr, unit).statistic), "icir_unit": compute_icir(df, scol)}
             if "prob_unb" in df.columns:
                 pr = df["prob_unb"].to_numpy(dtype=np.float64)
                 ece, rel = compute_ece(pr, y_unb)
@@ -776,13 +745,13 @@ def main() -> None:
                 l1["ev_mae"] = float(np.mean(np.abs(score_arr - unit)))
 
             # L2 排序与同量产品层
-            top25_00 = eval_picks_ledger(select_top_pct(df, actual_scol, 0.25, 0.0), all_days)
-            top25_60 = eval_picks_ledger(select_top_pct(df, actual_scol, 0.25, 0.60), all_days)
-            top25_76 = eval_picks_ledger(select_top_pct(df, actual_scol, 0.25, 0.76), all_days)
-            lift = compute_lift_gains(df, actual_scol, bins=10)
+            top25_00 = eval_picks_ledger(select_top_pct(df, scol, 0.25, 0.0), all_days)
+            top25_60 = eval_picks_ledger(select_top_pct(df, scol, 0.25, 0.60), all_days)
+            top25_76 = eval_picks_ledger(select_top_pct(df, scol, 0.25, 0.76), all_days)
+            lift = compute_lift_gains(df, scol, bins=10)
 
             lane_out["candidates"][cid] = {
-                "target": ttype, "score_col": actual_scol,
+                "target": ttype, "score_col": scol,
                 "complexity": {"models": n_mod, "seeds": n_seed, "total_fits_per_window": n_mod * n_seed, "features": nf_e if lane == "big5_early" else nf_l},
                 "rows": int(len(df)), "fixtures": int(df["match_id"].nunique()),
                 "l1_prediction": l1,
@@ -802,7 +771,7 @@ def main() -> None:
 
             # D02-D04 科学决策策略
             if cid in ("B1_03_lgbm_5STATE", "B1_06_xgb_5STATE", "ENS_LGBM_XGB_5STATE_EV", "ENS_QUAD_PURE_UNIT"):
-                lane_out["d02_d04_policies"][cid] = run_decision_policies(df, lane, cid, actual_scol)
+                lane_out["d02_d04_policies"][cid] = run_decision_policies(df, lane, cid, scol)
             log(f"  [{candidate_idx}/{len(candidates)}] 完成候选 {cid}（{len(df):,} 行）")
 
         # 市场概率基准

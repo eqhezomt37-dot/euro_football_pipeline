@@ -16,7 +16,7 @@ from infrastructure.eval_protocol import (
 from legacy.m3_eval_cards import build_eval_card
 from dataprep.odds import standardize_corner_quotes
 from products.policy import settle_market_rows
-from products.settlement import settle_contract_unit, settlement_pnl
+from products.settlement import five_state_geometry, settle_contract_unit, settlement_pnl
 from core.settlement import settle_contract_unit as frozen_contract_unit
 from model.core.evaluation import settlement_pnl as frozen_pnl
 
@@ -184,3 +184,14 @@ def test_empty_samples_are_not_measurements():
     assert empty["eligible"] == 0
     assert empty["coverage"]["status"] == "INSUFFICIENT_EVIDENCE"
     assert empty["candidate"]["ic"] is None
+
+
+def test_five_state_geometry_signed_and_nonnegative_support():
+    rows = pd.DataFrame([
+        ("hcap", "away", 0.25, 0),
+        ("hcap", "home", -0.25, 0),
+        ("total", "over", 0.0, 0),
+        ("total", "under", 0.0, 0),
+        ("team_total", "over", 1.125, 1),
+    ], columns=["kind", "side", "line", "is_star"])
+    assert five_state_geometry(rows)[2].tolist() == [25, 19, 20, 5, 17]

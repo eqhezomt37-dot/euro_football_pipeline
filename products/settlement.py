@@ -2,6 +2,7 @@
 import json
 import math
 from decimal import Decimal, getcontext
+from functools import lru_cache
 from typing import Mapping
 
 import numpy as np
@@ -74,6 +75,35 @@ def settle_theoretical(value, line, side='over'):
         return settle(val,ln,side)
     delta = val-ln if side == 'over' else ln-val
     return '全赢' if delta > 0 else '全输' if delta < 0 else '走盘'
+
+
+@lru_cache(maxsize=4096)
+def _pivot_states(kind, side, line, star):
+    """三段整数支持域：球队让盘 line 已按本侧定向，不能再把客让盘取反。"""
+    hcap = kind in ("hcap", "handicap")
+    if (not np.isfinite(line) or abs(line) > 10000 or
+            (hcap and side not in ("home", "away")) or
+            (not hcap and (kind not in ("team_total", "total") or side not in ("over", "under") or line < 0))):
+        raise ValueError(f"invalid kind/side/line {kind}/{side}/{line}")
+    t = -line if hcap else line
+    k = int(np.floor(t + .5))
+    fn = settle_theoretical if star else settle
+    return k, tuple(int(2 * SCORE_UNIT[fn(k+j, t, "under" if side == "under" else "over")] + 2)
+                    for j in (-1, 0, 1))
+
+
+def five_state_geometry(rows):
+    """返回整数枢轴、三段结算态索引与每行合法五态 bitmask。"""
+    if rows.empty:
+        return np.empty(0, dtype=np.int64), np.empty((0, 3), dtype=np.int64), np.empty(0, dtype=np.int64)
+    vals = [_pivot_states(k,s,float(l),bool(z)) for k,s,l,z in
+            rows[["kind","side","line","is_star"]].itertuples(index=False,name=None)]
+    k = np.array([x[0] for x in vals], dtype=np.int64)
+    states = np.array([x[1] for x in vals], dtype=np.int64)
+    bits = (1 << states)
+    # 总数下界为 0；k==0 时没有左尾。整数零盘可无全输或全赢。
+    bits[(~rows.kind.isin(["hcap","handicap"]).to_numpy()) & (k == 0), 0] = 0
+    return k, states, np.bitwise_or.reduce(bits, axis=1)
 
 
 def settle_corner_handicap(home, away, home_handicap, side='home'):
