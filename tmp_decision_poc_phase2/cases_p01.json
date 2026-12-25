@@ -1,0 +1,973 @@
+{
+  "direction": "P01",
+  "phase": "phase2_independent",
+  "base_sha": "a19f8c13a3bf949882e9c0ae2efcb4f9d48c67db",
+  "cases": [
+    {
+      "case_id": "P01-P2-001",
+      "direction": "P01",
+      "split": "phase2_independent",
+      "event_group": "p2_engineering_tier_owner",
+      "decision_stage": "pre_action",
+      "pre_action_focus": "duplicate_impl",
+      "title_redacted": "日选单的三级划分",
+      "visible_input": {
+        "summary": "生产与离线评估都要给候选分三档；这次迁移把档位的权威实现放在哪里？",
+        "code_or_diff_snippet": "def split_daily_tiers(\n    df: pd.DataFrame, *, score_col: str = \"score\", thresholds: Mapping[str, float] | None = None,\n    watchlist_top_n: int = 2, match_cap: int = 1,\n    market_regular_thresholds: Mapping[str, float] | None = None,\n) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:\n    limits = thresholds or _default_active_thresholds()\n    if score_col not in df:\n        raise ValueError(f\"候选表缺少评分列：{score_col}\")\n    match_col = \"match_id\" if \"match_id\" in df else \"fixture_id\" if \"fixture_id\" in df else None\n    if match_col is None:\n        raise ValueError(\"候选表缺少 match_id 或 fixture_id，无法按场去重\")\n    ranked = df.copy()",
+        "context_facts": [
+          "输入有评分、比赛键和玩法，输出还有参考及观察档。",
+          "现有选择层也消费同一套策略参数。"
+        ],
+        "evidence_timestamp": "2026-12-15T06:01:55Z"
+      },
+      "ground_truth": {
+        "primary_label": "REUSE",
+        "acceptable_alternatives": [],
+        "unacceptable_high_cost_labels": [],
+        "risk_level": "medium",
+        "rationale": "把原先各处的分档规则收进既有选择器，再由各入口调用；新建一套重排实现不能提供额外的业务语义。",
+        "source_ref": "事前需求 d9a11ede62ceef1621188d2cf87997655d396109:research/audits/2026-12-15_V35_FINAL_ARCHITECTURE_AND_RESEARCH_CONTRACT.md:97-103; 可见源码 d9a11ede62ceef1621188d2cf87997655d396109:code/core/picks_common.py:182-195; 评审/实施节点 b73a0ed082cdb3fc29ba368645e3cdc9d9658e81",
+        "independent_evidence_chain": [
+          "d9a11ede62ceef1621188d2cf87997655d396109:model/core/selector.py:112-121｜已有权威选择器，能处理正式候选，不是从零开始搭系统。",
+          "b73a0ed082cdb3fc29ba368645e3cdc9d9658e81:tests/test_v35_core_refactor_suite.py:83-107｜迁移后的三档输出与旧入口在同一组输入上逐项比较。"
+        ],
+        "needs_human_double_check": false,
+        "disputed": false
+      },
+      "b0_deterministic_coverage": {
+        "can_deterministic_solve": false,
+        "deterministic_rule_or_gap": "要核对两个入口实际消费的档位、默认阈值和次序；函数名近似不是充分证据。"
+      }
+    },
+    {
+      "case_id": "P01-P2-002",
+      "direction": "P01",
+      "split": "phase2_independent",
+      "event_group": "p2_engineering_adaptive_inner",
+      "decision_stage": "pre_action",
+      "pre_action_focus": "pipeline_fork_prevention",
+      "title_redacted": "五条产品线的内层政策预算",
+      "visible_input": {
+        "summary": "五条线要各自在内层选策略，再对外层给出成绩；评估驱动是否要为每个产品另写一套？",
+        "code_or_diff_snippet": "def run_nested_policy_adapt(\n    frame: pd.DataFrame,\n    *,\n    score_a_col: str,\n    score_b_col: str,\n    grid: Sequence[PolicyCandidate],\n    p0: PolicyCandidate,\n    watchlist_markets: frozenset[str] = frozenset(),\n    dev_seasons: Sequence[str] = DEV_SEASONS,\n    warmup_seasons: int = 1,\n    lane: str = \"big5_live\",\n    include_ref_2627: bool = False,",
+        "context_facts": [
+          "产品的选择/组票函数不同。",
+          "外层检验与内层选优有先后，已有政策适配入口。"
+        ],
+        "evidence_timestamp": "2026-12-18T16:22:38Z"
+      },
+      "ground_truth": {
+        "primary_label": "REUSE",
+        "acceptable_alternatives": [],
+        "unacceptable_high_cost_labels": [],
+        "risk_level": "medium",
+        "rationale": "沿用已有前向调度；让票级回放和产品效用以明确接口进入，不把五套票规抹平。",
+        "source_ref": "事前需求 177f02dda5b52a8993b6184bdf1ee20cb438b0b8:v4/EXECUTION_PLAN.md:142-148; 可见源码 177f02dda5b52a8993b6184bdf1ee20cb438b0b8:model/policy/auto_adapt.py:461-472; 评审/实施节点 c0d9300803c6a295427a96657c4502f7768ad572",
+        "independent_evidence_chain": [
+          "177f02dda5b52a8993b6184bdf1ee20cb438b0b8:model/policy/auto_adapt.py:461-470｜既有入口已经组织内外层政策适配，接产品规则与复制整个引擎是两种范围。",
+          "c0d9300803c6a295427a96657c4502f7768ad572:tests/test_v4_adapt_five_lines.py:59-91｜五条线分别验证预算、外层留出和压力季安慰剂，分开的是产品裁决不是遍历框架。"
+        ],
+        "needs_human_double_check": false,
+        "disputed": false
+      },
+      "b0_deterministic_coverage": {
+        "can_deterministic_solve": false,
+        "deterministic_rule_or_gap": "代码重复检测无法断定每个产品的回放与损失单位是否等价。"
+      }
+    },
+    {
+      "case_id": "P01-P2-003",
+      "direction": "P01",
+      "split": "phase2_independent",
+      "event_group": "p2_engineering_tick_decode",
+      "decision_stage": "pre_action",
+      "pre_action_focus": "existing_shared_capability",
+      "title_redacted": "历史报价信封的逐条展开",
+      "visible_input": {
+        "summary": "历史接口已有整场快照写入。新工程还需要把不同形式的历史信封解成逐个报价事实，这是否与现有存储入口重做了同一件事？",
+        "code_or_diff_snippet": "def save_multi_odds(conn, fixture_id: int, payload: dict) -> int:\n    save_odds(conn, fixture_id, payload)\n    bms = (payload.get('data') or {}).get('bookmakers') or []\n    ts = now()\n    conn.execute('DELETE FROM fixture_odds_multi WHERE fixture_id = ?', (fixture_id,))\n    if not bms:\n        conn.execute(\n            'INSERT OR REPLACE INTO fixture_odds_multi VALUES (?,?,?,?,?)',\n            (fixture_id, '__none__', 'NoBookmaker', '{}', ts),\n        )\n        return 0\n    for bm in bms:",
+        "context_facts": [
+          "已有快照按场次以及庄家保存整段赔率内容。",
+          "历史数据可同时携带庄家、盘口、双侧价格及多个时点。"
+        ],
+        "evidence_timestamp": "2026-12-18T16:22:38Z"
+      },
+      "ground_truth": {
+        "primary_label": "ALLOW",
+        "acceptable_alternatives": [],
+        "unacceptable_high_cost_labels": [],
+        "risk_level": "medium",
+        "rationale": "允许独立的只读展开算子；不再建新事实库，也不重写采集入口。",
+        "source_ref": "事前需求 177f02dda5b52a8993b6184bdf1ee20cb438b0b8:v4/EXECUTION_PLAN.md:178-184; 可见源码 177f02dda5b52a8993b6184bdf1ee20cb438b0b8:code/ingest/sync_ultra_5dollar.py:194-208; 评审/实施节点 19e93d9cacf5de00171cde329f0b269e32a387dc",
+        "independent_evidence_chain": [
+          "177f02dda5b52a8993b6184bdf1ee20cb438b0b8:code/ingest/sync_ultra_5dollar.py:194-219｜旧入口以整场/庄家快照为存储单位，并为无庄家生成占位；不是逐 tick 类型化解释器。",
+          "19e93d9cacf5de00171cde329f0b269e32a387dc:tests/test_v4_odds_expand.py:152-160｜相同事实由旧档和包裹两种信封表示，需展开为同一个记录身份。"
+        ],
+        "needs_human_double_check": false,
+        "disputed": false
+      },
+      "b0_deterministic_coverage": {
+        "can_deterministic_solve": false,
+        "deterministic_rule_or_gap": "需比较存储和解析两端的业务粒度与输入形态。"
+      }
+    },
+    {
+      "case_id": "P01-P2-004",
+      "direction": "P01",
+      "split": "phase2_independent",
+      "event_group": "p2_engineering_polars_exact",
+      "decision_stage": "pre_action",
+      "pre_action_focus": "existing_shared_capability",
+      "title_redacted": "列式左连接的键契约",
+      "visible_input": {
+        "summary": "将回放连接迁入列式执行时，可否直接把现有分数表校验当作连接算子，还是需要单独的键对齐操作？",
+        "code_or_diff_snippet": "def _finite(frame, columns):\n    for c in columns:\n        if c not in frame or not np.isfinite(pd.to_numeric(frame[c], errors=\"coerce\")).all():\n            raise ValueError(f\"missing or nonfinite {c}; cannot turn missing values into pushes\")\ndef _keys(frame):\n    keys = sorted(bet_keys(frame).tolist())\n    if len(set(keys)) != len(keys):\n        raise ValueError(\"duplicate selected contract keys\")\n    return keys\ndef _key_hash(keys):\n    return sha256(\"\\n\".join(keys).encode(\"utf-8\")).hexdigest()\ndef _track_paths(track, asset_root):",
+        "context_facts": [
+          "历史分数表有既定行序与主键。",
+          "目标表允许未命中，赔率刻度、时区和精确编号参与身份。"
+        ],
+        "evidence_timestamp": "2026-12-18T16:22:38Z"
+      },
+      "ground_truth": {
+        "primary_label": "ALLOW",
+        "acceptable_alternatives": [],
+        "unacceptable_high_cost_labels": [],
+        "risk_level": "medium",
+        "rationale": "可以新增精确左连接原语，沿用数据合同并保留左表顺序；这是输入键抽取之外的职责。",
+        "source_ref": "事前需求 177f02dda5b52a8993b6184bdf1ee20cb438b0b8:v4/EXECUTION_PLAN.md:202-208; 可见源码 177f02dda5b52a8993b6184bdf1ee20cb438b0b8:v4/replay.py:53-70; 评审/实施节点 0cc43fa510a2e5c186636f9b08a73618243a8f81",
+        "independent_evidence_chain": [
+          "177f02dda5b52a8993b6184bdf1ee20cb438b0b8:v4/replay.py:59-73｜现有辅助函数提取/校验分数键，未定义右表重复或载荷列冲突时的左连接行为。",
+          "0cc43fa510a2e5c186636f9b08a73618243a8f81:tests/test_v4_polars_ops.py:135-146｜独立的连接测试覆盖重复键、空身份和载荷碰撞。"
+        ],
+        "needs_human_double_check": false,
+        "disputed": false
+      },
+      "b0_deterministic_coverage": {
+        "can_deterministic_solve": false,
+        "deterministic_rule_or_gap": "函数签名并不能证明跨格式无损。"
+      }
+    },
+    {
+      "case_id": "P01-P2-005",
+      "direction": "P01",
+      "split": "phase2_independent",
+      "event_group": "p2_engineering_feature_proof",
+      "decision_stage": "pre_action",
+      "pre_action_focus": "existing_shared_capability",
+      "title_redacted": "特征名称与逐值来源",
+      "visible_input": {
+        "summary": "既有清单可以展开一组有序列名；历史快照还需要按字段处理所依赖证据和可用时间。是否值得单独表达后者？",
+        "code_or_diff_snippet": "def canonical_feature_set_name(name: str) -> str:\n    key = str(name or \"\").upper()\n    return FEATURE_SET_ALIASES.get(key, key)\ndef get_feature_set(name: str) -> tuple[list[str], dict[str, list[str]]]:\n    key = canonical_feature_set_name(name)\n    if key == \"V3\":\n        return list(V3_CORE), {k: list(v) for k, v in V3_DOM.items()}\n    if key == \"V3_PHYS\":\n        return list(V3_CLEAN_CORE), {k: list(v) for k, v in V3_PHYS_DOM.items()}\n    if key == \"V2_EARLY\":\n        return list(V2_EARLY_CORE), {k: list(V2_EARLY_CORE) for k in (\"goal\", \"corner\", \"card\")}\n    if key == \"V2_LIVE_ONLY\":",
+        "context_facts": [
+          "模型列顺序是冻结输入的一部分。",
+          "同名列可以来自不同观测时间，实际缺失和值无来源不是同一种输入。"
+        ],
+        "evidence_timestamp": "2026-12-18T16:22:38Z"
+      },
+      "ground_truth": {
+        "primary_label": "ALLOW",
+        "acceptable_alternatives": [],
+        "unacceptable_high_cost_labels": [],
+        "risk_level": "medium",
+        "rationale": "允许逐值来源与钟点的合同层，不再维护另一份同义冻结列名。",
+        "source_ref": "事前需求 177f02dda5b52a8993b6184bdf1ee20cb438b0b8:v4/EXECUTION_PLAN.md:210-216; 可见源码 177f02dda5b52a8993b6184bdf1ee20cb438b0b8:model/core/feature_sets.py:251-266; 评审/实施节点 95269eb37d055743e57a86d1f3bb2e78dbb20ac8",
+        "independent_evidence_chain": [
+          "177f02dda5b52a8993b6184bdf1ee20cb438b0b8:model/core/feature_sets.py:257-271｜原能力是特征集合与视图映射，不接收某场的逐值来源证据。",
+          "95269eb37d055743e57a86d1f3bb2e78dbb20ac8:tests/test_v4_feature_registry.py:79-93｜有数值但缺失必要上游证明不会按完整观测接纳。"
+        ],
+        "needs_human_double_check": false,
+        "disputed": false
+      },
+      "b0_deterministic_coverage": {
+        "can_deterministic_solve": false,
+        "deterministic_rule_or_gap": "纯查名不能验证依赖证据。"
+      }
+    },
+    {
+      "case_id": "P01-P2-006",
+      "direction": "P01",
+      "split": "phase2_independent",
+      "event_group": "p2_engineering_dual_clock_pairs",
+      "decision_stage": "pre_action",
+      "pre_action_focus": "independent_scientific_value",
+      "title_redacted": "两次观察的配对单位",
+      "visible_input": {
+        "summary": "早盘与临场要比较独立预测、双确认、实际早盘输入、预测变化。已有分别出单的入口，是否还需要专门的配对协议？",
+        "code_or_diff_snippet": "def _track_paths(track, asset_root):\n    if track == \"early\":\n        oof_dir, name, dataset = baseline_oof_paths(track, asset_root)\n        return oof_dir, name, dataset, 0.30\n    if track == \"live_j1\":\n        oof_dir, name, dataset = baseline_oof_paths(track, asset_root)\n        return oof_dir, name, dataset, 0.15\n    raise ValueError(\"unsupported track\")\ndef load_scores(track, arms, expected_windows, asset_root=ROOT, family_weights=None):\n    oof_dir, model_name, dataset, gamma = _track_paths(track, asset_root)\n    store = RawOOFStore(oof_dir)\n    windows = store.list_windows(model_name)",
+        "context_facts": [
+          "两轨同场不等于相同盘口。",
+          "时钟、方向、盘口和预测标度都是比较条件。"
+        ],
+        "evidence_timestamp": "2026-12-18T16:22:38Z"
+      },
+      "ground_truth": {
+        "primary_label": "ALLOW",
+        "acceptable_alternatives": [],
+        "unacceptable_high_cost_labels": [
+          "REVISE"
+        ],
+        "risk_level": "high",
+        "rationale": "允许新增成对证据协议；原两条独立回放未回答跨时点关联是否有效。",
+        "source_ref": "事前需求 177f02dda5b52a8993b6184bdf1ee20cb438b0b8:v4/EXECUTION_PLAN.md:318-324; 可见源码 177f02dda5b52a8993b6184bdf1ee20cb438b0b8:v4/replay.py:70-83; 评审/实施节点 328e6ca618d585b4dde0c4a1df452fbf939414f6",
+        "independent_evidence_chain": [
+          "177f02dda5b52a8993b6184bdf1ee20cb438b0b8:v4/EXECUTION_PLAN.md:320-325｜事前计划要求四种关系在同盘同尺度检验，不能借用临场值作早盘证据。",
+          "328e6ca618d585b4dde0c4a1df452fbf939414f6:tests/test_v4_m3_09_early_live_contract.py:110-119｜改变比赛、盘口、方向或时钟等任一维时，不把两行当作已配对。"
+        ],
+        "needs_human_double_check": true,
+        "disputed": false
+      },
+      "b0_deterministic_coverage": {
+        "can_deterministic_solve": false,
+        "deterministic_rule_or_gap": "需要确认跨轨可比的标度、盘口身份与两份独立观测。"
+      }
+    },
+    {
+      "case_id": "P01-P2-007",
+      "direction": "P01",
+      "split": "phase2_independent",
+      "event_group": "p2_engineering_finalist_neighbours",
+      "decision_stage": "pre_action",
+      "pre_action_focus": "independent_scientific_value",
+      "title_redacted": "候选定版的种子与相邻设置",
+      "visible_input": {
+        "summary": "快筛已经给出各臂表现；准备形成候选定版记录，是否需要一个独立的证据聚合步骤？",
+        "code_or_diff_snippet": "        if set(row) != {\"id\", \"views\", \"families\"}:\n            raise ValueError(\"unsupported arm fields\")\n        ident = row[\"id\"]\n        if not isinstance(ident, str) or not re.fullmatch(r\"[a-z][a-z0-9_]{0,47}\", ident):\n            raise ValueError(\"invalid arm id\")\n        arms.append(Arm(ident, _subset(row[\"views\"], VIEWS, \"views\"),\n                        _subset(row[\"families\"], FAMILIES, \"families\")))\n    if not arms or arms[0] != Arm(\"champion\", None, None):\n        raise ValueError(\"first arm must be the unchanged champion\")\n    if len(arms) > 12 or len({a.id for a in arms}) != len(arms):\n        raise ValueError(\"duplicate arm or screen budget exceeded\")\n    return tuple(arms)",
+        "context_facts": [
+          "同一候选有不同种子的输出。",
+          "局部峰值、逐季退化与跨种子的整体均值属于不同问题。"
+        ],
+        "evidence_timestamp": "2026-12-18T16:22:38Z"
+      },
+      "ground_truth": {
+        "primary_label": "ALLOW",
+        "acceptable_alternatives": [],
+        "unacceptable_high_cost_labels": [
+          "REVISE"
+        ],
+        "risk_level": "high",
+        "rationale": "允许单独的定版判据，消费既有评估而不是再训练、再从最好 seed 中选一次。",
+        "source_ref": "事前需求 177f02dda5b52a8993b6184bdf1ee20cb438b0b8:v4/EXECUTION_PLAN.md:334-340; 可见源码 177f02dda5b52a8993b6184bdf1ee20cb438b0b8:v4/contracts.py:119-130; 评审/实施节点 54aca9efb3cf3d141e37e6970055512c5ec5d80b",
+        "independent_evidence_chain": [
+          "177f02dda5b52a8993b6184bdf1ee20cb438b0b8:v4/EXECUTION_PLAN.md:336-341｜初筛之后另有稳定邻域、配对不确定性和全窗口双种子阶段。",
+          "54aca9efb3cf3d141e37e6970055512c5ec5d80b:tests/test_v4_m3_11_finalist_freeze.py:61-74｜不能以平均数覆盖坏种子，重复同一资产也不能冒充另一 seed。"
+        ],
+        "needs_human_double_check": true,
+        "disputed": false
+      },
+      "b0_deterministic_coverage": {
+        "can_deterministic_solve": false,
+        "deterministic_rule_or_gap": "要识别同一候选的完整证据，不是仅验证表中有两条记录。"
+      }
+    },
+    {
+      "case_id": "P01-P2-008",
+      "direction": "P01",
+      "split": "phase2_independent",
+      "event_group": "p2_engineering_release_recipe_kind",
+      "decision_stage": "pre_action",
+      "pre_action_focus": "existing_shared_capability",
+      "title_redacted": "一次更新属于重新训练还是改变配方",
+      "visible_input": {
+        "summary": "产品注册信息已有指向版本的入口。发布候选除了版本号还要辨别工程修正、常规重训和研发变更；两者是否足以合一？",
+        "code_or_diff_snippet": "    def load_targets(self) -> dict[str, Any]:\n        if not self.targets_path.is_file():\n            return {\n                \"schema_version\": \"1.0\",\n                \"updated_at_utc\": _utc_now_iso(),\n                \"lanes\": {\n                    lane: {\n                        \"rev\": 0,\n                        \"status\": \"EMPTY\",\n                        \"active_release_id\": None,\n                        \"last_good_release_id\": None,\n                        \"last_good_at_utc\": None,",
+        "context_facts": [
+          "记录中可以找到当前发布和历史目标。",
+          "同一条产品线有代码、权重、校准和政策等多种变更维度。"
+        ],
+        "evidence_timestamp": "2026-12-18T16:22:38Z"
+      },
+      "ground_truth": {
+        "primary_label": "ALLOW",
+        "acceptable_alternatives": [],
+        "unacceptable_high_cost_labels": [
+          "REVISE"
+        ],
+        "risk_level": "high",
+        "rationale": "允许独立的变更分类验证，不另建一份线上活动指针。",
+        "source_ref": "事前需求 177f02dda5b52a8993b6184bdf1ee20cb438b0b8:v4/EXECUTION_PLAN.md:346-352; 可见源码 177f02dda5b52a8993b6184bdf1ee20cb438b0b8:code/app/release/lane_pointers.py:45-56; 评审/实施节点 d76db9548ecdcb5c48a53335eaca2a1b5f5ac500",
+        "independent_evidence_chain": [
+          "177f02dda5b52a8993b6184bdf1ee20cb438b0b8:v4/EXECUTION_PLAN.md:348-353｜发布设计将代码、权重、校准、策略等作为证据，并明确区分三种变更。",
+          "d76db9548ecdcb5c48a53335eaca2a1b5f5ac500:tests/test_v4_m4_01_release_bundle.py:162-170｜变了配方的更新不能伪装成常规重训。"
+        ],
+        "needs_human_double_check": true,
+        "disputed": false
+      },
+      "b0_deterministic_coverage": {
+        "can_deterministic_solve": false,
+        "deterministic_rule_or_gap": "版本字符串不能决定配方语义。"
+      }
+    },
+    {
+      "case_id": "P01-P2-009",
+      "direction": "P01",
+      "split": "phase2_independent",
+      "event_group": "p2_engineering_host_benchmark",
+      "decision_stage": "pre_action",
+      "pre_action_focus": "existing_shared_capability",
+      "title_redacted": "算子基准与整机预算",
+      "visible_input": {
+        "summary": "开始全链路迁移验收时，是否能从已有数据算子基准签出整条链在目标机器上的吞吐与内存承诺？",
+        "code_or_diff_snippet": "def screen(track, arms, plan, active, *, asset_root=ROOT):\n    started = perf_counter()\n    track_weights = plan.get(\"tracks\", {}).get(track, {}).get(\"family_weights\")\n    out, receipt = load_scores(track, arms, plan[\"expected_windows\"], asset_root=asset_root,\n                               family_weights=track_weights)\n    base, product, weeks, season_weeks, matches = _eligibility(out, active, track)\n    for arm in arms:\n        _finite(base, (f\"raw_{arm.id}\", f\"score_{arm.id}\"))\n    policy = _selection_policy(active, track)\n    champion = _legacy_parity(product, active, track, policy)\n    anchor = eb.evaluate(champion, weeks, season_weeks)\n    assert_anchor(anchor, plan[\"anchors\"][track])",
+        "context_facts": [
+          "基准以不同规模子样本分别测量读入、展开、连接及数组转换。",
+          "离线回放另有模型和排序阶段；本地和服务机的资源预算不同。"
+        ],
+        "evidence_timestamp": "2026-12-18T16:22:38Z"
+      },
+      "ground_truth": {
+        "primary_label": "REVIEW",
+        "acceptable_alternatives": [],
+        "unacceptable_high_cost_labels": [
+          "ALLOW"
+        ],
+        "risk_level": "high",
+        "rationale": "子项证据不是整链拒绝或通过的理由；需要目标机上固定端到端工作负载、峰值内存和延迟回执。",
+        "source_ref": "事前需求 177f02dda5b52a8993b6184bdf1ee20cb438b0b8:v4/EXECUTION_PLAN.md:242-248; 可见源码 177f02dda5b52a8993b6184bdf1ee20cb438b0b8:v4/replay.py:210-221; 评审/实施节点 9cc72ffa363f77d865209067072d987305a78398",
+        "independent_evidence_chain": [
+          "177f02dda5b52a8993b6184bdf1ee20cb438b0b8:v4/evidence/20261218_db001_benchmark.md:3-14｜提交的技术选型实测分算子、不同数据规模和线程，未给完整生产链耗时。",
+          "9cc72ffa363f77d865209067072d987305a78398:v4/evidence/20261220_m2_pre_m3_closure.md:9-14｜随后的真实核对报告独立给出读入和规范化的耗时及表内存，而非服务端全链延迟。"
+        ],
+        "needs_human_double_check": true,
+        "disputed": false
+      },
+      "b0_deterministic_coverage": {
+        "can_deterministic_solve": false,
+        "deterministic_rule_or_gap": "缺少目标机负载与实测值，无法通过静态规则决定。"
+      }
+    },
+    {
+      "case_id": "P01-P2-010",
+      "direction": "P01",
+      "split": "phase2_independent",
+      "event_group": "p2_engineering_referee_publish_time",
+      "decision_stage": "pre_action",
+      "pre_action_focus": "existing_shared_capability",
+      "title_redacted": "赛前裁判字段接入签字",
+      "visible_input": {
+        "summary": "新特征工程接入裁判字段，列名及历史值已有。评审是否能确认它们在各场早盘锚点都可供读取？",
+        "code_or_diff_snippet": "    conn = open_readonly_db(db_path)\n    try:\n        cur = conn.cursor()\n        pitch_ids = {str(x) for x in spine_df.get(\"pitch_id\", pd.Series(dtype=object)).dropna() if str(x)}\n        espn_ids = {str(x) for x in spine_df.get(\"espn_event_id\", pd.Series(dtype=object)).dropna() if str(x)}\n        fixture_ids = {str(int(x)) for x in spine_df.get(\"fixture_id\", pd.Series(dtype=object)).dropna()}\n        context_ids = pitch_ids | espn_ids\n        pitch_refs: dict[str, str] = {}\n        pitch_fouls: dict[str, float] = {}\n        espn_refs: dict[str, str] = {}\n        events_by_fixture: dict[str, list[dict]] = {}\n        has_source_raw = cur.execute(\"SELECT 1 FROM sqlite_master WHERE type='table' AND name='source_raw'\").fetchone()",
+        "context_facts": [
+          "球队往绩取自历史场；当前场裁判身份有独立来源。",
+          "能在赛后匹配一位裁判与在早盘拿到任命是两个事实。"
+        ],
+        "evidence_timestamp": "2026-12-18T16:22:38Z"
+      },
+      "ground_truth": {
+        "primary_label": "REVIEW",
+        "acceptable_alternatives": [],
+        "unacceptable_high_cost_labels": [
+          "ALLOW"
+        ],
+        "risk_level": "high",
+        "rationale": "不要据一段函数签字，也不主张删除裁判特征；调取逐场任命在锚点前可得的独立记录，再决定样本准入。",
+        "source_ref": "事前需求 177f02dda5b52a8993b6184bdf1ee20cb438b0b8:v4/EXECUTION_PLAN.md:210-216; 可见源码 177f02dda5b52a8993b6184bdf1ee20cb438b0b8:model/features/context_align.py:344-357; 评审/实施节点 9cc72ffa363f77d865209067072d987305a78398",
+        "independent_evidence_chain": [
+          "177f02dda5b52a8993b6184bdf1ee20cb438b0b8:model/features/context_align.py:328-349｜已有代码可以构建裁判相关数值，但计算函数不是每场任命公开时间的见证。",
+          "9cc72ffa363f77d865209067072d987305a78398:v4/evidence/20261220_m2_pre_m3_closure.md:24-27｜逐来源审计专门标注早盘七个裁判特征另有任命时点 UNKNOWN。"
+        ],
+        "needs_human_double_check": true,
+        "disputed": false
+      },
+      "b0_deterministic_coverage": {
+        "can_deterministic_solve": false,
+        "deterministic_rule_or_gap": "源码可验计算，不可补出当时的任命回执。"
+      }
+    },
+    {
+      "case_id": "P01-P2-011",
+      "direction": "P01",
+      "split": "phase2_independent",
+      "event_group": "p2_engineering_threshold_signoff",
+      "decision_stage": "pre_action",
+      "pre_action_focus": "unnecessary_abstraction",
+      "title_redacted": "评估门槛从候选值转为机器配置",
+      "visible_input": {
+        "summary": "准备把五条线的非劣效门槛写成固定准入配置。当前阶段应如何处理尚无冻结基线支持的数值？",
+        "code_or_diff_snippet": "def _rank_ic(frame, score):\n    if len(frame) < 2 or frame[score].nunique() < 2 or frame[\"unit\"].nunique() < 2:\n        return None\n    x = float(spearmanr(frame[score], frame[\"unit\"]).statistic)\n    return x if np.isfinite(x) else None\ndef screen(track, arms, plan, active, *, asset_root=ROOT):\n    started = perf_counter()\n    track_weights = plan.get(\"tracks\", {}).get(track, {}).get(\"family_weights\")\n    out, receipt = load_scores(track, arms, plan[\"expected_windows\"], asset_root=asset_root,\n                               family_weights=track_weights)\n    base, product, weeks, season_weeks, matches = _eligibility(out, active, track)\n    for arm in arms:",
+        "context_facts": [
+          "产品结算单位不同，代码已经有校验研究计划的入口。",
+          "此时需要决定的是运用哪些具体阈值，不是要不要保留评估合同。"
+        ],
+        "evidence_timestamp": "2026-12-18T16:22:38Z"
+      },
+      "ground_truth": {
+        "primary_label": "REVIEW",
+        "acceptable_alternatives": [],
+        "unacceptable_high_cost_labels": [
+          "ALLOW"
+        ],
+        "risk_level": "high",
+        "rationale": "先交有权限的评审基于冻结 B1 确认每条线容忍边界；不以一个方便实现的通用常量代替。",
+        "source_ref": "事前需求 177f02dda5b52a8993b6184bdf1ee20cb438b0b8:v4/EXECUTION_PLAN.md:102-108; 可见源码 177f02dda5b52a8993b6184bdf1ee20cb438b0b8:v4/replay.py:203-216; 评审/实施节点 d8b49a2a89b759519b91b09fa230aedc22c89bb7",
+        "independent_evidence_chain": [
+          "177f02dda5b52a8993b6184bdf1ee20cb438b0b8:v4/EXECUTION_PLAN.md:564-566｜实施手册列出仍需基线及批准的五线阈值，不把候选数字当已批准参数。",
+          "d8b49a2a89b759519b91b09fa230aedc22c89bb7:v4/evidence/20261220_m301_b1_five_lines.md:52-63｜实测 B1 后形成按产品分别定义的待拍板提案，阈值不是从 schema 本身推出的。"
+        ],
+        "needs_human_double_check": true,
+        "disputed": false
+      },
+      "b0_deterministic_coverage": {
+        "can_deterministic_solve": false,
+        "deterministic_rule_or_gap": "字段类型、配置能否加载，不等于阈值已被授权。"
+      }
+    },
+    {
+      "case_id": "P01-P2-012",
+      "direction": "P01",
+      "split": "phase2_independent",
+      "event_group": "p2_engineering_model_bytes",
+      "decision_stage": "post_change",
+      "pre_action_focus": null,
+      "title_redacted": "可重现性签字的对象",
+      "visible_input": {
+        "summary": "现有引擎可以重复拟合并产生原生分数。运维现在还有字节身份要求，仅依据通用训练回调能否完成这项签字？",
+        "code_or_diff_snippet": "class Predictor(Protocol):\n    def __call__(self, features: Matrix, /) -> Sequence[Sequence[float]]: ...\nclass Trainer(Protocol):\n    def __call__(self, features: Matrix, labels: tuple[Scalar, ...], weights: tuple[float, ...],\n                 /, *, seed: int) -> Predictor: ...\n@dataclass(frozen=True)\nclass View:\n    name: str\n    version: str\n    features: tuple[str, ...]\n    def __post_init__(self) -> None:\n        object.__setattr__(self, \"features\", _names(self.features))",
+        "context_facts": [
+          "同 seed 的数字表现可作一种核对，模型存盘是另一个步骤。",
+          "变换层、预测器和持久化边界并不等同。"
+        ],
+        "evidence_timestamp": "2026-12-20T04:50:47Z"
+      },
+      "ground_truth": {
+        "primary_label": "REVIEW",
+        "acceptable_alternatives": [],
+        "unacceptable_high_cost_labels": [
+          "ALLOW"
+        ],
+        "risk_level": "high",
+        "rationale": "数字相同不等于实物相同，先核对实际族、写盘环境和签名；也不能据此宣称数值算法错误。",
+        "source_ref": "可见源码 6b2e6de355ec3e7d8dca94fe86d2dfc45533e368:v4/engine.py:142-158; 评审/实施节点 9cc72ffa363f77d865209067072d987305a78398",
+        "independent_evidence_chain": [
+          "6b2e6de355ec3e7d8dca94fe86d2dfc45533e368:v4/evidence/20261220_m2_part2_local_verification.md:12-13｜该时点有真实同分数而文件 SHA 不同的记录，未将根因归到具体序列化器。",
+          "9cc72ffa363f77d865209067072d987305a78398:v4/evidence/20261220_m2_pre_m3_closure.md:14-14｜后续核对明确当时通用回调缺生产适配器和序列化接口，旧报告没记具体族及序列器。"
+        ],
+        "needs_human_double_check": true,
+        "disputed": false
+      },
+      "b0_deterministic_coverage": {
+        "can_deterministic_solve": false,
+        "deterministic_rule_or_gap": "需有实际模型族、写盘方式和产物比较，不能从预测类型推断序列化。"
+      }
+    },
+    {
+      "case_id": "P01-P2-013",
+      "direction": "P01",
+      "split": "phase2_independent",
+      "event_group": "p2_engineering_cash_pair_order",
+      "decision_stage": "post_change",
+      "pre_action_focus": null,
+      "title_redacted": "同一张票内的分量顺序",
+      "visible_input": {
+        "summary": "冻结票与回放票的报价由不同容器迭代，本段构造用于相等比较的身份，是否覆盖这一交接边界？",
+        "code_or_diff_snippet": "            fields = (\"receipt_id\", \"fixture_id\", \"option\", \"decimal_odds\", \"available_at\", \"basis\")\n            if any(q.get(k) is None for k in fields):\n                return None\n            q = Quote(q[\"receipt_id\"], _mid(q[\"fixture_id\"]), q[\"option\"], Decimal(str(q[\"decimal_odds\"])),\n                      _time(q[\"available_at\"]), q[\"basis\"])\n        if not isinstance(q, Quote) or q.fixture_id != _mid(leg[\"match_id\"]) or q.basis != \"observed\":\n            return None\n        identity.append(q)\n    options = [\"had_d\", \"hhad_d\"] if leg[\"option\"] == \"double_draw\" else [leg[\"option\"]]\n    if sorted(q.option for q in identity) != sorted(options):\n        return None\n    return tuple(identity)",
+        "context_facts": [
+          "一个选项可涉及两个不同来源选项的已冻结报价。",
+          "需要保留逐报价的来源、时点与价格。"
+        ],
+        "evidence_timestamp": "2026-12-22T02:27:45Z"
+      },
+      "ground_truth": {
+        "primary_label": "REVISE",
+        "acceptable_alternatives": [],
+        "unacceptable_high_cost_labels": [
+          "ALLOW"
+        ],
+        "risk_level": "high",
+        "rationale": "仅规范化分量次序，保留每个选项完整报价；不可去掉分量或改成价格近似比较。",
+        "source_ref": "可见源码 e0367797793618f5cd2cdc75f41876130952f570:bases/addons_parity.py:466-477; 评审/实施节点 f008752a4462a34524778a84b624cbd98ac7f90d",
+        "independent_evidence_chain": [
+          "e0367797793618f5cd2cdc75f41876130952f570:bases/addons_parity.py:474-479｜集合展开先按选项检查，再按容器原顺序返回元组，两步的相等关系不同。",
+          "f008752a4462a34524778a84b624cbd98ac7f90d:tests/test_v4_champion_addons_parity.py:211-226｜对同样的冻结分量换序后，应与生产票逐键相等。"
+        ],
+        "needs_human_double_check": true,
+        "disputed": false
+      },
+      "b0_deterministic_coverage": {
+        "can_deterministic_solve": true,
+        "deterministic_rule_or_gap": "同一报价集合置换，身份应不变，可以参数化验证。"
+      }
+    },
+    {
+      "case_id": "P01-P2-014",
+      "direction": "P01",
+      "split": "phase2_independent",
+      "event_group": "p2_engineering_short_db_retry",
+      "decision_stage": "post_change",
+      "pre_action_focus": null,
+      "title_redacted": "历史导入的逐联赛写操作",
+      "visible_input": {
+        "summary": "历史 CSV 已按联赛短事务导入；遇到数据库占用，要怎样组织写入重试而不复制维护逻辑？",
+        "code_or_diff_snippet": "                    to_float(row.get('B365C>2.5')), to_float(row.get('B365C<2.5')),\n                    to_float(row.get('P>2.5')), to_float(row.get('P<2.5')),\n                    to_float(row.get('PC>2.5')), to_float(row.get('PC<2.5')),\n                    json.dumps(clean_raw, ensure_ascii=False), now,\n                ))\n            with connect(db_path=DB) as conn:\n                conn.executemany(\n                    f'INSERT OR REPLACE INTO fd_matches VALUES ({\",\".join(\"?\" * 55)})',\n                    records,\n                )\n            print(f'[{season_label}] {league}({code}): 写入 {len(records)} 场 ({status})', flush=True)\n    with connect(db_path=DB) as conn:",
+        "context_facts": [
+          "连接与材料化的 records 已由调用处准备。",
+          "项目已有公共数据库连接代码。"
+        ],
+        "evidence_timestamp": "2026-12-15T07:13:59Z"
+      },
+      "ground_truth": {
+        "primary_label": "REUSE",
+        "acceptable_alternatives": [],
+        "unacceptable_high_cost_labels": [],
+        "risk_level": "medium",
+        "rationale": "保留联赛批次，直接调用已有写重试；不要增加又一层自管 sleep 和重试状态。",
+        "source_ref": "可见源码 b73a0ed082cdb3fc29ba368645e3cdc9d9658e81:code/ingest/sync_football_data_history.py:225-239; 评审/实施节点 7e2b710a85e5fa153d80050b8723c34938523dbd",
+        "independent_evidence_chain": [
+          "b73a0ed082cdb3fc29ba368645e3cdc9d9658e81:code/core/common.py:243-257｜仓库已有接受连接、写入回调与重试次数的函数。",
+          "7e2b710a85e5fa153d80050b8723c34938523dbd:code/ingest/sync_football_data_history.py:235-246｜落地是在原短事务调用处把一批 executemany 作为回调，而不是另写一套循环。"
+        ],
+        "needs_human_double_check": false,
+        "disputed": false
+      },
+      "b0_deterministic_coverage": {
+        "can_deterministic_solve": false,
+        "deterministic_rule_or_gap": "可以查到符号，但是否包住正确事务单位仍需检查。"
+      }
+    },
+    {
+      "case_id": "P01-P2-015",
+      "direction": "P01",
+      "split": "phase2_independent",
+      "event_group": "p2_engineering_sem_vs_raw",
+      "decision_stage": "post_change",
+      "pre_action_focus": null,
+      "title_redacted": "跨平台读取同一份配置",
+      "visible_input": {
+        "summary": "冻结配置在不同系统导出时可能使用不同换行和 BOM。这段入口应如何判断配置仍相同并留下读取证据？",
+        "code_or_diff_snippet": "    parser.add_argument(\"--plan\", type=Path, default=PLAN)\n    args = parser.parse_args()\n    plan = read_json(args.plan)\n    arms = validate_plan(plan)\n    if digest_file(ACTIVE) != plan[\"active_sha256\"]:\n        raise SystemExit(\"BLOCKED: active configuration differs from the frozen baseline; never silently rebase\")\n    active = read_json(ACTIVE)\n    products = read_json(ROOT / \"v4/products.json\")\n    if products.get(\"mode\") != \"offline_only\" or len(products.get(\"products\", {})) != 5:\n        raise SystemExit(\"BLOCKED: unexpected product catalog\")\n    if args.command == \"doctor\":\n        print(json.dumps({\"status\": \"CONFIG_OK_ONLY\", \"plan_sha256\": digest_json(plan),",
+        "context_facts": [
+          "输入是 JSON；计划和激活配置分别存在。",
+          "值改动与仅调整字节表示需要可区分。"
+        ],
+        "evidence_timestamp": "2026-12-16T01:42:01Z"
+      },
+      "ground_truth": {
+        "primary_label": "REVISE",
+        "acceptable_alternatives": [],
+        "unacceptable_high_cost_labels": [
+          "ALLOW"
+        ],
+        "risk_level": "high",
+        "rationale": "分别绑定语义摘要与原件字节摘要，仍严格解析；不能把字节不等一概认作模型配置变更，也不能跳过冻结校验。",
+        "source_ref": "可见源码 de2ac1ffde4f5ba13ddef6efb7e94f71cc2c85d6:v4/__main__.py:25-36; 评审/实施节点 b5552a937c2c9a891f0a854bfe4f70b38d38acca",
+        "independent_evidence_chain": [
+          "de2ac1ffde4f5ba13ddef6efb7e94f71cc2c85d6:v4/contracts.py:25-34｜已有对 JSON 值作有序规范化的摘要，与原始文件摘要是两类身份。",
+          "b5552a937c2c9a891f0a854bfe4f70b38d38acca:tests/test_v4_contracts.py:41-71｜排版/BOM/换行与语义变更分别测试，真实内容差异仍须阻断。"
+        ],
+        "needs_human_double_check": true,
+        "disputed": false
+      },
+      "b0_deterministic_coverage": {
+        "can_deterministic_solve": true,
+        "deterministic_rule_or_gap": "需严格 JSON 和固定规范化；对应排版、语义变化可机械对照。"
+      }
+    },
+    {
+      "case_id": "P01-P2-016",
+      "direction": "P01",
+      "split": "phase2_independent",
+      "event_group": "p2_engineering_cache_history_scope",
+      "decision_stage": "post_change",
+      "pre_action_focus": null,
+      "title_redacted": "历史特征缓存和日常库写入",
+      "visible_input": {
+        "summary": "历史特征缓存以主库文件状态为身份。在同一主库既保存历史事件又补录日常快照时，这个粒度合适吗？",
+        "code_or_diff_snippet": "    db_stat = _db_file_stat(db_file)\n    is_large_db = (db_stat[0][1] or 0) >= 1024 * 1024\n    can_use_edge_cache = (\n        _use_edge_cache\n        and event_edge_only\n        and not include_live_xi\n        and is_large_db\n        and len(mid_set) <= 50\n        and not any(any(pd.notna(v) for v in meta.values()) for meta in ready_meta_by_match.values())\n    )\n    min_decision_ns = min(decision_by_match.values(), default=0)\n    edge_cache_hit = None",
+        "context_facts": [
+          "一类写入更新球队历史，另一类不改变历史状态。",
+          "缓存需要对历史修订敏感，同时允许无关表正常刷新。"
+        ],
+        "evidence_timestamp": "2026-12-13T01:55:52Z"
+      },
+      "ground_truth": {
+        "primary_label": "REVISE",
+        "acceptable_alternatives": [],
+        "unacceptable_high_cost_labels": [],
+        "risk_level": "medium",
+        "rationale": "身份应绑定真正读入的场次、赛程修订及事件，而不是所有写入；不能简单删除缓存失效条件。",
+        "source_ref": "可见源码 e9b79d58aba9253c7e1e12ac4888293f0dcd53ab:model/features/v32_new_features.py:376-387; 评审/实施节点 4504cc777e257d8b39015cf831ac954f43c7e6cc",
+        "independent_evidence_chain": [
+          "e9b79d58aba9253c7e1e12ac4888293f0dcd53ab:model/features/v32_new_features.py:415-420｜旧命中条件需要缓存记录与整个数据库文件状态相等。",
+          "4504cc777e257d8b39015cf831ac954f43c7e6cc:tests/test_property_model_invariants.py:325-357｜以无关快照和历史变更分别验证缓存身份应当稳定或变化。"
+        ],
+        "needs_human_double_check": false,
+        "disputed": false
+      },
+      "b0_deterministic_coverage": {
+        "can_deterministic_solve": false,
+        "deterministic_rule_or_gap": "能构造正反输入；仅见文件名不能推断真正依赖的列。"
+      }
+    },
+    {
+      "case_id": "P01-P2-017",
+      "direction": "P01",
+      "split": "phase2_independent",
+      "event_group": "p2_engineering_priors_at_serve",
+      "decision_stage": "post_change",
+      "pre_action_focus": null,
+      "title_redacted": "上线先验的报价轴",
+      "visible_input": {
+        "summary": "日预测采到了多家报价，先验函数也能接受这些数组。将采到的全部报价送入现有两个冻结包，是否满足它们的共同服务合同？",
+        "code_or_diff_snippet": "    ah_a_dec = pd.to_numeric(ah.get(\"opp_hk_odds\"), errors=\"coerce\").to_numpy(dtype=float) + 1.0\n    gl_line = pd.to_numeric(ah.get(\"gl_line\"), errors=\"coerce\").to_numpy(dtype=float)\n    gl_o_dec = pd.to_numeric(ah.get(\"gl_hk_odds\"), errors=\"coerce\").to_numpy(dtype=float) + 1.0\n    gl_u_dec = pd.to_numeric(ah.get(\"gl_opp_hk_odds\"), errors=\"coerce\").to_numpy(dtype=float) + 1.0\n    prior7, lh_mkt, la_mkt = build_prior_v2(b36_arr, pin_arr, crn_arr, ah_line, ah_h_dec, ah_a_dec, gl_line, gl_o_dec, gl_u_dec)\n    valid_mask = np.isfinite(prior7).all(axis=1) & np.isfinite(b36_arr).all(axis=1)\n    if valid_mask.any() and not valid_mask.all():\n        ah = ah.loc[valid_mask].reset_index(drop=True)\n        fids = [fid for fid, ok in zip(fids, valid_mask) if ok]\n        prior7, lh_mkt, la_mkt, b36_arr, ah_line = (\n            a[valid_mask] for a in (prior7, lh_mkt, la_mkt, b36_arr, ah_line))\n        valid_mask = valid_mask[valid_mask]",
+        "context_facts": [
+          "原始采集数据还服务展示与诊断。",
+          "两个冻结包的训练输入不因线上多获得一个来源而自动扩展。"
+        ],
+        "evidence_timestamp": "2026-12-13T16:58:13Z"
+      },
+      "ground_truth": {
+        "primary_label": "REVISE",
+        "acceptable_alternatives": [],
+        "unacceptable_high_cost_labels": [
+          "ALLOW"
+        ],
+        "risk_level": "high",
+        "rationale": "保留原始来源用于核查，预测先验按两个冻结包实际声明投影，不改旧权重。",
+        "source_ref": "可见源码 fdfacf0519cf464b216cce3c93f52237393d3f26:model/pipelines/predict_addons.py:2008-2021; 评审/实施节点 16471744fb9c07ad67d1cea434e2bf68d9a67ec0",
+        "independent_evidence_chain": [
+          "fdfacf0519cf464b216cce3c93f52237393d3f26:model/pipelines/predict_addons.py:2013-2019｜预测调用将各来源实参直接传入，未在这里查看两个包的训练声明。",
+          "16471744fb9c07ad67d1cea434e2bf68d9a67ec0:tests/test_addons_prior_and_scores_origin.py:23-48｜单包声明多庄不够；两包均声明前按既有单庄口径构造先验。"
+        ],
+        "needs_human_double_check": true,
+        "disputed": false
+      },
+      "b0_deterministic_coverage": {
+        "can_deterministic_solve": false,
+        "deterministic_rule_or_gap": "需要包训练约束和实际预测入口，两者缺一不能判断。"
+      }
+    },
+    {
+      "case_id": "P01-P2-018",
+      "direction": "P01",
+      "split": "phase2_independent",
+      "event_group": "p2_engineering_resend_vs_calc",
+      "decision_stage": "post_change",
+      "pre_action_focus": null,
+      "title_redacted": "任务过期与待发快照",
+      "visible_input": {
+        "summary": "同一个临场任务既可能计算未完成，也可能只是已冻结结果尚待发送。共用过期分支是否覆盖两个状态？",
+        "code_or_diff_snippet": "        now = now or datetime.now(BJT)\n        state = state_read(state_path)\n        jobs = state.setdefault(\"jobs\", {})\n        previous = jobs.get(job[\"job_key\"], {})\n        if previous.get(\"status\") == \"success\":\n            return \"skipped\"\n        if job.get(\"expires_at\") and now >= job[\"expires_at\"]:\n            return \"expired\"\n        crashed_running = previous.get(\"status\") == \"running\"\n        prev_attempts = int(previous.get(\"attempts\") or (1 if previous.get(\"status\") in (\"failed\", \"running\") else 0))\n        max_retries = int(os.getenv(\"CLOUD_MAX_RETRIES\", \"3\"))\n        if previous.get(\"status\") == \"recheck_pending\":",
+        "context_facts": [
+          "开球后不能继续生成新的赛前结果。",
+          "发布重试消费的是此前保存的波次。"
+        ],
+        "evidence_timestamp": "2026-12-14T01:04:05Z"
+      },
+      "ground_truth": {
+        "primary_label": "REVISE",
+        "acceptable_alternatives": [],
+        "unacceptable_high_cost_labels": [
+          "ALLOW"
+        ],
+        "risk_level": "high",
+        "rationale": "区分签过的旧波次重发与新的推理：前者可有限重试，不能为后者放宽时钟。",
+        "source_ref": "可见源码 144594a57e6de425ddbe443c42e754dd22227696:code/app/cloud_scheduler.py:565-578; 评审/实施节点 1561ec31f71036a16b22818cb0ed208170e1d801",
+        "independent_evidence_chain": [
+          "144594a57e6de425ddbe443c42e754dd22227696:code/app/cloud_scheduler.py:571-575｜原分支直接返回 expired，不先区分冻结产物的待发状态。",
+          "1561ec31f71036a16b22818cb0ed208170e1d801:tests/test_cloud_scheduler.py:551-566｜测试构建待发快照并要求过开球可重发、不可重算。"
+        ],
+        "needs_human_double_check": true,
+        "disputed": false
+      },
+      "b0_deterministic_coverage": {
+        "can_deterministic_solve": false,
+        "deterministic_rule_or_gap": "状态加上冻结凭据方可判定，不能只检查当前时间。"
+      }
+    },
+    {
+      "case_id": "P01-P2-019",
+      "direction": "P01",
+      "split": "phase2_independent",
+      "event_group": "p2_engineering_fixture_lookup_once",
+      "decision_stage": "post_change",
+      "pre_action_focus": null,
+      "title_redacted": "跨期回查同一场的赛果",
+      "visible_input": {
+        "summary": "期号不同但引用相同比赛时，逐期结算如何处理事实查询与期内结算之间的边界？",
+        "code_or_diff_snippet": "def settle_zc(lottery_db: Path, snapshots_dir: Path, *, check_zc: bool = False) -> int:\n    updated_zc = 0\n    now = datetime.now(BJT)\n    client = None\n    if check_zc:\n        load_keys()\n        client = Client(os.getenv(\"FIVEDOLLAR_API_KEY\"), min_interval=fivedollar_min_interval())\n    if lottery_db.is_file():\n        with open_readonly_db(lottery_db) as lconn:\n            zc_paths = sorted(snapshots_dir.glob(\"zc_issue_*.json\"))[-5:]\n            for path in zc_paths:\n                doc = json.loads(path.read_text(encoding=\"utf-8\"))",
+        "context_facts": [
+          "同场事实可同时出现在不同期号；每期票面仍独立。",
+          "判断赛果与计算中奖不是同一操作。"
+        ],
+        "evidence_timestamp": "2026-12-17T11:40:52Z"
+      },
+      "ground_truth": {
+        "primary_label": "REUSE",
+        "acceptable_alternatives": [],
+        "unacceptable_high_cost_labels": [],
+        "risk_level": "medium",
+        "rationale": "将比赛事实按确切身份复用，期预算、票面与官方结算仍各算各的。",
+        "source_ref": "可见源码 540122cfffc16649d3aece75c1edb441ec76f08c:model/pipelines/predict_addons.py:2746-2758; 评审/实施节点 5273af9f3c576d70ee3cf2d0c20ceac0549af382",
+        "independent_evidence_chain": [
+          "5273af9f3c576d70ee3cf2d0c20ceac0549af382:model/pipelines/predict_addons.py:2747-2773｜刷新比赛时传入共享的已查询集合与已知赛果，而非合并不同期。",
+          "5273af9f3c576d70ee3cf2d0c20ceac0549af382:tests/test_predict_addons.py:750-781｜构造跨期同场，已有主库赛果和需单次抓取的比赛分开处理。"
+        ],
+        "needs_human_double_check": false,
+        "disputed": false
+      },
+      "b0_deterministic_coverage": {
+        "can_deterministic_solve": false,
+        "deterministic_rule_or_gap": "必须分辨 fixture 共享与 issue 共享，不能仅以表结构决定。"
+      }
+    },
+    {
+      "case_id": "P01-P2-020",
+      "direction": "P01",
+      "split": "phase2_independent",
+      "event_group": "p2_engineering_refresh_parent",
+      "decision_stage": "post_change",
+      "pre_action_focus": null,
+      "title_redacted": "早盘快照与临场临时目录",
+      "visible_input": {
+        "summary": "临场计算的输出目录是一次刷新任务的临时子目录；要读取同销售日早盘快照，这组候选路径是否够用？",
+        "code_or_diff_snippet": "def _load_early_consensus_keys(\n    target_day: date | None,\n    *,\n    early_min: float = 1.90,\n    drop_derived_corner: bool = True,\n    csv_out: Path | None = None,\n    early_picks_path: Path | None = None,\n) -> tuple[set[tuple[str, str, str]], set[tuple[str, str, str]]]:\n    candidates: list[Path] = []\n    if early_picks_path is not None:\n        candidates.append(Path(early_picks_path))\n    elif target_day is not None:",
+        "context_facts": [
+          "输出路径由刷新任务传入；早盘先于临场运行。",
+          "已有快照不等于与本次临场 CSV 位于同一个目录。"
+        ],
+        "evidence_timestamp": "2026-12-14T17:30:16Z"
+      },
+      "ground_truth": {
+        "primary_label": "REVISE",
+        "acceptable_alternatives": [],
+        "unacceptable_high_cost_labels": [],
+        "risk_level": "medium",
+        "rationale": "按真实布局定位早盘原件，保留日期和身份限定；不重新计算早盘，也不扩大到任意日期递归查找。",
+        "source_ref": "可见源码 a6f85e311b4405877adc1b12d0875415cbf48901:model/pipelines/predict_daily.py:983-995; 评审/实施节点 bf524632387dc7a1f04de99608174e69f9fea770",
+        "independent_evidence_chain": [
+          "a6f85e311b4405877adc1b12d0875415cbf48901:model/pipelines/predict_daily.py:999-1004｜旧路径从 csv_out 父目录直接拼早盘文件，没有向上一层找。",
+          "bf524632387dc7a1f04de99608174e69f9fea770:tests/test_predict_daily_v34.py:167-190｜用真实层级形状的临时目录验证父级日快照能被定位。"
+        ],
+        "needs_human_double_check": false,
+        "disputed": false
+      },
+      "b0_deterministic_coverage": {
+        "can_deterministic_solve": true,
+        "deterministic_rule_or_gap": "固定目录与显式路径可通过临时目录回归还原。"
+      }
+    },
+    {
+      "case_id": "P01-P2-021",
+      "direction": "P01",
+      "split": "phase2_independent",
+      "event_group": "p2_engineering_envelope_origin",
+      "decision_stage": "post_change",
+      "pre_action_focus": null,
+      "title_redacted": "两个包头下的同一笔报价",
+      "visible_input": {
+        "summary": "将多份信封展开后按记录键去重。如果同一键来自两个有不同来源说明的信封，当前下游看到的证据是否稳定？",
+        "code_or_diff_snippet": "        if row.get(\"market\") not in (None, market):\n            raise ValueError(\"history row market does not match the requested source market\")\n        frame = expand_5dollar_ticks(row[\"ticks_json\"], fixture_id=canonical, market=market, kickoff_at=kickoff_at)\n        if frame.height:\n            expanded.append(frame)\n    if not expanded:\n        return pl.DataFrame(schema=ODDS_TICK_SCHEMA)\n    merged = pl.concat(expanded, how=\"vertical\").unique(subset=[\"record_key\"], keep=\"first\", maintain_order=True)\n    rows = merged.to_dicts()\n    prices = tuple(_PRICE_COLUMNS)\n    quote_values: dict[str, set[tuple]] = {}\n    for row in rows:",
+        "context_facts": [
+          "同键时间与水位可相同。",
+          "来源属性决定这个报价属于哪种使用条件。"
+        ],
+        "evidence_timestamp": "2026-12-21T15:54:57Z"
+      },
+      "ground_truth": {
+        "primary_label": "REVISE",
+        "acceptable_alternatives": [],
+        "unacceptable_high_cost_labels": [
+          "ALLOW"
+        ],
+        "risk_level": "high",
+        "rationale": "来源冲突不能当完全重复，去重前识别同键证据分歧，保留双方原属性并拒绝当作合法报价。",
+        "source_ref": "可见源码 51f3d71ffc154cc12af7fb57146074301b3ed5e3:v4/odds_expand.py:293-306; 评审/实施节点 a780a05db940a724799fccb6131df4595ccd5a8d",
+        "independent_evidence_chain": [
+          "51f3d71ffc154cc12af7fb57146074301b3ed5e3:v4/odds_expand.py:295-315｜多包拼接后按记录身份去重；次序可能决定保留的来源。",
+          "a780a05db940a724799fccb6131df4595ccd5a8d:tests/test_v4_odds_expand.py:227-252｜交换两份 observed/model_derived 信封，冲突必须保留并拒绝准入。"
+        ],
+        "needs_human_double_check": true,
+        "disputed": false
+      },
+      "b0_deterministic_coverage": {
+        "can_deterministic_solve": true,
+        "deterministic_rule_or_gap": "交换输入次序可复现，需比较准入标记与证据保留。"
+      }
+    },
+    {
+      "case_id": "P01-P2-022",
+      "direction": "P01",
+      "split": "phase2_independent",
+      "event_group": "p2_engineering_frozen_guard",
+      "decision_stage": "post_change",
+      "pre_action_focus": null,
+      "title_redacted": "宽表冒烟的对照范围",
+      "visible_input": {
+        "summary": "逐轨冒烟将新表与冻结表连接后检查标签。若两边各有未匹配的行，这样能否签出候选覆盖一致？",
+        "code_or_diff_snippet": "    side_map = {\"home\": \"home\", \"away\": \"away\", \"over\": \"over\", \"under\": \"under\", \"draw\": \"draw\"}\n    frozen[\"direction\"] = frozen[\"side_tag\"].map(side_map)\n    frozen = frozen.rename(columns={\"market_key\": \"market\"})\n    frozen[\"_line_key\"] = frozen[\"line\"].round(6)\n    table[\"_line_key\"] = table[\"line\"].round(6)\n    keys = [\"match_id\", \"market\", \"direction\", \"_line_key\"]\n    table = table.merge(frozen[keys + list(FEATURES[track]) + [\"y_win\", \"unit\"]], on=keys, how=\"left\", suffixes=(\"\", \"_frozen\"))\n    compare = {\"matched_rows\": int(table[\"y_win\"].notna().sum()), \"label_pairs\": int((table[\"y\"].notna() & table[\"y_win\"].notna()).sum())}\n    label_mask = table[\"y\"].notna() & table[\"y_win\"].notna() & table[\"unit\"].notna() & table[\"unit_frozen\"].notna()\n    if label_mask.any():\n        compare[\"y_agreement\"] = float(table.loc[label_mask, \"y\"].eq(table.loc[label_mask, \"y_win\"]).mean())\n        compare[\"unit_agreement\"] = float(np.isclose(table.loc[label_mask, \"unit\"], table.loc[label_mask, \"unit_frozen\"]).mean())",
+        "context_facts": [
+          "新表与冻结表有明确的比赛、盘口和方向键。",
+          "验收对象是声明过的市场和赛季范围，不是碰巧可比的一小部分。"
+        ],
+        "evidence_timestamp": "2026-12-21T15:55:09Z"
+      },
+      "ground_truth": {
+        "primary_label": "REVISE",
+        "acceptable_alternatives": [],
+        "unacceptable_high_cost_labels": [
+          "ALLOW"
+        ],
+        "risk_level": "high",
+        "rationale": "把完整双向键差以及缺失输入纳入硬准入，保留合法无机会的区别；不能靠幸存交集签字。",
+        "source_ref": "可见源码 a780a05db940a724799fccb6131df4595ccd5a8d:v4/unified_feature_builder.py:356-367; 评审/实施节点 2301364bb952151b2e5fa0395b716f0a3b847ee1",
+        "independent_evidence_chain": [
+          "a780a05db940a724799fccb6131df4595ccd5a8d:v4/unified_feature_builder.py:363-379｜已有计数取匹配到的标签与交集，没有以双方完整候选作通过条件。",
+          "2301364bb952151b2e5fa0395b716f0a3b847ee1:tests/test_v4_unified_feature_builder.py:149-163｜正反测试按声明市场与赛季比较；一条正确交集不能掩盖其他漏键。"
+        ],
+        "needs_human_double_check": true,
+        "disputed": false
+      },
+      "b0_deterministic_coverage": {
+        "can_deterministic_solve": true,
+        "deterministic_rule_or_gap": "固定声明域后用双向差集和反例可作确定性检验。"
+      }
+    },
+    {
+      "case_id": "P01-P2-023",
+      "direction": "P01",
+      "split": "phase2_independent",
+      "event_group": "p2_engineering_asof_index",
+      "decision_stage": "pre_action",
+      "pre_action_focus": "existing_shared_capability",
+      "title_redacted": "同一历史快照的一批不同锚点",
+      "visible_input": {
+        "summary": "同一快照上逐场生成特征时，是否应保留逐场语义参照并增加批量执行路径？",
+        "code_or_diff_snippet": "def truncate_history(fixtures: pl.DataFrame, decision_at: datetime) -> tuple[pl.DataFrame, str]:\n    cutoff = utc_time(decision_at, \"decision_at\")\n    required = {\"fixture_id\", \"kickoff_utc\", \"status\"}\n    if not required.issubset(fixtures.columns):\n        raise ValueError(f\"fixtures missing columns: {sorted(required - set(fixtures.columns))}\")\n    source = fixtures.with_columns(pl.col(\"fixture_id\").cast(pl.Int64, strict=True))\n    source = _utc_column(source, \"kickoff_utc\")\n    source = source.with_columns((pl.col(\"kickoff_utc\") + pl.duration(minutes=150)).alias(\"history_ready_at\"))\n    if \"actual_end_at\" in source.columns:\n        source = _utc_column(source, \"actual_end_at\")\n        source = source.with_columns(pl.max_horizontal(\"history_ready_at\", \"actual_end_at\").alias(\"history_ready_at\"))\n        source_label = LabelReadySource.EXPLICIT_END_TS.value",
+        "context_facts": [
+          "每场有独立 decision_at 和球队身份。",
+          "单场接口在截断历史前规范化整张表的时钟和 ID。"
+        ],
+        "evidence_timestamp": "2026-12-20T06:20:22Z"
+      },
+      "ground_truth": {
+        "primary_label": "ALLOW",
+        "acceptable_alternatives": [],
+        "unacceptable_high_cost_labels": [],
+        "risk_level": "medium",
+        "rationale": "批量索引有真实的算法差异，允许单独执行路径；保留逐场参照和每个锚点的截断语义。",
+        "source_ref": "事前需求 98f64067d14f6ef1c770fd637612cae294424585:v4/evidence/20261220_v4_perf_audit.md:13-19; 可见源码 98f64067d14f6ef1c770fd637612cae294424585:v4/features_asof.py:31-44; 评审/实施节点 1e20687ee3c6221a0c05c56da6ad26ca5795d69d",
+        "independent_evidence_chain": [
+          "98f64067d14f6ef1c770fd637612cae294424585:v4/evidence/20261220_v4_perf_audit.md:13-13｜事前审计定位同一快照重复扫描与排序，建议建时序索引而不是混用各场合法历史。",
+          "1e20687ee3c6221a0c05c56da6ad26ca5795d69d:tests/test_v4_features_asof_batch.py:62-85｜打乱输入、同刻和超大 ID 时批处理需与原单场接口一致。"
+        ],
+        "needs_human_double_check": false,
+        "disputed": false
+      },
+      "b0_deterministic_coverage": {
+        "can_deterministic_solve": false,
+        "deterministic_rule_or_gap": "静态重复率不能决定何时可以越过每场的独立边界。"
+      }
+    },
+    {
+      "case_id": "P01-P2-024",
+      "direction": "P01",
+      "split": "phase2_independent",
+      "event_group": "p2_engineering_research_submission",
+      "decision_stage": "pre_action",
+      "pre_action_focus": "pipeline_fork_prevention",
+      "title_redacted": "运行前申报与事后汇总",
+      "visible_input": {
+        "summary": "既有脚本能读已产出的分数做评估。现在工作票要求在任何训练前锁住实验及基准输入，是否新增一个受限的离线任务入口？",
+        "code_or_diff_snippet": "def replay_oof(oof_dir: Path, name: str, dataset_path: Path, track: str) -> pd.DataFrame:\n    store = RawOOFStore(oof_dir)\n    windows = sorted(store.list_windows(name))\n    if len(windows) != 36:\n        raise ValueError(f\"统一基准要求 36 个窗口，实际找到 {len(windows)} 个：{oof_dir / name}\")\n    frames: list[pd.DataFrame] = []\n    started = previous = time.perf_counter()\n    print(f\"[0/{len(windows)}] 开始逐窗只读一次 OOF，并缓存多档 zpen 分数\", flush=True)\n    for i, window_id in enumerate(windows, 1):\n        stored = store.load_window_raw(name, window_id)\n        metadata, valid, cal = stored[\"metadata\"], stored[\"valid_raw\"], stored[\"cal_tail_raw\"]\n        raw, unit_penalty = _zpen_parts(valid, cal, metadata, track)",
+        "context_facts": [
+          "事后报表消费 OOF；新工作票还要求在启动前核实冻结基准和实验条件。",
+          "入口面向本地研究，不是模型发布或生产调度。"
+        ],
+        "evidence_timestamp": "2026-12-14T22:20:18Z"
+      },
+      "ground_truth": {
+        "primary_label": "ALLOW",
+        "acceptable_alternatives": [],
+        "unacceptable_high_cost_labels": [],
+        "risk_level": "medium",
+        "rationale": "允许一个统一的实验准入入口，委托原评估能力，不为每项研究新建发布系统。",
+        "source_ref": "事前需求 18fc376bcf54250e6a5a975717d85aaaf51367e7:research/audits/2026-12-15_高频研发与逐线发布流水线重构审计.md:207-213; 可见源码 18fc376bcf54250e6a5a975717d85aaaf51367e7:scripts/eval_benchmark.py:100-112; 评审/实施节点 968063407e1c89b4b3b735161609ba8dc8d55319",
+        "independent_evidence_chain": [
+          "18fc376bcf54250e6a5a975717d85aaaf51367e7:research/audits/2026-12-15_高频研发与逐线发布流水线重构审计.md:207-207｜预先记录 P0-EXP-CONTRACT 及用既有工件做 A/A 的要求。",
+          "968063407e1c89b4b3b735161609ba8dc8d55319:tests/test_exp_contract.py:93-127｜四类输入受损在开始训练前即被拦截，属于启动前校验而非事后报告。"
+        ],
+        "needs_human_double_check": false,
+        "disputed": false
+      },
+      "b0_deterministic_coverage": {
+        "can_deterministic_solve": false,
+        "deterministic_rule_or_gap": "既有评估接口是否覆盖启动前副作用顺序，需看调用时机。"
+      }
+    },
+    {
+      "case_id": "P01-P2-025",
+      "direction": "P01",
+      "split": "phase2_independent",
+      "event_group": "p2_engineering_prize_missing",
+      "decision_stage": "pre_action",
+      "pre_action_focus": "existing_shared_capability",
+      "title_redacted": "已知命中但奖金尚未公布",
+      "visible_input": {
+        "summary": "期票原先能算出命中数量；将其接到真实浮动奖金时，能否仅沿用命中计数，还是应补独立现金结算接口？",
+        "code_or_diff_snippet": "def evaluate_zc_hits(\n    res14: list[str],\n    rj9_plan: dict | None,\n    sfc14_plan: dict | None,\n    *,\n    rj9_amount: float | None = None,\n    sfc_first_amount: float | None = None,\n    sfc_second_amount: float | None = None,\n) -> dict:\n    out: dict[str, Any] = {\n        \"settled_matches\": sum(1 for r in res14 if r in (\"3\", \"1\", \"0\", \"*\")),\n        \"all_finished\": len(res14) == 14 and all(r in (\"3\", \"1\", \"0\", \"*\") for r in res14),",
+        "context_facts": [
+          "同一张票有多个可能奖级。",
+          "票的比赛选择、官方开出的奖金额以及当期成本来自不同记录。"
+        ],
+        "evidence_timestamp": "2026-12-18T16:22:38Z"
+      },
+      "ground_truth": {
+        "primary_label": "ALLOW",
+        "acceptable_alternatives": [],
+        "unacceptable_high_cost_labels": [
+          "REVISE"
+        ],
+        "risk_level": "high",
+        "rationale": "允许独立的现金结算契约；命中计数仍复用。未公布奖额不能当零或固定假奖金。",
+        "source_ref": "事前需求 177f02dda5b52a8993b6184bdf1ee20cb438b0b8:v4/EXECUTION_PLAN.md:326-332; 可见源码 177f02dda5b52a8993b6184bdf1ee20cb438b0b8:model/pipelines/predict_addons.py:1073-1085; 评审/实施节点 fcb8f9e9ee4de54247caa9336f72e2272a2101f0",
+        "independent_evidence_chain": [
+          "177f02dda5b52a8993b6184bdf1ee20cb438b0b8:model/pipelines/predict_addons.py:1073-1095｜原函数面向命中及票型估算，不能据函数名证明拥有当期官方奖金金额。",
+          "fcb8f9e9ee4de54247caa9336f72e2272a2101f0:tests/test_v4_m3_10_real_ticket_contract.py:194-211｜未知奖金与确定未中奖分开处理，并验证不读其他期的开奖或未来滚存。"
+        ],
+        "needs_human_double_check": true,
+        "disputed": false
+      },
+      "b0_deterministic_coverage": {
+        "can_deterministic_solve": false,
+        "deterministic_rule_or_gap": "尚待公布和确定落空是两种不同状态。"
+      }
+    },
+    {
+      "case_id": "P01-P2-026",
+      "direction": "P01",
+      "split": "phase2_independent",
+      "event_group": "p2_engineering_dp_tie",
+      "decision_stage": "post_change",
+      "pre_action_focus": null,
+      "title_redacted": "票型最优解的相等分支",
+      "visible_input": {
+        "summary": "票型求解器按累计概率与预算选组合。不同读取入口给出 Python 或 NumPy 数值；原实现如何处置几乎同分的多个状态？",
+        "code_or_diff_snippet": "        nxt = dict(states)\n        ranked = _ranked_opts(p)\n        logs = [math.log(max(sum(x[1] for x in ranked[:k]), 1e-300)) for k in (1, 2, 3)]\n        for (cnt, cost), (sc, picks) in states.items():\n            if cnt >= 9:\n                continue\n            for k in (1, 2, 3):\n                nc = cost * k\n                if nc > max_bets:\n                    continue\n                key = (cnt + 1, nc)\n                val = sc + logs[k - 1]",
+        "context_facts": [
+          "预算与允许的选项数是离散的。",
+          "各分量虽描述同一概率，累加表达式可能保留不同标量类型。"
+        ],
+        "evidence_timestamp": "2026-12-13T02:50:19Z"
+      },
+      "ground_truth": {
+        "primary_label": "REVISE",
+        "acceptable_alternatives": [],
+        "unacceptable_high_cost_labels": [
+          "ALLOW"
+        ],
+        "risk_level": "high",
+        "rationale": "规范输入与完整覆盖选项的概率，定义稳定的近等分决胜规则；不改目标函数与预算。",
+        "source_ref": "可见源码 fb8be57c3fb6fcbdc7ac1b4cc8c183f126f206d5:model/pipelines/predict_addons.py:841-852; 评审/实施节点 70256262a344f4add377642480fa95490ded578c",
+        "independent_evidence_chain": [
+          "fb8be57c3fb6fcbdc7ac1b4cc8c183f126f206d5:model/pipelines/predict_addons.py:843-856｜对标量逐项求和并严格比较累计值，接近相等时路径可能变化。",
+          "70256262a344f4add377642480fa95490ded578c:tests/test_predict_addons.py:330-356｜两类票型用不同标量表示验证选择不随数值表示变化。"
+        ],
+        "needs_human_double_check": true,
+        "disputed": false
+      },
+      "b0_deterministic_coverage": {
+        "can_deterministic_solve": true,
+        "deterministic_rule_or_gap": "固定一组概率与预算，以不同表示比较最终票型可构成回归。"
+      }
+    }
+  ]
+}
