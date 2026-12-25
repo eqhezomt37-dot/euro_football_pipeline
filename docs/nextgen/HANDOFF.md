@@ -5,17 +5,18 @@
 
 M3-D0 本机回执在 `artifacts/m3_d0_clean/`，包括 D01–D08 全局质量矩阵、独立 RB v1 清洗包、隔离账本和既有 OOF 候选池对照。复跑入口为 `python -B -u -m scripts.audit_m3_d0`。盘口规则与 Live 历史代理限制见 [M3-D0 研究发现](FINDINGS.md#m3-d0-原始质量与-rb-v1-候选清洗)。
 
-## 当前三线并行进展（2026-12-25 17:20）
+## 当前多线并行进展（2026-12-25 17:45）
 
 1. **科研主线 — M3 Batch 4（34 臂四路并行训练中）**：
    - 已合入并推送 `46659fb`（Plan 1：缺同场总盘保留全部合法行、理论辅助特征置 `NaN`、显式记录扰动覆盖率；62 项测试与本机 Early/Live 6/6 真数据单窗 Smoke 通过）。
    - 当前 **双 Kaggle 4 核 CPU（26 臂 LGBM）+ 双 Google Colab T4 GPU（8 臂 XGB）** 四路并发运行中，由本机零 AI 额度 Python 守护脚本每 5 分钟保活、去重拉取正式产物、完赛自动停机并单次唤醒主会话验收。
-2. **独立支线 1 — Decision Model API POC（Phase 0–1.1 已收官，详见[实证报告](evidence/research/20261225_decision_api_poc_phase0_to_1_1.md)）**：
-   - 验证 `gemini-decision-2`（0 output token、501 ms P50、付费层 \$0.074/千例）在 80 例四方向脱敏真实案例（dev 37 / holdout 43）上实现 **0/43 高代价错误**（对比 `gemini-3.5-flash-lite` 6/43、`gemini-embedding-2` 10–11/43）与 **9.0% 真实校准 ECE**（vs 26.8%）。
-   - Phase 1.1 零 API 调用阈值研究显示：采用原生 `Max-Prob` 严格档可在 System 0（20.9%）之上把探索性 Holdout 自动安全覆盖提升至 **51.2%（放行 100% 可接受、0 高代价错）**，削减 **38.2%** System 2 / 人工复查成本；**P04 判为 `CONDITIONAL_GO`**（建议只读 Shadow 试点），P01–P03 为 `MORE_EVIDENCE`。
-3. **独立支线 2 — JEPA / LeJEPA 表示学习 POC（Phase J0–J1 已收官，J1.1–J2 运行中）**：
-   - Phase J0 文献核实与 Phase J1 共享预训练 7 臂单窗 Smoke（`2023-08`, `seed=42`, `maturity_mode="m008_floor_proxy"`）已通过（10/10 合成防泄漏与有限差分校验通过、A 臂 0.0 漂移、双轨总耗时 34.97s）。
-   - 诊断发现轻量纯 EMA T-JEPA 存在严重维度/谱塌缩（测试 Effective Rank 仅 1.39/1.45、维间平均绝对相关 0.929/0.915）；当前正在隔离环境推进 **J1.1（K0–K4 含精确 Epps–Pulley SIGReg 防塌缩消融）→ J1.2（UNB/UNIT/5STATE 共享 Encoder 目标适配）→ J2（三跨季未暴露 Dev 窗 × 双 Seed 验证）**。
+2. **M3 特征表示学习研究 — JEPA / LeJEPA（Phase J0–J2 已收官，31 窗 J3 判 `HOLD`，详见[收敛实证报告](evidence/research/20261225_jepa_lejepa_poc_j0_to_j2.md)）**：
+   - 正式归位为 `M3 — Feature Representation Research`，严守统一 V4 Research Pipeline，不另建独立 J3 Pipeline。
+   - **J1.1–J2 实证结论**：K2（Epps–Pulley SIGReg）成功修复纯 EMA 维度塌缩，跨三季双 Seed 测试有效秩稳定由 `1.16–1.35` 提升至 Early `7.66–7.93` / Live `7.28–8.15`（**H3 `CONDITIONAL_GO`**）；但 24 项主损失族经 Holm 校正后 0 项显著胜出，仅 `Early UNIT`（尤其 0.5/0.5 OOF 零重训融合）存在弱描述性互补信号，Live 与 5STATE 无增量（**H1/H2/H4/H5 `MORE_EVIDENCE`、H6 `HOLD`、31 窗 J3 `HOLD`**）。停止 K0 压缩与 K3 扩展；R05（结构记忆与预测记忆分离）登记为低优先级后续候选假设。
+3. **独立支线 — Decision Model API POC（Phase 0–1.1 已收官，Phase 2 独立验证启动中，详见[Phase 0–1.1 实证报告](evidence/research/20261225_decision_api_poc_phase0_to_1_1.md)）**：
+   - Phase 0–1.1 已冻结严格档与统一 `Max-Prob 0.80` 候选（P04 `CONDITIONAL_GO`，P01–P03 `MORE_EVIDENCE`）。
+   - **Phase 2 已批准启动（继续隔离 POC，零新增付费）**：Dot 已并行启动 P01–P03 独立高质新案例构建（含事前防腐视角与事件防泄漏时间戳）；本地 Codex 接力 Step 0 配额/免费深度模型核验与 P04 真实数据只读 Shadow；Phase 3 暂缓待 Phase 2 证据。
+4. **轻量预研 — NotebookLM（Gemini Notebook）可行性评估**：已完成官方 API / `notebooklm-mcp-cli` / `notebooklm-py` 技术调研与 Git SHA 增量同步方案设计，待授权专用副号后再决定是否做 6 份脱敏报告最小导入测试。
 
 ## M3-C0 Final Convergence 与永久无损性能优化进度（2026-12-25 15:15）
 
