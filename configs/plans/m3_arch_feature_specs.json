@@ -7,8 +7,8 @@
     "docs/nextgen/archive/20261221_execution_plan_m0_m4.md",
     "docs/nextgen/archive/20261221_decisions_d01_d171.md",
     "configs/products.json",
-    "docs/nextgen/evidence/20261219_full_data_gap_and_titan_audit.md",
-    "docs/nextgen/evidence/20261220_data_governance_fixes.md",
+    "docs/nextgen/evidence/data/20261219_full_data_gap_and_titan_audit.md",
+    "docs/nextgen/evidence/data/20261220_data_governance_fixes.md",
     "docs/数据已知事实与例外台账.md"
   ],
   "constraints": {
@@ -62,7 +62,7 @@
       "field_group": "historical_context",
       "seasons": ["2019-20", "2020-21"],
       "scope": "上游历史无记录的赛事范围",
-      "evidence": "docs/nextgen/evidence/20261219_full_data_gap_and_titan_audit.md",
+      "evidence": "docs/nextgen/evidence/data/20261219_full_data_gap_and_titan_audit.md",
       "policy": "permanent_missing_mask"
     },
     {
@@ -70,7 +70,7 @@
       "field_group": "advanced",
       "seasons": ["2022-23", "2023-24"],
       "scope": "按已证实 404 的联赛/端点；德意法西甲等，基础 stats 与已覆盖赛事不一刀切",
-      "evidence": "docs/nextgen/evidence/20261220_data_governance_fixes.md",
+      "evidence": "docs/nextgen/evidence/data/20261220_data_governance_fixes.md",
       "policy": "permanent_missing_mask"
     }
   ],

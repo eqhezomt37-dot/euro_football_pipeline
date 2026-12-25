@@ -1,13 +1,24 @@
 """仅使用合成样本验证 M3.03 注册、折边界及特征掩码。"""
 from dataclasses import FrozenInstanceError
+from functools import partial
+from pathlib import Path
 
 import polars as pl
 import pytest
 
+from legacy import m3_03_feature_ablation
 from legacy.m3_03_feature_ablation import fit_fold_scaler, register_ablation_group, transform_fold
+from legacy.m3_protocol import load_protocol
 
 
 FEATURES = ("form", "constant", "unseen", "partial")
+
+
+@pytest.fixture
+def historical_protocol(monkeypatch):
+    # 旧调用方直接导入读取器，在这些用例内绑定历史 v1 原件。
+    archived = Path(__file__).with_name("fixtures") / "m3_preregistration_v1.yaml"
+    monkeypatch.setattr(m3_03_feature_ablation, "load_protocol", partial(load_protocol, archived))
 
 
 def _fit():
@@ -37,6 +48,7 @@ def _later(phase, changed=False):
 
 
 @pytest.mark.parametrize("phase", ["val", "cal_tail", "stress"])
+@pytest.mark.usefixtures("historical_protocol")
 def test_fit_parameters_do_not_consume_other_phases(phase):
     fit = _fit()
     scaler = fit_fold_scaler(fit, FEATURES)
@@ -54,12 +66,14 @@ def test_fit_parameters_do_not_consume_other_phases(phase):
         fit_fold_scaler(pl.concat([fit, _later(phase)], how="vertical_relaxed"), FEATURES)
 
 
+@pytest.mark.usefixtures("historical_protocol")
 def test_stress_season_cannot_be_relabelled_as_training():
     stress = _later("stress").with_columns(pl.lit("train").alias("phase"))
     with pytest.raises(ValueError, match="stress is transform only"):
         fit_fold_scaler(stress, FEATURES)
 
 
+@pytest.mark.usefixtures("historical_protocol")
 def test_constant_unseen_and_two_distinct_missing_masks():
     scaler = fit_fold_scaler(_fit(), FEATURES)
     assert [(s.observed_fit, s.center, s.scale) for s in scaler.scales[1:]] == [
@@ -81,6 +95,7 @@ def test_constant_unseen_and_two_distinct_missing_masks():
     assert transform_fold(_later("val").clear(), scaler).is_empty()
 
 
+@pytest.mark.usefixtures("historical_protocol")
 def test_uint_ids_to_int64_without_float_rounding_or_reordering():
     fit = _fit().rename({"fixture_id": "match_id"})
     scaler = fit_fold_scaler(fit, FEATURES, id_columns=("match_id",))
@@ -106,11 +121,13 @@ def test_uint_ids_to_int64_without_float_rounding_or_reordering():
         ("season", ["2026-27", "2025-26", "2025-26"], "stress is transform only"),
     ],
 )
+@pytest.mark.usefixtures("historical_protocol")
 def test_unknown_or_contradictory_values_fail_closed(name, values, message):
     with pytest.raises(ValueError, match=message):
         fit_fold_scaler(_fit().with_columns(pl.Series(name, values)), FEATURES)
 
 
+@pytest.mark.usefixtures("historical_protocol")
 def test_fit_ids_must_fit_int64_and_cannot_be_scaled():
     too_large = pl.Series("fixture_id", [2**63, 2, 3], dtype=pl.UInt64)
     with pytest.raises(ValueError, match="signed Int64"):

@@ -1,0 +1,160 @@
+{
+  "format_note": "严格 JSON 子集 YAML，禁止行内注释",
+  "protocol": {
+    "version": "v4_m3_preregistration_v1",
+    "status": "PREREGISTRATION_ONLY",
+    "highest_evidence_status": "UNIT_PASS",
+    "execution": {
+      "run_enabled": false,
+      "m3_01_prerequisites": ["COV", "H07", "R1"],
+      "required_code_gates": ["M2.06", "M2.07", "M2.08"],
+      "registered_non_blocking_exceptions": [
+        "M0.08_floor_150min_proxy",
+        "M2.01_ecs_host_unobserved",
+        "M2.03_no_historical_revision_ledger",
+        "M2.04_no_historical_fixture_revisions"
+      ]
+    },
+    "data": {
+      "id_dtype": "int64",
+      "timezone": "UTC",
+      "legal_history_start": "2019-20",
+      "warmup_season": "2021-22",
+      "dev_seasons": ["2022-23", "2023-24", "2024-25", "2025-26"],
+      "v34_comparison_seasons": ["2023-24", "2024-25", "2025-26"],
+      "train_policy": "all_causal_eligible_history",
+      "selection_policy": "nested_forward_dev_only",
+      "stress": {
+        "season": "2026-27",
+        "role": "exposed_stress_only",
+        "fit_allowed": false,
+        "tuning_allowed": false,
+        "selection_allowed": false,
+        "promotion_allowed": false
+      },
+      "market_admission": {
+        "admission_rule": "per_league_market_legal_quote",
+        "earliest_season_role": "default_reference_only_not_hard_drop",
+        "earliest_season_by_market": {
+          "goals": "2019-20",
+          "corners": "2019-20",
+          "cards": "2022-23"
+        },
+        "requires": ["legal_quote", "causal_features", "mature_label"],
+        "comparison_denominator": "common_valid_fixtures_only",
+        "permanent_missing": "mask",
+        "synthetic_quote_allowed": false
+      },
+      "training_scope": {
+        "baseline": "clean_b1_per_product",
+        "expanded_domain": "controlled_comparison_only"
+      }
+    },
+    "reporting": {
+      "strata": ["big5", "non_big5", "cup", "league"],
+      "cuts": ["season", "quarter", "market"]
+    },
+    "screen": {
+      "min_arms": 4,
+      "max_arms": 6,
+      "first_arm": "B1",
+      "exhaustive_grid_allowed": false,
+      "finalist_stage": "M3.11",
+      "max_finalists": 2,
+      "finalist_seeds": 2,
+      "seed_selection_allowed": false,
+      "stable_neighborhood_required": true
+    },
+    "decision": {
+      "priority": ["accuracy", "stability", "returns"],
+      "metric_weights": null,
+      "coverage_watch": {
+        "relative_total": 0.9,
+        "relative_single_season": 0.8,
+        "action": "WARN"
+      },
+      "final_threshold_lock": {
+        "after": "M3.01",
+        "status": "locked_after_m3_01",
+        "values": {
+          "big5_early": {
+            "top_k_25pct_ci95_low_min_delta": -0.005,
+            "top_k_25pct_point_min_delta": -0.002,
+            "log_loss_max_delta": 0.001,
+            "ic_min_delta": -0.005,
+            "drawdown_max_ratio": 1.15,
+            "coverage_total_min_ratio": 0.9,
+            "coverage_single_season_min_ratio": 0.8
+          },
+          "big5_live": {
+            "top_k_25pct_ci95_low_min_delta": -0.005,
+            "top_k_25pct_point_min_delta": -0.002,
+            "log_loss_max_delta": 0.001,
+            "ic_min_delta": -0.005,
+            "drawdown_max_ratio": 1.15,
+            "coverage_total_min_ratio": 0.9,
+            "coverage_single_season_min_ratio": 0.8
+          },
+          "ww_win_dd": {
+            "hit_rate_ci95_low_min_delta": -0.01,
+            "winning_active_day_rate_min_delta": -0.015,
+            "coverage_total_min_ratio": 0.9,
+            "coverage_single_season_min_ratio": 0.8
+          },
+          "jc_big5_2x1": {
+            "net_return_min_delta_cny": -1000.0,
+            "drawdown_max_ratio": 1.15,
+            "coverage_total_min_ratio": 0.9,
+            "coverage_single_season_min_ratio": 0.8
+          },
+          "zc_leadgen": {
+            "golden_hit_rate_min_delta": -0.005,
+            "longest_no_win_streak_max_delta": 5,
+            "cost_per_winning_issue_max_ratio": 1.1
+          }
+        }
+      }
+    },
+    "products": {
+      "big5_early": {
+        "clock": "early_1900",
+        "unit": "selection",
+        "prediction_diagnostics": ["ic", "rank_ic", "log_loss", "brier"],
+        "decision_metrics": ["equal_coverage_top_k_unbeaten_rate", "pure_units", "daily_unit_drawdown"]
+      },
+      "big5_live": {
+        "clock": "live_t20",
+        "unit": "selection",
+        "prediction_diagnostics": ["ic", "rank_ic", "log_loss", "brier"],
+        "decision_metrics": ["equal_coverage_top_k_unbeaten_rate", "pure_units", "daily_unit_drawdown"]
+      },
+      "ww_win_dd": {
+        "clock": "early_1900",
+        "unit": "ticket",
+        "targets": ["win", "double_draw"],
+        "decision_metrics": ["ticket_hit_rate", "winning_active_day_rate", "ticket_return"],
+        "return_scope": "research_only"
+      },
+      "jc_big5_2x1": {
+        "clock": "early_1900",
+        "unit": "2x1_ticket",
+        "stake_cny": 1000,
+        "decision_metrics": ["net_ticket_return", "daily_max_drawdown"],
+        "priority": ["returns", "stability"],
+        "diagnostics": ["ticket_hit_rate", "mean_ticket_decimal_odds"]
+      },
+      "zc_leadgen": {
+        "clock": "sale_end_minus_180m",
+        "unit": "settled_issue",
+        "tracks": ["rj9", "sfc14"],
+        "decision_metrics": ["golden_issue_hit_rate", "longest_no_win_issue_streak", "cost_per_winning_issue"],
+        "future_rollover_allowed": false
+      }
+    },
+    "waves": [
+      [["M3.01"], ["M3.02"]],
+      [["M3.03"], ["M3.05"], ["M3.04", "M3.06"]],
+      [["M3.07"], ["M3.08"], ["M3.09"], ["M3.10"], ["M3.11"]]
+    ]
+  }
+}

@@ -277,11 +277,10 @@ def test_config_fails_closed():
 
 
 def test_repository_phase2_documents():
-    # 两个并行分支的合并顺序独立：仅旧版已知状态跳过；拼错或删除门控字段不能绿灯。
     cfg = json.loads((ROOT / "configs/m3_preregistration.yaml").read_text(encoding="utf-8-sig"))
     protocol = cfg["protocol"]
-    if protocol["version"] == "v4_m3_preregistration_v1" and protocol["status"] == "PREREGISTRATION_ONLY":
-        pytest.skip("cc5912c 旧配置：文档分支合入后自动校验")
+    # 过渡已结束，旧 v1 配置或错误版本应直接触发合同失败。
+    assert protocol["version"] == "v4_m3_preregistration_phase2"
     assert protocol["status"] == UNFROZEN
     errors = status_errors({n: (NEXTGEN_DOCS / path).read_text(encoding="utf-8-sig") for n, path in DOCS.items()}, cfg)
     assert not errors, errors

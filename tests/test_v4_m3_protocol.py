@@ -1,5 +1,6 @@
 """仅合成协议变异：检查防穷举、开放季隔离和语义指纹。"""
 import json
+from pathlib import Path
 
 import pytest
 
@@ -18,8 +19,19 @@ from legacy.m3_protocol import (
 )
 
 
+# 历史合同直接读取 Git 导出的 v1 原件，现役 Phase2 保留独立的拒绝断言。
+V1_PROTOCOL_PATH = Path(__file__).with_name("fixtures") / "m3_preregistration_v1.yaml"
+
+
+def test_default_loader_rejects_active_phase2_protocol():
+    active = json.loads(PROTOCOL_PATH.read_text(encoding="utf-8-sig"))
+    assert active["protocol"]["version"] == "v4_m3_preregistration_phase2"
+    with pytest.raises(ValueError, match=r"^m3\.protocol 有缺失或未登记的字段$"):
+        load_protocol()
+
+
 def test_default_protocol_keeps_reports_and_thresholds_separate():
-    protocol = load_protocol()["protocol"]
+    protocol = load_protocol(V1_PROTOCOL_PATH)["protocol"]
     assert protocol["data"]["dev_seasons"] == list(DEV_SEASONS)
     assert protocol["data"]["v34_comparison_seasons"] == list(DEV_SEASONS[1:])
     assert protocol["data"]["warmup_season"] == "2021-22"
@@ -56,7 +68,7 @@ def test_default_protocol_keeps_reports_and_thresholds_separate():
 
 @pytest.mark.parametrize("action", ["fit", "tuning", "selection", "promotion"])
 def test_exposed_season_cannot_be_enabled(action):
-    protocol = load_protocol()
+    protocol = load_protocol(V1_PROTOCOL_PATH)
     protocol["protocol"]["data"]["stress"][f"{action}_allowed"] = True
     with pytest.raises(ValueError, match=rf"stress\.{action}_allowed"):
         validate_protocol(protocol)
@@ -64,14 +76,14 @@ def test_exposed_season_cannot_be_enabled(action):
 
 @pytest.mark.parametrize("season", ["2026-27", "26/27"])
 def test_exposed_season_cannot_replace_a_dev_season(season):
-    protocol = load_protocol()
+    protocol = load_protocol(V1_PROTOCOL_PATH)
     protocol["protocol"]["data"]["dev_seasons"][-1] = season
     with pytest.raises(ValueError, match="dev_seasons"):
         validate_protocol(protocol)
 
 
 def test_stress_cannot_be_relabelled_as_blind():
-    protocol = load_protocol()
+    protocol = load_protocol(V1_PROTOCOL_PATH)
     protocol["protocol"]["data"]["stress"]["role"] = "blind"
     with pytest.raises(ValueError, match="stress.role"):
         validate_protocol(protocol)
@@ -129,7 +141,7 @@ def test_group_rejects_overbudget_baseline_reordering_and_duplicate_ids(arms, me
     ],
 )
 def test_protocol_rejects_unregistered_flags_weights_and_numeric_limits(path, value):
-    protocol = load_protocol()
+    protocol = load_protocol(V1_PROTOCOL_PATH)
     node = protocol["protocol"]
     for key in path[:-1]:
         node = node[key]
@@ -139,24 +151,24 @@ def test_protocol_rejects_unregistered_flags_weights_and_numeric_limits(path, va
 
 
 def test_protocol_rejects_missing_lane_and_unknown_override_fields():
-    protocol = load_protocol()
+    protocol = load_protocol(V1_PROTOCOL_PATH)
     del protocol["protocol"]["products"]["ww_win_dd"]
     with pytest.raises(ValueError, match="products"):
         validate_protocol(protocol)
-    protocol = load_protocol()
+    protocol = load_protocol(V1_PROTOCOL_PATH)
     protocol["protocol"]["unknown_override"] = {"2026-27": {"tuning_allowed": True}}
     with pytest.raises(ValueError, match="未登记"):
         validate_protocol(protocol)
 
 
 def test_semantic_hash_ignores_crlf_bom_key_order_and_indentation(tmp_path):
-    protocol = load_protocol()
+    protocol = load_protocol(V1_PROTOCOL_PATH)
     lf = tmp_path / "lf.yaml"
     crlf = tmp_path / "crlf.yaml"
-    lf.write_bytes(PROTOCOL_PATH.read_bytes().replace(b"\r\n", b"\n"))
+    lf.write_bytes(V1_PROTOCOL_PATH.read_bytes().replace(b"\r\n", b"\n"))
     reordered = json.dumps(protocol, indent=4, sort_keys=True)
     crlf.write_bytes(("\ufeff" + reordered.replace("\n", "\r\n")).encode("utf-8"))
-    assert len(protocol_semantic_sha256()) == 64
+    assert len(protocol_semantic_sha256(protocol)) == 64
     assert protocol_semantic_sha256(load_protocol(lf)) == protocol_semantic_sha256(load_protocol(crlf))
 
 
@@ -176,7 +188,7 @@ def test_loader_rejects_duplicate_keys_and_nonfinite_literals(tmp_path, invalid,
 
 
 def test_common_lane_contract_keeps_jc_hit_rate_diagnostic():
-    config = load_protocol()
+    config = load_protocol(V1_PROTOCOL_PATH)
     lanes = config["protocol"]["products"]
     assert tuple(lanes) == PRODUCTS
     assert tuple(config["protocol"]["data"]["market_admission"]["earliest_season_by_market"]) == MARKETS
@@ -187,8 +199,8 @@ def test_common_lane_contract_keeps_jc_hit_rate_diagnostic():
 
 
 def test_json_subset_documents_and_rejects_inline_comments(tmp_path):
-    source = PROTOCOL_PATH.read_text(encoding="utf-8")
-    assert load_protocol()["format_note"] == "严格 JSON 子集 YAML，禁止行内注释"
+    source = V1_PROTOCOL_PATH.read_text(encoding="utf-8")
+    assert load_protocol(V1_PROTOCOL_PATH)["format_note"] == "严格 JSON 子集 YAML，禁止行内注释"
     bad = tmp_path / "commented.yaml"
     bad.write_text(source.replace('  "protocol":', '  # JSON 不接受注释\n  "protocol":', 1), encoding="utf-8")
     with pytest.raises(json.JSONDecodeError):

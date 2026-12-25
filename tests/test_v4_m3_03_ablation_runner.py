@@ -1,18 +1,20 @@
 """历史删族配方不再固化成现役宽度；保留缩放、独立模型和家族约束。"""
-import json
+from functools import partial
+from pathlib import Path
+
 import polars as pl
 import pytest
 
+from legacy import m3_03_feature_ablation as oracle
 from legacy.m3_03_feature_ablation import fit_fold_scaler, transform_fold, register_ablation_group
+from legacy.m3_protocol import load_protocol
 from test_v4_research_base import cells
 
 
-def test_missing_mask_scaler_uses_train_rows_only(tmp_path, monkeypatch):
-    # 用 oracle 自身完整冻结规范构造历史输入并通过真实加载器；不动现役草案或放松协议。
-    from legacy import m3_03_feature_ablation as oracle, m3_protocol
-    archived = tmp_path / "frozen_protocol.json"
-    archived.write_text(json.dumps(m3_protocol._SCHEMA),encoding="utf-8")
-    monkeypatch.setattr(oracle, "load_protocol", lambda: m3_protocol.load_protocol(archived))
+def test_missing_mask_scaler_uses_train_rows_only(monkeypatch):
+    # 缩放器的旧读取器使用真实的历史 v1 原件。
+    archived = Path(__file__).with_name("fixtures") / "m3_preregistration_v1.yaml"
+    monkeypatch.setattr(oracle, "load_protocol", partial(load_protocol, archived))
     fold = pl.DataFrame({
         "fixture_id": pl.Series([11, 12, 13], dtype=pl.Int64),
         "season": ["2023-24", "2023-24", "2024-25"],

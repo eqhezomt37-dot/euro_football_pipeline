@@ -132,9 +132,12 @@ def _assert_schema(spec):
     assert c["product_clocks"] == {p: v["clock"] for p, v in products.items()}
     assert _strings(c["time_contract"]) and _strings(c["before_execution"])
     assert c["train_history_start"] == "2019-20" and c["warmup_season"] == "2021-22"
-    assert c["dev_seasons"] == DEV and c["comparison_seasons"] == DEV[1:]
+    assert c["dev_seasons"] == DEV, "development seasons must match the registered set"
+    assert c["comparison_seasons"] == DEV[1:]
     assert set(c["stress"]) == set(STRESS) and c["stress"]["season"] == STRESS["season"]
-    assert all(c["stress"][key] is False for key in STRESS if key != "season")
+    for key in STRESS:
+        if key != "season":
+            assert c["stress"][key] is False, f"stress flag {key} must be false"
     assert c["slices"] == ["big5", "non_big5", "cup", "league"]
     assert c["card_eligibility_start"] == DEV[0]
     assert c["market_quote_policy"] == "observed_legal_only"
@@ -175,8 +178,9 @@ def _assert_schema(spec):
         assert {"M3.02" if group["stage"] == "M3.03" else "M3.01"} <= set(group["activation"])
 
         arms = group["arms"]
-        assert c["min_arms"] <= len(arms) <= c["max_arms"]
-        assert arms[0]["arm_id"] == "B1" and arms[0]["level"] == "frozen_b1"
+        assert len(arms) >= c["min_arms"], "arm count below the registered minimum"
+        assert len(arms) <= c["max_arms"], "arm count above the registered maximum"
+        assert arms[0]["arm_id"] == "B1" and arms[0]["level"] == "frozen_b1", "first arm must be frozen B1"
         levels = [arm["level"] for arm in arms]
         assert _strings(levels)
         if dedup:
@@ -187,13 +191,15 @@ def _assert_schema(spec):
             }
             assert len(arms) == c["max_arms"]
             keys = [_recipe_key(group_id, arm["effective_recipe"]) for arm in arms[1:]]
-            assert len(set(keys)) == len(keys)
+            assert len(set(keys)) == len(keys), "duplicate effective recipe"
         for i, arm in enumerate(arms):
             assert ("effective_recipe" in arm) == bool(dedup and i)
-            assert ARM_KEYS <= set(arm) <= ARM_KEYS | OPTIONAL_ARM_KEYS
+            assert ARM_KEYS <= set(arm)
+            unknown_fields = sorted(set(arm) - ARM_KEYS - OPTIONAL_ARM_KEYS)
+            assert not unknown_fields, f"unregistered arm fields: {', '.join(unknown_fields)}"
             assert re.fullmatch(r"[A-Z][A-Z0-9_]+", arm["arm_id"])
             if i:  # B1 以组为作用域；其他 ID 全文件唯一，防收据撞键。
-                assert arm["arm_id"] != "B1" and arm["arm_id"] not in candidate_ids
+                assert arm["arm_id"] != "B1" and arm["arm_id"] not in candidate_ids, "duplicate arm ID"
                 candidate_ids.add(arm["arm_id"])
             for key in set(arm) & {"views", "families", "requires", "domains"}:
                 assert _strings(arm[key])
@@ -238,25 +244,38 @@ def test_standings_masks_and_odds_compare_only_legal_inputs(spec):
 
 @pytest.mark.parametrize("marker", ["tuning_allowed", "selection_allowed", "promotion_allowed"])
 def test_stress_cannot_be_used_for_optimization(spec, marker):
+    # 先确认合法输入；突变必须命中对应字段的门禁。
+    _assert_schema(spec)
     spec["constraints"]["stress"][marker] = True
-    with pytest.raises(AssertionError):
+    with pytest.raises(AssertionError, match=rf"^stress flag {marker} must be false(?:\n|$)"):
         _assert_schema(spec)
 
 
 def test_no_stress_season_in_dev(spec):
+    _assert_schema(spec)
     spec["constraints"]["dev_seasons"].append(STRESS["season"])
-    with pytest.raises(AssertionError):
+    with pytest.raises(AssertionError, match=r"^development seasons must match the registered set(?:\n|$)"):
         _assert_schema(spec)
 
 
 def test_arm_cannot_override_stress_policy(spec):
+    _assert_schema(spec)
     spec["groups"][0]["arms"][-1]["tuning_seasons"] = [STRESS["season"]]
-    with pytest.raises(AssertionError):
+    with pytest.raises(AssertionError, match=r"^unregistered arm fields: tuning_seasons(?:\n|$)"):
         _assert_schema(spec)
 
 
-@pytest.mark.parametrize("case", ["too_few", "too_many", "missing_b1", "duplicate_arm"])
-def test_bad_group_is_rejected(spec, case):
+@pytest.mark.parametrize(
+    "case, reason",
+    [
+        pytest.param("too_few", "arm count below the registered minimum", id="too_few"),
+        pytest.param("too_many", "arm count above the registered maximum", id="too_many"),
+        pytest.param("missing_b1", "first arm must be frozen B1", id="missing_b1"),
+        pytest.param("duplicate_arm", "duplicate arm ID", id="duplicate_arm"),
+    ],
+)
+def test_bad_group_is_rejected(spec, case, reason):
+    _assert_schema(spec)
     arms = spec["groups"][0]["arms"]
     if case == "too_few":
         del arms[3:]
@@ -266,7 +285,7 @@ def test_bad_group_is_rejected(spec, case):
         arms[0], arms[1] = arms[1], arms[0]
     else:
         spec["groups"][1]["arms"][1]["arm_id"] = arms[1]["arm_id"]
-    with pytest.raises(AssertionError):
+    with pytest.raises(AssertionError, match=rf"^{re.escape(reason)}(?:\n|$)"):
         _assert_schema(spec)
 
 
@@ -299,9 +318,10 @@ def test_no_overlap_does_not_expand_search(spec, group_id):
 
 
 def test_distinct_ids_cannot_mask_substantive_duplicate(spec):
+    _assert_schema(spec)
     group = next(g for g in spec["groups"] if g["group_id"] == "ARCH_MARKET_GROUPING")
     group["arms"][-1]["effective_recipe"] = group["arms"][1]["effective_recipe"]
-    with pytest.raises(AssertionError):
+    with pytest.raises(AssertionError, match=r"^duplicate effective recipe(?:\n|$)"):
         _assert_schema(spec)
 
 

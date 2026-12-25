@@ -1,12 +1,15 @@
 """M3 波次合成反例；无真实资产、计划执行或训练。"""
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
+from functools import partial
+from pathlib import Path
 import re
 
 import numpy as np
 import pytest
 
-from legacy.m3_protocol import DEV_SEASONS, STRESS_SEASON
+from legacy import m3_wave_spec
+from legacy.m3_protocol import DEV_SEASONS, STRESS_SEASON, load_protocol
 from legacy.m3_wave_spec import (
     LegalQuote,
     WaveHold,
@@ -24,6 +27,13 @@ PROOF = "a" * 64
 LIVE = "big5_live"
 
 
+@pytest.fixture
+def historical_protocol(monkeypatch):
+    # 旧调用方直接导入读取器，在这些用例内绑定历史 v1 原件。
+    archived = Path(__file__).with_name("fixtures") / "m3_preregistration_v1.yaml"
+    monkeypatch.setattr(m3_wave_spec, "load_protocol", partial(load_protocol, archived))
+
+
 @pytest.fixture(scope="module")
 def groups():
     return load_wave_groups()
@@ -39,6 +49,7 @@ def frozen(group):
             for i, arm in enumerate(group.arm_ids)}
 
 
+@pytest.mark.usefixtures("historical_protocol")
 def test_normal_wave_uses_repository_specs_and_passes(groups):
     group = groups["ARCH_VIEW_FAMILY"]
     assert "m306_card_odds" in groups and groups["m306_card_odds"].market == "cards"
@@ -48,6 +59,7 @@ def test_normal_wave_uses_repository_specs_and_passes(groups):
     assert resolution.aliases == ()
 
 
+@pytest.mark.usefixtures("historical_protocol")
 def test_wave_dependencies_respect_parallel_slots_and_declared_exceptions(groups):
     prior = receipts("M3.02", "M3.03", "M3.05", "OD01", "Q017",
                      "frozen_common_legal_real_t20_validation_set", "DEP01", "Q024")
@@ -124,6 +136,7 @@ def admitted(groups, rows, purpose, seasons=None, **kw):
                            label_cutoff=label_cutoff, **kw)
 
 
+@pytest.mark.usefixtures("historical_protocol")
 def test_earlier_missing_cards_masked_but_earlier_real_cards_allowed_by_key(groups):
     seen = make_row(2**31 + 91, "2020-21")
     missing = replace(make_row(2**31 + 92, "2020-21", league="LIGUE1"), legal_quote=None)
@@ -136,6 +149,7 @@ def test_earlier_missing_cards_masked_but_earlier_real_cards_allowed_by_key(grou
 @pytest.mark.parametrize("field,value", [("league", "LALIGA"), ("market", "corners"),
                                          ("fixture_id", 123), ("candidate_id", "other"),
                                          ("route", "closing_proxy")])
+@pytest.mark.usefixtures("historical_protocol")
 def test_cross_scope_quotes_or_training_proxies_cannot_admit_other_rows(groups, field, value):
     row = make_row(20)
     changed = replace(row, legal_quote=replace(row.legal_quote, **{field: value}))
@@ -144,6 +158,7 @@ def test_cross_scope_quotes_or_training_proxies_cannot_admit_other_rows(groups, 
 
 
 @pytest.mark.parametrize("purpose", ["train", "selection"])
+@pytest.mark.usefixtures("historical_protocol")
 def test_stress_season_rejected_from_claim_and_actual_rows(groups, purpose):
     row = make_row(20, DEV_SEASONS[0])
     exposed = make_row(21, STRESS_SEASON)
@@ -154,6 +169,7 @@ def test_stress_season_rejected_from_claim_and_actual_rows(groups, purpose):
     assert admitted(groups, [exposed], "stress").eligible[0].season == STRESS_SEASON
 
 
+@pytest.mark.usefixtures("historical_protocol")
 def test_label_cutoff_and_late_capture_are_not_silently_legal(groups):
     row = make_row(20)
     result = admitted(groups, [row], "train", label_cutoff=row.label_ready_at)
@@ -163,6 +179,7 @@ def test_label_cutoff_and_late_capture_are_not_silently_legal(groups):
         admitted(groups, [late], "selection")
 
 
+@pytest.mark.usefixtures("historical_protocol")
 def test_common_selection_denominator_uses_exact_eligible_quote_keys(groups):
     lead, changed = make_row(20), make_row(21)
     baseline = admitted(groups, [lead, changed], "selection")
@@ -181,6 +198,7 @@ def test_common_selection_denominator_uses_exact_eligible_quote_keys(groups):
 
 
 @pytest.mark.parametrize("key", [0, -2, True, 1.5, 2**63])
+@pytest.mark.usefixtures("historical_protocol")
 def test_reject_int64_overflow_or_noncanonical_ids(groups, key):
     with pytest.raises(ValueError, match="正 Int64"):
         admitted(groups, [make_row(key)], "selection")

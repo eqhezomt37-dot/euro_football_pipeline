@@ -1,10 +1,13 @@
 """M3 历史窗跑表合成合同；不读取资产、不发起拟合。"""
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
+from functools import partial
+from pathlib import Path
 
 import numpy as np
 import pytest
 
+from legacy import m3_wave_spec
 from legacy.m3_04_window_runner import (
     STRESS_ONLY,
     ValidationDecision,
@@ -12,7 +15,15 @@ from legacy.m3_04_window_runner import (
     common_validation,
     plan_windows,
 )
+from legacy.m3_protocol import load_protocol
 from legacy.m3_wave_spec import LegalQuote, WaveRow
+
+
+@pytest.fixture
+def historical_protocol(monkeypatch):
+    # 旧调用方直接导入读取器，在这些用例内绑定历史 v1 原件。
+    archived = Path(__file__).with_name("fixtures") / "m3_preregistration_v1.yaml"
+    monkeypatch.setattr(m3_wave_spec, "load_protocol", partial(load_protocol, archived))
 
 
 def at(year, month, day=1):
@@ -44,6 +55,7 @@ def samples():
     return [*rows, example(52, at(2026, 8), "2026-27")]
 
 
+@pytest.mark.usefixtures("historical_protocol")
 def test_48_dev_months_and_separate_monthly_quarterly_real_fit_plans(samples):
     monthly = plan(samples)
     quarterly = plan(samples, WindowConfig(None, None, 3))
@@ -66,11 +78,13 @@ def test_48_dev_months_and_separate_monthly_quarterly_real_fit_plans(samples):
 
 
 @pytest.mark.parametrize(("months", "expected"), [(12, {3}), (24, {2, 3}), (36, {1, 2, 3}), (None, {1, 2, 3})])
+@pytest.mark.usefixtures("historical_protocol")
 def test_memory_arms_filter_only_when_registered(samples, months, expected):
     runner = plan(samples, WindowConfig(months, None, 1))
     assert {int(key.fixture_id) - 2**31 for key in runner.fit_jobs[0].keys} == expected
 
 
+@pytest.mark.usefixtures("historical_protocol")
 def test_exact_ready_boundary_and_floor_controls():
     left, right = at(2022, 7), at(2022, 8)
     kickoff = left - timedelta(minutes=150)
@@ -88,6 +102,7 @@ def test_exact_ready_boundary_and_floor_controls():
     assert result.train_masks == ((unknown.fixture_id, unknown.candidate_id, "MISSING_FEATURE_OR_LABEL_EVIDENCE"),)
 
 
+@pytest.mark.usefixtures("historical_protocol")
 def test_legal_quote_by_league_market_not_blanket_year():
     l1 = example(1, at(2021, 9), "2021-22", market="cards")
     l2 = example(2, at(2021, 9), "2021-22", league="L2", market="cards", with_quote=False)
@@ -100,6 +115,7 @@ def test_legal_quote_by_league_market_not_blanket_year():
             plan([replace(l1, legal_quote=changed)], right=at(2022, 8))
 
 
+@pytest.mark.usefixtures("historical_protocol")
 def test_fingerprints_bind_fit_recipe_and_inputs_not_exposed_diagnostics(samples):
     fixed = WindowConfig(None, 90, 3)
     baseline = plan(samples, fixed)
@@ -116,6 +132,7 @@ def test_fingerprints_bind_fit_recipe_and_inputs_not_exposed_diagnostics(samples
     assert baseline.sha256 != plan(samples, WindowConfig(None, 180, 3)).sha256
 
 
+@pytest.mark.usefixtures("historical_protocol")
 def test_future_and_warmup_never_become_selection_even_for_calendar_span(samples):
     warmup = plan(samples, left=at(2021, 7), right=at(2021, 10))
     assert all(not month.roster for month in warmup.months)
@@ -128,6 +145,7 @@ def test_future_and_warmup_never_become_selection_even_for_calendar_span(samples
         plan([*samples, replace(samples[-1], season="2025-26")])
 
 
+@pytest.mark.usefixtures("historical_protocol")
 def test_common_denominator_distinguishes_missing_no_action_and_swapped_quote():
     rows = [example(i, at(2022, 7, 3), "2022-23") for i in range(100)]
     month = plan(rows, right=at(2022, 8)).months[0]
@@ -157,6 +175,7 @@ def test_invalid_unregistered_candidate(values):
 
 
 
+@pytest.mark.usefixtures("historical_protocol")
 def test_shared_fixture_with_other_candidate_id_cannot_leak_into_quarter():
     old = example(1, at(2022, 7, 10), "2022-23")
     forward = example(2, at(2022, 10, 20), "2022-23")
