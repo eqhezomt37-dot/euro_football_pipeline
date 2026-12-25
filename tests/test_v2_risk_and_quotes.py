@@ -3,7 +3,6 @@ from __future__ import annotations
 import json
 import sqlite3
 import importlib.util
-from pathlib import Path
 
 import pandas as pd
 import pytest
@@ -145,10 +144,6 @@ def test_monitor_three_lights_separates_real_and_shadow(tmp_path, monkeypatch, c
 
 def test_oddspapi_reads_only_target_fixture_and_keeps_bookmaker_source(tmp_path, monkeypatch):
     """核价只读取目标 fixture，并将 singbet 报价写入 singbet 行。"""
-    import sys
-    code_dir = str(Path(__file__).resolve().parents[1] / "code")
-    if code_dir not in sys.path:
-        sys.path.insert(0, code_dir)
     from ingest import oddspapi_quotes
 
     db = tmp_path / "quotes.sqlite"
@@ -218,10 +213,6 @@ def test_oddspapi_reads_only_target_fixture_and_keeps_bookmaker_source(tmp_path,
 
 def test_oddspapi_skips_equally_near_fixture_candidates(tmp_path):
     """同队名且开球时间等距的多个候选必须跳过并说明歧义。"""
-    import sys
-    code_dir = str(Path(__file__).resolve().parents[1] / "code")
-    if code_dir not in sys.path:
-        sys.path.insert(0, code_dir)
     from ingest import oddspapi_quotes
 
     db = tmp_path / "ambiguous.sqlite"

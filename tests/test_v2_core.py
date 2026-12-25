@@ -1,15 +1,8 @@
 """模型 v2 核心单测：水位感知推测线、三池执行策略、动态阈值与冷启动分段。"""
 from __future__ import annotations
 
-import sys
-from pathlib import Path
-
 import numpy as np
 import pandas as pd
-
-ROOT = Path(__file__).resolve().parents[1]
-if str(ROOT) not in sys.path:
-    sys.path.insert(0, str(ROOT))
 
 from model.core.antisym import make_pair_diff
 from model.core.evaluation import evaluate_cold_start_by_round, evaluate_dynamic_threshold

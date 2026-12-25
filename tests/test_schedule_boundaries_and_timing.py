@@ -2,13 +2,8 @@
 from datetime import date, datetime, time, timedelta
 import json
 import sqlite3
-import sys
 import csv
 from pathlib import Path
-
-CODE_DIR = Path(__file__).resolve().parents[1] / "code"
-if str(CODE_DIR) not in sys.path:
-    sys.path.insert(0, str(CODE_DIR))
 
 from app import cloud_scheduler, local_auto_refresh, publish_to_modelscope
 

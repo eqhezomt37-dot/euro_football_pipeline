@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 import re
 import subprocess
+import tokenize
 from urllib.parse import unquote, urlsplit
 
 
@@ -23,23 +24,19 @@ SKIP = {"__pycache__", "node_modules", "venv"}
 MUTATORS = {"insert", "append", "extend", "remove", "pop", "clear", "reverse", "sort", "__setitem__", "__delitem__", "__iadd__"}
 
 
-def _python_files(root):
-    # Git 工作区既涵盖待提交源码，也不会把本机未跟踪的缓存、运行产物算进基线。
+def inventory(root):
+    # Git 工作区涵盖待提交源码及文档，排除忽略产物、已删除文件和符号链接。
     if (root / ".git").exists():
         names = subprocess.check_output(
-            ["git", "-C", str(root), "ls-files", "--cached", "--others", "--exclude-standard", "-z", "--", "*.py"])
-        for raw in names.split(b"\0"):
-            if raw:
-                p = root / os.fsdecode(raw)
-                if not p.is_symlink() and p.is_file():
-                    yield p
-        return
-    for folder, dirs, names in os.walk(root):
-        dirs[:] = [d for d in dirs if not d.startswith(".") and d not in SKIP
-                   and not (Path(folder) == root and d in {"artifacts", "output", "data"})]
-        for name in names:
-            if name.endswith(".py") and not Path(folder, name).is_symlink():
-                yield Path(folder, name)
+            ["git", "-C", str(root), "ls-files", "--cached", "--others", "--exclude-standard", "-z"])
+        paths = (Path(os.fsdecode(raw)) for raw in set(names.split(b"\0")) if raw)
+    else:
+        def walk():
+            for folder, dirs, names in os.walk(root):
+                dirs[:] = [d for d in dirs if d not in SKIP and (not d.startswith(".") or d == ".github")]
+                yield from (Path(folder, name).relative_to(root) for name in names)
+        paths = walk()
+    return sorted(p for p in paths if not (root / p).is_symlink() and (root / p).is_file())
 
 
 def _imports(tree, package, known):
@@ -85,25 +82,40 @@ def _path_writes(tree):
     return [identity + (f" #{i}" if i > 1 else "") for identity, n in counts.items() for i in range(1, n + 1)]
 
 
-def _scan(root, errors):
+def _scan(root, files, health_files, errors):
     actual = {key: set() for key in DEBTS}
-    files = {p.relative_to(root).as_posix(): p for p in _python_files(root)}
-    modules = {rel: rel[:-3].replace("/", ".").removesuffix(".__init__") for rel in files}
-    known = set(modules.values())
+    modules = {p: ".".join(p.with_suffix("").parts).removesuffix(".__init__") for p in files | health_files}
+    known = {modules[p] for p in files}
+    health_known = {modules[p] for p in health_files}
+    same_modules = known == health_known
     imports = {}
-    for rel, p in files.items():
-        mod = modules[rel]
-        if re.fullmatch(r"scripts/(kaggle|eval)_m3_[^/]+\.py", rel):
+    python_stats = {}
+    # 同一份源码只读、解析一次，静态导入同时供门禁和趋势统计使用。
+    for p, mod in modules.items():
+        rel = p.as_posix()
+        in_gate = p in files
+        if in_gate and re.fullmatch(r"scripts/(kaggle|eval)_m3_[^/]+\.py", rel):
             actual["scripts_train" if p.name.startswith("kaggle") else "scripts_eval"].add(rel)
-        source = p.read_text(encoding="utf-8-sig")
+        loc = fanout = 0
         try:
+            with tokenize.open(root / p) as source_file:
+                source = source_file.read()
+            if p in health_files:
+                loc = len(source.splitlines())  # 物理行，包括注释和空行。
             tree = ast.parse(source, filename=rel)
-            if "sys" in source and "path" in source:
+            if in_gate and "sys" in source and "path" in source:
                 actual["sys_path"].update(rel + "::" + s for s in _path_writes(tree))
             pkg = mod if p.name == "__init__.py" else mod.rpartition(".")[0]
-            imports[mod] = set(_imports(tree, pkg, known))
-        except (SyntaxError, ImportError) as exc:
-            errors.append(f"{rel}: invalid static source/import: {exc}")
+            if in_gate:
+                imports[mod] = set(_imports(tree, pkg, known))
+            if p in health_files:
+                direct = imports[mod] if in_gate and same_modules else set(_imports(tree, pkg, health_known))
+                fanout = len((direct & health_known) - {mod})
+        except (SyntaxError, ImportError, UnicodeError) as exc:
+            if in_gate:
+                errors.append(f"{rel}: invalid static source/import: {exc}")
+        if p in health_files:
+            python_stats[p] = (loc, fanout)
     graph = {}
     for mod, direct in imports.items():
         layer = mod.partition(".")[0]
@@ -144,7 +156,7 @@ def _scan(root, errors):
         tuple(TopologicalSorter(graph).static_order())
     except CycleError as exc:
         errors.append("import cycle: " + " -> ".join(exc.args[1]))
-    return actual
+    return actual, python_stats
 
 
 def _document_errors(root):
@@ -213,30 +225,57 @@ def _check_config(root):
     return []
 
 
-def inspect_fitness(root):
+def diff_ratchet_identities(base_ratchet, head_ratchet):
+    """按债务类别返回新增的具体身份，删除旧身份不能抵消新增。"""
+    return {key: sorted(set(head_ratchet[key]) - set(base_ratchet[key])) for key in DEBTS}
+
+
+def _load_ratchet(data):
+    raw = json.loads(data)
+    if not isinstance(raw, dict) or set(raw) != set(DEBTS):
+        raise ValueError("invalid debt categories")
+    for key, values in raw.items():
+        if not isinstance(values, list) or not all(isinstance(x, str) and x for x in values) or len(set(values)) != len(values):
+            raise ValueError(f"invalid or duplicate identities: {key}")
+    return raw
+
+
+def inspect_fitness(root, *, files=None, health_files=(), base=None):
     """健康脚本的唯一接口；actual ⊆ registered，允许还债但不得用一个新身份抵消一个旧身份。"""
     root = Path(root)
     errors = []
-    actual = _scan(root, errors)
-    registered = {key: set() for key in DEBTS}
+    if files is None:
+        files = inventory(root)
+    python_files = {p for p in files if p.suffix == ".py"}
+    if not (root / ".git").exists():
+        # 无 Git 的样例目录仍沿用 A/B 门禁的扫描边界。
+        python_files = {p for p in python_files if p.parts[0] not in {"artifacts", "output", "data"}
+                        and ".github" not in p.parts[:-1]}
+    actual, python_stats = _scan(root, python_files, set(health_files), errors)
+    registered = {key: [] for key in DEBTS}
     try:
-        raw = json.loads((root / RATCHET).read_text(encoding="utf-8-sig"))
-        if not isinstance(raw, dict) or set(raw) != set(DEBTS):
-            raise ValueError("invalid debt categories")
-        for key, values in raw.items():
-            if not isinstance(values, list) or not all(isinstance(x, str) and x for x in values) or len(set(values)) != len(values):
-                raise ValueError(f"invalid or duplicate identities: {key}")
-            registered[key] = set(values)
+        registered = _load_ratchet((root / RATCHET).read_bytes())
     except (OSError, ValueError) as exc:
         errors.append(f"{RATCHET}: {exc}")
-    retired = {}
-    for key in DEBTS:
-        errors.extend(f"new debt {key}: {s}" for s in sorted(actual[key] - registered[key]))
-        retired[key] = sorted(registered[key] - actual[key])
+    for key, identities in diff_ratchet_identities(registered, actual).items():
+        errors.extend(f"new debt {key}: {s}" for s in identities)
+    if base is not None:
+        # 使用调用方指定的本地 Git 基线，工作树里的登记表不能自行放行新身份。
+        try:
+            data = subprocess.check_output(
+                ["git", "-C", str(root), "show", "--end-of-options", f"{base}:{RATCHET}"],
+                stderr=subprocess.DEVNULL)
+            base_ratchet = _load_ratchet(data)
+            for key, identities in diff_ratchet_identities(base_ratchet, registered).items():
+                errors.extend(f"new registered debt {key}: {s}" for s in identities)
+        except (OSError, ValueError, subprocess.CalledProcessError) as exc:
+            errors.append(f"{RATCHET}: invalid base {base}: {exc}")
+    retired = diff_ratchet_identities(actual, registered)
     errors.extend(_document_errors(root))
     errors.extend(_check_config(root))
     return {"errors": sorted(errors), "actual": {k: sorted(s) for k, s in actual.items()},
-            "registered": {k: sorted(s) for k, s in registered.items()}, "retired": retired}
+            "registered": {k: sorted(s) for k, s in registered.items()}, "retired": retired,
+            "python_stats": python_stats}
 
 
 def test_repository_fitness():
@@ -329,6 +368,17 @@ def test_debt_subset_not_count(tmp_path):
     old.unlink()
     r = inspect_fitness(tmp_path)
     assert not r["errors"] and r["retired"] == actual
+
+
+def test_ratchet_identity_diff():
+    old, other, new = (f"scripts/eval_m3_{s}.py" for s in ("old", "other", "new"))
+    empty = {key: [] for key in DEBTS}
+    base = {**empty, "scripts_eval": [old, other]}
+    assert diff_ratchet_identities(base, {**empty, "scripts_eval": [old]}) == empty
+    expected = {**empty, "scripts_eval": [new]}
+    # 等量替换、净减少以及直接追加都不能掩盖新身份。
+    for identities in ([old, new], [new], [old, other, new]):
+        assert diff_ratchet_identities(base, {**empty, "scripts_eval": identities}) == expected
 
 
 def test_document_link_and_frozen_boundary(tmp_path):

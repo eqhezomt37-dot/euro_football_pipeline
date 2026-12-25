@@ -1,13 +1,6 @@
 """v2 干净主线特征集与水位标定常量回归测试。"""
 from __future__ import annotations
 
-import sys
-from pathlib import Path
-
-ROOT = Path(__file__).resolve().parents[1]
-if str(ROOT) not in sys.path:
-    sys.path.insert(0, str(ROOT))
-
 from model.core.feature_sets import V2_LIVE_ONLY_CORE, get_feature_set
 from model.features.water_lines import DEFAULT_WATER_KAPPAS
 

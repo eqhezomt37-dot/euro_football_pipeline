@@ -3,16 +3,10 @@ from __future__ import annotations
 
 from datetime import date, datetime, timezone
 from pathlib import Path
-import sys
 
 import numpy as np
 import pandas as pd
 import pytest
-
-ROOT = Path(__file__).resolve().parents[1]
-for _p in (str(ROOT), str(ROOT / "code")):
-    if _p not in sys.path:
-        sys.path.insert(0, _p)
 
 from model.configs import get_spec, verify_alias_roundtrip
 from model.pipelines import predict_daily

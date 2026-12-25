@@ -2,14 +2,8 @@
 import hashlib
 import json
 import sqlite3
-import sys
-from pathlib import Path
 
 import pandas as pd
-
-CODE_DIR = str(Path(__file__).resolve().parents[1] / "code")
-if CODE_DIR not in sys.path:
-    sys.path.insert(0, CODE_DIR)
 
 from core.common import connect, ensure_source_raw
 from ingest import sync_big5

@@ -1,13 +1,6 @@
 """特征中文辞典覆盖范围与生成内容门禁。"""
 from __future__ import annotations
 
-from pathlib import Path
-import sys
-
-ROOT = Path(__file__).resolve().parents[1]
-if str(ROOT) not in sys.path:
-    sys.path.insert(0, str(ROOT))
-
 from model.core.feature_catalog import FEATURE_CATALOG, format_feature_quick_card, render_feature_dictionary_md
 from model.core.feature_sets import V2_1_EARLY_CLEAN_CORE, V2_4_EARLY_CLEAN_CORE, V2_LIVE_ONLY_CORE
 

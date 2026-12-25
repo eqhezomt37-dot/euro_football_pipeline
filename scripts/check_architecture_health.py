@@ -1,75 +1,37 @@
 """C 类健康趋势，无行数上限；--strict 只由同一份 A/B 门禁决定退出码。"""
 import argparse
-import ast
 from collections import Counter
 import json
-import os
 from pathlib import Path
 import runpy
-import subprocess
 import sys
-import tokenize
 
 CORE = {"infrastructure", "dataprep", "prediction", "products", "bases", "verification", "release"}
 PRODUCTION = {"code", "model", "web_studio"}
 LIMITATION = "仅统计静态 import；不覆盖动态 import、subprocess、运行时 sys.path 或外部消费者。"
 
 
-def inventory(root):
-    # Git 工作树包含新增未忽略文件，不读取本地未入库的数据包；排除已删除路径与符号链接。
-    if (root / ".git").exists():
-        data = subprocess.check_output(
-            ["git", "-C", str(root), "ls-files", "--cached", "--others", "--exclude-standard", "-z"]
-        )
-        paths = (Path(os.fsdecode(name)) for name in set(data.split(b"\0")) if name)
-    else:
-        def walk():
-            for parent, dirs, names in os.walk(root):
-                dirs[:] = [d for d in dirs if not d.startswith(".") and d not in {
-                    "__pycache__", "venv", "node_modules", "artifacts", "output"
-                } or d == ".github"]
-                yield from ((Path(parent) / name).relative_to(root) for name in names)
-        paths = walk()
-    return sorted(p for p in paths if not (root / p).is_symlink() and (root / p).is_file())
-
-
-def local_fanout(source, path, known):
-    """仓内静态模块去重计数：from x import y 若 y 是模块则数 x.y，否则数 x。"""
-    current = ".".join(path.with_suffix("").parts).removesuffix(".__init__")
-    package = current if path.name == "__init__.py" else current.rpartition(".")[0]
-    deps = set()
-    for node in ast.walk(ast.parse(source, filename=path.as_posix())):
-        if isinstance(node, ast.Import):
-            deps.update(alias.name for alias in node.names)
-        elif isinstance(node, ast.ImportFrom):
-            prefix = package.split(".")[:len(package.split(".")) - node.level + 1] if node.level else []
-            base = ".".join(filter(None, (*prefix, node.module)))
-            for alias in node.names:
-                child = ".".join(filter(None, (base, alias.name)))
-                deps.add(child if child in known else base)
-    return len((deps & known) - {current})
-
-
-def report(root, out=None):
+def report(root, out=None, *, base=None):
     # 固定加载本工具配套的门禁，不执行 --root 指向的任意被扫描仓库代码。
     fitness = Path(__file__).resolve().parents[1] / "tests/test_architecture_fitness.py"
-    gate = runpy.run_path(str(fitness))["inspect_fitness"](root)
-    files = [p for p in inventory(root) if out is None or root / p != out]
+    gate_tools = runpy.run_path(str(fitness))
+    inventory = gate_tools["inventory"](root)
+    files = [p for p in inventory if out is None or root / p != out]
+    if not (root / ".git").exists():
+        # 无 Git 的健康趋势口径沿用原有产物目录排除规则。
+        files = [p for p in files if {"artifacts", "output"}.isdisjoint(p.parts[:-1])]
     py = [p for p in files if p.suffix == ".py"]
-    known = {".".join(p.with_suffix("").parts).removesuffix(".__init__") for p in py}
+    gate = gate_tools["inspect_fitness"](root, files=inventory, health_files=py, base=base)
     dirs = Counter(p.parts[0] if len(p.parts) > 1 else "." for p in files)
     loc = dict.fromkeys(("core", "production", "scripts", "legacy", "research", "tests", "other"), 0)
     sizes, fanout = {}, {}
-    for p in py:
+    for p, (n, modules) in gate["python_stats"].items():
         top = p.parts[0]
         group = ("core" if top in CORE or p.as_posix() == "football_cli.py" else
                  "production" if top in PRODUCTION else top if top in loc else "other")
-        with tokenize.open(root / p) as f:
-            source = f.read()
-        n = len(source.splitlines())  # 物理行，包括注释与空行，不把 LOC 当质量门槛。
         loc[group] += n
         sizes[p.as_posix()] = n
-        fanout[p.as_posix()] = local_fanout(source, p, known)
+        fanout[p.as_posix()] = modules
 
     def top10(values, metric):
         return [{"path": p, metric: n} for p, n in sorted(values.items(), key=lambda kv: (-kv[1], kv[0]))[:10]]
@@ -92,9 +54,10 @@ def main(argv=None):
     parser.add_argument("--root", type=Path, default=Path("."))
     parser.add_argument("--json-out", type=Path)
     parser.add_argument("--strict", action="store_true")
+    parser.add_argument("--base", help="同时对照本地 Git 基线的债务登记，例如 HEAD")
     args = parser.parse_args(argv)
     out = args.json_out.resolve() if args.json_out else None
-    result = report(args.root.resolve(), out)
+    result = report(args.root.resolve(), out, base=args.base)
     data = json.dumps(result, ensure_ascii=False, indent=2) + "\n"
     if out is None:
         sys.stdout.buffer.write(data.encode("utf-8-sig"))

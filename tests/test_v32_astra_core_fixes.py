@@ -3,17 +3,10 @@ from __future__ import annotations
 
 import json
 import sqlite3
-import sys
-from pathlib import Path
 
 import numpy as np
 import pandas as pd
 import pytest
-
-ROOT = Path(__file__).resolve().parents[1]
-for p in (str(ROOT), str(ROOT / "code")):
-    if p not in sys.path:
-        sys.path.insert(0, p)
 
 from core.picks_common import split_daily_tiers
 from core.settlement import extract_side_values

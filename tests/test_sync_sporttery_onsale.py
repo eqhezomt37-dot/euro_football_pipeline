@@ -4,11 +4,6 @@ from __future__ import annotations
 import json
 from pathlib import Path
 import sqlite3
-import sys
-
-ROOT = Path(__file__).resolve().parents[1]
-if str(ROOT / "code") not in sys.path:
-    sys.path.insert(0, str(ROOT / "code"))
 
 from ingest.sync_sporttery_onsale import parse_onsale_payload, save_onsale_snapshot
 

@@ -2,18 +2,9 @@
 from __future__ import annotations
 
 from datetime import date
-import sys
-from pathlib import Path
 
 import numpy as np
 import pandas as pd
-
-ROOT = Path(__file__).resolve().parents[1]
-if str(ROOT) not in sys.path:
-    sys.path.insert(0, str(ROOT))
-CODE_DIR = ROOT / "code"
-if str(CODE_DIR) not in sys.path:
-    sys.path.insert(0, str(CODE_DIR))
 
 from app.publish_to_modelscope import project_pick
 from model.pipelines import predict_addons as addons

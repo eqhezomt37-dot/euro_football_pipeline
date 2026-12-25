@@ -6,17 +6,12 @@ import hashlib
 import json
 from pathlib import Path
 import shutil
-import sys
 
 import numpy as np
 import pandas as pd
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
-if str(ROOT) not in sys.path:
-    sys.path.insert(0, str(ROOT))
-if str(ROOT / "code") not in sys.path:
-    sys.path.insert(0, str(ROOT / "code"))
 
 from app import local_auto_refresh as lar
 from model.heads import (

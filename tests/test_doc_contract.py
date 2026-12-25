@@ -8,8 +8,6 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 CODE_DIR = ROOT / 'code'
-if str(CODE_DIR) not in sys.path:
-    sys.path.insert(0, str(CODE_DIR))
 
 from app import run_pipeline
 
@@ -145,9 +143,6 @@ def test_operations_and_readme_referenced_entrypoints_exist():
     ]
     script_re = re.compile(r'(?:code/(?:(?:core|ingest|export|app)/)?|model/(?:(?:core|features|pipelines|experiments|registry)/)?|scripts/)[A-Za-z0-9_]+\.(?:py|ps1)')
     module_re = re.compile(r'model\.(?:features|pipelines|experiments|core|configs)\.[A-Za-z0-9_]+')
-
-    if str(ROOT) not in sys.path:
-        sys.path.insert(0, str(ROOT))
 
     missing_scripts = []
     missing_modules = []

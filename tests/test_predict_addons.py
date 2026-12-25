@@ -2,12 +2,6 @@
 from __future__ import annotations
 
 from datetime import date
-import sys
-from pathlib import Path
-
-ROOT = Path(__file__).resolve().parents[1]
-if str(ROOT) not in sys.path:
-    sys.path.insert(0, str(ROOT))
 
 from model.pipelines import predict_addons as mod
 

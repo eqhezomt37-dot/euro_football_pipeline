@@ -2,14 +2,8 @@
 from __future__ import annotations
 
 import sqlite3
-import sys
-from pathlib import Path
 
 import pandas as pd
-
-ROOT = Path(__file__).resolve().parents[1]
-if str(ROOT) not in sys.path:
-    sys.path.insert(0, str(ROOT))
 
 from model.features.build_big5_v2 import _plan_incremental
 from model.features.history_buffer import HistoryEventBuffer

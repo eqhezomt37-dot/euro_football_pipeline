@@ -3,16 +3,9 @@ from __future__ import annotations
 
 from datetime import date, datetime, timezone
 import json
-from pathlib import Path
 import sqlite3
-import sys
 
 import pandas as pd
-
-ROOT = Path(__file__).resolve().parents[1]
-for _p in (str(ROOT), str(ROOT / "code")):
-    if _p not in sys.path:
-        sys.path.insert(0, _p)
 
 from ingest import sync_presnap
 from model.features.v2_schedule_reader import _extract_xi, _match_lineup_snapshot, _snapshot_priority

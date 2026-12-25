@@ -61,3 +61,33 @@ def test_virtual_repo_and_strict_failure(tmp_path):
     assert proc.returncode != 0 and fail["m3_entrypoints"]["scripts_eval"] == 1
     assert "scripts/eval_m3_unregistered.py" in "\n".join(fail["gate_errors"])
     assert not any(tmp_path.rglob("__pycache__")) and not any(tmp_path.rglob(".pytest_cache"))
+
+
+def test_strict_rejects_replaced_ratchet_identity(tmp_path):
+    from test_architecture_fitness import DEBTS, RATCHET, _fixture
+
+    _fixture(tmp_path)
+    old = "scripts/eval_m3_old.py"
+    new = "scripts/eval_m3_new.py"
+    ratchet = dict.fromkeys(DEBTS, [])
+    (tmp_path / old).write_text("", encoding="utf-8")
+    ratchet["scripts_eval"] = [old]
+    (tmp_path / RATCHET).write_text(json.dumps(ratchet), encoding="utf-8")
+    subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
+    subprocess.run(["git", "add", "--", RATCHET], cwd=tmp_path, check=True)
+    # 只创建测试基线树，直接用 Git 对象对照登记表。
+    base = subprocess.check_output(["git", "write-tree"], cwd=tmp_path, text=True).strip()
+    (tmp_path / old).unlink()
+    ratchet["scripts_eval"] = []
+    (tmp_path / RATCHET).write_text(json.dumps(ratchet), encoding="utf-8")
+    proc = run(tmp_path, "--strict", "--base", base)
+    assert proc.returncode == 0, proc.stderr.decode()
+
+    (tmp_path / new).write_text("", encoding="utf-8")
+    ratchet["scripts_eval"] = [new]
+    (tmp_path / RATCHET).write_text(json.dumps(ratchet), encoding="utf-8")
+    proc = run(tmp_path, "--strict", "--base", base)
+    assert proc.returncode == 1
+    data = json.loads(proc.stdout)
+    assert data["debt_by_kind"]["scripts_eval"] == {"actual": 1, "registered": 1, "retired": []}
+    assert data["gate_errors"] == [f"new registered debt scripts_eval: {new}"]

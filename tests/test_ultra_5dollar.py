@@ -1,11 +1,5 @@
 """sync_ultra_5dollar 单元测试：验证赛事范围、多公司落库与断点优先级排序。"""
 import json
-import sys
-from pathlib import Path
-
-CODE_DIR = Path(__file__).resolve().parents[1] / 'code'
-if str(CODE_DIR) not in sys.path:
-    sys.path.insert(0, str(CODE_DIR))
 
 import sqlite3
 from core.common import FIVEDOLLAR_INTL, FIVEDOLLAR_LEAGUES, NON_BIG5_LEAGUES

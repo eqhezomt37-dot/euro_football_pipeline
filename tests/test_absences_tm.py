@@ -1,16 +1,9 @@
 """sync_absences_tm.py 离线单元测试：HTML 解析、翻页、映射、幂等、失败保护与 CSV 导出。"""
 import csv
 import sqlite3
-import sys
-from pathlib import Path
 
 import pytest
 from requests import Response
-
-ROOT = Path(__file__).resolve().parents[1]
-CODE_DIR = ROOT / 'code'
-if str(CODE_DIR) not in sys.path:
-    sys.path.insert(0, str(CODE_DIR))
 
 from ingest import sync_absences_tm as mod
 

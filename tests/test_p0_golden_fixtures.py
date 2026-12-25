@@ -12,16 +12,10 @@ import csv
 from datetime import date, datetime, timedelta, timezone
 import importlib
 from pathlib import Path
-import sys
 
 import numpy as np
 import pandas as pd
 import pytest
-
-ROOT = Path(__file__).resolve().parents[1]
-for _p in (str(ROOT), str(ROOT / "code")):
-    if _p not in sys.path:
-        sys.path.insert(0, _p)
 
 from core.picks_common import split_daily_tiers
 from model.pipelines import predict_daily
