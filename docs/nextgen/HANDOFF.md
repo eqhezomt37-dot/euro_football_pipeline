@@ -13,10 +13,14 @@ M3-D0 本机回执在 `artifacts/m3_d0_clean/`，包括 D01–D08 全局质量�
 2. **M3 特征表示学习研究 — JEPA / LeJEPA（Phase J0–J2 已收官，31 窗 J3 判 `HOLD`，详见[收敛实证报告](evidence/research/20261225_jepa_lejepa_poc_j0_to_j2.md)）**：
    - 正式归位为 `M3 — Feature Representation Research`，严守统一 V4 Research Pipeline，不另建独立 J3 Pipeline。
    - **J1.1–J2 实证结论**：K2（Epps–Pulley SIGReg）成功修复纯 EMA 维度塌缩，跨三季双 Seed 测试有效秩稳定由 `1.16–1.35` 提升至 Early `7.66–7.93` / Live `7.28–8.15`（**H3 `CONDITIONAL_GO`**）；但 24 项主损失族经 Holm 校正后 0 项显著胜出，仅 `Early UNIT`（尤其 0.5/0.5 OOF 零重训融合）存在弱描述性互补信号，Live 与 5STATE 无增量（**H1/H2/H4/H5 `MORE_EVIDENCE`、H6 `HOLD`、31 窗 J3 `HOLD`**）。停止 K0 压缩与 K3 扩展；R05（结构记忆与预测记忆分离）登记为低优先级后续候选假设。
-3. **独立支线 — Decision Model API POC（Phase 0–1.1 已收官，Phase 2 独立验证启动中，详见[Phase 0–1.1 实证报告](evidence/research/20261225_decision_api_poc_phase0_to_1_1.md)）**：
+3. **独立支线 — Decision Model API POC（Phase 0–1.1 已收官，Phase 2 独立 83 例配对评测运行中，详见[Phase 0–1.1 实证报告](evidence/research/20261225_decision_api_poc_phase0_to_1_1.md)）**：
    - Phase 0–1.1 已冻结严格档与统一 `Max-Prob 0.80` 候选（P04 `CONDITIONAL_GO`，P01–P03 `MORE_EVIDENCE`）。
-   - **Phase 2 已批准启动（继续隔离 POC，零新增付费）**：Dot 已并行启动 P01–P03 独立高质新案例构建（含事前防腐视角与事件防泄漏时间戳）；本地 Codex 接力 Step 0 配额/免费深度模型核验与 P04 真实数据只读 Shadow；Phase 3 暂缓待 Phase 2 证据。
-4. **轻量预研 — NotebookLM（Gemini Notebook）可行性评估**：已完成官方 API / `notebooklm-mcp-cli` / `notebooklm-py` 技术调研与 Git SHA 增量同步方案设计，待授权专用副号后再决定是否做 6 份脱敏报告最小导入测试。
+   - **Phase 2 已冻结 83 例零重叠独立验证集**（P01 26 / P02 22 / P03 28 / P04 7；高风险 50、事前决策 41；跨方向排重与防泄漏全为 0），当前本地 Codex 正在免费层级配额内运行 B0/B1/B2/B3/B5 配对评测、P04 只读 Shadow 与 Phase 2C 防时间泄漏检索研究；Phase 3 暂缓待 Phase 2 证据。
+4. **科研知识检索入口 — V4 Research Wiki（只读检索可用，20 题评测运行中）**：
+   - 状态：已导入 15 份审查通过的核心科研/规范/工程文档（只读可用），正在执行 20 道真实自然语言检索对比评测（W2）。
+   - 接入限制：写入受官方 API 暂不支持删源限制（更新动态权威文档需授权后在网页端删旧版）；读取依赖专用小号只读 MCP（存在 Cookie 定期过期与免费号约 50 次/日限额）；不可用时直接回退 GitHub。
+   - 下一步：完成 W2 20 题评测后给出 `GO / CONDITIONAL_GO / HOLD / RETIRE` 决策，再决定是否长期保留或建立极薄 Skill；暂不纳入 Decision AI 正式实验矩阵。
+   - **战略转向**：JEPA 暂时归档封存（R05 留候选台账），整体重心从科研广度扩张转向**科研深度收敛**（Batch 4 34 臂收官 → 机制组合与反向消融 → Optuna/PSO → 完整验证与新 Champion）。
 
 ## M3-C0 Final Convergence 与永久无损性能优化进度（2026-12-25 15:15）
 
