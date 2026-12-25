@@ -96,14 +96,26 @@ def five_state_geometry(rows):
     """返回整数枢轴、三段结算态索引与每行合法五态 bitmask。"""
     if rows.empty:
         return np.empty(0, dtype=np.int64), np.empty((0, 3), dtype=np.int64), np.empty(0, dtype=np.int64)
-    vals = [_pivot_states(k,s,float(l),bool(z)) for k,s,l,z in
-            rows[["kind","side","line","is_star"]].itertuples(index=False,name=None)]
+    cols = ["kind", "side", "line", "is_star"]
+    keys = rows[cols].copy(deep=False)
+    # 不把缺值或字符串 "False" 当成派生盘，从而绕过真盘的 1/4 网格检查。
+    if not keys.is_star.isin([False, True]).all():
+        raise ValueError("invalid is_star: expected boolean or 0/1")
+    keys["is_star"] = keys.is_star.astype(bool)
+    # 数值列走批量转换，其余保留原先逐值 float 的转换/报错语义。
+    line = keys.line
+    keys["line"] = line.astype(np.float64) if line.dtype.kind in "iuf" else line.map(float)
+    # sort=False 按首现顺序编码；不丢 NA 组，每个异常键都必须经过原有校验。
+    groups = keys.groupby(cols, sort=False, observed=True, dropna=False).ngroup()
+    distinct = keys.loc[~groups.duplicated()]
+    vals = [_pivot_states(k, s, l, z) for k, s, l, z in distinct.itertuples(index=False, name=None)]
     k = np.array([x[0] for x in vals], dtype=np.int64)
     states = np.array([x[1] for x in vals], dtype=np.int64)
-    bits = (1 << states)
-    # 总数下界为 0；k==0 时没有左尾。整数零盘可无全输或全赢。
-    bits[(~rows.kind.isin(["hcap","handicap"]).to_numpy()) & (k == 0), 0] = 0
-    return k, states, np.bitwise_or.reduce(bits, axis=1)
+    bits = 1 << states
+    # 总数下界为 0；k==0 时没有左尾。按原始位置回填，不依赖 DataFrame 的索引标签。
+    bits[(~distinct.kind.isin(["hcap", "handicap"]).to_numpy()) & (k == 0), 0] = 0
+    ix = groups.to_numpy(dtype=np.int64)
+    return k[ix], states[ix], np.bitwise_or.reduce(bits, axis=1)[ix]
 
 
 def settle_corner_handicap(home, away, home_handicap, side='home'):

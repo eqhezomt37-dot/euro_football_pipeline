@@ -195,3 +195,52 @@ def test_five_state_geometry_signed_and_nonnegative_support():
         ("team_total", "over", 1.125, 1),
     ], columns=["kind", "side", "line", "is_star"])
     assert five_state_geometry(rows)[2].tolist() == [25, 19, 20, 5, 17]
+
+
+def test_batch_geometry_scatter_matches_row_reference(monkeypatch):
+    from products import settlement
+
+    inputs = [
+        ("hcap", "away", -0.25, 0), ("handicap", "home", 0.5, False),
+        ("total", "over", 0.0, False), ("total", "under", 0.0, 0),
+        ("team_total", "under", 1.125, 1), ("team_total", "over", 1.875, True),
+        ("hcap", "away", "-0.25", False), ("total", "over", 2.5, True),
+        ("total", "over", "2.50", 0),
+    ]
+    indices = np.random.default_rng(42).integers(len(inputs), size=32000)
+    rows = pd.DataFrame([inputs[i] for i in indices], columns=["kind", "side", "line", "is_star"])
+    rows.index = indices  # 乱序且 index 标签高度重复，不能按标签做回填。
+    scalar = settlement._pivot_states
+    canonical = [(kind, side, float(line), bool(star)) for kind, side, line, star in inputs]
+    # 旧逐行算法独立生成期望值；总盘在枢轴 0 时没有左尾。
+    expected = []
+    for i in indices:
+        kind, side, line, star = canonical[i]
+        pivot, states = scalar(kind, side, line, star)
+        support = states[1:] if kind in ("team_total", "total") and pivot == 0 else states
+        mask = int(np.bitwise_or.reduce([1 << j for j in support]))
+        expected.append((pivot, states, mask))
+
+    calls = []
+    def record(*key):
+        calls.append(key)
+        return scalar(*key)
+
+    monkeypatch.setattr(settlement, "_pivot_states", record)
+    for actual, reference in zip(five_state_geometry(rows), zip(*expected), strict=True):
+        assert actual.dtype == np.dtype("int64")
+        np.testing.assert_array_equal(actual, reference)
+    assert calls == list(dict.fromkeys(canonical[i] for i in indices))
+
+
+@pytest.mark.parametrize("column,value", [
+    ("line", 1.125), ("line", np.nan), ("line", np.inf), ("line", "bad"),
+    ("line", -0.25), ("kind", "bad"), ("kind", None), ("side", "away"),
+    ("is_star", "False"), ("is_star", np.nan),
+])
+def test_batch_geometry_invalid_key_cannot_hide_among_duplicates(column, value):
+    rows = pd.DataFrame([("total", "over", 1.25, False)] * 4,
+                        columns=["kind", "side", "line", "is_star"], dtype=object)
+    rows.loc[2, column] = value
+    with pytest.raises((ValueError, TypeError)):
+        five_state_geometry(rows)
