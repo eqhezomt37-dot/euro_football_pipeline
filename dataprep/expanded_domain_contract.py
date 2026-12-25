@@ -67,8 +67,9 @@ GapScope = tuple[Domain, str, str, str]  # domain, league, market, season
 
 # 按仓库已有 5Dollar/ESPN 名称归类，不复制供应商 ID，不按「杯」字猜赛事。
 # 别名仅用于分类、不代表供应商覆盖或自动合并；逐键比较前仍由上游统一 league。
+BIG5_LEAGUES = ("英超", "西甲", "意甲", "德甲", "法甲")
 _LEAGUES: dict[Domain, tuple[str, ...]] = {
-    "big5": ("英超", "西甲", "意甲", "德甲", "法甲"),
+    "big5": BIG5_LEAGUES,
     "non_big5": ("英冠", "西乙", "意乙", "德乙", "法乙", "葡超", "荷甲"),
     "cup": ("英足总杯", "英格兰足总杯", "英联赛杯", "英格兰联赛杯", "国王杯", "德国杯", "意大利杯", "法国杯"),
     "uefa": ("欧冠", "欧联", "欧协联", "欧协联22/23"),

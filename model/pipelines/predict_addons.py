@@ -26,7 +26,7 @@ import joblib
 import numpy as np
 import pandas as pd
 from scipy.optimize import minimize
-from scipy.special import expit, gammaln, ndtri, softmax
+from scipy.special import expit, ndtri, softmax
 from scipy.stats import skellam
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -67,6 +67,29 @@ from model.heads import (
     score_ww_probs,
 )
 
+# 旧 CLI 与历史脚本仍可按原名称使用冻结概率、选票及结算接口。
+from prediction.model_adapters import (
+    _poisson_pmf_matrix,
+    lambdas_to_7probs,
+    predict_temp_cal_1x2 as predict_temp_cal_1x2,
+    zc_calibrate,
+)
+from products.policy import (
+    ZC_DIGITS_9 as ZC_DIGITS_9,
+    ZC_OPTS,
+    ZC_POW3 as ZC_POW3,
+    _ranked_opts as _ranked_opts,
+    _to_float_probs14 as _to_float_probs14,
+    build_jc_parlays_rule_b,
+    in_zc_golden_window,
+    select_ww_win_dd_v2,
+    solve_rj9_multi_rects,
+    solve_rj9_rect1,
+    solve_sfc14_rect1,
+    zc_references,
+)
+from products.settlement import evaluate_zc_hits
+
 BJT = timezone(timedelta(hours=8))
 DEFAULT_MAIN_DB = ROOT / "data" / "europe_football.sqlite3"
 DEFAULT_LOTTERY_DB = ROOT / "data" / "jingcai_lottery.sqlite3"
@@ -102,11 +125,6 @@ ZC_LEAGUE_ALIAS_TO_5D: dict[str, int] = {
     "欧预赛": FIVEDOLLAR_INTL["欧洲杯2024预选赛"],
     "友谊赛": FIVEDOLLAR_INTL["国际友谊赛"],
 }
-
-ZC_OPTS = ("3", "1", "0")
-ZC_POW3 = np.array([3**i for i in range(9)], dtype=np.int32)
-ZC_DIGITS_9 = (np.arange(19683, dtype=np.int32)[:, None] // ZC_POW3[None, :]) % 3
-
 
 # ==============================================================================
 # 1. 数学与市场先验基础函数（向量化、零泄漏）
@@ -200,12 +218,6 @@ def price_anchor_7(probs_1x2: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     return result, lambdas
 
 
-def _poisson_pmf_matrix(lam: np.ndarray, max_g: int = 11) -> np.ndarray:
-    k = np.arange(max_g + 1, dtype=float)[None, :]
-    lam_c = np.clip(lam, 1e-6, 15.0)[:, None]
-    return np.exp(k * np.log(lam_c) - lam_c - gammaln(k + 1.0))
-
-
 def _gl_over_exp(tot_lam: np.ndarray, gl_line: np.ndarray) -> np.ndarray:
     pmf = _poisson_pmf_matrix(tot_lam, max_g=14)
     k = np.arange(15, dtype=float)[None, :]
@@ -274,37 +286,6 @@ def solve_ah_gl_lambdas_arrays(
     lh_out[valid] = tot_v * sh
     la_out[valid] = tot_v * (1.0 - sh)
     return lh_out, la_out
-
-
-def lambdas_to_7probs(lh: np.ndarray, la: np.ndarray, rho: float = 0.0) -> np.ndarray:
-    """将 (lh, la) 转为 7 档净胜球分布（支持 Dixon-Coles 低比分修正）。"""
-    lh = np.asarray(lh, dtype=float)
-    la = np.asarray(la, dtype=float)
-    n = len(lh)
-    out = np.full((n, 7), np.nan, dtype=float)
-    valid = np.isfinite(lh) & np.isfinite(la) & (lh > 0) & (la > 0)
-    if not valid.any():
-        return out
-    lh_v, la_v = lh[valid], la[valid]
-    max_g = 11
-    ph = _poisson_pmf_matrix(lh_v, max_g=max_g)
-    pa = _poisson_pmf_matrix(la_v, max_g=max_g)
-    mat = ph[:, :, None] * pa[:, None, :]
-    if abs(rho) > 1e-9:
-        mat[:, 0, 0] *= np.maximum(0.0, 1.0 - lh_v * la_v * rho)
-        mat[:, 1, 0] *= np.maximum(0.0, 1.0 + la_v * rho)
-        mat[:, 0, 1] *= np.maximum(0.0, 1.0 + lh_v * rho)
-        mat[:, 1, 1] *= np.maximum(0.0, 1.0 - rho)
-        mat /= np.maximum(mat.sum(axis=(1, 2), keepdims=True), 1e-12)
-    p7 = np.zeros((len(lh_v), 7), dtype=float)
-    for d in range(-max_g, max_g + 1):
-        val = np.diagonal(mat, offset=-d, axis1=1, axis2=2).sum(axis=1)
-        idx = int(np.clip(d, -3, 3)) + 3
-        p7[:, idx] += val
-    p7 = np.maximum(p7, 1e-12)
-    p7 /= p7.sum(axis=1, keepdims=True)
-    out[valid] = p7
-    return out
 
 
 def build_prior_v2(
@@ -469,288 +450,9 @@ def fit_temp_cal_1x2_theta(
     return res.x.astype(float)
 
 
-def predict_temp_cal_1x2(logp: np.ndarray, X_std: np.ndarray, theta: np.ndarray) -> np.ndarray:
-    d = X_std.shape[1]
-    tau = theta[0]
-    b = theta[1:4]
-    W = theta[4:].reshape(d, 3)
-    return softmax(tau * logp + b[None, :] + X_std @ W, axis=1)
-
-
 # ==============================================================================
-# 3. 业务规则引擎（2 串 1 规则 B / 胜负双平改良 2 / 传足 4 票任 9 & 1 票任 14）
+# 3. 传统足彩输入特征和排雷红灯
 # ==============================================================================
-def build_jc_parlays_rule_b(
-    candidates: list[dict],
-    *,
-    leg_min_odds: float = 1.25,
-    ticket_min_odds: float = 2.00,
-    ticket_max_odds: float = 2.70,
-    p_min: float = 0.35,
-    ev_min: float = -0.08,
-    cap: int = 1,
-) -> list[dict]:
-    """按已拍板规则 B 构建主任纯五大 2 串 1：彻底剔单平、零复场 cap=1、按 p_hit 降序。"""
-    legs: list[dict] = []
-    for m in candidates:
-        if int(m.get("round_no") or 0) < 5:
-            continue
-        p7 = np.asarray(m["p7"], dtype=float)
-        if p7.shape != (7,) or not np.isfinite(p7).all():
-            continue
-        ph = float(p7[4:].sum())
-        pd_ = float(p7[3])
-        pa = float(p7[:3].sum())
-        had_h, had_d, had_a = m.get("had_h"), m.get("had_d"), m.get("had_a")
-        hhad_h, hhad_d, hhad_a = m.get("hhad_h"), m.get("hhad_d"), m.get("hhad_a")
-        gl = m.get("hhad_goal_line")
-        try:
-            gl_int = int(round(float(gl))) if gl not in (None, "") else None
-        except (TypeError, ValueError):
-            gl_int = None
-
-        options: list[tuple[str, str, float, float, dict]] = []
-        if had_h and float(had_h) >= leg_min_odds:
-            options.append(("had_h", "主胜", ph, float(had_h), {}))
-        if had_a and float(had_a) >= leg_min_odds:
-            options.append(("had_a", "客胜", pa, float(had_a), {}))
-        if gl_int is not None and abs(gl_int) == 1:
-            if gl_int == -1:
-                p_hh_h = float(p7[5:].sum())
-                p_hh_a = float(p7[:4].sum())
-                p_dd = float(p7[3] + p7[4])
-                dd_label = "主双平(平/让平)"
-            else:
-                p_hh_h = float(p7[3:].sum())
-                p_hh_a = float(p7[:2].sum())
-                p_dd = float(p7[3] + p7[2])
-                dd_label = "客双平(平/让平)"
-            if hhad_h and float(hhad_h) >= leg_min_odds:
-                options.append(("hhad_h", f"让胜({gl_int:+d})", p_hh_h, float(hhad_h), {"goal_line": gl_int}))
-            if hhad_a and float(hhad_a) >= leg_min_odds:
-                options.append(("hhad_a", f"让负({gl_int:+d})", p_hh_a, float(hhad_a), {"goal_line": gl_int}))
-            if had_d and hhad_d and float(had_d) > 1.0 and float(hhad_d) > 1.0:
-                o_dd = 1.0 / (1.0 / float(had_d) + 1.0 / float(hhad_d))
-                if o_dd >= leg_min_odds:
-                    w_draw = o_dd / float(had_d)
-                    options.append(
-                        (
-                            "double_draw",
-                            dd_label,
-                            p_dd,
-                            o_dd,
-                            {
-                                "goal_line": gl_int,
-                                "had_d": float(had_d),
-                                "hhad_d": float(hhad_d),
-                                "split_draw_pct": round(w_draw * 100.0, 1),
-                                "split_hdraw_pct": round((1.0 - w_draw) * 100.0, 1),
-                            },
-                        )
-                    )
-        for opt_code, label, prob, odds, extra in options:
-            legs.append(
-                {
-                    "match_id": str(m["match_id"]),
-                    "jc_match_num": str(m.get("match_num_str") or ""),
-                    "league": str(m.get("league") or ""),
-                    "kickoff_bjt": str(m.get("kickoff_bjt") or ""),
-                    "kickoff_utc": str(m.get("kickoff_utc") or ""),
-                    "home_team": str(m.get("home_team") or ""),
-                    "away_team": str(m.get("away_team") or ""),
-                    "option": opt_code,
-                    "label": label,
-                    "prob": round(prob, 4),
-                    "odds": round(odds, 3),
-                    "ev": round(prob * odds - 1.0, 4),
-                    **extra,
-                }
-            )
-
-    pairs: list[dict] = []
-    n = len(legs)
-    for i in range(n):
-        a = legs[i]
-        for j in range(i + 1, n):
-            b = legs[j]
-            if a["match_id"] == b["match_id"]:
-                continue
-            tot_odds = a["odds"] * b["odds"]
-            if not (ticket_min_odds <= tot_odds <= ticket_max_odds):
-                continue
-            p_hit = a["prob"] * b["prob"]
-            ev = p_hit * tot_odds - 1.0
-            if p_hit < p_min or ev < ev_min:
-                continue
-            pairs.append(
-                {
-                    "pair_id": f"{a['match_id']}:{a['option']}+{b['match_id']}:{b['option']}",
-                    "legs": [a, b],
-                    "combined_odds": round(tot_odds, 3),
-                    "p_hit": round(p_hit, 4),
-                    "ev": round(ev, 4),
-                    "result": "pending",
-                    "pnl_u": None,
-                }
-            )
-    pairs.sort(key=lambda x: (-x["p_hit"], -x["ev"], x["pair_id"]))
-    chosen: list[dict] = []
-    used: dict[str, int] = {}
-    for p in pairs:
-        m1, m2 = p["legs"][0]["match_id"], p["legs"][1]["match_id"]
-        if used.get(m1, 0) >= cap or used.get(m2, 0) >= cap:
-            continue
-        chosen.append(p)
-        used[m1] = used.get(m1, 0) + 1
-        used[m2] = used.get(m2, 0) + 1
-    return chosen
-
-
-def select_ww_win_dd_v2(
-    candidates: list[dict],
-    *,
-    v33_early_main_ids: set[str] | None = None,
-    p_win_min: float = 0.66,
-    ev_win_min: float = -0.04,
-    odds_win_min: float = 1.40,
-    odds_win_max: float = 1.95,
-    p_dd_min: float = 0.58,
-    ev_dd_est_min: float = 0.00,
-    odds_dd_min: float = 1.45,
-    odds_dd_max: float = 2.20,
-    dd_max_haircut: float = -0.06,
-) -> list[dict]:
-    """按定稿「改良 2」挑选外盘 ww 胜平负 / 双平稳胆池。
-
-    硬护栏：
-    - R5+（前 4 轮停推）；
-    - 2026-12-14 起胜单默认不再与五大早盘硬去重（传非空 v33_early_main_ids 仅用于历史旧快照复算）；
-    - 双平用 R_eh_cons (R_1x2 - 2.5%) 算 EV_est >= 0.00 触发，对外展示严格用 Bet365 实盘或 R_eh_b365 (R_1x2 - 4.5%)，
-      并加实盘折价闸门（展示赔率 >= 1.45 且相对估算折价不超过 -0.06）。
-    """
-    picks: list[dict] = []
-    for m in candidates:
-        if int(m.get("round_no") or 0) < 5:
-            continue
-        mid = str(m["match_id"])
-        p7 = np.asarray(m["p7"], dtype=float)
-        if p7.shape != (7,) or not np.isfinite(p7).all():
-            continue
-        oh, od, oa = m.get("b365_h"), m.get("b365_d"), m.get("b365_a")
-        ah_line = m.get("ah_line")
-        if None in (oh, od, oa, ah_line):
-            continue
-        oh, od, oa, ah_line = float(oh), float(od), float(oa), float(ah_line)
-        if min(oh, od, oa) <= 1.0:
-            continue
-        ah_abs = abs(ah_line)
-        ph, pd_, pa = float(p7[4:].sum()), float(p7[3]), float(p7[:3].sum())
-
-        best_cand: dict | None = None
-
-        # 1) 胜负稳胆（|AH| >= 1.00；线上默认不去重五大早盘，显式传入集合时仅服务历史快照复算）
-        if ah_abs >= 1.0 - 1e-6 and (not v33_early_main_ids or mid not in v33_early_main_ids):
-            for side_code, label, prob, odds in (
-                ("win_home", "主胜", ph, oh),
-                ("win_away", "客胜", pa, oa),
-            ):
-                ev = prob * odds - 1.0
-                if odds_win_min <= odds <= odds_win_max and prob >= p_win_min and ev >= ev_win_min:
-                    cand = {
-                        "match_id": mid,
-                        "league": str(m.get("league") or ""),
-                        "kickoff_bjt": str(m.get("kickoff_bjt") or ""),
-                        "kickoff_utc": str(m.get("kickoff_utc") or ""),
-                        "home_team": str(m.get("home_team") or ""),
-                        "away_team": str(m.get("away_team") or ""),
-                        "ah_line": ah_line,
-                        "option": side_code,
-                        "kind": "胜负",
-                        "label": label,
-                        "prob": round(prob, 4),
-                        "display_odds": round(odds, 3),
-                        "est_odds": round(odds, 3),
-                        "odds_source": "bet365_1x2",
-                        "ev_trigger": round(ev, 4),
-                        "result": "pending",
-                        "pnl_u": None,
-                    }
-                    if best_cand is None or cand["ev_trigger"] > best_cand["ev_trigger"]:
-                        best_cand = cand
-
-        # 2) 双平线（|AH| <= 1.25，平手盘双方向择优）
-        lh_mkt, la_mkt = m.get("lh_mkt"), m.get("la_mkt")
-        if ah_abs <= 1.25 + 1e-6 and lh_mkt is not None and la_mkt is not None:
-            p7_mkt = lambdas_to_7probs(np.array([float(lh_mkt)]), np.array([float(la_mkt)]), rho=0.0)[0]
-            r_b36 = 1.0 / (1.0 / oh + 1.0 / od + 1.0 / oa)
-            r_eh_cons = float(np.clip(r_b36 - 0.025, 0.89, 0.945))
-            r_eh_b365 = float(np.clip(r_b36 - 0.045, 0.89, 0.925))
-
-            is_ah0 = ah_abs < 1e-6
-            dd_dirs: list[tuple[str, str, float, float, float | None]] = []
-            if ah_line < -1e-6 or is_ah0:
-                lbl = "[平手] 主双平" if is_ah0 else "主双平"
-                dd_dirs.append(("dd_home", lbl, float(p7[3] + p7[4]), float(np.clip(p7_mkt[4], 0.05, 0.45)), m.get("b365_eh_h1_draw")))
-            if ah_line > 1e-6 or is_ah0:
-                lbl = "[平手] 客双平" if is_ah0 else "客双平"
-                dd_dirs.append(("dd_away", lbl, float(p7[3] + p7[2]), float(np.clip(p7_mkt[2], 0.05, 0.45)), m.get("b365_eh_a1_draw")))
-
-            for opt_code, lbl, p_dd, p_mkt_w1, real_eh_d in dd_dirs:
-                o_eh_cons = r_eh_cons / p_mkt_w1
-                o_dd_est = 1.0 / (1.0 / od + 1.0 / o_eh_cons)
-                ev_est = p_dd * o_dd_est - 1.0
-                if not (odds_dd_min <= o_dd_est <= odds_dd_max and p_dd >= p_dd_min and ev_est >= ev_dd_est_min):
-                    continue
-                if real_eh_d is not None and float(real_eh_d) > 1.0:
-                    o_eh_disp = float(real_eh_d)
-                    odds_src = "bet365_eh_live"
-                else:
-                    o_eh_disp = r_eh_b365 / p_mkt_w1
-                    odds_src = "bet365_eh_calibrated"
-                o_dd_disp = 1.0 / (1.0 / od + 1.0 / o_eh_disp)
-                # 实盘折价保护闸门
-                if o_dd_disp < odds_dd_min or (o_dd_disp - o_dd_est) < dd_max_haircut:
-                    continue
-                w_draw = o_dd_disp / od
-                cand = {
-                    "match_id": mid,
-                    "league": str(m.get("league") or ""),
-                    "kickoff_bjt": str(m.get("kickoff_bjt") or ""),
-                    "kickoff_utc": str(m.get("kickoff_utc") or ""),
-                    "home_team": str(m.get("home_team") or ""),
-                    "away_team": str(m.get("away_team") or ""),
-                    "ah_line": ah_line,
-                    "option": opt_code,
-                    "kind": "双平",
-                    "label": lbl,
-                    "prob": round(p_dd, 4),
-                    "display_odds": round(o_dd_disp, 3),
-                    "est_odds": round(o_dd_est, 3),
-                    "draw_odds": round(od, 3),
-                    "eh_draw_odds": round(o_eh_disp, 3),
-                    "split_draw_pct": round(w_draw * 100.0, 1),
-                    "split_hdraw_pct": round((1.0 - w_draw) * 100.0, 1),
-                    "odds_source": odds_src,
-                    "ev_trigger": round(ev_est, 4),
-                    "result": "pending",
-                    "pnl_u": None,
-                }
-                if best_cand is None or cand["ev_trigger"] > best_cand["ev_trigger"]:
-                    best_cand = cand
-
-        if best_cand is not None:
-            picks.append(best_cand)
-    picks.sort(key=lambda x: (x["kickoff_bjt"], -x["prob"], x["match_id"]))
-    return picks
-
-
-# ---------------- 传统足彩：黄金窗口、排雷红灯、4 票任 9 & 1 票任 14 ----------------
-def in_zc_golden_window(dt_bjt: datetime | date) -> bool:
-    """严格守死黄金季 9 月 15 日 ~ 次年 5 月 10 日。"""
-    md = (dt_bjt.month, dt_bjt.day)
-    return md >= (9, 15) or md <= (5, 10)
-
-
 def zc_features(zc_df: pd.DataFrame):
     """共用同一套外盘融合、开盘变化和 Elo 特征，缺项的中性值在标准化前处理。"""
     p_ww_z = devig_1x2_power(zc_df[["ww_h", "ww_d", "ww_a"]].to_numpy(dtype=float))
@@ -786,13 +488,6 @@ def zc_features(zc_df: pd.DataFrame):
     return p_base_z, X_z, ok_z, p_ww_z, p_ww_open_z, p_ahgl_z, elo_z
 
 
-def zc_calibrate(base, features, bundle):
-    """线上与按季回放均使用各自训练期冻结的统计量。"""
-    filled = np.where(np.isfinite(features), features, bundle["med"])
-    scaled = np.clip((filled - bundle["mu"]) / bundle["sd"], -3.5, 3.5)
-    return predict_temp_cal_1x2(np.log(np.clip(base, 1e-6, 1.0)), scaled, bundle["theta"])
-
-
 def compute_zc_red_flags(
     probs_1x2: tuple[float, float, float],
     *,
@@ -823,360 +518,6 @@ def compute_zc_red_flags(
         if (p_ahgl[fi] - p_ww[fi]) < -0.015:
             flags.append("欧亚盘口倒挂")
     return flags
-
-
-def _to_float_probs14(
-    probs14: list[tuple[float, float, float] | None],
-) -> list[tuple[float, float, float] | None]:
-    """统一将 14 场概率转为纯 Python float 元组，消除 NumPy 标量与 Python float 求和差异。"""
-    return [None if p is None else (float(p[0]), float(p[1]), float(p[2])) for p in probs14]
-
-
-def _ranked_opts(probs: tuple[float, float, float]) -> list[tuple[int, float]]:
-    return sorted([(0, float(probs[0])), (1, float(probs[1])), (2, float(probs[2]))], key=lambda x: (-x[1], x[0]))
-
-
-def solve_rj9_rect1(probs14: list[tuple[float, float, float] | None], budget_yuan: int = 1296) -> dict | None:
-    """精确 DP 选出 9 场最优单票矩形（预算单位人民币元，2 元/注）。"""
-    # 入口统一转纯 Python float，避免 Python 3.12+ sum() 对 float 启用 Neumaier 补偿求和而对 np.float64 走普通加法。
-    norm_probs = _to_float_probs14(probs14)
-    max_bets = budget_yuan // 2
-    avail = [(i, p) for i, p in enumerate(norm_probs) if p is not None]
-    if len(avail) < 9 or max_bets < 1:
-        return None
-    tie_tol = 1e-12
-    states: dict[tuple[int, int], tuple[float, list[tuple[int, int]]]] = {(0, 1): (0.0, [])}
-    for orig_i, p in avail:
-        nxt = dict(states)
-        ranked = _ranked_opts(p)
-        # k=3 全包三项概率和数学上恒为 1.0，对数固定按 0.0 处理，杜绝 ±1e-16 舍入差打破平局选场顺序。
-        logs = [
-            math.log(max(ranked[0][1], 1e-300)),
-            math.log(max(ranked[0][1] + ranked[1][1], 1e-300)),
-            0.0,
-        ]
-        for (cnt, cost), (sc, picks) in states.items():
-            if cnt >= 9:
-                continue
-            for k in (1, 2, 3):
-                nc = cost * k
-                if nc > max_bets:
-                    continue
-                key = (cnt + 1, nc)
-                val = sc + logs[k - 1]
-                cand_picks = picks + [(orig_i, k)]
-                if key not in nxt:
-                    nxt[key] = (val, cand_picks)
-                else:
-                    prev_val, prev_picks = nxt[key]
-                    # 固化平局破冰顺序：分值差超出容差取高者，并列时取场次索引与选数序列字典序更小者。
-                    if val > prev_val + tie_tol or (abs(val - prev_val) <= tie_tol and cand_picks < prev_picks):
-                        nxt[key] = (val, cand_picks)
-        states = nxt
-    feas = [(k, v) for k, v in states.items() if k[0] == 9]
-    if not feas:
-        return None
-    # 跨注数并列时优先低注数，再按场次序列字典序稳定破冰。
-    best_sc = max(v[0] for _, v in feas)
-    near_best = [(k, v) for k, v in feas if best_sc - v[0] <= tie_tol]
-    (_, cost), (sc, picks) = min(near_best, key=lambda x: (x[0][1], x[1][1]))
-    picks.sort(key=lambda x: x[0])
-    sel_idx = [i for i, _ in picks]
-    sels = [tuple(o for o, _ in _ranked_opts(norm_probs[i])[:k]) for i, k in picks]  # type: ignore[arg-type]
-    return {"selected_indices": sel_idx, "masks": sels, "bets": int(cost), "stake_yuan": int(cost) * 2, "h0": float(math.exp(sc))}
-
-
-def solve_rj9_multi_rects(
-    probs14: list[tuple[float, float, float] | None],
-    budget_yuan: int = 1296,
-    max_slips: int = 4,
-) -> dict | None:
-    """任 9 最多 4 票标准复式贪心高密度拼图（整套去重、总注数 <= budget_yuan//2，保证不低于单票 Rect9）。"""
-    norm_probs = _to_float_probs14(probs14)
-    r1 = solve_rj9_rect1(norm_probs, budget_yuan)
-    if r1 is None:
-        return None
-    sel_idx = r1["selected_indices"]
-    sub_p = [norm_probs[i] for i in sel_idx]
-    p_arr = np.asarray(sub_p, dtype=np.float64)
-    combo_p = np.ones(19683, dtype=np.float64)
-    for j in range(9):
-        combo_p *= p_arr[j, ZC_DIGITS_9[:, j]]
-
-    rem_bets = budget_yuan // 2
-    covered = np.zeros(19683, dtype=bool)
-    slips: list[dict] = []
-
-    for slip_no in range(max_slips):
-        if rem_bets < 1:
-            break
-        uncov_p = np.where(covered, -1.0, combo_p)
-        seed = int(np.argmax(uncov_p))
-        if uncov_p[seed] <= 0.0:
-            break
-        sets = [{int(ZC_DIGITS_9[seed, j])} for j in range(9)]
-        mask = np.ones(19683, dtype=bool)
-        for j in range(9):
-            mask &= ZC_DIGITS_9[:, j] == int(ZC_DIGITS_9[seed, j])
-        cur_bets = 1
-        while True:
-            best_ratio = 0.0
-            best_act = None
-            for j in range(9):
-                if len(sets[j]) >= 3:
-                    continue
-                k_cur = len(sets[j])
-                new_bets = (cur_bets // k_cur) * (k_cur + 1)
-                add_bets = new_bets - cur_bets
-                if new_bets > rem_bets:
-                    continue
-                for opt in (0, 1, 2):
-                    if opt in sets[j]:
-                        continue
-                    sl_mask = np.ones(19683, dtype=bool)
-                    for jj in range(9):
-                        if jj == j:
-                            sl_mask &= ZC_DIGITS_9[:, jj] == opt
-                        elif len(sets[jj]) == 1:
-                            sl_mask &= ZC_DIGITS_9[:, jj] == next(iter(sets[jj]))
-                        elif len(sets[jj]) == 2:
-                            o1, o2 = sets[jj]
-                            sl_mask &= (ZC_DIGITS_9[:, jj] == o1) | (ZC_DIGITS_9[:, jj] == o2)
-                    gain = float(combo_p[sl_mask & (~covered)].sum())
-                    ratio = gain / add_bets
-                    if ratio > best_ratio:
-                        best_ratio = ratio
-                        best_act = (j, opt, new_bets, sl_mask)
-            if best_act is None:
-                break
-            j, opt, new_bets, sl_mask = best_act
-            if slip_no < max_slips - 1 and cur_bets >= 64:
-                next_seed_p = float(np.max(np.where(covered | mask, -1.0, combo_p)))
-                if best_ratio < next_seed_p * 0.85:
-                    break
-            sets[j].add(opt)
-            mask |= sl_mask
-            cur_bets = new_bets
-        covered |= mask
-        rem_bets -= cur_bets
-        slips.append(
-            {
-                # 单票统计本票覆盖的所有组合，跨票重合只在整套 covered 中去重。
-                "p_pred": round(float(combo_p[mask].sum()), 4),
-                "bets": int(cur_bets),
-                "stake_yuan": int(cur_bets) * 2,
-                "selections": [[ZC_OPTS[o] for o in sorted(s)] for s in sets],
-            }
-        )
-
-    p_multi = float(combo_p[covered].sum())
-    if r1["h0"] >= p_multi:
-        slips = [
-            {
-                "p_pred": round(r1["h0"], 4),
-                "bets": r1["bets"],
-                "stake_yuan": r1["stake_yuan"],
-                "selections": [[ZC_OPTS[o] for o in sorted(m)] for m in r1["masks"]],
-            }
-        ]
-        p_multi = r1["h0"]
-    tot_bets = sum(s["bets"] for s in slips)
-    return {
-        "selected_indices": sel_idx,
-        "slips": slips,
-        "slip_count": len(slips),
-        "total_bets": tot_bets,
-        "stake_yuan": tot_bets * 2,
-        "p_pred": round(p_multi, 4),
-    }
-
-
-def solve_sfc14_rect1(probs14: list[tuple[float, float, float] | None], budget_yuan: int = 6144) -> dict | None:
-    """任 14（胜负彩）单票标准复式精确 DP（预算 6,144 元 = 3,072 注）。"""
-    if len(probs14) != 14 or any(p is None for p in probs14):
-        return None
-    norm_probs = _to_float_probs14(probs14)
-    max_bets = budget_yuan // 2
-    tie_tol = 1e-12
-    states: dict[int, tuple[float, list[int]]] = {1: (0.0, [])}
-    for p in norm_probs:
-        assert p is not None
-        ranked = _ranked_opts(p)
-        # k=3 全包三项概率和数学上恒为 1.0，对数固定为 0.0。
-        logs = [
-            math.log(max(ranked[0][1], 1e-300)),
-            math.log(max(ranked[0][1] + ranked[1][1], 1e-300)),
-            0.0,
-        ]
-        nxt: dict[int, tuple[float, list[int]]] = {}
-        for cost, (sc, ks) in states.items():
-            for k in (1, 2, 3):
-                nc = cost * k
-                if nc > max_bets:
-                    continue
-                val = sc + logs[k - 1]
-                cand_ks = ks + [k]
-                if nc not in nxt:
-                    nxt[nc] = (val, cand_ks)
-                else:
-                    prev_val, prev_ks = nxt[nc]
-                    if val > prev_val + tie_tol or (abs(val - prev_val) <= tie_tol and cand_ks < prev_ks):
-                        nxt[nc] = (val, cand_ks)
-        states = nxt
-    best_sc = max(v[0] for v in states.values())
-    near_best = [(cost, v) for cost, v in states.items() if best_sc - v[0] <= tie_tol]
-    best_bets, (best_sc, best_ks) = min(near_best, key=lambda x: (x[0], x[1][1]))
-    selections = [
-        [ZC_OPTS[o] for o in sorted(x[0] for x in _ranked_opts(norm_probs[i])[:k])]  # type: ignore[arg-type]
-        for i, k in enumerate(best_ks)
-    ]
-    return {
-        "bets": int(best_bets),
-        "stake_yuan": int(best_bets) * 2,
-        "p_pred": round(float(math.exp(best_sc)), 5),
-        "selections": selections,
-    }
-
-
-def zc_references(probs, plan, flags, rule):
-    """轮空时提供精选 3 场双选；A 还原旧首票，仅供复核历史策略。"""
-    refs = [[] for _ in probs]
-    if rule == "A":
-        if plan and plan.get("slips"):
-            for i, opts in zip(plan["selected_indices"], plan["slips"][0]["selections"]):
-                if len(opts) in (1, 2):
-                    refs[i] = list(opts)
-        return refs
-    if rule == "2x3":
-        ranked = []
-        for i, p in enumerate(probs):
-            if p is None:
-                continue
-            top = _ranked_opts(p)[:2]
-            # 概率并列时稳定沿用胜、平、负顺序，与离线评估一致。
-            ranked.append((sum(prob for _, prob in top), i, [ZC_OPTS[o] for o, _ in top]))
-        ranked.sort(reverse=True)
-        for _, i, options in ranked[:3]:
-            refs[i] = options
-        return refs
-    for i, p in enumerate(probs):
-        if p is None or (rule in ("E", "F") and flags[i]):
-            continue
-        first, second, _ = _ranked_opts(p)
-        if first[1] >= (0.65 if rule in ("C", "F") else 0.60):
-            refs[i] = [ZC_OPTS[first[0]]]
-        elif rule in ("D", "E", "F") and first[1] + second[1] >= (0.90 if rule == "F" else 0.85):
-            refs[i] = [ZC_OPTS[first[0]], ZC_OPTS[second[0]]]
-    return refs
-
-
-def evaluate_zc_hits(
-    res14: list[str],
-    rj9_plan: dict | None,
-    sfc14_plan: dict | None,
-    *,
-    rj9_amount: float | None = None,
-    sfc_first_amount: float | None = None,
-    sfc_second_amount: float | None = None,
-) -> dict:
-    """按体彩法定规则核算任 9（最多 4 票复式）与任 14（1 票复式）命中注数、奖级与实付金额。"""
-    out: dict[str, Any] = {
-        "settled_matches": sum(1 for r in res14 if r in ("3", "1", "0", "*")),
-        "all_finished": len(res14) == 14 and all(r in ("3", "1", "0", "*") for r in res14),
-        "rj9_hits": 0,
-        "rj9_max_hits": None,
-        "rj9_prize_yuan": None,
-        "sfc14_match_hits": None,
-        "sfc_first_prize_yuan": None,
-        "sfc_second_prize_yuan": None,
-        "rj9_payout_yuan": None,
-        "sfc_first_hits": 0,
-        "sfc_second_hits": 0,
-        "sfc_payout_yuan": None,
-        "prize_tier_label": "待开赛",
-    }
-    if not out["all_finished"]:
-        if out["settled_matches"] > 0:
-            out["prize_tier_label"] = f"进行中 ({out['settled_matches']}/14)"
-        return out
-
-    if rj9_amount is not None:
-        out["rj9_prize_yuan"] = round(float(rj9_amount), 2)
-    if sfc_first_amount is not None:
-        out["sfc_first_prize_yuan"] = round(float(sfc_first_amount), 2)
-    if sfc_second_amount is not None:
-        out["sfc_second_prize_yuan"] = round(float(sfc_second_amount), 2)
-
-    if rj9_plan and rj9_plan.get("slips"):
-        sel_idx = rj9_plan["selected_indices"]
-        sub_res = [res14[i] for i in sel_idx]
-        total_r9_hits = 0
-        best_r9_matches = 0
-        for slip in rj9_plan["slips"]:
-            slip_matches = 0
-            hit_mult = 1
-            for pos, opts in enumerate(slip["selections"]):
-                r = sub_res[pos]
-                if r == "*":
-                    hit_mult *= len(opts)
-                    slip_matches += 1
-                elif r in opts:
-                    slip_matches += 1
-                else:
-                    hit_mult = 0
-                    continue
-                    break
-            if slip_matches > best_r9_matches:
-                best_r9_matches = slip_matches
-            total_r9_hits += hit_mult
-        out["rj9_hits"] = int(total_r9_hits)
-        out["rj9_max_hits"] = int(best_r9_matches)
-        if rj9_amount is not None:
-            out["rj9_payout_yuan"] = round(total_r9_hits * float(rj9_amount), 2)
-
-    if sfc14_plan and sfc14_plan.get("selections"):
-        sels = sfc14_plan["selections"]
-        miss_indices = [i for i in range(14) if res14[i] != "*" and res14[i] not in sels[i]]
-        out["sfc14_match_hits"] = int(14 - len(miss_indices))
-        # 取消场按全算中（乘该场复式选项数）
-        star_mult = 1
-        for i in range(14):
-            if res14[i] == "*":
-                star_mult *= len(sels[i])
-        if len(miss_indices) == 0:
-            out["sfc_first_hits"] = int(star_mult)
-            # 复式猜全中 14 场同时附带每场多选产生的二等奖注数
-            sec = 0
-            for i in range(14):
-                if res14[i] != "*" and len(sels[i]) > 1:
-                    sec += star_mult * (len(sels[i]) - 1)
-            out["sfc_second_hits"] = int(sec)
-        elif len(miss_indices) == 1:
-            m_idx = miss_indices[0]
-            out["sfc_second_hits"] = int(star_mult * len(sels[m_idx]))
-        # 只要命中的任一奖级还没公布，就不能把缺失金额折算成零。
-        if ((sfc_first_amount is not None or sfc_second_amount is not None)
-                and (not out["sfc_first_hits"] or sfc_first_amount is not None)
-                and (not out["sfc_second_hits"] or sfc_second_amount is not None)):
-            f_amt = float(sfc_first_amount or 0.0)
-            s_amt = float(sfc_second_amount or 0.0)
-            out["sfc_payout_yuan"] = round(out["sfc_first_hits"] * f_amt + out["sfc_second_hits"] * s_amt, 2)
-
-    if not rj9_plan and not sfc14_plan:
-        out["prize_tier_label"] = "本期轮空"
-        return out
-    tags = []
-    if out["rj9_hits"] > 0:
-        tags.append(f"中任9×{out['rj9_hits']}" + (f" ({out['rj9_payout_yuan']:,.0f}元)" if out["rj9_payout_yuan"] is not None else " (待官宣奖金)"))
-    if out["sfc_first_hits"] > 0:
-        tags.append(f"中一等×{out['sfc_first_hits']}")
-    if out["sfc_second_hits"] > 0:
-        tags.append(f"中二等×{out['sfc_second_hits']}")
-    if tags:
-        out["prize_tier_label"] = " / ".join(tags)
-    else:
-        out["prize_tier_label"] = "未中奖"
-    return out
 
 
 # ==============================================================================

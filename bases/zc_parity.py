@@ -12,7 +12,8 @@ import numpy as np
 
 from dataprep.clock import fixture_int64, planned_cutoff, ticket_dates, utc_time
 from infrastructure.contracts import Settlement, digest_json, ticket_integer, ticket_scope
-from products.policy import ZCPolicy, run_zc_policy, settle_zc_issue, strict_policy_config
+from prediction.model_adapters import zc_calibrate
+from products.policy import ZCPolicy, in_zc_golden_window, run_zc_policy, settle_zc_issue, strict_policy_config
 
 ZC = "zc_leadgen"
 ZC_UNIT_CENTS = 200
@@ -220,8 +221,6 @@ class FrozenIssue:
 
 def predict_frozen_5f(issue, *, bundle, expected_parameters_sha256):
     """P2：从导出的 5F 和基础概率调用现役冻结校准器，不拟合。指纹检验实际数值参数。"""
-    from model.pipelines.predict_addons import zc_calibrate
-
     arr = {}
     for key, size in (("med", 5), ("mu", 5), ("sd", 5), ("theta", 19)):
         a = np.asarray(bundle[key], dtype=np.float64)
@@ -254,8 +253,6 @@ class Plan:
 
 def replay_p1(issue, *, predictions, policy: ZCPolicy, frozen_at, parameters_sha256):
     """P1：预测必须逐场绑定；遵循现役求解器、历史冻结预算和黄金季门槛。"""
-    from model.pipelines.predict_addons import in_zc_golden_window
-
     frozen = utc_time(frozen_at, "probabilities and policy frozen_at")
     if frozen > issue.cutoff or any(s.available_at > frozen for s in issue.slots):
         raise ValueError("prediction/policy freeze must follow inputs and not exceed the decision cutoff")

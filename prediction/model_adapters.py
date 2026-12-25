@@ -8,9 +8,60 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
+from scipy.special import gammaln, softmax
 from sklearn.linear_model import LogisticRegression, Ridge
 
 from infrastructure.contracts import Family, canonical_json_bytes
+
+
+# 冻结附加产品沿用原概率变换，保持计算顺序和数值精度。
+def _poisson_pmf_matrix(lam: np.ndarray, max_g: int = 11) -> np.ndarray:
+    k = np.arange(max_g + 1, dtype=float)[None, :]
+    lam_c = np.clip(lam, 1e-6, 15.0)[:, None]
+    return np.exp(k * np.log(lam_c) - lam_c - gammaln(k + 1.0))
+
+def lambdas_to_7probs(lh: np.ndarray, la: np.ndarray, rho: float = 0.0) -> np.ndarray:
+    """将 (lh, la) 转为 7 档净胜球分布（支持 Dixon-Coles 低比分修正）。"""
+    lh = np.asarray(lh, dtype=float)
+    la = np.asarray(la, dtype=float)
+    n = len(lh)
+    out = np.full((n, 7), np.nan, dtype=float)
+    valid = np.isfinite(lh) & np.isfinite(la) & (lh > 0) & (la > 0)
+    if not valid.any():
+        return out
+    lh_v, la_v = lh[valid], la[valid]
+    max_g = 11
+    ph = _poisson_pmf_matrix(lh_v, max_g=max_g)
+    pa = _poisson_pmf_matrix(la_v, max_g=max_g)
+    mat = ph[:, :, None] * pa[:, None, :]
+    if abs(rho) > 1e-9:
+        mat[:, 0, 0] *= np.maximum(0.0, 1.0 - lh_v * la_v * rho)
+        mat[:, 1, 0] *= np.maximum(0.0, 1.0 + la_v * rho)
+        mat[:, 0, 1] *= np.maximum(0.0, 1.0 + lh_v * rho)
+        mat[:, 1, 1] *= np.maximum(0.0, 1.0 - rho)
+        mat /= np.maximum(mat.sum(axis=(1, 2), keepdims=True), 1e-12)
+    p7 = np.zeros((len(lh_v), 7), dtype=float)
+    for d in range(-max_g, max_g + 1):
+        val = np.diagonal(mat, offset=-d, axis1=1, axis2=2).sum(axis=1)
+        idx = int(np.clip(d, -3, 3)) + 3
+        p7[:, idx] += val
+    p7 = np.maximum(p7, 1e-12)
+    p7 /= p7.sum(axis=1, keepdims=True)
+    out[valid] = p7
+    return out
+
+def predict_temp_cal_1x2(logp: np.ndarray, X_std: np.ndarray, theta: np.ndarray) -> np.ndarray:
+    d = X_std.shape[1]
+    tau = theta[0]
+    b = theta[1:4]
+    W = theta[4:].reshape(d, 3)
+    return softmax(tau * logp + b[None, :] + X_std @ W, axis=1)
+
+def zc_calibrate(base, features, bundle):
+    """线上与按季回放均使用各自训练期冻结的统计量。"""
+    filled = np.where(np.isfinite(features), features, bundle["med"])
+    scaled = np.clip((filled - bundle["mu"]) / bundle["sd"], -3.5, 3.5)
+    return predict_temp_cal_1x2(np.log(np.clip(base, 1e-6, 1.0)), scaled, bundle["theta"])
 
 
 class NativePredictor:

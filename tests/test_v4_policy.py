@@ -1,17 +1,10 @@
 """V4 五产品策略逐键 A/A 合同测试。"""
 from __future__ import annotations
 
-import sys
 import unittest
-from pathlib import Path
 
 import numpy as np
 import pandas as pd
-
-ROOT = Path(__file__).resolve().parents[1]
-for entry in (ROOT, ROOT / "code"):
-    if str(entry) not in sys.path:
-        sys.path.insert(0, str(entry))
 
 from core.picks_common import split_daily_tiers
 from model.core.postprocess import apply_zpen as legacy_apply_zpen

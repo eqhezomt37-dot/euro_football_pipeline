@@ -397,3 +397,112 @@ def settle_contract_unit(
             settle_total = settle_theoretical if kind == 'team_total' else settle
             label = settle_total(float(metric), float(line), 'under' if side in ('under', '小') else 'over')
     return SCORE_UNIT.get(label), metric, home_score, away_score
+
+
+def evaluate_zc_hits(
+    res14: list[str],
+    rj9_plan: dict | None,
+    sfc14_plan: dict | None,
+    *,
+    rj9_amount: float | None = None,
+    sfc_first_amount: float | None = None,
+    sfc_second_amount: float | None = None,
+) -> dict:
+    """按体彩法定规则核算任 9（最多 4 票复式）与任 14（1 票复式）命中注数、奖级与实付金额。"""
+    out: dict[str, Any] = {
+        "settled_matches": sum(1 for r in res14 if r in ("3", "1", "0", "*")),
+        "all_finished": len(res14) == 14 and all(r in ("3", "1", "0", "*") for r in res14),
+        "rj9_hits": 0,
+        "rj9_max_hits": None,
+        "rj9_prize_yuan": None,
+        "sfc14_match_hits": None,
+        "sfc_first_prize_yuan": None,
+        "sfc_second_prize_yuan": None,
+        "rj9_payout_yuan": None,
+        "sfc_first_hits": 0,
+        "sfc_second_hits": 0,
+        "sfc_payout_yuan": None,
+        "prize_tier_label": "待开赛",
+    }
+    if not out["all_finished"]:
+        if out["settled_matches"] > 0:
+            out["prize_tier_label"] = f"进行中 ({out['settled_matches']}/14)"
+        return out
+
+    if rj9_amount is not None:
+        out["rj9_prize_yuan"] = round(float(rj9_amount), 2)
+    if sfc_first_amount is not None:
+        out["sfc_first_prize_yuan"] = round(float(sfc_first_amount), 2)
+    if sfc_second_amount is not None:
+        out["sfc_second_prize_yuan"] = round(float(sfc_second_amount), 2)
+
+    if rj9_plan and rj9_plan.get("slips"):
+        sel_idx = rj9_plan["selected_indices"]
+        sub_res = [res14[i] for i in sel_idx]
+        total_r9_hits = 0
+        best_r9_matches = 0
+        for slip in rj9_plan["slips"]:
+            slip_matches = 0
+            hit_mult = 1
+            for pos, opts in enumerate(slip["selections"]):
+                r = sub_res[pos]
+                if r == "*":
+                    hit_mult *= len(opts)
+                    slip_matches += 1
+                elif r in opts:
+                    slip_matches += 1
+                else:
+                    hit_mult = 0
+                    continue
+                    break
+            if slip_matches > best_r9_matches:
+                best_r9_matches = slip_matches
+            total_r9_hits += hit_mult
+        out["rj9_hits"] = int(total_r9_hits)
+        out["rj9_max_hits"] = int(best_r9_matches)
+        if rj9_amount is not None:
+            out["rj9_payout_yuan"] = round(total_r9_hits * float(rj9_amount), 2)
+
+    if sfc14_plan and sfc14_plan.get("selections"):
+        sels = sfc14_plan["selections"]
+        miss_indices = [i for i in range(14) if res14[i] != "*" and res14[i] not in sels[i]]
+        out["sfc14_match_hits"] = int(14 - len(miss_indices))
+        # 取消场按全算中（乘该场复式选项数）
+        star_mult = 1
+        for i in range(14):
+            if res14[i] == "*":
+                star_mult *= len(sels[i])
+        if len(miss_indices) == 0:
+            out["sfc_first_hits"] = int(star_mult)
+            # 复式猜全中 14 场同时附带每场多选产生的二等奖注数
+            sec = 0
+            for i in range(14):
+                if res14[i] != "*" and len(sels[i]) > 1:
+                    sec += star_mult * (len(sels[i]) - 1)
+            out["sfc_second_hits"] = int(sec)
+        elif len(miss_indices) == 1:
+            m_idx = miss_indices[0]
+            out["sfc_second_hits"] = int(star_mult * len(sels[m_idx]))
+        # 只要命中的任一奖级还没公布，就不能把缺失金额折算成零。
+        if ((sfc_first_amount is not None or sfc_second_amount is not None)
+                and (not out["sfc_first_hits"] or sfc_first_amount is not None)
+                and (not out["sfc_second_hits"] or sfc_second_amount is not None)):
+            f_amt = float(sfc_first_amount or 0.0)
+            s_amt = float(sfc_second_amount or 0.0)
+            out["sfc_payout_yuan"] = round(out["sfc_first_hits"] * f_amt + out["sfc_second_hits"] * s_amt, 2)
+
+    if not rj9_plan and not sfc14_plan:
+        out["prize_tier_label"] = "本期轮空"
+        return out
+    tags = []
+    if out["rj9_hits"] > 0:
+        tags.append(f"中任9×{out['rj9_hits']}" + (f" ({out['rj9_payout_yuan']:,.0f}元)" if out["rj9_payout_yuan"] is not None else " (待官宣奖金)"))
+    if out["sfc_first_hits"] > 0:
+        tags.append(f"中一等×{out['sfc_first_hits']}")
+    if out["sfc_second_hits"] > 0:
+        tags.append(f"中二等×{out['sfc_second_hits']}")
+    if tags:
+        out["prize_tier_label"] = " / ".join(tags)
+    else:
+        out["prize_tier_label"] = "未中奖"
+    return out
