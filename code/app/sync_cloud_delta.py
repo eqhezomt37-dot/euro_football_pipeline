@@ -17,10 +17,20 @@ from datetime import datetime, timedelta, timezone
 from hashlib import sha256
 from pathlib import Path
 
-if __package__ in (None, ''):
-    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-
-from core.common import open_readonly_db
+def open_readonly_db(db_path: Path | str, timeout: int = 15) -> sqlite3.Connection:
+    """仅用标准库以只读 URI 模式打开 SQLite 并启用 query_only，避免启动时连带导入 requests。"""
+    raw = str(db_path)
+    if raw == ':memory:':
+        return sqlite3.connect(raw, timeout=timeout)
+    if raw.startswith('file:'):
+        if 'mode=ro' not in raw:
+            raise ValueError(f'只读数据库连接 URI 必须包含 mode=ro：{raw}')
+        conn = sqlite3.connect(raw, uri=True, timeout=timeout)
+    else:
+        resolved = Path(db_path).resolve().as_posix()
+        conn = sqlite3.connect(f'file:{resolved}?mode=ro', uri=True, timeout=timeout)
+    conn.execute('PRAGMA query_only=ON')
+    return conn
 
 
 TABLES = (
@@ -435,7 +445,7 @@ def merge_delta(args):
         print('dry-run：目标库未写入。')
 
 
-def main():
+def main(argv=None):
     parser = argparse.ArgumentParser(description='云端快照与实盘台账增量同步')
     sub = parser.add_subparsers(dest='command', required=True)
     export = sub.add_parser('export', help='只读导出云端增量小包')
@@ -453,7 +463,7 @@ def main():
     merge.add_argument('--dry-run', action='store_true')
     merge.add_argument('--trusted-authority', help='调用方通过可信传输确认的权威端，非包自报')
     merge.add_argument('--revision-scope', help='调用方批准的结算修订范围')
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     if args.command == 'export':
         revision_args = (args.authority, args.revision_scope, args.after_cursor, args.through_cursor)
         if any(item is not None for item in revision_args) and not all(item is not None for item in revision_args):
@@ -470,7 +480,8 @@ def main():
         if (args.trusted_authority is None) != (args.revision_scope is None):
             parser.error('权威修订合并须同时指定 trusted-authority 和 revision-scope。')
         merge_delta(args)
+    return 0
 
 
 if __name__ == '__main__':
-    main()
+    raise SystemExit(main())

@@ -1,8 +1,16 @@
-"""pytest 公共配置：注入项目根目录与 code/ 路径，并兼容 Windows 临时目录权限。"""
+"""pytest 公共配置：禁用字节码缓存、限制底层线程数、自适应并行 worker，并兼容 Windows 临时目录权限。"""
 from __future__ import annotations
 
-import shutil
+import os
 import sys
+
+# 顶层无缓存与单线程护栏：必须在导入 numpy/scipy/lightgbm 等库前生效。
+sys.dont_write_bytecode = True
+os.environ.setdefault("PYTHONDONTWRITEBYTECODE", "1")
+for _thread_var in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS", "NUMEXPR_NUM_THREADS"):
+    os.environ.setdefault(_thread_var, "1")
+
+import shutil
 import uuid
 from pathlib import Path
 
@@ -12,6 +20,16 @@ ROOT = Path(__file__).resolve().parents[1]
 for p in (str(ROOT), str(ROOT / "code")):
     if p not in sys.path:
         sys.path.insert(0, p)
+
+
+def pytest_xdist_auto_num_workers(config) -> int:
+    """自适应 xdist worker 数：默认取 CPU 核心数一半并封顶 6，支持环境变量覆盖；`-n 0` 会跳过本钩子走严格串行。"""
+    del config
+    override = os.environ.get("PYTEST_WORKERS") or os.environ.get("PYTEST_XDIST_AUTO_NUM_WORKERS")
+    if override and override.isdigit():
+        return max(1, int(override))
+    cpu = os.cpu_count() or 1
+    return min(6, max(1, cpu // 2))
 
 
 @pytest.fixture

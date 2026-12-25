@@ -1,9 +1,14 @@
+import contextlib
 import gzip
+import io
+import os
 import sqlite3
 import subprocess
 import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+
+from app import sync_cloud_delta
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -77,9 +82,37 @@ def add_bundle(conn, prefix='cloud', day=None, odds_id=1, lineup_id=1):
     conn.commit()
 
 
+def run_subprocess(*args, env=None, check=True):
+    """通过真实子进程调用 CLI 入口，验证脚本可执行性、退出码、环境变量与标准输出/错误契约。"""
+    return subprocess.run(
+        [sys.executable, '-B', str(SCRIPT), *map(str, args)],
+        cwd=ROOT, env=env, text=True, capture_output=True, check=check,
+    )
+
+
 def run(*args):
-    return subprocess.run([sys.executable, '-B', str(SCRIPT), *map(str, args)],
-                          cwd=ROOT, text=True, capture_output=True, check=True)
+    """进程内直调 main(argv) 加速重复用例，并保持与 subprocess.run(..., check=True) 等价的返回/异常契约。"""
+    argv = [str(item) for item in args]
+    cmd = [sys.executable, '-B', str(SCRIPT), *argv]
+    stdout_buf, stderr_buf = io.StringIO(), io.StringIO()
+    with contextlib.redirect_stdout(stdout_buf), contextlib.redirect_stderr(stderr_buf):
+        try:
+            code = sync_cloud_delta.main(argv)
+        except SystemExit as exc:
+            raw = exc.code
+            code = 0 if raw is None else (raw if isinstance(raw, int) else 1)
+            if isinstance(raw, str):
+                stderr_buf.write(raw + '\n')
+            if code != 0:
+                raise subprocess.CalledProcessError(
+                    code, cmd, output=stdout_buf.getvalue(), stderr=stderr_buf.getvalue(),
+                ) from exc
+        except Exception as exc:
+            stderr_buf.write(f'{type(exc).__name__}: {exc}\n')
+            raise subprocess.CalledProcessError(
+                1, cmd, output=stdout_buf.getvalue(), stderr=stderr_buf.getvalue(),
+            ) from exc
+    return subprocess.CompletedProcess(cmd, int(code or 0), stdout_buf.getvalue(), stderr_buf.getvalue())
 
 
 def counts(path):
@@ -204,3 +237,34 @@ def test_days_window_excludes_older_rows(tmp_path):
     conn = sqlite3.connect(package)
     assert conn.execute('SELECT forecast_id FROM v2_forecasts').fetchone()[0] == 'recent-f'
     conn.close()
+
+
+def test_cli_subprocess_contract_exit_codes_env_and_streams(tmp_path):
+    """保留真实子进程契约测试：验证 CLI 入口、环境变量、退出码与中文 stdout/stderr。"""
+    cloud = tmp_path / 'cloud.sqlite3'
+    conn = create_db(cloud)
+    add_bundle(conn)
+    conn.close()
+    package = tmp_path / 'subproc-delta.sqlite3.gz'
+    local = tmp_path / 'local.sqlite3'
+    env = dict(os.environ)
+    env['PYTHONDONTWRITEBYTECODE'] = '1'
+    env['PYTHONUTF8'] = '1'
+
+    exported = run_subprocess('export', '--db', cloud, '--since', '2000-01-01', '--out', package, env=env)
+    assert exported.returncode == 0
+    assert 'v2_forecasts：1 行' in exported.stdout
+    assert exported.stderr == ''
+
+    merged = run_subprocess('merge', '--in', package, '--db', local, env=env)
+    assert merged.returncode == 0
+    assert 'v2_forecasts：1 / 0' in merged.stdout
+    assert counts(local)['v2_forecasts'] == 1
+
+    bad_days = run_subprocess('export', '--db', cloud, '--days', '-1', '--out', package, env=env, check=False)
+    assert bad_days.returncode == 2
+    assert '--days' in bad_days.stderr
+
+    bad_pair = run_subprocess('merge', '--in', package, '--db', local, '--trusted-authority', 'a', env=env, check=False)
+    assert bad_pair.returncode == 2
+    assert 'trusted-authority' in bad_pair.stderr

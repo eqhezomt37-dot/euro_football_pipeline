@@ -7,7 +7,7 @@ from contextlib import closing
 import pytest
 
 from app.sync_cloud_delta import REVISION_LOG_SQL
-from test_sync_cloud_delta import add_bundle, create_db, run
+from test_sync_cloud_delta import add_bundle, create_db, run, run_subprocess
 
 
 AUTHORITY = 'fixture-cloud'
@@ -200,3 +200,34 @@ def test_same_checkpoint_different_package_is_not_a_retry(tmp_path):
     assert _state(local) == (newer, 1, [(1, None, old)])
     with closing(sqlite3.connect(local)) as conn:
         assert conn.execute("SELECT count(*) FROM v2_forecasts WHERE forecast_id='unrelated-f'").fetchone() == (0,)
+
+
+def test_cli_subprocess_revision_contract_and_error_exit(tmp_path):
+    """保留 SYNC01 真实子进程契约测试：验证权威修订导出/合并成功码与失败退出码/stderr。"""
+    cloud, local = (tmp_path / name for name in ('cloud.db', 'local.db'))
+    legacy, first = (tmp_path / name for name in ('legacy.db', 'first.db.gz'))
+    with closing(_bundle(cloud)) as source:
+        old = _settlement(source)
+        _legacy(cloud, legacy, local)
+        newer = _add_revision(source, 1, old, unit=-1., outcome_label='full_loss', is_unbeaten=0, is_profit=0)
+    exp = run_subprocess(
+        'export', '--db', cloud, '--out', first, '--since', '2000-01-01',
+        '--authority', AUTHORITY, '--revision-scope', SCOPE,
+        '--after-cursor', 0, '--through-cursor', 1,
+    )
+    assert exp.returncode == 0
+    assert 'v2_settlements：1 行' in exp.stdout
+    bad = run_subprocess(
+        'merge', '--in', first, '--db', local,
+        '--trusted-authority', AUTHORITY, '--revision-scope', 'wrong-scope',
+        check=False,
+    )
+    assert bad.returncode != 0
+    assert '不匹配' in bad.stderr
+    ok = run_subprocess(
+        'merge', '--in', first, '--db', local,
+        '--trusted-authority', AUTHORITY, '--revision-scope', SCOPE,
+    )
+    assert ok.returncode == 0
+    assert '已修订 1' in ok.stdout and '权威结算水位：0 → 1' in ok.stdout
+    assert _state(local) == (newer, 1, [(1, None, old)])

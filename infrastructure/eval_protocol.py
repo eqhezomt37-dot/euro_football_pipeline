@@ -43,15 +43,52 @@ def protocol_semantic_sha256(protocol: dict[str, Any] | None = None) -> str:
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
+def _numeric_float_array(series: pd.Series) -> np.ndarray:
+    """将列转为零缺失 float64 数组；已是数值列时走零拷贝快路径。"""
+    if pd.api.types.is_numeric_dtype(series.dtype):
+        arr = series.to_numpy(dtype=float, copy=False)
+        return np.nan_to_num(arr, nan=0.0) if np.isnan(arr).any() else arr
+    return pd.to_numeric(series, errors="coerce").fillna(0).to_numpy(dtype=float)
+
+
 def _pnl_values(frame: pd.DataFrame) -> tuple[np.ndarray, np.ndarray]:
-    unit = pd.to_numeric(frame["unit"], errors="coerce").fillna(0).to_numpy(dtype=float)
-    hk = pd.to_numeric(frame["hk_odds"], errors="coerce").fillna(0).to_numpy(dtype=float)
+    unit = _numeric_float_array(frame["unit"])
+    hk = _numeric_float_array(frame["hk_odds"])
     return unit, np.where(unit > 0, unit * hk, unit)
 
 
 def _max_drawdown(values: np.ndarray) -> float:
     cumulative = np.r_[0.0, np.cumsum(values, dtype=float)]
     return float(np.max(np.maximum.accumulate(cumulative) - cumulative)) if len(values) else 0.0
+
+
+def _max_true_run(mask: np.ndarray) -> int:
+    """计算布尔数组中连续 True 的最长游程长度。"""
+    if not mask.size or not mask.any():
+        return 0
+    changes = np.diff(np.r_[False, mask, False].astype(np.int8))
+    starts, ends = np.flatnonzero(changes == 1), np.flatnonzero(changes == -1)
+    return int((ends - starts).max()) if len(starts) else 0
+
+
+def _stable_kickoff_order(frame: pd.DataFrame) -> np.ndarray:
+    """按 (kickoff_utc, match_id) 计算稳定排序下标，避免复制整张宽表。"""
+    ko = frame["kickoff_utc"]
+    mid = frame["match_id"]
+    if (
+        (pd.api.types.is_datetime64_any_dtype(ko.dtype) or pd.api.types.is_numeric_dtype(ko.dtype))
+        and pd.api.types.is_numeric_dtype(mid.dtype)
+        and not ko.isna().any()
+        and not mid.isna().any()
+    ):
+        ko_vals = ko.astype("int64").to_numpy() if pd.api.types.is_datetime64_any_dtype(ko.dtype) else ko.to_numpy()
+        mid_vals = mid.to_numpy()
+        return np.lexsort((mid_vals, ko_vals))
+    key_df = pd.DataFrame(
+        {"kickoff_utc": ko.to_numpy(), "match_id": mid.to_numpy()},
+        index=np.arange(len(frame), dtype=np.int64),
+    )
+    return key_df.sort_values(["kickoff_utc", "match_id"], kind="mergesort").index.to_numpy()
 
 
 def risk_metrics(frame: pd.DataFrame, active_weeks: int = 0) -> dict[str, Any]:
@@ -62,37 +99,46 @@ def risk_metrics(frame: pd.DataFrame, active_weeks: int = 0) -> dict[str, Any]:
              "roi_pct": 0.0, "max_losing_streak": 0, "max_losing_days": 0, "water_max_losing_days": 0}
     if frame.empty:
         return empty
-    ordered = frame.sort_values(["kickoff_utc", "match_id"], kind="mergesort")
-    unit, pnl = _pnl_values(ordered)
+    order = _stable_kickoff_order(frame)
+    unit_raw, pnl_raw = _pnl_values(frame)
+    unit = unit_raw[order]
+    pnl = pnl_raw[order]
     red = unit > 1e-12
     black = unit < -1e-12
     push = ~(red | black)
     decisive = red | black
-    daily_unit = pd.DataFrame({"day": ordered["sales_day"].astype(str).to_numpy(), "value": unit}).groupby("day", sort=True)["value"].sum().to_numpy(dtype=float)
-    daily_pnl = pd.DataFrame({"day": ordered["sales_day"].astype(str).to_numpy(), "value": pnl}).groupby("day", sort=True)["value"].sum().to_numpy(dtype=float)
-    loss_changes = np.diff(np.r_[False, black, False].astype(np.int8))
-    starts, ends = np.flatnonzero(loss_changes == 1), np.flatnonzero(loss_changes == -1)
-    streak = int((ends - starts).max()) if len(starts) else 0
+    # 单次 np.unique + bincount 同步聚合日纯 unit 与日实水，数值等价于 sort=True 的 groupby.sum()。
+    days = frame["sales_day"].astype(str).to_numpy()[order]
+    _, day_inv = np.unique(days, return_inverse=True)
+    daily_unit = np.bincount(day_inv, weights=unit)
+    daily_pnl = np.bincount(day_inv, weights=pnl)
+    streak = _max_true_run(black)
     # 最长连亏日统一按纯 unit 日净负计算（与纯 unit / 连黑单口径一致），另留实水连亏日作副护栏字段。
-    unit_losing_day = daily_unit < -1e-12
-    unit_day_changes = np.diff(np.r_[False, unit_losing_day, False].astype(np.int8))
-    unit_day_starts, unit_day_ends = np.flatnonzero(unit_day_changes == 1), np.flatnonzero(unit_day_changes == -1)
-    losing_days = int((unit_day_ends - unit_day_starts).max()) if len(unit_day_starts) else 0
-    water_losing_day = daily_pnl < -1e-12
-    water_day_changes = np.diff(np.r_[False, water_losing_day, False].astype(np.int8))
-    water_day_starts, water_day_ends = np.flatnonzero(water_day_changes == 1), np.flatnonzero(water_day_changes == -1)
-    water_losing_days = int((water_day_ends - water_day_starts).max()) if len(water_day_starts) else 0
-    cats = ordered.get("mcat", pd.Series("", index=ordered.index)).astype(str).value_counts(normalize=True) * 100.0
-    n = len(ordered)
+    losing_days = _max_true_run(daily_unit < -1e-12)
+    water_losing_days = _max_true_run(daily_pnl < -1e-12)
+    n = len(unit)
+    if "mcat" in frame.columns:
+        mcat_arr = frame["mcat"].astype(str).to_numpy()
+        goal_pct = np.count_nonzero(mcat_arr == "goal") / n * 100.0
+        corner_pct = np.count_nonzero(mcat_arr == "corner") / n * 100.0
+        card_pct = np.count_nonzero(mcat_arr == "card") / n * 100.0
+    else:
+        goal_pct = corner_pct = card_pct = 0.0
+    wins = int(red.sum())
+    losses = int(black.sum())
+    pushes = int(push.sum())
+    decisive_cnt = int(decisive.sum())
+    pure_sum = float(unit.sum())
+    pnl_sum = float(pnl.sum())
     return {
         "picks": n, "weekly_picks": round(n / max(1, active_weeks), 2),
-        "mcat_mix": f"球 {cats.get('goal', 0.0):.1f}% / 角 {cats.get('corner', 0.0):.1f}% / 牌 {cats.get('card', 0.0):.1f}%",
-        "wins": int(red.sum()), "losses": int(black.sum()), "pushes": int(push.sum()),
+        "mcat_mix": f"球 {goal_pct:.1f}% / 角 {corner_pct:.1f}% / 牌 {card_pct:.1f}%",
+        "wins": wins, "losses": losses, "pushes": pushes,
         "unbeaten_rate": round(float((unit >= -1e-12).mean() * 100.0), 2),
-        "win_rate_no_push": round(float(red.sum() / decisive.sum() * 100.0), 2) if decisive.any() else 0.0,
-        "pure_unit": round(float(unit.sum()), 3), "pure_unit_dd": round(_max_drawdown(daily_unit), 3),
-        "pnl_u": round(float(pnl.sum()), 3), "max_dd_u": round(_max_drawdown(daily_pnl), 3),
-        "roi_pct": round(float(pnl.sum() / n * 100.0), 2),
+        "win_rate_no_push": round(float(wins / decisive_cnt * 100.0), 2) if decisive_cnt else 0.0,
+        "pure_unit": round(pure_sum, 3), "pure_unit_dd": round(_max_drawdown(daily_unit), 3),
+        "pnl_u": round(pnl_sum, 3), "max_dd_u": round(_max_drawdown(daily_pnl), 3),
+        "roi_pct": round(float(pnl_sum / n * 100.0), 2),
         "max_losing_streak": streak, "max_losing_days": losing_days, "water_max_losing_days": water_losing_days,
     }
 
@@ -187,12 +233,13 @@ def paired_block_bootstrap(sales_day: Sequence[Any], baseline: Sequence[float],
                            candidate: Sequence[float], *, n_resamples: int = 2000,
                            seed: int = 42, confidence_level: float = 0.95) -> dict[str, float | int]:
     """按销售日有放回抽取配对区块，返回候选减基准的均值与百分位置信区间。"""
-    days = np.asarray(sales_day, dtype=object)
+    days = sales_day.to_numpy() if isinstance(sales_day, pd.Series) else np.asarray(sales_day)
     base = np.asarray(baseline, dtype=float)
     cand = np.asarray(candidate, dtype=float)
     if not _aligned(days, base, cand):
         raise ValueError("sales_day、baseline、candidate 必须等长且非空")
-    if any(value is None for value in days) or not np.isfinite(base).all() or not np.isfinite(cand).all():
+    has_missing_day = any(value is None for value in days) if days.dtype == object else False
+    if has_missing_day or not np.isfinite(base).all() or not np.isfinite(cand).all():
         raise ValueError("销售日不得缺失，配对指标必须为有限数值")
     if n_resamples < 1 or not 0 < confidence_level < 1:
         raise ValueError("重抽样次数须为正数，置信水平须在 (0, 1) 内")
@@ -200,18 +247,27 @@ def paired_block_bootstrap(sales_day: Sequence[Any], baseline: Sequence[float],
     unique_days, codes, day_cnt = np.unique(days, return_inverse=True, return_counts=True)
     n_days = len(unique_days)
     difference = cand - base
-    # 稳定分段后按连续数组求和，避免超长销售日的逐行浮点累加漂移。
-    blocks = np.split(np.argsort(codes, kind="stable"), np.cumsum(day_cnt[:-1]))
     rng = np.random.default_rng(seed)
     draws = np.empty(n_resamples, dtype=float)
     # 按行分批，避免一次分配重抽样数 × 全部销售日的大矩阵。
     batch = max(1, 1_000_000 // n_days)
     # 极端尺度下浮点加法不可结合。保守估算三次成对求和的误差预算，
-    # 可能超出 1e-12 时保留旧逐行算术；不把两种累加顺序误称位级等价。
-    sum_depth = 16 + (n_days * int(day_cnt.max())).bit_length()
-    use_blocks = 3 * np.finfo(float).eps * sum_depth * np.max(np.abs(difference)) > 1e-12
-    if not use_blocks:
-        day_sum = np.array([difference[block].sum() for block in blocks])
+    # 可能超出 1e-12 时保留旧逐行算术；常规路径优先用 np.bincount 跳过 argsort/split，
+    # 若单日样本极多（顺序累加误差上界可能超 1e-13）则回退成对求和防均值漂移。
+    max_day_cnt = int(day_cnt.max())
+    max_abs_diff = float(np.max(np.abs(difference)))
+    eps = np.finfo(float).eps
+    sum_depth = 16 + (n_days * max_day_cnt).bit_length()
+    use_blocks = 3 * eps * sum_depth * max_abs_diff > 1e-12
+    if use_blocks:
+        blocks = np.split(np.argsort(codes, kind="stable"), np.cumsum(day_cnt[:-1]))
+    elif max_day_cnt * eps * max_abs_diff <= 1e-13:
+        day_sum = np.bincount(codes, weights=difference, minlength=n_days)
+    elif n_days == 1:
+        day_sum = np.array([difference.sum()], dtype=float)
+    else:
+        blocks = np.split(np.argsort(codes, kind="stable"), np.cumsum(day_cnt[:-1]))
+        day_sum = np.array([difference[block].sum() for block in blocks], dtype=float)
     for start in range(0, n_resamples, batch):
         part = draws[start:start + batch]
         sampled = rng.integers(0, n_days, size=(len(part), n_days))
