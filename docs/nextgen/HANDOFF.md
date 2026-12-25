@@ -13,14 +13,12 @@ M3-D0 本机回执在 `artifacts/m3_d0_clean/`，包括 D01–D08 全局质量�
 2. **M3 特征表示学习研究 — JEPA / LeJEPA（Phase J0–J2 已收官，31 窗 J3 判 `HOLD`，详见[收敛实证报告](evidence/research/20261225_jepa_lejepa_poc_j0_to_j2.md)）**：
    - 正式归位为 `M3 — Feature Representation Research`，严守统一 V4 Research Pipeline，不另建独立 J3 Pipeline。
    - **J1.1–J2 实证结论**：K2（Epps–Pulley SIGReg）成功修复纯 EMA 维度塌缩，跨三季双 Seed 测试有效秩稳定由 `1.16–1.35` 提升至 Early `7.66–7.93` / Live `7.28–8.15`（**H3 `CONDITIONAL_GO`**）；但 24 项主损失族经 Holm 校正后 0 项显著胜出，仅 `Early UNIT`（尤其 0.5/0.5 OOF 零重训融合）存在弱描述性互补信号，Live 与 5STATE 无增量（**H1/H2/H4/H5 `MORE_EVIDENCE`、H6 `HOLD`、31 窗 J3 `HOLD`**）。停止 K0 压缩与 K3 扩展；R05（结构记忆与预测记忆分离）登记为低优先级后续候选假设。
-3. **独立支线 — Decision Model API POC（Phase 0–1.1 已收官，Phase 2 独立 83 例配对评测运行中，详见[Phase 0–1.1 实证报告](evidence/research/20261225_decision_api_poc_phase0_to_1_1.md)）**：
-   - Phase 0–1.1 已冻结严格档与统一 `Max-Prob 0.80` 候选（P04 `CONDITIONAL_GO`，P01–P03 `MORE_EVIDENCE`）。
-   - **Phase 2 已冻结 83 例零重叠独立验证集**（P01 26 / P02 22 / P03 28 / P04 7；高风险 50、事前决策 41；跨方向排重与防泄漏全为 0），当前本地 Codex 正在免费层级配额内运行 B0/B1/B2/B3/B5 配对评测、P04 只读 Shadow 与 Phase 2C 防时间泄漏检索研究；Phase 3 暂缓待 Phase 2 证据。
-4. **科研知识检索入口 — V4 Research Wiki（只读检索可用，20 题评测运行中）**：
-   - 状态：已导入 15 份审查通过的核心科研/规范/工程文档（只读可用），正在执行 20 道真实自然语言检索对比评测（W2）。
-   - 接入限制：写入受官方 API 暂不支持删源限制（更新动态权威文档需授权后在网页端删旧版）；读取依赖专用小号只读 MCP（存在 Cookie 定期过期与免费号约 50 次/日限额）；不可用时直接回退 GitHub。
-   - 下一步：完成 W2 20 题评测后给出 `GO / CONDITIONAL_GO / HOLD / RETIRE` 决策，再决定是否长期保留或建立极薄 Skill；暂不纳入 Decision AI 正式实验矩阵。
-   - **战略转向**：JEPA 暂时归档封存（R05 留候选台账），整体重心从科研广度扩张转向**科研深度收敛**（Batch 4 34 臂收官 → 机制组合与反向消融 → Optuna/PSO → 完整验证与新 Champion）。
+3. **独立支线 — Decision Model API POC（Phase 0–2 阶段性收官，暂不启动 Phase 3，详见[Phase 2 独立验证报告](evidence/research/20261225_decision_api_poc_phase2.md)）**：
+   - 在冻结的 **83 例零重叠独立压力集**（P01 26 / P02 22 / P03 28 / P04 7；高风险 60.2%、事前决策 49.4%）上，`gemini-decision-2`（`B2`）判别力统计显著优于 `gemini-3.5-flash-lite`（`+16.9pp`，95% CI `[+6.0%, +27.7%]`；事前决策子集达 `70.7% / 73.2%`），并接近本地参考 `B3_Codex`。
+   - 零 API 调用移除误带入的 `escalate_sys2 < 0.5` 硬门槛后，严格复用 Phase 1.1 冻结的 `Max-Prob 0.80`（`B5_080_fixed`）将自动覆盖从 `B0` 的 `14.5%` 提至 **`27.7%`（`23/83`）**，放行可接受率 **`23/23 (100.0%)`**、高代价错误 **`0/23`（Wilson 上限 `14.3%`）**；Phase 2C 检索增量标为 **`HOLD / UNMEASURED`**。不接入 CI 硬门禁，全员回归主线。
+4. **科研知识检索入口 — V4 Research Wiki（W0–W3 已以 `CONDITIONAL_GO` 收官，不再追加工程建设）**：
+   - W2 20 题只读 MCP 实测 20/20 调用与源定位成功、19/20 答案完全无误、2/2 证据不足零幻觉拒答（检出 Q13 一处跨 Batch 时效混用，印证须回 GitHub 原文核验）；W1 凭据已唯一收敛至 `~/.research-wiki/` 严 ACL 目录，轻量单文件 `SKILL.md` 已固化。
+   - **战略转向**：JEPA 封存、Decision AI Phase 2 与 Research Wiki 均已阶段收官，全员 100% 回归 **Batch 4 34 臂收官 → 机制组合与反向消融 → Optuna/PSO → 完整验证与新 Champion** 深度收敛主线。
 
 ## M3-C0 Final Convergence 与永久无损性能优化进度（2026-12-25 15:15）
 

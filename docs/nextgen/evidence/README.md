@@ -4,7 +4,7 @@
 
 KEEP＝可继承此条事实或合同；CONDITIONAL＝仅在所列分母/时点/协议成立；REVOKED＝撤销指定结论，不删除其收据；DIAGNOSTIC_ONLY＝仅用于诊断或追溯。
 
-49 份日期证据分属 [data](data/)、[engineering](engineering/)、[baseline](baseline/) 和 [research](research/)；下表按原阶段保留各条证据的适用边界。
+50 份日期证据分属 [data](data/)、[engineering](engineering/)、[baseline](baseline/) 和 [research](research/)；下表按原阶段保留各条证据的适用边界。
 
 ## M0 · 冻结盘点与数据覆盖
 
@@ -53,6 +53,7 @@ KEEP＝可继承此条事实或合同；CONDITIONAL＝仅在所列分母/时点/
 | [20261225_m3_c0_final_convergence_ledger.md](engineering/20261225_m3_c0_final_convergence_ledger.md) | M3-C0 Final Convergence（整块退役 + 薄桥切断 + 架构棘轮 + 跨会话永久无损性能优化）15 项最终验收总账 | KEEP | 覆盖 `2ecf155..HEAD` 统一代码量账本、M2 五产品黄金回执、0.0 漂移证据、冷/热缓存真实 benchmark、科研资产保护与 M4 保留队列。 |
 | [20261225_decision_api_poc_phase0_to_1_1.md](research/20261225_decision_api_poc_phase0_to_1_1.md) | Decision Model API（`gemini-decision-2`）Phase 0–1.1 四方向 80 例实证、零 API 调用阈值扫描与代价敏感决策研究 | CONDITIONAL | 只读隔离与 Shadow 边界；Phase 1.1 holdout 结果标为探索性，正式阈值待 Phase 2 新独立样本验证；P04 为 `CONDITIONAL_GO`，P01–P03 为 `MORE_EVIDENCE`。 |
 | [20261225_jepa_lejepa_poc_j0_to_j2.md](research/20261225_jepa_lejepa_poc_j0_to_j2.md) | M3 特征表示学习研究：JEPA / LeJEPA（Phase J0–J2）防塌缩消融、三目标适配、跨三季双 Seed 验证与 9 问收敛报告 | CONDITIONAL | 限 Research Base v1 隔离验证（`m008_floor_proxy` 与 Live J1 代理）；H3 `CONDITIONAL_GO`，H1/H2/H4/H5 `MORE_EVIDENCE`，H6 与 31 窗 J3 判 `HOLD`；不建独立 J3 Pipeline。 |
+| [20261225_decision_api_poc_phase2.md](research/20261225_decision_api_poc_phase2.md) | Decision Model API（`gemini-decision-2`）Phase 2 独立 83 例压力验证、零 API B5 评价口径修正与阶段收官报告 | CONDITIONAL | 只读隔离边界、压力分布不直接外推生产；`B2` 判别力显著优于 `B1`，修正后 `B5_080_fixed` 覆盖 27.7% / 0/23 高代价错（Wilson 上限 14.3%）；Phase 2C 标 `HOLD / UNMEASURED`，暂不启动 Phase 3。 |
 
 ## 历史 M3 · 候选与失效裁决
 
