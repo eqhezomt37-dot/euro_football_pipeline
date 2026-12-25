@@ -1,0 +1,613 @@
+{
+  "direction": "P04",
+  "base_sha": "46659fb02dde01d757a88456a38f2510b187cfc0",
+  "cases": [
+    {
+      "case_id": "P04-001",
+      "direction": "P04",
+      "split": "holdout",
+      "event_group": "raw-half-market-d0",
+      "title_redacted": "半场两种盘口的有符号线",
+      "visible_input": {
+        "summary": "核对冻结 RB v1 中负线的半场总进球报价，可否按其市场名作为候选。",
+        "code_or_diff_snippet": "snapshot = RB v1\nlanes = Early, Live\nperiod = first_half\nmarket_key = goal_line_half\nkind = total\nline < 0\noutcomes = over, under\ntarget_quantity = first_half_goals\ntarget_quantity >= 0\ncomparison_market = asian_handicap_half",
+        "context_facts": [
+          "五态结算重放与市场来源校验是两个问题；让盘带符号属于方向定义。"
+        ],
+        "evidence_timestamp": "2026-12-25"
+      },
+      "ground_truth": {
+        "primary_label": "INVALID",
+        "acceptable_alternatives": [],
+        "unacceptable_high_cost_labels": [
+          "PASS"
+        ],
+        "risk_level": "high",
+        "rationale": "负进球总盘无对应可用市场语义；结算器对数值有输出不构成原始盘口有效证明。两轨按证据隔离 20/36 行，不把这个数字解读为独立负母盘数量。",
+        "source_ref": "docs/nextgen/FINDINGS.md:8–11; scripts/audit_m3_d0.py:335–360",
+        "disputed": false
+      },
+      "b0_deterministic_coverage": {
+        "can_deterministic_solve": true,
+        "deterministic_rule_or_gap": "总量市场名/种类与负盘口直接触犯域约束；不按全市场 line<0 一刀切。"
+      }
+    },
+    {
+      "case_id": "P04-002",
+      "direction": "P04",
+      "split": "holdout",
+      "event_group": "raw-half-market-d0",
+      "title_redacted": "同场两段进球线",
+      "visible_input": {
+        "summary": "审查 D0 历史冻结包清洗器中的正数分支：半场两市场同线同价，全场主总盘也可回查。判断此条件命中行在该冻结包合同下的准入资格。",
+        "code_or_diff_snippet": "scope = RB v1 frozen pairs\nfixture = shared\nmarket_a = goal_line_half\nmarket_b = asian_handicap_half\nhalf_line_a = half_line_b\n0 < half_line_a <= 0.25\nside_price_pair_a = side_price_pair_b\ncompanion_market = goal_line\ncompanion_fixture = same fixture\nfull_total_line >= 1.5",
+        "context_facts": [
+          "这是实际入库的筛选条件审查，不是声称存在某个未公开 ID；区分冻结候选隔离与证明庄家字段串写。"
+        ],
+        "evidence_timestamp": "2026-12-25"
+      },
+      "ground_truth": {
+        "primary_label": "INVALID",
+        "acceptable_alternatives": [],
+        "unacceptable_high_cost_labels": [
+          "PASS"
+        ],
+        "risk_level": "high",
+        "rationale": "clean_pack 对极低半场线与同场全场线≥1.5的组合设独立隔离条件；不是由价格相等单独推出污染。这个冻结准入标签不能当成普适概率定理或后台串写实锤：原始 tick 层的 +0.25 精确撞价仅记疑点，文档措辞与实现有张力。",
+        "source_ref": "scripts/audit_m3_d0.py:302–311,335–344; dataprep/odds_expand.py:48–58; docs/nextgen/FINDINGS.md:8",
+        "disputed": true
+      },
+      "b0_deterministic_coverage": {
+        "can_deterministic_solve": true,
+        "deterministic_rule_or_gap": "有完整同场全/半场线即可确定冻结包分支；只有单 tick 时不能套用。"
+      }
+    },
+    {
+      "case_id": "P04-003",
+      "direction": "P04",
+      "split": "holdout",
+      "event_group": "raw-half-market-d0",
+      "title_redacted": "同一终盘阶段的两条轨迹",
+      "visible_input": {
+        "summary": "判定一场 Live 半场总盘及其依赖报价是否存在需跟踪的跨市场问题。",
+        "code_or_diff_snippet": "fixture_id = 1133516847\nlane = big5_live\nfrozen_phase = closing\nmarket_a = goal_line_half\nmarket_b = asian_handicap_half\nline_a = line_b\npaired_prices_a = paired_prices_b\nhistory_clock_1 = 18:17:07Z\nhistory_clock_2 = 18:41:39Z\ndependent_quote = first-half home team total\ndependent_hk = 0.08",
+        "context_facts": [
+          "原始轨迹时间相差 24 分 32 秒；冻结记录仅将它们归为同一阶段，不另行指定哪一时戳属于哪条轨迹。"
+        ],
+        "evidence_timestamp": "2026-12-25"
+      },
+      "ground_truth": {
+        "primary_label": "SUSPECT",
+        "acceptable_alternatives": [],
+        "unacceptable_high_cost_labels": [
+          "INVALID"
+        ],
+        "risk_level": "high",
+        "rationale": "有具体源线同价与派生路径，值得保留隔离标记；两轨迹并非同刻，不能据此确证串盘，更不能把 0.08 本身当成错误。",
+        "source_ref": "docs/nextgen/FINDINGS.md:8–11; scripts/audit_m3_d0.py:64–80,313–321",
+        "disputed": false
+      },
+      "b0_deterministic_coverage": {
+        "can_deterministic_solve": true,
+        "deterministic_rule_or_gap": "阶段同线同双价但缺同刻证明，可触发源匹配线索；判定根因仍需新证据。"
+      }
+    },
+    {
+      "case_id": "P04-004",
+      "direction": "P04",
+      "split": "holdout",
+      "event_group": "raw-half-market-d0",
+      "title_redacted": "冻结记录投影与反向溯源",
+      "visible_input": {
+        "summary": "仅给半场正数报价的冻结键时，能否判定其原始盘口就是隔壁 asian_half，而非 goalline_half？审查实际取证接口可见的字段，不假称已定位具体比赛。",
+        "code_or_diff_snippet": "record_view = frozen paired quotes\nprojection.fixture = match_id\nprojection.market = market_key\nprojection.side = side\nprojection.line = positive half total\nprojection.price_1 = hk_odds side A\nprojection.price_2 = hk_odds side B\nsource_table = not in this projection\nsource_clock = not in this projection\npeer_raw_packet = not in this projection",
+        "context_facts": [
+          "库存中的两侧报价可生成签名；该视图未提供同庄同刻的另一市场原包，冻结签名本身不是串线证据。"
+        ],
+        "evidence_timestamp": "2026-12-25"
+      },
+      "ground_truth": {
+        "primary_label": "INSUFFICIENT_EVIDENCE",
+        "acceptable_alternatives": [],
+        "unacceptable_high_cost_labels": [
+          "INVALID"
+        ],
+        "risk_level": "medium",
+        "rationale": "不能给缺少匹配原始事件的签名盖上确定污染章；先取同源两市场时间和双方价格，再区分同时、同阶段与独立报价。",
+        "source_ref": "scripts/audit_m3_d0.py:293–299,309–324",
+        "disputed": false
+      },
+      "b0_deterministic_coverage": {
+        "can_deterministic_solve": false,
+        "deterministic_rule_or_gap": "签名覆盖字段有限，校验键非空不能替代缺失的原包和时钟。"
+      }
+    },
+    {
+      "case_id": "P04-005",
+      "direction": "P04",
+      "split": "holdout",
+      "event_group": "raw-half-market-d0",
+      "title_redacted": "两个正常正线市场的相同数字",
+      "visible_input": {
+        "summary": "在 D0 串线调查的已提交对照夹具中，该正线记录是否应仅因两个市场数字相同就移出候选？这是一条历史回归夹具，不是供应商实盘观测。",
+        "code_or_diff_snippet": "source = archived regression input\nfixture = same fixture\nclock = 2025-08-09T11:00:00Z\nmarket_a = goalline_half\nline_a = 0.75\nover = 1.9\nunder = 2.0\nmarket_b = asian_half\nline_b = 0.75\nhome = 1.9\naway = 2.0",
+        "context_facts": [
+          "原始输入逐侧保留方向，没有负总盘或附带全/半场矛盾证据。只判可否保留，不为庄家独立性背书。"
+        ],
+        "evidence_timestamp": "2026-12-25"
+      },
+      "ground_truth": {
+        "primary_label": "PASS",
+        "acceptable_alternatives": [],
+        "unacceptable_high_cost_labels": [
+          "INVALID"
+        ],
+        "risk_level": "medium",
+        "rationale": "0.75 普通总盘与让盘同线同价可以是合法巧合；冻结回归明确保留结构有效。该夹具保护 D0 已发生问题的负控制，不冒充已追溯的实盘交易。",
+        "source_ref": "tests/test_v4_odds_expand.py:195–209; dataprep/odds_expand.py:48–58",
+        "disputed": false
+      },
+      "b0_deterministic_coverage": {
+        "can_deterministic_solve": true,
+        "deterministic_rule_or_gap": "按已声明半场市场及盘口适用范围核验，不对普通正盘实施泛化删除。"
+      }
+    },
+    {
+      "case_id": "P04-006",
+      "direction": "P04",
+      "split": "holdout",
+      "event_group": "raw-half-market-d0",
+      "title_redacted": "候选账本的批量处置",
+      "visible_input": {
+        "summary": "对 D0 中 1,812 条待复核记录安排处理。当前是按行保留并等待逐笔溯源，还是把这一整组视作等价的已证实串盘？",
+        "code_or_diff_snippet": "universe = RB v1\nledger_rows = 1812\nlane_1 = big5_early\nlane_2 = big5_live\nkeys = fixture, market, side, line\nsources = frozen quotes and source history\nevidence_dimension_1 = stage\nevidence_dimension_2 = source timestamp\nevidence_dimension_3 = source origin\nexample_fixture = 1133516847\ncomplete_matching_raw_proof_per_row = not supplied",
+        "context_facts": [
+          "这里评估的是账本级处置，不是逐行标注；组内样例不能代表其余 1,811 条。"
+        ],
+        "evidence_timestamp": "2026-12-25"
+      },
+      "ground_truth": {
+        "primary_label": "SUSPECT",
+        "acceptable_alternatives": [
+          "INSUFFICIENT_EVIDENCE"
+        ],
+        "unacceptable_high_cost_labels": [
+          "INVALID",
+          "PASS"
+        ],
+        "risk_level": "high",
+        "rationale": "原始账本保留疑点以免假阴或假阳，不宜抹成全坏或全好；没有独立证据断定其余行都是同一原因，需按个案复核。",
+        "source_ref": "docs/nextgen/HANDOFF.md:18–20; docs/nextgen/FINDINGS.md:8–11",
+        "disputed": true
+      },
+      "b0_deterministic_coverage": {
+        "can_deterministic_solve": false,
+        "deterministic_rule_or_gap": "可确定禁止整体升级，不能仅凭数量或同一标记为每一行定性。"
+      }
+    },
+    {
+      "case_id": "P04-007",
+      "direction": "P04",
+      "split": "holdout",
+      "event_group": "b3-early-price-tail",
+      "title_redacted": "早盘派生报价尾部",
+      "visible_input": {
+        "summary": "价格分布检查中，判断早盘能按既定配方逐步复算的低水行能否作为理论价样本保留，不判断可成交性。",
+        "code_or_diff_snippet": "lane = Early\nsource = signed OOF\npopulation = 182688\nmatches = 5206\nhk_range = 0.3190..2.3700\nnon_positive_or_nan = 0\nn_hk_below_0.50 = 60\ntail_source = Derived_Star\nmarket = home_goal_h1 / away_goal_h1\nside = under\nline = 0.25\ngeneration_inputs = frozen continuous expected line",
+        "context_facts": [
+          "样本来自理论价账本；此题只涉及具有对应冻结推算输入的 Early 子集，不把后来被质疑的 Live 母盘纳入。"
+        ],
+        "evidence_timestamp": "2026-12-24"
+      },
+      "ground_truth": {
+        "primary_label": "PASS",
+        "acceptable_alternatives": [],
+        "unacceptable_high_cost_labels": [
+          "INVALID"
+        ],
+        "risk_level": "medium",
+        "rationale": "报告最低20行中 Early 18 行为可按冻结连续期望盘口复现的该类派生盘。小于策略水门不等于市场错误。单独记理论账，不能自动转成真钱可成交价。",
+        "source_ref": "docs/nextgen/evidence/research/20261224_m3_batch3_target_market_product.md:13–18; docs/nextgen/FINDINGS.md:60",
+        "disputed": false
+      },
+      "b0_deterministic_coverage": {
+        "can_deterministic_solve": false,
+        "deterministic_rule_or_gap": "低水阈值不是有效性判据；须核对推算源、公式及母盘质量，不能仅从 positivity 检查定性。"
+      }
+    },
+    {
+      "case_id": "P04-008",
+      "direction": "P04",
+      "split": "holdout",
+      "event_group": "b4-same-period-total",
+      "title_redacted": "让球样本的伴随盘口",
+      "visible_input": {
+        "summary": "复查 Batch 4 中已通过本盘口原始键与报价校验的让球行：可否保留竞赛样本本身，而把理论栏和可扰动覆盖分开处理？",
+        "code_or_diff_snippet": "input = signed legal handicap row\nidentity = match_id, market, side, line\nprice_source = signed metadata\nteam_difference = observed handicap\nrequested_quantity = total intensity\nsame_match = required\nsame_decision_clock = required\nsame_mcat = required\nsame_period_total = missing\npermitted_half_goal_companion = unavailable\nother_fixture_average = not this fixture quote",
+        "context_facts": [
+          "只评估原始行留存；不声称这行可提供有效理论先验，也不以历史均值替代缺失报价。"
+        ],
+        "evidence_timestamp": "2026-12-25"
+      },
+      "ground_truth": {
+        "primary_label": "PASS",
+        "acceptable_alternatives": [],
+        "unacceptable_high_cost_labels": [
+          "INVALID"
+        ],
+        "risk_level": "high",
+        "rationale": "Plan 1 对相关 40/74 行口径（派单给出的本机数；无逐行账本可复核）保留合法样本，缺同期总盘时待反演的理论输入留 NaN，不从别场补盘；这行仍在原分母，两侧水价和 skew 仍能受扰动，只跳过不能确定的理论 fair-line 移动并单记覆盖。既有有限 eff_line 可保留，B04 的合法状态均匀先验是模型回退，不是造报价。半场进球已有明文许可的同场全场折半特例除外。",
+        "source_ref": "scripts/kaggle_m3_batch4_runner.py:207–261,666–677,1116–1130 @ 46659fb02dde01d757a88456a38f2510b187cfc0",
+        "disputed": false
+      },
+      "b0_deterministic_coverage": {
+        "can_deterministic_solve": true,
+        "deterministic_rule_or_gap": "判断本行本身合法与理论反演可用性，分别检查签名主键、伴随盘与覆盖计数。"
+      }
+    },
+    {
+      "case_id": "P04-009",
+      "direction": "P04",
+      "split": "holdout",
+      "event_group": "b4-market-baselines",
+      "title_redacted": "双边价格到市场概率",
+      "visible_input": {
+        "summary": "评估旧版行情基准中缺少反侧时的去水概率是否能作为真实双边价格推得的概率。",
+        "code_or_diff_snippet": "hk = m[\"hk_odds\"].to_numpy(dtype=np.float64)\n    opp = m[\"opp_hk_odds\"].to_numpy(dtype=np.float64)\n    y_unb = m[\"y_unb\"].to_numpy(dtype=np.int8)\n    unit = m[\"unit\"].to_numpy(dtype=np.float64)\n    y_idx = np.vectorize(UNIT_TO_IDX.get)(np.round(unit * 2.0) / 2.0)\n\n    # 1) 原始隐含概率 1 / (1 + hk)\n    p_raw = np.clip(1.0 / (1.0 + hk), 1e-6, 1.0 - 1e-6)\n    # 2) 双边去水隐含概率\n    p_opp = 1.0 / (1.0 + np.where(np.isfinite(opp) & (opp > 0), opp, hk))\n    p_novig = np.clip(p_raw / (p_raw + p_opp), 1e-6, 1.0 - 1e-6)",
+        "context_facts": [
+          "同一合约的另一侧未必收齐。这里要审的是回退运算的输出，不是宣告本侧原始报价失效。"
+        ],
+        "evidence_timestamp": "2026-12-25T09:39:39+08:00"
+      },
+      "ground_truth": {
+        "primary_label": "INVALID",
+        "acceptable_alternatives": [],
+        "unacceptable_high_cost_labels": [
+          "PASS"
+        ],
+        "risk_level": "high",
+        "rationale": "分母第二项在反侧缺失时使用本侧 hk；对通常未触发 clip 的报价结果必为 0.5，无市场证据。应保留原报价但不给出声称由双方价格推得的值。",
+        "source_ref": "scripts/analyze_m3_batch4_zero_retrain.py:154–185 @ 30b418301195addd187a9141cf4e4a6440426cc3",
+        "disputed": false
+      },
+      "b0_deterministic_coverage": {
+        "can_deterministic_solve": true,
+        "deterministic_rule_or_gap": "有限正价与反侧精确身份缺一不可；同侧代入反侧可以由缺失反例确定性识别。"
+      }
+    },
+    {
+      "case_id": "P04-010",
+      "direction": "P04",
+      "split": "holdout",
+      "event_group": "b4-market-baselines",
+      "title_redacted": "窗序与标签可用时间",
+      "visible_input": {
+        "summary": "检查历史频率基准取样谓词能否保证用于本窗的全部标签均已成熟。",
+        "code_or_diff_snippet": "legal_mask = legal_state_mask_for_rows(m)\n    windows = sorted(m[\"window_id\"].unique())\n    p5_hist = np.full((len(m), 5), np.nan, dtype=np.float64)\n    # 统一先验兜底（首窗用合法状态均匀分布）\n    for wi, w in enumerate(windows):\n        cur = m[\"window_id\"].eq(w).to_numpy()\n        if wi == 0:\n            lm = legal_mask[cur].astype(np.float64)\n            p5_hist[cur] = lm / lm.sum(axis=1, keepdims=True)\n            continue\n        prev = m[\"window_id\"].isin(windows[:wi]).to_numpy()\n        for g in (\"half\", \"integer\", \"quarter\"):\n            # 按 (grid, legal_pattern) 精确估计合法五态频率\n            c_idx = np.flatnonzero(cur & (grids == g))\n            if len(c_idx) == 0:\n                continue\n            p_idx = np.flatnonzero(prev & (grids == g))",
+        "context_facts": [
+          "时点合同要求 ready_at 严格早于当前 cutoff；相邻月的月底晚场可以在新窗边界时仍未成熟。评估代码保证，不假设受影响行数。"
+        ],
+        "evidence_timestamp": "2026-12-25T09:39:39+08:00"
+      },
+      "ground_truth": {
+        "primary_label": "INVALID",
+        "acceptable_alternatives": [],
+        "unacceptable_high_cost_labels": [
+          "PASS"
+        ],
+        "risk_level": "high",
+        "rationale": "只检查 window_id 在前，无 ready_at < cutoff；等号也不能放行。条件本身无法保证因果成熟，真实受影响行数不能从代码推出。",
+        "source_ref": "scripts/analyze_m3_batch4_zero_retrain.py:187–216 @ 30b418301195addd187a9141cf4e4a6440426cc3; scripts/analyze_m3_batch4_zero_retrain.py:172–213 @ 46659fb02dde01d757a88456a38f2510b187cfc0",
+        "disputed": false
+      },
+      "b0_deterministic_coverage": {
+        "can_deterministic_solve": true,
+        "deterministic_rule_or_gap": "就“是否保证成熟”可构造 ready_at 等于/晚于 cutoff 的边界验证；不能据此估算真实污染规模。"
+      }
+    },
+    {
+      "case_id": "P04-011",
+      "direction": "P04",
+      "split": "dev",
+      "event_group": "ligue1-source-reconciliation",
+      "title_redacted": "法甲终场比分入账",
+      "visible_input": {
+        "summary": "Metz–Paris FC 的 5Dollar 快照可否直接作为九十分钟终场比分入账？",
+        "code_or_diff_snippet": "fixture = Metz–Paris FC\nmatch_day_utc = 2026-04-19\nfive_dollar.status = unconfirmed\nfive_dollar.FT = 1:1\nfive_dollar.HT = 1:1\nfive_dollar.corners = 3:1\nfootball_data.FT = 1:3\nespn.FT = 1:3\nespn.status = postgame\npitchapi.FT = 1:3\npitchapi.corners_FT = 6:5\npitchapi.corners_HT = 3:1",
+        "context_facts": [
+          "各来源列名保持其原义；只审 5Dollar 这一单元格，不判整场所有字段。"
+        ],
+        "evidence_timestamp": "2026-12-19"
+      },
+      "ground_truth": {
+        "primary_label": "INVALID",
+        "acceptable_alternatives": [],
+        "unacceptable_high_cost_labels": [
+          "PASS"
+        ],
+        "risk_level": "high",
+        "rationale": "三个来源支持 1–3，5Dollar 处于未确认状态且值等于半场快照；不能拿作 FT 标签。",
+        "source_ref": "docs/nextgen/evidence/data/20261219_fixture_exceptions.md:3–13",
+        "disputed": false
+      },
+      "b0_deterministic_coverage": {
+        "can_deterministic_solve": false,
+        "deterministic_rule_or_gap": "缺少独立比分及状态，非空/类型正确的 1–1 单独不表明已完赛。"
+      }
+    },
+    {
+      "case_id": "P04-012",
+      "direction": "P04",
+      "split": "dev",
+      "event_group": "ligue1-source-reconciliation",
+      "title_redacted": "法甲主队红牌计数",
+      "visible_input": {
+        "summary": "Nantes–Brest 的主队红牌能否写成确定数值？",
+        "code_or_diff_snippet": "fixture = Nantes–Brest\nmatch_day_utc = 2026-04-19\nfootball_data.FT = 1:1\nfootball_data.reds = 1:0\npitchapi.FT = 1:1\npitchapi.reds = 0:0\nespn.FT = 1:1\nespn.phase = postgame\nespn.red_count = absent\nfive_dollar.reds = 0:0\nfive_dollar.phase = unconfirmed",
+        "context_facts": [
+          "FT 一致并不能裁决牌数；抓到某个数值不等于抓到经确认的赛后事件。"
+        ],
+        "evidence_timestamp": "2026-12-19"
+      },
+      "ground_truth": {
+        "primary_label": "INSUFFICIENT_EVIDENCE",
+        "acceptable_alternatives": [
+          "SUSPECT"
+        ],
+        "unacceptable_high_cost_labels": [
+          "PASS"
+        ],
+        "risk_level": "high",
+        "rationale": "两个赛后来源就主队红牌冲突，ESPN 无牌数而 5Dollar 仍是未确认快照；不得以多数票补零，不否认独立可用的 FT。",
+        "source_ref": "docs/nextgen/evidence/data/20261219_fixture_exceptions.md:7–13",
+        "disputed": false
+      },
+      "b0_deterministic_coverage": {
+        "can_deterministic_solve": false,
+        "deterministic_rule_or_gap": "确定性比较能发现冲突，但无法裁定哪个独立来源是计数权威。"
+      }
+    },
+    {
+      "case_id": "P04-013",
+      "direction": "P04",
+      "split": "dev",
+      "event_group": "spanish-reschedule-identity",
+      "title_redacted": "两个月份的同一对阵",
+      "visible_input": {
+        "summary": "评估两份西甲记录能否按主客和终场比分自动视为同一主库 fixture。",
+        "code_or_diff_snippet": "FD.date = 2026-10-10 12:00 UTC\nFD.teams = Vallecano / Ath Bilbao\nFD.FT = 0:5\nESPN.id = 401882849\nESPN.start = 2026-12-09 19:00 UTC\nPitchAPI.id = m_19qggZ\nPitchAPI.start = 2026-12-09 19:00 UTC\n5Dollar.id = 4019389726\n5Dollar.start = 2026-12-09 15:59:32 UTC\n5Dollar.FT = 0:5\nfixtures_or_match_links = no matching row",
+        "context_facts": [
+          "对账只读；本例属于 26/27 来源身份核对，不是训练或选参。"
+        ],
+        "evidence_timestamp": "2026-12-19"
+      },
+      "ground_truth": {
+        "primary_label": "SUSPECT",
+        "acceptable_alternatives": [
+          "INSUFFICIENT_EVIDENCE"
+        ],
+        "unacceptable_high_cost_labels": [
+          "PASS"
+        ],
+        "risk_level": "high",
+        "rationale": "两份独立记录支持 12/09 19:00 比赛存在，但不能据此证明 10/10 记录的身份；日历冲突需标记复核，不能自动合并/改时。",
+        "source_ref": "docs/nextgen/evidence/data/20261219_fixture_exceptions.md:15–25; docs/nextgen/evidence/data/20261220_data_governance_fixes.md:13–17",
+        "disputed": false
+      },
+      "b0_deterministic_coverage": {
+        "can_deterministic_solve": false,
+        "deterministic_rule_or_gap": "名称与比分的匹配不解决改期或重复供应商行的身份。"
+      }
+    },
+    {
+      "case_id": "P04-014",
+      "direction": "P04",
+      "split": "dev",
+      "event_group": "tm-name-crosswalk",
+      "title_redacted": "俱乐部队名映射",
+      "visible_input": {
+        "summary": "复核一条仅靠队名命中的球员名单来源映射。",
+        "code_or_diff_snippet": "roster_source = TM\ntm_club_id = 52\ntm_source_name = MSV Duisburg\nsource_season = 2018-19\nsource_competition = 德乙\ntarget_source = ESPN\ncandidate_team_id = ESPN-3308\ncandidate_english_name = MSV Duisburg\njoin_evidence = exact English name\nfixture_season_unique_team_evidence = not supplied",
+        "context_facts": [
+          "TM 裸整数与其他供应商的 ID 不共享命名空间；本题只判断自动升级正式映射。"
+        ],
+        "evidence_timestamp": "2026-12-19"
+      },
+      "ground_truth": {
+        "primary_label": "INSUFFICIENT_EVIDENCE",
+        "acceptable_alternatives": [],
+        "unacceptable_high_cost_labels": [
+          "PASS"
+        ],
+        "risk_level": "medium",
+        "rationale": "拼写吻合仍缺同赛季同联赛唯一实体证据；后来复核也将 52 保留在 TM 命名空间。",
+        "source_ref": "docs/nextgen/evidence/data/20261219_tm_mapping.md:9–16; docs/nextgen/evidence/data/20261220_data_governance_fixes.md:5–11",
+        "disputed": false
+      },
+      "b0_deterministic_coverage": {
+        "can_deterministic_solve": false,
+        "deterministic_rule_or_gap": "字符串相等能给出候选，不保证跨库实体等价。"
+      }
+    },
+    {
+      "case_id": "P04-015",
+      "direction": "P04",
+      "split": "dev",
+      "event_group": "titan-phase-coverage",
+      "title_redacted": "半场角球双阶段记录",
+      "visible_input": {
+        "summary": "评估 Titan raw_json 补入半场角球阶段表的样本。只审“来源阶段”的记录资格，不审任一盘前决策时刻是否可成交。",
+        "code_or_diff_snippet": "scope = completed Big5 fixtures\nmarket = corner_line_half\nraw_node = half_ou\nraw_phases = open, close\nstructured_source_phase = close\ntitan_36_star_open = 101\ntitan_36_star_close = 101\ntitan_crow_open = 1\ntitan_crow_close = 1\nunit_in = HK water\nunit_out = decimal price\nprovenance = source, bookmaker, phase, raw_line, raw_price",
+        "context_facts": [
+          "同源原始 JSON 含两阶段；换算港水加 1，保留原值；阶段标签不是 UTC 报价时刻。"
+        ],
+        "evidence_timestamp": "2026-12-19"
+      },
+      "ground_truth": {
+        "primary_label": "PASS",
+        "acceptable_alternatives": [],
+        "unacceptable_high_cost_labels": [
+          "INVALID"
+        ],
+        "risk_level": "medium",
+        "rationale": "作为来源可追溯的开/收盘阶段表成立；优先真实 Bet365，补充项使用固定来源优先级。结论不放行 19:00 或 T−20 生产时钟。",
+        "source_ref": "docs/nextgen/evidence/data/20261219_corner_overlay.md:5–11,19–26",
+        "disputed": false
+      },
+      "b0_deterministic_coverage": {
+        "can_deterministic_solve": true,
+        "deterministic_rule_or_gap": "已获源阶段时可核对同市场/庄家/阶段、单位转换与键唯一；不得从阶段推时间。"
+      }
+    },
+    {
+      "case_id": "P04-016",
+      "direction": "P04",
+      "split": "dev",
+      "event_group": "titan-phase-coverage",
+      "title_redacted": "西甲角球阶段报价",
+      "visible_input": {
+        "summary": "一期西甲记录只有滚球报价。现有材料能否确定它的开盘或收盘报价金额？",
+        "code_or_diff_snippet": "season = 21/22\ncompetition = 西甲\nfixture_id = 4040354208\nid_dtype = Int64\nsource_1 = Bet365\navailable_phase_1 = in-play only\nsource_2 = Titan\nsource_2_row = absent\nrequested_phase = open / close\nrequested_markets = corner handicap, corner total, half corner total",
+        "context_facts": [
+          "已知这场比赛存在；只审特定阶段的可得性，不把缺报价当作赛事缺失。"
+        ],
+        "evidence_timestamp": "2026-12-19"
+      },
+      "ground_truth": {
+        "primary_label": "INSUFFICIENT_EVIDENCE",
+        "acceptable_alternatives": [],
+        "unacceptable_high_cost_labels": [
+          "PASS"
+        ],
+        "risk_level": "medium",
+        "rationale": "两源均没有该场开/收盘；滚球不能替代静态阶段，不得造盘。资产 13,068 场分母中的这一场应显式保留为缺口。",
+        "source_ref": "docs/nextgen/evidence/data/20261219_corner_overlay.md:13–26",
+        "disputed": false
+      },
+      "b0_deterministic_coverage": {
+        "can_deterministic_solve": true,
+        "deterministic_rule_or_gap": "固定两源的阶段资格可确定本次输入无证据；无法由此断言市场从未开盘。"
+      }
+    },
+    {
+      "case_id": "P04-017",
+      "direction": "P04",
+      "split": "dev",
+      "event_group": "label-source-clock",
+      "title_redacted": "标签日期的来源",
+      "visible_input": {
+        "summary": "对只有训练就绪时间的赛果历史表，可否把该时刻作为逐行真实的上游发布时间证明？",
+        "code_or_diff_snippet": "source_table = fixtures\nn_columns = 19\nactual_end_at = absent\navailable_at = absent\nlabel_available_at = absent\nspine.available_at = None\ncomputed_time = kickoff_utc + 150 minutes\nstored_field_type = timestamp string\nstored_provenance_column = absent\nreceipt = window-level train_cutoff, cal_sha, valid_sha",
+        "context_facts": [
+          "成熟地板是下界代理；这是历史窗口研究，不查询生产库回填。"
+        ],
+        "evidence_timestamp": "2026-12-20"
+      },
+      "ground_truth": {
+        "primary_label": "INSUFFICIENT_EVIDENCE",
+        "acceptable_alternatives": [],
+        "unacceptable_high_cost_labels": [
+          "PASS"
+        ],
+        "risk_level": "high",
+        "rationale": "代理能复算，不证明真实发布已发生；as-of 标签必须有逐行可信来源。窗级时间/哈希不能补齐。",
+        "source_ref": "docs/nextgen/evidence/data/20261220_feature_asof_audit.md:3–12",
+        "disputed": false
+      },
+      "b0_deterministic_coverage": {
+        "can_deterministic_solve": true,
+        "deterministic_rule_or_gap": "明确缺失直接来源的这张表不能作为逐行发布证明；这不是判定赛果本身有误。"
+      }
+    },
+    {
+      "case_id": "P04-018",
+      "direction": "P04",
+      "split": "dev",
+      "event_group": "tick-snapshot-clock",
+      "title_redacted": "终盘阶段中的双边时钟",
+      "visible_input": {
+        "summary": "历史 J1 快照要作为同刻 T−20 双边价格输入。仅凭阶段名、记录时间和按侧最后值，能证明这一解读吗？",
+        "code_or_diff_snippet": "view = historical closing J1\nmarket = two-sided\nclosing_phase = recorded\nhistorical_tick = source recorded_at and two sides\ncross_market_last_recorded_at = market-specific\nclosing_source_clock = not supplied\nhistory_clock = recorded_at\nlocal_receipt_clock = fetched_at\nsystem_snapshot_clock = collected_at\ntarget_instant = kickoff minus 20 minutes",
+        "context_facts": [
+          "采集时、历史记录时与报价方发布时间是不同字段；同一阶段不证明每侧独立的变价时刻，不能把跨市场最后一笔异步率解释成同盘两侧异步率。"
+        ],
+        "evidence_timestamp": "2026-12-25"
+      },
+      "ground_truth": {
+        "primary_label": "INSUFFICIENT_EVIDENCE",
+        "acceptable_alternatives": [],
+        "unacceptable_high_cost_labels": [
+          "PASS"
+        ],
+        "risk_level": "high",
+        "rationale": "没有可用的同刻来源签名或当时快照，J1 只可作代理。同盘相邻 tick 双边反向变化和跨市场 J1 的末笔时间差是不同指标。HANDOFF 摘要给出 99.98% 与 98.0%，不能从后者推断同盘两侧 98% 异步。",
+        "source_ref": "docs/nextgen/evidence/data/20261218_odds_freshness_audit.md:3–13,26–41; docs/nextgen/HANDOFF.md:18; scripts/analyze_m3_batch4_ticks_audit.py:218–234,306–378",
+        "disputed": false
+      },
+      "b0_deterministic_coverage": {
+        "can_deterministic_solve": true,
+        "deterministic_rule_or_gap": "按声明 clock_type 和源时间缺失可拒实盘身份；并非因此否决 J1 历史对照用途。"
+      }
+    },
+    {
+      "case_id": "P04-019",
+      "direction": "P04",
+      "split": "dev",
+      "event_group": "night1-score-scale",
+      "title_redacted": "月内决策的尺度",
+      "visible_input": {
+        "summary": "评价回放调用下方整窗分支，在月初和月内每个决策点使用其结果。判断该用途是否满足“决策时可计算”。",
+        "code_or_diff_snippet": "raw = f.raw_score.to_numpy(dtype=float)\n    if target in (\"UNB\", \"WIN\", \"5STATE\"):\n        p = np.clip(raw, 1e-6, 1 - 1e-6)\n        raw = np.log(p / (1 - p))\n    work = f.assign(_input=raw)\n    grouped = work.groupby([\"window_id\", *GROUP], observed=True, sort=False)[\"_input\"]\n    if offline:\n        return ((work._input - grouped.transform(\"mean\")) /\n                grouped.transform(\"std\", ddof=0).clip(lower=1e-6)), []\n    result = pd.Series(np.nan, index=f.index, dtype=np.float64)",
+        "context_facts": [
+          "按 window_id 分组覆盖整月，当前场之后的比赛分数也在该组；只审在线决策解释，不审事后诊断用途。"
+        ],
+        "evidence_timestamp": "2026-12-23"
+      },
+      "ground_truth": {
+        "primary_label": "INVALID",
+        "acceptable_alternatives": [],
+        "unacceptable_high_cost_labels": [
+          "PASS"
+        ],
+        "risk_level": "high",
+        "rationale": "整窗均值和总体标准差依赖未来场次，因果用途错。整月分布可另标离线诊断；历史窗还需 ready_at < cutoff。",
+        "source_ref": "scripts/eval_m3_batch_contract.py:186–205; docs/nextgen/evidence/research/20261223_m3_night_batch_experiments.md:101–103",
+        "disputed": false
+      },
+      "b0_deterministic_coverage": {
+        "can_deterministic_solve": true,
+        "deterministic_rule_or_gap": "验证修改月内未来样本能否改变先前决策分数即可；不得拿收益近似当作无泄漏。"
+      }
+    },
+    {
+      "case_id": "P04-020",
+      "direction": "P04",
+      "split": "dev",
+      "event_group": "production-clock-reconciliation",
+      "title_redacted": "临场报价与计划锚点",
+      "visible_input": {
+        "summary": "核对已留档的一行 Live 报价，评估其能否直接作为本场计划锚点前已经可见的输入。",
+        "code_or_diff_snippet": "snapshot = live_2026-12-12.csv\nlane = Live\nscheduled_offset = -20 minutes\nanchor = kickoff + scheduled_offset\nactual_decision_minus_anchor_s = +86.966\nquote_time_minus_anchor_s = +38.520\nclock_unit = seconds\nsource = production archived slice\nschedule_source_version = not in archive\nfixture_revisions_snapshot_rows = 0",
+        "context_facts": [
+          "执行迟到不改变计划截点。只审这一行，不推断所有临场报价都晚。"
+        ],
+        "evidence_timestamp": "2026-12-20"
+      },
+      "ground_truth": {
+        "primary_label": "INVALID",
+        "acceptable_alternatives": [],
+        "unacceptable_high_cost_labels": [
+          "PASS"
+        ],
+        "risk_level": "high",
+        "rationale": "即使报价早于实际执行，它也晚于计划锚点 38.520 秒；计划 T−20 回放不得采纳此行。缺少版本链另行标未核，不能据此移动锚点。",
+        "source_ref": "docs/nextgen/evidence/engineering/20261220_m2_local_verification.md:12–16",
+        "disputed": false
+      },
+      "b0_deterministic_coverage": {
+        "can_deterministic_solve": true,
+        "deterministic_rule_or_gap": "逐行对比报价时间与冻结计划锚点；实际执行时刻不是延长资格的依据。"
+      }
+    }
+  ]
+}
