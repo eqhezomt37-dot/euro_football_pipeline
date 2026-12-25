@@ -9,7 +9,13 @@ from pathlib import Path
 import sys
 from typing import Any
 
-import polars as pl
+# V3 水位纯函数也从此处导入；仅报价表路径要求安装下一代 Polars 依赖。
+try:
+    import polars as pl
+except ModuleNotFoundError as exc:
+    if exc.name != "polars":
+        raise
+    pl = None
 
 
 QUOTE_SCHEMA = {
@@ -29,7 +35,7 @@ QUOTE_SCHEMA = {
     "raw_price_format": pl.String,
     "timing_evidence": pl.String,
     "decision_snapshot_eligible": pl.Boolean,
-}
+} if pl is not None else None
 
 _MARKETS = {
     "corner_asian": ("home", "away", "handicap"),
@@ -48,7 +54,7 @@ _MAX_INT64 = (1 << 63) - 1
 
 def _records(rows: Any) -> list[dict[str, Any]]:
     """接受 Polars frame 或映射记录，统一成小批记录供规则整理。"""
-    if isinstance(rows, pl.DataFrame):
+    if pl is not None and isinstance(rows, pl.DataFrame):
         return rows.to_dicts()
     return [dict(row) for row in rows]
 
@@ -231,6 +237,8 @@ def standardize_corner_quotes(
 
 
 def _select_corner_quotes(primary_by_key: dict, titan: Iterable[dict]) -> pl.DataFrame:
+    if pl is None:
+        raise ModuleNotFoundError("polars is required for corner quote tables")
     titan_by_key: dict[tuple[int, str, str], list[dict[str, Any]]] = {}
     for quote in titan:
         key = (quote["fixture_id"], quote["market"], quote["phase"])
@@ -354,3 +362,90 @@ def export_corner_overlay(
     except Exception:
         target.unlink(missing_ok=True)
         raise
+
+
+# κ 的 profile 元数据供模型清单记录：默认与 V31 为已冻结的全局先验，fold_causal 由折内历史标签拟合。
+# 定义：
+#   大小盘: actual - line ~ +kappa_m * (p_over - 0.5)  => L_eff = L + kappa_m * (p_over - 0.5)
+#   让盘 (H<0 主让客): (home - away) + H ~ +kappa_m * (p_home - 0.5) => H_eff = H - kappa_m * (p_home - 0.5)
+DEFAULT_WATER_KAPPAS: dict[str, float] = {
+    "asian_handicap": 2.61,
+    "goal_line": 2.12,
+    "asian_handicap_half": 1.33,
+    "goal_line_half": 1.68,
+    "corner_asian": 7.47,
+    "corner_line": 11.23,
+    "corner_line_half": 5.33,
+    "corner_asian_half": 3.50,
+    "card_asian": 4.32,
+    "card_line": 7.31,
+}
+
+# 仅用 2022-23 ~ 2025-26 的 7,066 场比赛标定，对 2026-27 零泄露。
+V31_WATER_KAPPAS: dict[str, float] = {
+    "asian_handicap": 2.74,
+    "goal_line": 2.42,
+    "asian_handicap_half": 1.50,
+    "goal_line_half": 1.51,
+    "corner_asian": 8.92,
+    "corner_line": 10.41,
+    "corner_line_half": 4.99,
+    "corner_asian_half": 3.77,
+    "card_asian": 4.30,
+    "card_line": 7.32,
+}
+
+
+def to_dec_odds(val: float | None, is_hk: bool = False) -> float | None:
+    """将欧赔或港水统一转换为有效欧赔 (> 1.0)；无效返回 None。"""
+    if val is None:
+        return None
+    try:
+        v = float(val)
+    except (TypeError, ValueError):
+        return None
+    if math.isnan(v) or math.isinf(v):
+        return None
+    if is_hk:
+        v += 1.0
+    return v if v > 1.0 else None
+
+
+def de_vig_prob(o1: float | None, o2: float | None, is_hk: bool = False) -> float | None:
+    """按比例去水计算主方向（大/主）隐含公平胜率 p1。"""
+    d1 = to_dec_odds(o1, is_hk=is_hk)
+    d2 = to_dec_odds(o2, is_hk=is_hk)
+    if d1 is None or d2 is None:
+        return None
+    inv1, inv2 = 1.0 / d1, 1.0 / d2
+    tot = inv1 + inv2
+    return (inv1 / tot) if tot > 0 else None
+
+
+def effective_line(
+    line: float | None,
+    o1: float | None,
+    o2: float | None,
+    market: str,
+    kappas: Mapping[str, float] | None = None,
+    is_hk: bool = False,
+) -> float | None:
+    """结合双边水位计算去水连续等效盘口线。
+
+    大小盘: o1=大, o2=小, L_eff = L + kappa * (p_over - 0.5)
+    让盘 (H<0 主让客): o1=主, o2=客, H_eff = H - kappa * (p_home - 0.5)
+    """
+    if line is None:
+        return None
+    try:
+        ln = float(line)
+    except (TypeError, ValueError):
+        return None
+    if math.isnan(ln):
+        return None
+    p1 = de_vig_prob(o1, o2, is_hk=is_hk)
+    if p1 is None:
+        return ln
+    km = (DEFAULT_WATER_KAPPAS if kappas is None else kappas).get(market, 0.0)
+    is_hcap = "handicap" in market or "asian" in market
+    return (ln - km * (p1 - 0.5)) if is_hcap else (ln + km * (p1 - 0.5))

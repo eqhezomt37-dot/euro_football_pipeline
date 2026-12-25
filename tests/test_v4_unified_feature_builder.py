@@ -291,3 +291,59 @@ def test_labels_raw_json_cache_keys_by_content_not_only_match_id() -> None:
     assert res_a["unit"].iloc[0] == 1.0
     assert res_b["unit"].iloc[0] == -1.0
 
+
+
+def test_water_exports_preserve_market_sign_quote_fallback_and_big5_identity():
+    from dataprep import odds
+    from dataprep.expanded_domain_contract import BIG5_LEAGUES
+    from model.features import water_lines
+
+    assert builder.BIG5_LEAGUES is BIG5_LEAGUES
+    for name in ("DEFAULT_WATER_KAPPAS", "V31_WATER_KAPPAS", "effective_line", "de_vig_prob", "to_dec_odds"):
+        assert getattr(water_lines, name) is getattr(odds, name)
+    assert builder.effective_line is odds.effective_line
+    # p1 = 2/3；大小盘与让盘方向必须相反，港水与欧赔只是两种输入格式。
+    for market, sign in (("goal_line", 1), ("asian_handicap", -1)):
+        expected = -.25 + sign * odds.V31_WATER_KAPPAS[market] * (2 / 3 - .5)
+        assert odds.effective_line(-.25, 1.5, 3., market, odds.V31_WATER_KAPPAS) == expected
+        assert odds.effective_line(-.25, .5, 2., market, odds.V31_WATER_KAPPAS, is_hk=True) == expected
+    assert odds.effective_line(-.25, np.nan, 2., "asian_handicap") == -.25
+    assert odds.effective_line(np.nan, 1.5, 3., "goal_line") is None
+
+
+def test_event_exports_preserve_missing_facts_red_cutoff_and_season_fallback():
+    from dataprep import events
+    from model.features import v2_loaders
+
+    for name in ("_extract_11v11_metrics", "_match_11v11", "_py_nanmean", "_py_mean"):
+        assert getattr(v2_loaders, name) is getattr(events, name)
+    assert builder._match_11v11 is events._match_11v11
+    missing = events._extract_11v11_metrics([], 0, 1, None, 3, 0, 0)
+    assert missing["has_ev11"] == 0 and np.isnan(missing["h_c90"]) and missing["a_c90"] == 3
+    observed = events._extract_11v11_metrics([
+        {"type": "goal", "team": "home", "minute": 15},
+        {"type": "red_card", "team": "away", "minute": 45},
+        {"type": "goal", "team": "home", "minute": 46},
+        {"type": "corner", "team": "home", "minute": 75},
+    ], 2, 0, 1, 0, 0, 2)
+    assert (observed["has_ev11"], observed["h_g90"], observed["a_k90"], observed["h_late_cor"]) == (1, 2, 4, 1)
+    assert np.isnan(events._py_nanmean([np.nan]))
+    assert events._py_nanmean([np.nan, 2., 4.]) == 3.
+    history = events._match_11v11("英超", "24/25", "A", "B", {}, {("英超", "A"): {"g90": 2.}}, {})
+    assert history["goal"] == (2., 1.3, 2., 1.3, 1., 1., .45, .45, 1.3, 1.3, False)
+
+
+def test_v3_pure_imports_do_not_require_nextgen_polars():
+    import os
+    import subprocess
+    import sys
+
+    # 用独立解释器模拟只装 V3 依赖的生产进程，不依赖当前 pytest 的模块缓存。
+    subprocess.run([sys.executable, "-B", "-c", """
+import sys
+sys.modules["polars"] = None
+from model.features.water_lines import effective_line
+from model.features.v2_loaders import _py_nanmean
+assert effective_line(2.5, 2., 2., "goal_line") == 2.5
+assert _py_nanmean([float("nan"), 4.]) == 4.
+"""], cwd=builder.ROOT, env={**os.environ, "PYTHONPATH": str(builder.ROOT / "code")}, check=True)

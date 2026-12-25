@@ -28,11 +28,12 @@ if str(ROOT) not in sys.path:
 if str(ROOT / "code") not in sys.path:
     sys.path.insert(0, str(ROOT / "code"))
 from dataprep.clock import DecisionContext, ScheduleVersion, fixture_int64, planned_cutoff
-from dataprep.expanded_domain_contract import classify_domain
+from dataprep.events import _extract_11v11_metrics, _match_11v11, _py_nanmean
+from dataprep.expanded_domain_contract import BIG5_LEAGUES, classify_domain
+from dataprep.odds import V31_WATER_KAPPAS, effective_line
 from dataprep.odds_expand import _decimal, _stamp, _unpack, market_semantics
-from core.common import BIG5_LEAGUES, decode_json as _fast_loads
+from core.common import decode_json as _fast_loads
 from core.settlement import effective_cards
-from model.features.water_lines import V31_WATER_KAPPAS, effective_line
 
 HCAP_MARKETS = ("asian_handicap", "asian_handicap_half", "corner_asian", "card_asian")
 
@@ -316,7 +317,6 @@ def _ev11_asof(conn: sqlite3.Connection, spine: pd.DataFrame, matches: pd.DataFr
                track: str) -> dict[np.int64, dict[str, tuple]]:
     """用现役 11v11 清洗与球队/SOS 聚合函数，按 ready_at <= 每场 cutoff 增量回放。"""
     from collections import defaultdict, deque
-    from model.features.v2_loaders import _extract_11v11_metrics, _match_11v11, _py_nanmean
 
     events = {np.int64(fid): _fast_loads(payload) for fid, payload in conn.execute(
         "SELECT fixture_id, events_json FROM fixture_events") if payload}
