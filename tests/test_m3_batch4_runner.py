@@ -98,8 +98,12 @@ def test_prior_added_exactly_once(model,exp,data):
     tr,va=f.iloc[:640], f.iloc[640:]
     pred,n=r.fit_seed(tr,exp,cols,c,42,model,"cpu")
     enriched=r.enrich(va,exp); p=pred(enriched)
-    expected=enriched[r.MP].to_numpy()
-    expected=expected if exp.startswith("B04_B") else expected[:,2:].sum(1)
+    if exp.startswith("B04_C"):
+        tr_y = np.searchsorted(r.UNITS, tr.unit)
+        expected = r.causal_hist_freq_prior_fn(tr_y, r.geometry(tr)[2])(enriched)
+    else:
+        expected=enriched[r.MP].to_numpy()
+        expected=expected if exp.startswith("B04_B") else expected[:,2:].sum(1)
     assert n==1
     np.testing.assert_allclose(p,expected,atol=1e-6,rtol=0)
 
@@ -151,7 +155,7 @@ def test_15_experiments_one_signed_window_and_missing_quote_block(tmp_path,data)
     c=cfg(); lane="big5_early"; path=tmp_path/c["tracks"][lane]["data_file"]
     data.to_parquet(path,index=False); c["tracks"][lane]["data_sha256"]=r.base.file_sha(path)
     results=r.run(tmp_path,tmp_path/"all",c,track=lane,seeds=[42],smoke=True)
-    assert len(results)==sum(map(len,r.GROUPS.values()))==15
+    assert len(results)==sum(map(len,r.GROUPS.values()))==17
     assert all(v["status"]=="DONE" for v in results.values()),results
     # 单边且无同源快照，不能猜反侧，但不依赖双边水位的轨继续正常。
     data.drop(columns=["opp_hk_odds","quote_bookmaker","quote_timing"]).to_parquet(path,index=False)
@@ -200,3 +204,26 @@ def test_external_quote_sidecar_exact_keys_clock_and_content_hash(tmp_path,data)
         sign(changed)
         with pytest.raises(ValueError,match=reason):
             r.attach_quotes(f,qp,r.base.file_sha(qp),lc["clock"])
+
+
+def test_clean_manifest_validation_and_tamper_rejection(tmp_path,data):
+    c=cfg(); lane="big5_early"; lc=c["tracks"][lane]
+    clean_file="big5_early_dev_clean.parquet"
+    clean_path=tmp_path/clean_file
+    data.to_parquet(clean_path,index=False)
+    clean_sha=r.base.file_sha(clean_path)
+    frozen_sha="a"*64
+    lc["data_sha256"]=frozen_sha
+    mp=tmp_path/"manifest.json"
+    r.batch.save_json(mp,{"original_sha256":{"orig":frozen_sha},"tracks":{lane:{"file":clean_file,"sha256":clean_sha}}})
+    rec=next(iter(r.run(tmp_path,tmp_path/"ok_clean",c,track=lane,exps=["B04_C_hist_freq_prior_resid_lgbm"],
+                        seeds=[42],smoke=True,clean_manifest=mp).values()))
+    assert rec["status"]=="DONE" and rec["identity"]["clean_manifest"]["source_frozen_sha256"]==frozen_sha
+    r.batch.save_json(mp,{"original_sha256":{"orig":"b"*64},"tracks":{lane:{"file":clean_file,"sha256":clean_sha}}})
+    with pytest.raises(ValueError,match="original_sha256"):
+        r.run(tmp_path,tmp_path/"bad_orig",c,track=lane,exps=["B04_C_hist_freq_prior_resid_lgbm"],
+              seeds=[42],smoke=True,clean_manifest=mp)
+    r.batch.save_json(mp,{"original_sha256":{"orig":frozen_sha},"tracks":{lane:{"file":clean_file,"sha256":"0"*64}}})
+    with pytest.raises(ValueError,match="clean input SHA-256 mismatch"):
+        r.run(tmp_path,tmp_path/"bad_sha",c,track=lane,exps=["B04_C_hist_freq_prior_resid_lgbm"],
+              seeds=[42],smoke=True,clean_manifest=mp)

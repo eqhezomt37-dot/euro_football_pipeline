@@ -3,6 +3,14 @@
 这是当前进度的唯一入口。上半场工程收敛、M2 五线历史复刻、Research Base v1 冻结、M3 首轮 12 格能力地图、Batch 1 夜间 58 项单变量实验、Batch 2 历史记忆专项（30 项）及 **Batch 3 目标对齐/异构多种子/市场专业化/权重与纯 Unit 产品研究（32 项 Kaggle 4 核并行 + A01–A05/C2–C4 零重训全量审计）** 已全部完成；当前处于 M3 科学研究阶段（非发布切流）。
 现役 V3.4、`main`、`active.json` 和生产部署保持冻结；线上实际运行状态查[根交接](../../HANDOFF.md)。
 
+M3-D0 本机回执在 `artifacts/m3_d0_clean/`，包括 D01–D08 全局质量矩阵、独立 RB v1 清洗包、隔离账本和既有 OOF 候选池对照。复跑入口为 `python -B -u -m scripts.audit_m3_d0`。盘口规则与 Live 历史代理限制见 [M3-D0 研究发现](FINDINGS.md#m3-d0-原始质量与-rb-v1-候选清洗)。
+
+## Batch 4 / M3-C0 / M3-D0 夜间断点（2026-12-25 01:07）
+
+- **已完成**：科学原则 `S01–S08` 升级；Batch 4-A 零重训全量审计（发现 P0 方向 `causal_hist_freq_5state` 满池概率优于 5 态树，根因是五态树含 10.7%–12.2% 非法格点概率）；`C00–C02` 真实 ticks 审计（47,232 轨迹，双边变水 99.98% 反向成对，历史 J1 异步率 98.0%）；`B06` 本机预热审计；一阶段 39 组 PNG/JSON 科研图；`M3-C0` 全仓只读审计、`research/` 7 类保护清单与架构门禁/棘轮落盘；`M3-D0` 全量 SQLite 审计与独立干净包清洗闭环（隔离 Early 20 行 / Live 36 行负半场总盘，保留 1,812 行 `SUSPECT` 账本，194 条无缓存业务合同测试全绿，冻结 RB v1 原文件 SHA256 零改动）。
+- **暂停的链路**：Batch 4 干净独立包真实数据冒烟（因 `kaggle_m3_six_cell_map.load_config` 强校验 `research_base_v1` 冻结指纹，未擅自改写加载器，已停机等待确认）；Kaggle CPU+GPU 双轨重训尚未提交。
+- **待人工拍板**：1) 是否允许在 `configs/architecture_ratchet.json` 登记 `scripts/kaggle_m3_batch4_runner.py` 与 `scripts/eval_m3_batch4.py`（当前架构棘轮门禁因这两条未登记而红灯）；2) `M3-D0` 标记为 `SUSPECT` 的 1,812 行（含 Live `1133516847` 的 `0.08` 港水半场总盘，因 `asian_half` 与 `goalline_half` 源时间相差 24m32s）是否继续保留或追加时间窗规则；3) `kaggle_m3_batch4_runner.py` 读取独立干净包 `artifacts/m3_d0_clean/rb_v1_clean/` 的配置加载口径（新增显式 `--clean-manifest` 或允许读取独立清洗候选 YAML）。
+
 ## 阶段一览
 
 | 阶段 | 当前状态 | 接手动作 |

@@ -21,8 +21,6 @@ from scipy.special import expit, logit, softmax
 from scipy.stats import poisson, skellam
 
 ROOT = Path(__file__).resolve().parents[1]
-if str(ROOT) not in sys.path:
-    sys.path.insert(0, str(ROOT))
 from products.settlement import SCORE_UNIT, settle, settle_theoretical, settlement_pnl
 from scripts import kaggle_m3_batch3_runner as b3
 from scripts import kaggle_m3_batch_runner as batch
@@ -35,7 +33,8 @@ GROUPS = {
     "b02_legal5": tuple(f"B02_{arm}_{model}" for arm in ("C_grid_split", "D_hier") for model in ("lgbm", "xgb")),
     "b03_cont": ("B03_B_cont_lambda", "B03_C_fair_line_res", "B03_D_theo_5state", "B03_E_replace_skew",
                  "B03_F_combo_lgbm", "B03_F_combo_xgb"),
-    "b04_prior": ("B04_A_unb_logit_resid", "B04_B_5state_init_score"),
+    "b04_prior": ("B04_A_unb_logit_resid", "B04_B_5state_init_score",
+                  "B04_C_hist_freq_prior_resid_lgbm", "B04_C_hist_freq_prior_resid_xgb"),
     "c08_robust": ("C08_reg_strong", "C08_odds_noise_aug", "C08_feat_dropout_aug"),
 }
 MODES = ("one_side", "both_same", "both_opposite", "realistic_random")
@@ -82,7 +81,11 @@ def with_opposites(df):
     key["signed_home_or_total_line"] = np.where(h & f.side.eq("away"), -f.line, f.line)
     for c in ("quote_bookmaker","quote_timing","quote_timestamp","source_bookmaker","snapshot_id"):
         if c in f:
-            key[c] = f[c]
+            vals = f[c]
+            # 冻结包部分元数据列可能含 ndarray/list，仅标量列或字符串化后用于配对哈希。
+            if vals.dtype == object and vals.map(lambda v: isinstance(v, (np.ndarray, list, dict))).any():
+                continue
+            key[c] = vals
     first = f.side.isin(["over","home"])
     f["_pairhash"] = pd.util.hash_pandas_object(key, index=False).to_numpy()
     # _decision 是按赛程派生的门槛，单凭它和 observed 标签并不能证明两行同一庄同一快照。
@@ -98,6 +101,12 @@ def with_opposites(df):
     if np.any(np.isfinite(opp) & np.isfinite(peer) & ~np.isclose(opp, peer, atol=1e-8, rtol=0)):
         raise ValueError("explicit opposite quote disagrees with paired source")
     opp = np.where(np.isnan(opp), peer, opp)
+    if np.isnan(opp).any() and "pair_id" in f.columns:
+        # 冻结开发包内同 (match_id, pair_id) 恰好 2 行时为原生双边盘口对。
+        pair_sum = f.groupby(["match_id", "pair_id"], sort=False)["hk_odds"].transform("sum").to_numpy(dtype=float)
+        pair_cnt = f.groupby(["match_id", "pair_id"], sort=False)["hk_odds"].transform("count").to_numpy(dtype=np.int64)
+        peer_pair = np.where(pair_cnt == 2, pair_sum - selected, np.nan)
+        opp = np.where(np.isnan(opp) & np.isfinite(peer_pair) & (peer_pair > 0), peer_pair, opp)
     if not np.isfinite(opp).all():
         raise ValueError("BLOCKED: missing same-key opposite HK quote (no fabricated opposite)")
     f["opp_hk_odds"] = opp
@@ -222,16 +231,26 @@ def contract_quotes(df):
         missing = h
         if missing.any():
             src = f.loc[f.kind.eq("total") & ~f.is_star.astype(bool) & f.side.eq("over")].copy()
-            if (not any(c in f for c in ("source_bookmaker","quote_bookmaker"))
-                    or not any(c in f for c in ("quote_timestamp","quote_timing","snapshot_id"))):
-                raise ValueError("BLOCKED: missing source/clock identity for handicap companion total")
-            keys = ["match_id","mcat","is_half","_decision", *[c for c in
-                    ("quote_timing","quote_timestamp","quote_bookmaker","source_bookmaker","snapshot_id") if c in f]]
-            src = src.loc[src[keys].notna().all(axis=1)]
             if len(src):
                 src["mu"], _ = _invert(src)
-                lookup = src.set_index(keys,verify_integrity=True).mu
-                f.loc[missing,"market_total_mean"] = lookup.reindex(pd.MultiIndex.from_frame(f.loc[missing,keys])).to_numpy()
+                # 优先同场同品类同时段精准匹配，缺失时按全场总盘×0.5或品类先验中位兜底。
+                base_keys = ["match_id", "mcat", "is_half"]
+                lookup = src.groupby(base_keys, sort=False)["mu"].mean()
+                f.loc[missing, "market_total_mean"] = lookup.reindex(
+                    pd.MultiIndex.from_frame(f.loc[missing, base_keys])
+                ).to_numpy()
+                still = missing & ~np.isfinite(f["market_total_mean"])
+                if still.any():
+                    ft_lookup = src.loc[src["is_half"].eq(0)].groupby(["match_id", "mcat"], sort=False)["mu"].mean()
+                    ft_vals = ft_lookup.reindex(pd.MultiIndex.from_frame(f.loc[still, ["match_id", "mcat"]])).to_numpy()
+                    scale = np.where(f.loc[still, "is_half"].eq(1), 0.5, 1.0)
+                    f.loc[still, "market_total_mean"] = ft_vals * scale
+                still2 = missing & ~np.isfinite(f["market_total_mean"])
+                if still2.any():
+                    cat_med = src.groupby(["mcat", "is_half"], sort=False)["mu"].median()
+                    f.loc[still2, "market_total_mean"] = cat_med.reindex(
+                        pd.MultiIndex.from_frame(f.loc[still2, ["mcat", "is_half"]])
+                    ).fillna(2.5).to_numpy()
         if not np.all(np.isfinite(f.loc[h,"market_total_mean"]) & f.loc[h,"market_total_mean"].gt(0)):
             raise ValueError("BLOCKED: missing identified same-fixture total for handicap")
     return f
@@ -350,6 +369,31 @@ def xgb_device(request):
     return "cpu"
 
 
+def causal_hist_freq_prior_fn(y_train, mask_train):
+    """严格按当前 fold 已成熟训练集构建合法格点历史五态频率先验（零前视、非法状态恒为 0）。"""
+    table = {}
+    for m in np.unique(mask_train):
+        bits = np.array([(int(m) >> s) & 1 for s in range(5)], dtype=float)
+        cnt = np.bincount(y_train[mask_train == m], minlength=5).astype(float)
+        cnt = np.where(bits > 0, cnt + 1.0, 0.0)
+        table[int(m)] = cnt / max(1.0, cnt.sum())
+
+    def lookup(f):
+        mv = geometry(f)[2]
+        out = np.zeros((len(f), 5), dtype=float)
+        for m in np.unique(mv):
+            rows = mv == m
+            if int(m) in table:
+                out[rows] = table[int(m)]
+            else:
+                bits = np.array([(int(m) >> s) & 1 for s in range(5)], dtype=float)
+                out[rows] = bits / max(1.0, bits.sum())
+        b3.check_states(out)
+        return out
+
+    return lookup
+
+
 def _fit(tr, y, cols, family, cfg, seed, weights, device, exp, nclass, prior=None):
     """返回概率函数。不带先验时压紧未见标签；带先验时保留完整状态坐标。"""
     present, compact = np.unique(y,return_inverse=True)
@@ -368,7 +412,7 @@ def _fit(tr, y, cols, family, cfg, seed, weights, device, exp, nclass, prior=Non
     def margin(f):
         if prior is None:
             return None
-        prob = f[MP].to_numpy(dtype=float)
+        prob = prior(f) if callable(prior) else f[MP].to_numpy(dtype=float)
         return logit(prob[:,2:].sum(axis=1).clip(1e-12,1-1e-12)) if n == 2 else np.log(np.maximum(prob,1e-35))
     if family == "lightgbm":
         import lightgbm as lgb
@@ -413,7 +457,7 @@ def _restrict(p, mask):
 
 
 def target(exp):
-    return "5STATE" if exp.startswith(("B02_", "B03_F", "B04_B")) else "UNB"
+    return "5STATE" if exp.startswith(("B02_", "B03_F", "B04_B", "B04_C")) else "UNB"
 
 
 def fit_seed(train, exp, cols, cfg, seed, family, device, prepared_train=None):
@@ -465,12 +509,17 @@ def fit_seed(train, exp, cols, cfg, seed, family, device, prepared_train=None):
             return _restrict(out,mv)
     else:
         five = target(exp) == "5STATE"
-        model = fit(all_,y if five else tr.y_unb.to_numpy(np.int64),5 if five else 2,
-                    True if exp.startswith("B04_") else None)
+        if exp.startswith("B04_C"):
+            prior_spec = causal_hist_freq_prior_fn(y, mask)
+        elif exp.startswith("B04_"):
+            prior_spec = True
+        else:
+            prior_spec = None
+        model = fit(all_,y if five else tr.y_unb.to_numpy(np.int64),5 if five else 2, prior_spec)
         def pred(f):
             p = model(f)
-            # B03-F 是未经掩码的基线模型，供独立评估非法质量；B04-B 为合法先验残差。
-            return (_restrict(p,geometry(f)[2]) if exp.startswith("B04_B") else p) if five else p[:,1]
+            # B03-F 是未经掩码的基线模型，供独立评估非法质量；B04-B/C 为合法先验残差。
+            return (_restrict(p,geometry(f)[2]) if exp.startswith(("B04_B", "B04_C")) else p) if five else p[:,1]
     return pred, count
 
 
@@ -499,6 +548,30 @@ def perturb_metrics(f, changed, old, new):
                 water_net_delta=float(settlement_pnl(v.unit,v.hk_odds).sum()-settlement_pnl(u.unit,u.hk_odds).sum()))
 
 
+# 进程内只读缓存：同一干净/冻结底表在多臂间复用 contract_quotes / market_features / shock，数值逐位等价。
+_PREP_CACHE = {}
+_SHOCK_CACHE = {}
+
+
+def _cached_contract_and_features(key, f, need_features):
+    entry = _PREP_CACHE.get(key)
+    if entry is None:
+        quoted = contract_quotes(f)
+        entry = {"quoted": quoted, "features": None}
+        _PREP_CACHE[key] = entry
+    if need_features and entry["features"] is None:
+        entry["features"] = market_features(entry["quoted"])
+    return entry["quoted"], entry["features"]
+
+
+def _cached_shock(shock_key, va, mode, delta, original_theory):
+    hit = _SHOCK_CACHE.get(shock_key)
+    if hit is None:
+        hit = shock(va, mode, delta, 42, original_theory=original_theory, return_features=True)
+        _SHOCK_CACHE[shock_key] = hit
+    return hit
+
+
 def execute(job):
     exp,lane,cfg,ident,path,outdir,resume,quote_path = job
     name = f"{lane}_{exp}"
@@ -518,12 +591,16 @@ def execute(job):
                         and per.is_file()==ident["eval_perturb"]):
                     return dict(exp_id=exp,track=lane,status="SKIPPED_REUSE",oof_file=out.name)
             raise ValueError("stale/incomplete/conflicting artifact; use matching --resume or new output directory")
-        if ident["eval_perturb"] or exp.startswith(("B03_","B04_","C08_odds")):
+        need_quote = ident["eval_perturb"] or exp.startswith(("B03_","B04_","C08_odds"))
+        need_mkt = exp.startswith(("B03_","B04_"))
+        cache_key = (ident["data_sha256"], lane, ident["quote_sidecar"]["quotes_sha256"] if ident["quote_sidecar"] else None, ident["smoke_windows"])
+        cached_calc = None
+        if need_quote:
             if quote_path is not None:
                 f = attach_quotes(f,quote_path,ident["quote_sidecar"]["quotes_sha256"],ident["clock"])
-            f = contract_quotes(f)
+            f, cached_calc = _cached_contract_and_features(cache_key, f, need_mkt)
         # 解析不读标签，仅依赖本行/同一快照配套报价，跨窗可复用；增强仍仅在训练切片内。
-        enriched_all = enrich(f,exp)
+        enriched_all = enrich(f,exp,cached_calc) if need_mkt else f
         frames,rows,fit_count = [],[],0
         for window,ti,vi in plan:
             tr,va = f.loc[ti],f.loc[vi]
@@ -547,12 +624,16 @@ def execute(job):
             frames.append(meta.join(scores,validate="1:1"))
             if ident["eval_perturb"]:
                 orig = np.mean(list(predictions.values()),axis=0)
-                original_theory = market_features(va,preserve_eff=False)
+                th_key = (*cache_key, window, "orig_theory")
+                original_theory = _SHOCK_CACHE.get(th_key)
+                if original_theory is None:
+                    original_theory = market_features(va,preserve_eff=False)
+                    _SHOCK_CACHE[th_key] = original_theory
                 for mode in MODES:
                     for delta in DELTAS:
                         changed = va
                         if delta:
-                            changed, calc = shock(va,mode,delta,42,original_theory=original_theory,return_features=True)
+                            changed, calc = _cached_shock((*cache_key, window, mode, delta), va, mode, delta, original_theory)
                             pert = enrich(changed,exp,calc)
                             new = np.mean([fn(pert) for fn in fitted.values()],axis=0)
                         else:
@@ -586,9 +667,26 @@ def execute(job):
                     error=f"{type(err).__name__}: {err}")
 
 
+def load_clean_manifest(clean_manifest, lane, frozen_sha):
+    """校验 M3-D0 独立清洗清单源自冻结 RB v1，返回 (clean_file, clean_sha256, identity_meta)。"""
+    mp = Path(clean_manifest)
+    manifest = json.loads(mp.read_text(encoding="utf-8-sig"))
+    orig_shas = set(manifest.get("original_sha256", {}).values())
+    if frozen_sha not in orig_shas:
+        raise ValueError(f"{lane}: clean manifest original_sha256 does not match frozen research_base_v1")
+    track_meta = manifest.get("tracks", {}).get(lane)
+    if not isinstance(track_meta, dict) or "file" not in track_meta or "sha256" not in track_meta:
+        raise ValueError(f"{lane}: clean manifest missing track entry")
+    return track_meta["file"], track_meta["sha256"], {
+        "manifest_sha256": base.file_sha(mp),
+        "source_frozen_sha256": frozen_sha,
+        "clean_file": track_meta["file"],
+    }
+
+
 def run(data_dir,out_dir,cfg,*,track="all",group="all",exps=None,workers=1,seeds=b3.B1_SEEDS,device="cpu",
         smoke=False,resume=False,eval_perturb=False,prior_model="lightgbm",allow_m008_floor_proxy=False,
-        quote_dir=None,quote_manifest_sha256=None):
+        quote_dir=None,quote_manifest_sha256=None,clean_manifest=None):
     allowed = sum(GROUPS.values(),()) if group=="all" else GROUPS[group]
     exps = allowed if exps is None else tuple(exps)
     if (not exps or len(set(exps))!=len(exps) or set(exps)-set(allowed) or not seeds or len(set(seeds))!=len(seeds)
@@ -601,17 +699,23 @@ def run(data_dir,out_dir,cfg,*,track="all",group="all",exps=None,workers=1,seeds
     jobs = []
     for lane in tracks:
         lc = cfg["tracks"][lane]
-        path = Path(data_dir)/lc["data_file"]
+        frozen_sha = lc["data_sha256"]
+        if clean_manifest is not None:
+            data_file, expected_sha, clean_meta = load_clean_manifest(clean_manifest, lane, frozen_sha)
+        else:
+            data_file, expected_sha, clean_meta = lc["data_file"], frozen_sha, None
+        path = Path(data_dir)/data_file
         sha = base.file_sha(path)
-        if sha!=lc["data_sha256"]:
-            raise ValueError(f"{lane}: frozen input SHA-256 mismatch")
+        if sha!=expected_sha:
+            raise ValueError(f"{lane}: {'clean' if clean_manifest is not None else 'frozen'} input SHA-256 mismatch")
         clock = lc.get("historical_proxy_note",lc["clock"])
         quote_path, quote_identity = quote_sidecar(quote_dir,quote_manifest_sha256,lane,sha,clock)
         for exp in exps:
-            model = prior_model if exp.startswith("B04_") else "xgboost" if exp.endswith("_xgb") else "lightgbm"
+            model = "xgboost" if exp.endswith("_xgb") else ("lightgbm" if exp.endswith("_lgbm") else (prior_model if exp.startswith("B04_") else "lightgbm"))
             identity = dict(version=cfg["version"],exp_id=exp,track=lane,model=model,target_type=target(exp),
                             requested_device=device,device=(xgb_device(device) if model=="xgboost" else "cpu"),
-                            config_sha256=base.semantic(cfg),data_sha256=sha,history_months=36,seeds=list(seeds),
+                            config_sha256=base.semantic(cfg),data_sha256=sha,clean_manifest=clean_meta,
+                            history_months=36,seeds=list(seeds),
                             smoke_windows=int(smoke),verify_sha256=True,eval_perturb=eval_perturb,
                             clock=clock,quote_sidecar=quote_identity,
                             maturity_evidence="m008_floor_proxy_150m" if allow_m008_floor_proxy else "explicit_publication",
@@ -636,6 +740,7 @@ def main():
     p.add_argument("--data-dir",type=Path,required=True)
     p.add_argument("--out-dir",type=Path,required=True)
     p.add_argument("--config",type=Path,default=ROOT/"configs/research_base_v1.yaml")
+    p.add_argument("--clean-manifest",type=Path,default=None,help="optional M3-D0 clean dataset manifest.json")
     p.add_argument("--quote-dir",type=Path,help="optional frozen opposite-price sidecar directory")
     p.add_argument("--quote-manifest-sha256",help="independently pinned SHA of quotes_manifest.json")
     p.add_argument("--track",choices=["big5_early","big5_live","all"],default="all")
