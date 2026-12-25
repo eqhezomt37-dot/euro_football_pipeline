@@ -23,7 +23,6 @@
     "code/app/publish_to_modelscope.py::<module>: sys.path.insert(0, str(Path(__file__).resolve().parents[1]))",
     "code/app/publish_to_modelscope.py::_live_confirm_policy: sys.path.insert(0, str(ROOT))",
     "code/app/publish_to_modelscope.py::_vip_policy_and_min: sys.path.insert(0, str(ROOT))",
-    "code/app/sync_cloud_delta.py::<module>: sys.path.insert(0, str(Path(__file__).resolve().parents[1]))",
     "code/app/sync_docs.py::generate: sys.path.insert(0, str(root))",
     "code/core/common.py::<module>: _sys.path.insert(0, _CODE_DIR)",
     "code/core/pitch_data.py::<module>: _sys.path.insert(0, _CODE_DIR)",
