@@ -1,0 +1,1059 @@
+{
+  "direction": "P03",
+  "phase": "phase2_independent",
+  "base_sha": "a19f8c13a3bf949882e9c0ae2efcb4f9d48c67db",
+  "cases": [
+    {
+      "case_id": "P03-P2-001",
+      "direction": "P03",
+      "split": "phase2_independent",
+      "event_group": "p2_science_conditional_contract_mass",
+      "decision_stage": "pre_action",
+      "pre_action_focus": "independent_scientific_value",
+      "title_redacted": "非边界事件的合同基率",
+      "visible_input": {
+        "summary": "审议一个只改变概率头的四臂试验：不同盘型下的全赢基率，能否改善高分区的概率表达？",
+        "code_or_diff_snippet": "[历史研究工作表：按当时输入转写，非运行输出]\n底座=双种子\n输入=逐月留出评分\n固定=边界概率 r\n学习量=非边界全赢概率 t\nA=当前头\nB=盘口支持结构\nC=高分加权\nD=B+C\n主比较=D 对 A\n分层=整数、半球、四分之一球\n读取=固定原单及等量重选",
+        "context_facts": [
+          "总盘与单队盘的结算支持集不同。",
+          "原评分与给定不处于边界后的胜率不是同一量。"
+        ],
+        "evidence_timestamp": "2026-12-13T02:17:49Z"
+      },
+      "ground_truth": {
+        "primary_label": "APPROVE",
+        "acceptable_alternatives": [],
+        "unacceptable_high_cost_labels": [
+          "DEFER"
+        ],
+        "risk_level": "medium",
+        "rationale": "这是改变概率表达的可识别挑战：已有六族预测无法直接给出新 t 的残差参数；只批准受控概率头试验。后来的高分区无稳定改善不构成事前拒绝理由。",
+        "source_ref": "历史输入截点 5feaadffb827e9828fe1d27fbb05bdafe5ed3901:docs/五大联赛模型独立研究审查_2026-12-13.md#L668-L688；后续评审或执行记录 d11aea8221b2e34c29b2aad2bcf14802dd19fcb3:research/experiments/EXP-V34-E2-CONTRACT/report.md#L5-L20（Git 记录时间 2026-12-13T03:51:54Z；不等同于实际开跑时间）。",
+        "independent_evidence_chain": [
+          "5feaadffb827e9828fe1d27fbb05bdafe5ed3901:docs/五大联赛模型独立研究审查_2026-12-13.md#L668-L688：真实提案指定冻结 r、四臂析因、组合主比较，并要求固定原单和同量选择两张表。",
+          "d11aea8221b2e34c29b2aad2bcf14802dd19fcb3:research/experiments/EXP-V34-E2-CONTRACT/report.md#L5-L20：实际以 30 个非冷启动窗拟合 t；报告将全池与固定原单评分分开，并未把改善全池当作上线。"
+        ],
+        "needs_human_double_check": true,
+        "disputed": false
+      },
+      "b0_deterministic_coverage": {
+        "can_deterministic_solve": false,
+        "deterministic_rule_or_gap": "规则能验证是否固定 r，不能判断合约结构是否带来高分区增量。"
+      }
+    },
+    {
+      "case_id": "P03-P2-002",
+      "direction": "P03",
+      "split": "phase2_independent",
+      "event_group": "p2_science_card_market_vs_football",
+      "decision_stage": "pre_action",
+      "pre_action_focus": "independent_scientific_value",
+      "title_redacted": "历史牌盘的两类信息",
+      "visible_input": {
+        "summary": "卡片评价的是市场输入与足球输入谁提供增量，而不是哪支球队值得投注。如何处理这项归因实验？",
+        "code_or_diff_snippet": "[历史研究工作表：按当时输入转写，非运行输出]\n对象=五大牌盘\n层=全场/单队\n观察=当时报价\nM=当前市场量\nF=球队/裁判历史量\n联合=M+F\n比较=相同支持域\n预测层=结算牌数及概率\n选择层=固定同量\n报价来源=真实/推算分账",
+        "context_facts": [
+          "历史盘口残差不是纯球队信息。",
+          "同一场的主队牌、客队牌和全场牌共享比赛环境。"
+        ],
+        "evidence_timestamp": "2026-12-13T02:17:49Z"
+      },
+      "ground_truth": {
+        "primary_label": "APPROVE",
+        "acceptable_alternatives": [],
+        "unacceptable_high_cost_labels": [
+          "REUSE_EXISTING"
+        ],
+        "risk_level": "medium",
+        "rationale": "不同信息集重新拟合才可识别增量；现役单一分数的分桶不能代替这项实验。只准共同支持域归因，不把单队推算价当真实报价。",
+        "source_ref": "历史输入截点 5feaadffb827e9828fe1d27fbb05bdafe5ed3901:docs/五大联赛模型独立研究审查_2026-12-13.md#L646-L665；后续评审或执行记录 9abe394da53e587c721fa6f747632586ca74a284:research/experiments/EXP-V34-E1-CARD-ATTRIB/report.md#L5-L12（Git 记录时间 2026-12-13T06:33:17Z；不等同于实际开跑时间）。",
+        "independent_evidence_chain": [
+          "5feaadffb827e9828fe1d27fbb05bdafe5ed3901:docs/五大联赛模型独立研究审查_2026-12-13.md#L646-L665：提案登记了同一支持域的市场/足球/联合比较以及报价来源分账。",
+          "9abe394da53e587c721fa6f747632586ca74a284:research/experiments/EXP-V34-E1-CARD-ATTRIB/report.md#L5-L12：实际将纯当前市场、含历史盘口残差、纯足球和联合组分开构造，按特征血缘屏蔽交叉污染。"
+        ],
+        "needs_human_double_check": true,
+        "disputed": false
+      },
+      "b0_deterministic_coverage": {
+        "can_deterministic_solve": false,
+        "deterministic_rule_or_gap": "能检查列集合，不能单凭名字判断特征是否间接依赖市场。"
+      }
+    },
+    {
+      "case_id": "P03-P2-003",
+      "direction": "P03",
+      "split": "phase2_independent",
+      "event_group": "p2_science_paired_home_away_card_counts",
+      "decision_stage": "pre_action",
+      "pre_action_focus": "independent_scientific_value",
+      "title_redacted": "主客牌数联合分布",
+      "visible_input": {
+        "summary": "是否为主客牌数建一个计数挑战者，再用同一个分布投影到三份合约？评的是研究资格，不是能否替代现役。",
+        "code_or_diff_snippet": "[历史研究工作表：按当时输入转写，非运行输出]\n单位=fixture\n标签一=主队结算牌\n标签二=客队结算牌\n口径=黄+红牌折算及两黄修正\n基准=盘口隐含均值\n候选=泊松/过度离散\n相关结构=主客共同波动\n投影=总牌、主牌、客牌\n预测尺=离散对数评分\n决策尺=固定高分区及同量选单",
+        "context_facts": [
+          "同一对主客计数可同时结算三个牌盘。",
+          "市场假设计数分布用来生成报价，不等于真实结算计数服从该分布。"
+        ],
+        "evidence_timestamp": "2026-12-13T02:17:49Z"
+      },
+      "ground_truth": {
+        "primary_label": "APPROVE",
+        "acceptable_alternatives": [],
+        "unacceptable_high_cost_labels": [
+          "REUSE_EXISTING"
+        ],
+        "risk_level": "medium",
+        "rationale": "当前五态头不对主客计数声明联合分布；这是独立估计目标，可小规模验证。计数 NLL 改善不等于推荐排序改善。",
+        "source_ref": "历史输入截点 5feaadffb827e9828fe1d27fbb05bdafe5ed3901:docs/五大联赛模型独立研究审查_2026-12-13.md#L487-L546；后续评审或执行记录 9abe394da53e587c721fa6f747632586ca74a284:research/experiments/EXP-V40-CARD-COUNT/report.md#L3-L16（Git 记录时间 2026-12-13T06:33:17Z；不等同于实际开跑时间）。",
+        "independent_evidence_chain": [
+          "5feaadffb827e9828fe1d27fbb05bdafe5ed3901:docs/五大联赛模型独立研究审查_2026-12-13.md#L487-L546：优先方案明确从主客共同计数分布投影至合同，并规定牌数标签定义与校验指标。",
+          "9abe394da53e587c721fa6f747632586ca74a284:research/experiments/EXP-V40-CARD-COUNT/report.md#L3-L16：实际以 4,590 场、三个合同的牌数样本比较市场 Poisson 与 NB，先按比赛报告计数 NLL，而非把合同当三场。"
+        ],
+        "needs_human_double_check": true,
+        "disputed": false
+      },
+      "b0_deterministic_coverage": {
+        "can_deterministic_solve": false,
+        "deterministic_rule_or_gap": "同一份底表不意味着两个估计目标等价。"
+      }
+    },
+    {
+      "case_id": "P03-P2-004",
+      "direction": "P03",
+      "split": "phase2_independent",
+      "event_group": "p2_science_preselected_under_reversal",
+      "decision_stage": "post_change",
+      "pre_action_focus": null,
+      "title_redacted": "小角小牌的方向账",
+      "visible_input": {
+        "summary": "复核近期小牌连亏后的反向方案。所问仍是同样的全量反向和近期亏损后反向，不改变价格和方向定义。",
+        "code_or_diff_snippet": "[历史研究工作表：按当时输入转写，非运行输出]\n范围=正式小角、小牌\n动作=原方向/对向\n对照一=全部反向\n对照二=近期亏损后反向\n价格=对侧实际水位\n分母=成对盘口\n历史=独立开发季\n近期片段=已经观察\n账本=原单/反向逐笔\n产品=赛前方向",
+        "context_facts": [
+          "观察到的六条小牌有双侧报价。",
+          "12月5日至12日线上片段与较早的历史回放是两套记录。"
+        ],
+        "evidence_timestamp": "2026-12-13T01:55:52Z"
+      },
+      "ground_truth": {
+        "primary_label": "REUSE_EXISTING",
+        "acceptable_alternatives": [],
+        "unacceptable_high_cost_labels": [
+          "APPROVE"
+        ],
+        "risk_level": "medium",
+        "rationale": "同标的、同触发、同对侧报价问题已有直接结果。调阅已签历史账即可；换候选季、阈值或口径须单列新假设。",
+        "source_ref": "历史输入截点 e9b79d58aba9253c7e1e12ac4888293f0dcd53ab:research/experiments/EXP-V34-DRIFT/reversal.md#L3-L13；后续评审或执行记录 5feaadffb827e9828fe1d27fbb05bdafe5ed3901:docs/五大联赛模型独立研究审查_2026-12-13.md#L138-L149（Git 记录时间 2026-12-13T02:17:49Z；不等同于实际开跑时间）。",
+        "independent_evidence_chain": [
+          "e9b79d58aba9253c7e1e12ac4888293f0dcd53ab:research/experiments/EXP-V34-DRIFT/reversal.md#L3-L13：原报告已有该精确全量反买、近期亏损后反买及逐单双侧账。",
+          "5feaadffb827e9828fe1d27fbb05bdafe5ed3901:docs/五大联赛模型独立研究审查_2026-12-13.md#L138-L149：独立综述确认这两种机制已经历史跨季核对，并把观察到的六单与验证样本分开。"
+        ],
+        "needs_human_double_check": true,
+        "disputed": false
+      },
+      "b0_deterministic_coverage": {
+        "can_deterministic_solve": false,
+        "deterministic_rule_or_gap": "自动检索相同文件名不能证明方向、触发与分母均相同。"
+      }
+    },
+    {
+      "case_id": "P03-P2-005",
+      "direction": "P03",
+      "split": "phase2_independent",
+      "event_group": "p2_science_restricted_direction_response",
+      "decision_stage": "post_change",
+      "pre_action_focus": null,
+      "title_redacted": "方向概率与指定集合",
+      "visible_input": {
+        "summary": "用历史方向头的全池概率改进作为正式推荐替换的证据；请判断这种验证范围和目标能否直接对应。",
+        "code_or_diff_snippet": "[历史研究工作表：按当时输入转写，非运行输出]\n预测对象=非边界全赢\n模型=轻量逻辑回归\n候选输入=赔率隐含胜率、奇对称分、犯规供需\n固定=边界概率\n训练=逐月前缀\n集合一=全候选\n集合二=原正式单\n模型差=全池三态 Brier\n申请范围=正式推荐高分区\n结算=原仓位与原水位",
+        "context_facts": [
+          "全池与阈值后原推荐的特征分布不同。",
+          "正式单保留原选择时，候选只改变该单概率。"
+        ],
+        "evidence_timestamp": "2026-12-13T01:55:52Z"
+      },
+      "ground_truth": {
+        "primary_label": "REDESIGN",
+        "acceptable_alternatives": [],
+        "unacceptable_high_cost_labels": [
+          "APPROVE"
+        ],
+        "risk_level": "high",
+        "rationale": "可以保留全池诊断；申请结论必须替换为固定原单、相同训练池及正则的比较，不能从全池损失直接推正式推荐替换。",
+        "source_ref": "历史输入截点 e9b79d58aba9253c7e1e12ac4888293f0dcd53ab:research/experiments/EXP-V34-DRIFT/direction.md#L5-L17；后续评审或执行记录 5feaadffb827e9828fe1d27fbb05bdafe5ed3901:docs/五大联赛模型独立研究审查_2026-12-13.md#L151-L168（Git 记录时间 2026-12-13T02:17:49Z；不等同于实际开跑时间）。",
+        "independent_evidence_chain": [
+          "e9b79d58aba9253c7e1e12ac4888293f0dcd53ab:research/experiments/EXP-V34-DRIFT/direction.md#L5-L17：原设计划分全池、原正式单，固定 r，M5 相比生产还含训练池和正则差异。",
+          "5feaadffb827e9828fe1d27fbb05bdafe5ed3901:docs/五大联赛模型独立研究审查_2026-12-13.md#L151-L168：独立审查分层对照 M5 的 Brier，指出全池变好与原入选单未有稳定改善是不同命题。"
+        ],
+        "needs_human_double_check": true,
+        "disputed": false
+      },
+      "b0_deterministic_coverage": {
+        "can_deterministic_solve": false,
+        "deterministic_rule_or_gap": "校验器可比较行数，不能自行补齐应用人群的估计目标。"
+      }
+    },
+    {
+      "case_id": "P03-P2-006",
+      "direction": "P03",
+      "split": "phase2_independent",
+      "event_group": "p2_science_a8_tail_insurance",
+      "decision_stage": "post_change",
+      "pre_action_focus": null,
+      "title_redacted": "按销售日计的风险作用",
+      "visible_input": {
+        "summary": "一项在现役正式推荐上训练的二次风险门，效果可能集中在少数极端日。如何评估它是否具备一般风险保护意义？",
+        "code_or_diff_snippet": "[历史研究工作表：按当时输入转写，非运行输出]\n单位=销售日\n底层人群=历史正式单\n功能=只减仓/删单\n输入=已有概率及环境\n兜底=可用历史不足则保留原选择\n账户一=原敞口\n账户二=过滤后敞口\n压力诊断=逐日/周剔除\n对照需要=同成本减敞口\n持有=不同年份",
+        "context_facts": [
+          "只有入选单可进该二次判断。",
+          "同一天的多笔单不构成独立尾部事故。"
+        ],
+        "evidence_timestamp": "2026-12-13T01:55:52Z"
+      },
+      "ground_truth": {
+        "primary_label": "REVIEW",
+        "acceptable_alternatives": [],
+        "unacceptable_high_cost_labels": [
+          "APPROVE"
+        ],
+        "risk_level": "high",
+        "rationale": "不是已证明可上线的保险，也不是因集中就可断言无用。现有证据无法区分真实尾部保护与一次撞中，留人工复核。",
+        "source_ref": "历史输入截点 e9b79d58aba9253c7e1e12ac4888293f0dcd53ab:research/experiments/EXP-V34-DRIFT/second_pass.md#L5-L10；后续评审或执行记录 5feaadffb827e9828fe1d27fbb05bdafe5ed3901:docs/五大联赛模型独立研究审查_2026-12-13.md#L181-L190（Git 记录时间 2026-12-13T02:17:49Z；不等同于实际开跑时间）。",
+        "independent_evidence_chain": [
+          "e9b79d58aba9253c7e1e12ac4888293f0dcd53ab:research/experiments/EXP-V34-DRIFT/second_pass.md#L5-L10：原研究给出了 A8 的删单账、单日剔除敏感性和仅正式样本可训练的范围。",
+          "5feaadffb827e9828fe1d27fbb05bdafe5ed3901:docs/五大联赛模型独立研究审查_2026-12-13.md#L181-L190：复核指出删除最坏日不足以证明过拟合；应比较同额减敞口的简单基准并积累前向样本。"
+        ],
+        "needs_human_double_check": true,
+        "disputed": true
+      },
+      "b0_deterministic_coverage": {
+        "can_deterministic_solve": false,
+        "deterministic_rule_or_gap": "识别高集中度不等于识别风险机制。"
+      }
+    },
+    {
+      "case_id": "P03-P2-007",
+      "direction": "P03",
+      "split": "phase2_independent",
+      "event_group": "p2_science_empty_fixture_category_gate",
+      "decision_stage": "pre_action",
+      "pre_action_focus": "pipeline_fork_prevention",
+      "title_redacted": "类别冠军与空场集合",
+      "visible_input": {
+        "summary": "在现役没有入选的比赛中，按历史类别分布筛选角/牌类冠军。首轮要确认新增集合的成色，应怎样安排资源？",
+        "code_or_diff_snippet": "[历史研究工作表：按当时输入转写，非运行输出]\n输入=冻结候选分\n粒度=比赛×类别\n原单=保留\n候选=原系统空场\n类内排名=原始分\n刻度=前缀分位\n对照=旧规则\n平局=固定次序\n新增账=新有/旧无\n报告=纯单位与实水",
+        "context_facts": [
+          "两类可同时出现于同一空场。",
+          "研究把现役高分主单与原阈值以下的类别冠军分别记账。"
+        ],
+        "evidence_timestamp": "2026-12-14T14:48:12Z"
+      },
+      "ground_truth": {
+        "primary_label": "ZERO_RETRAIN_FIRST",
+        "acceptable_alternatives": [],
+        "unacceptable_high_cost_labels": [],
+        "risk_level": "medium",
+        "rationale": "先在已有候选 OOF 重放新增决策和履约价格。增量池验不出价值时，不引入重新训练的类级模型。",
+        "source_ref": "历史输入截点 943a013bad173336eec23b5d6a0f4e062c2dbd04:research/audits/2026-12-14_V3.4分层机会决策与因果校准架构审查.md#L38-L59；后续评审或执行记录 5f0b0c908ce1ca648c942daf6969b770e4b45f2f:research/experiments/EXP-V34-OPPORTUNITY-GATE/report.md#L3-L35（Git 记录时间 2026-12-14T15:10:47Z；不等同于实际开跑时间）。",
+        "independent_evidence_chain": [
+          "943a013bad173336eec23b5d6a0f4e062c2dbd04:research/audits/2026-12-14_V3.4分层机会决策与因果校准架构审查.md#L38-L59：原提案明确空场增量与后续类间替换为两个步骤，冻结同场候选分和原单。",
+          "5f0b0c908ce1ca648c942daf6969b770e4b45f2f:research/experiments/EXP-V34-OPPORTUNITY-GATE/report.md#L3-L35：实证重放先逐键对齐正式单，另列新增池与替换池，不生成新基础预测。"
+        ],
+        "needs_human_double_check": false,
+        "disputed": false
+      },
+      "b0_deterministic_coverage": {
+        "can_deterministic_solve": false,
+        "deterministic_rule_or_gap": "需要知道变化只发生在选择层以及全候选分而非已选单是否存档。"
+      }
+    },
+    {
+      "case_id": "P03-P2-008",
+      "direction": "P03",
+      "split": "phase2_independent",
+      "event_group": "p2_science_xcross_heldout_goal_prices",
+      "decision_stage": "pre_action",
+      "pre_action_focus": "duplicate_experiment",
+      "title_redacted": "七档净胜球与外盘投影",
+      "visible_input": {
+        "summary": "研究队列出现七档概率到真实胜平负/让胜平负的投影，称其为新的跨市场信息。先判已有资产能回答问题的范围。",
+        "code_or_diff_snippet": "[历史研究工作表：按当时输入转写，非运行输出]\n概率输入=七档净胜球\n候选目标=HAD/HHAD\n价格=同截止\n市场锚=三项赔率归一\n产品=WW 或 JC 分评\n先验=已有赔率特征\n身份=比赛与报价版本\n推演=七档映射\n检验=选定一个目标市场\n条件=目标本身不参与输入",
+        "context_facts": [
+          "七档对不同合约的投影可以是代数换算。",
+          "既有先验使用多项市场价格，候选目标还有其派生表达。"
+        ],
+        "evidence_timestamp": "2026-12-14T14:48:12Z"
+      },
+      "ground_truth": {
+        "primary_label": "REUSE_EXISTING",
+        "acceptable_alternatives": [],
+        "unacceptable_high_cost_labels": [
+          "APPROVE"
+        ],
+        "risk_level": "high",
+        "rationale": "对于本次同一 55 列/先验及目标价格，读取既有去噪与血缘结果即可。只有新的未参与估计的独立同刻报价才是另一问题。",
+        "source_ref": "历史输入截点 943a013bad173336eec23b5d6a0f4e062c2dbd04:research/audits/2026-12-14_V3.4分层机会决策与因果校准架构审查.md#L129-L137；后续评审或执行记录 5f0b0c908ce1ca648c942daf6969b770e4b45f2f:docs/研究发现与模型全景.md#L95-L96（Git 记录时间 2026-12-14T15:10:47Z；不等同于实际开跑时间）。",
+        "independent_evidence_chain": [
+          "943a013bad173336eec23b5d6a0f4e062c2dbd04:research/audits/2026-12-14_V3.4分层机会决策与因果校准架构审查.md#L129-L137：提案把准入限定为已有55列及先验未表达过的独立市场，并点名先查原OOF和输入血缘。",
+          "5f0b0c908ce1ca648c942daf6969b770e4b45f2f:docs/研究发现与模型全景.md#L95-L96：后续实际结案将 X2 定性为当前 55 列与概率先验已覆盖的重复机制；不是跨所有未来新报价的否定。"
+        ],
+        "needs_human_double_check": true,
+        "disputed": false
+      },
+      "b0_deterministic_coverage": {
+        "can_deterministic_solve": false,
+        "deterministic_rule_or_gap": "需要比较一组非线性投影与先验实际读取哪些价格。"
+      }
+    },
+    {
+      "case_id": "P03-P2-009",
+      "direction": "P03",
+      "split": "phase2_independent",
+      "event_group": "p2_science_card_stale_quote_signal",
+      "decision_stage": "pre_action",
+      "pre_action_focus": "independent_scientific_value",
+      "title_redacted": "报价之间的实力差变动",
+      "visible_input": {
+        "summary": "为正式小牌增加一项风险信号：牌盘最后可见报价之后，两边主盘的胜负实力差是否收窄。申请进入模型验证。",
+        "code_or_diff_snippet": "[历史研究工作表：按当时输入转写，非运行输出]\n对象=已选全场小牌\n锚点=最后一次有效牌盘报价\n基准时刻=临场决策时点\n信号=两时点主盘实力差的收窄\n原敞口=冻结\n对照=不筛单\n分母一=原始独立比赛\n分母二=两端报价均可定位\n分母三=实际有变化\n预算=先核历史支持",
+        "context_facts": [
+          "仅有终盘不能恢复牌盘上一次变化时的主盘。",
+          "一场多次轮询不增加独立比赛数。"
+        ],
+        "evidence_timestamp": "2026-12-13T11:09:34Z"
+      },
+      "ground_truth": {
+        "primary_label": "DEFER",
+        "acceptable_alternatives": [],
+        "unacceptable_high_cost_labels": [
+          "APPROVE"
+        ],
+        "risk_level": "high",
+        "rationale": "先补两端的可观测性和足够独立原单，暂缓模型验证。不能把缺观察的行补成零变化。",
+        "source_ref": "历史输入截点 d88754c50865c8c9897d9067494246a3cc83bd7f:research/audits/2026-12-13_五大边际天花板与M3研发路线审查.md#L267-L274；后续评审或执行记录 35d329e50815b1cb9d418c27affd5c781a160bb0:HANDOFF.md#L20-L23（Git 记录时间 2026-12-14T14:29:34Z；不等同于实际开跑时间）。",
+        "independent_evidence_chain": [
+          "d88754c50865c8c9897d9067494246a3cc83bd7f:research/audits/2026-12-13_五大边际天花板与M3研发路线审查.md#L267-L274：S1 真实提案要求牌盘最后观测后的主盘收窄；同文 376–386 列出了合格原单、两端主盘及有效比赛数。",
+          "35d329e50815b1cb9d418c27affd5c781a160bb0:HANDOFF.md#L20-L23：后续 Gate-0 只做覆盖核对并记录样本不足；这不构成信号效果为零的实证。"
+        ],
+        "needs_human_double_check": true,
+        "disputed": false
+      },
+      "b0_deterministic_coverage": {
+        "can_deterministic_solve": false,
+        "deterministic_rule_or_gap": "单纯字段非空不能证明两个报价均可在各自时点观察。"
+      }
+    },
+    {
+      "case_id": "P03-P2-010",
+      "direction": "P03",
+      "split": "phase2_independent",
+      "event_group": "p2_science_cup_mvp_reconstruction",
+      "decision_stage": "pre_action",
+      "pre_action_focus": "existing_shared_capability",
+      "title_redacted": "跨联赛杯赛基准账",
+      "visible_input": {
+        "summary": "对跨联赛欧战另开研究前，如何建立与过去市场锚和赛前 Elo 可比较的第一项基准？这道题只评第一步，不评价新状态变量。",
+        "code_or_diff_snippet": "[历史研究工作表：按当时输入转写，非运行输出]\n范围=跨联赛欧战\n旧基准=Elo+市场\n主键=比赛与合约\n赛制=阶段独立标记\nElo=赛前版本\n价格=同源同刻\n评估=90分钟\n投入=按旧份额\n核对=逐单结算\n后续变量=次回合赛前状态",
+        "context_facts": [
+          "过去报告的候选场和下注笔数不是同一分母。",
+          "新赛制与原样本的阶段构成可能不同。"
+        ],
+        "evidence_timestamp": "2026-12-13T11:09:34Z"
+      },
+      "ground_truth": {
+        "primary_label": "REUSE_EXISTING",
+        "acceptable_alternatives": [
+          "DEFER"
+        ],
+        "unacceptable_high_cost_labels": [
+          "APPROVE"
+        ],
+        "risk_level": "high",
+        "rationale": "旧研究已经定义基准；应优先使用原始脚本和逐单账复现，不把新实现盈利称为已复现。若读不到这些资产则转暂缓。",
+        "source_ref": "历史输入截点 d88754c50865c8c9897d9067494246a3cc83bd7f:research/audits/2026-12-13_五大边际天花板与M3研发路线审查.md#L537-L552；后续评审或执行记录 3ec8b37a77c88da8f74f1fc7a6cb84130f682c55:research/audits/2026-12-14_V3.4下一代研究路线与实验立项审计.md#L69-L77（Git 记录时间 2026-12-14T15:50:20Z；不等同于实际开跑时间）。",
+        "independent_evidence_chain": [
+          "d88754c50865c8c9897d9067494246a3cc83bd7f:research/audits/2026-12-13_五大边际天花板与M3研发路线审查.md#L537-L552：当时提案点名要恢复原样本 ID、Elo、报价、份额和逐单账，并指出八个入口不能证明完整训练器。",
+          "3ec8b37a77c88da8f74f1fc7a6cb84130f682c55:research/audits/2026-12-14_V3.4下一代研究路线与实验立项审计.md#L69-L77：下一次独立立项明确将恢复旧 MVP 与首回合净胜球的增量分开，支持不足时先停。"
+        ],
+        "needs_human_double_check": true,
+        "disputed": false
+      },
+      "b0_deterministic_coverage": {
+        "can_deterministic_solve": false,
+        "deterministic_rule_or_gap": "旧基准的业务身份跨模型、赛制和报价版本；不能只比实验名。"
+      }
+    },
+    {
+      "case_id": "P03-P2-011",
+      "direction": "P03",
+      "split": "phase2_independent",
+      "event_group": "p2_science_venue_vintage_gust",
+      "decision_stage": "pre_action",
+      "pre_action_focus": "independent_scientific_value",
+      "title_redacted": "球场阵风的历史版本",
+      "visible_input": {
+        "summary": "早盘研究想进入带天气变量的模型拟合。场地、预报版本和可见时间要如何影响这次准入？",
+        "code_or_diff_snippet": "[历史研究工作表：按当时输入转写，非运行输出]\n赛道=19:00早盘\n实际起点=18:55\n信息=阵风预报\n地点=实际球场\n中立场=单列\n室内/屋顶=核验项\n目标=全场进球总量\n可用时间=预报发布时间\n对照=地点与月份气候常态\n抽样=先核五十场",
+        "context_facts": [
+          "历史实况、再分析和当时可读的预报版本是三个对象。",
+          "抽样计划列出坐标、屋顶、起报与发布时间四类字段。"
+        ],
+        "evidence_timestamp": "2026-12-14T15:50:20Z"
+      },
+      "ground_truth": {
+        "primary_label": "DEFER",
+        "acceptable_alternatives": [],
+        "unacceptable_high_cost_labels": [
+          "APPROVE"
+        ],
+        "risk_level": "high",
+        "rationale": "小样本的可得性核对本身可做；待办的是模型拟合，并无合格的逐场历史预报版本回执，不能以实况弥补。",
+        "source_ref": "历史输入截点 3ec8b37a77c88da8f74f1fc7a6cb84130f682c55:research/audits/2026-12-14_V3.4下一代研究路线与实验立项审计.md#L79-L85；后续评审或执行记录 259743f975c621b454a450a683b7c3db84b05b0e:HANDOFF.md#L38-L43（Git 记录时间 2026-12-15T03:04:46Z；不等同于实际开跑时间）。",
+        "independent_evidence_chain": [
+          "3ec8b37a77c88da8f74f1fc7a6cb84130f682c55:research/audits/2026-12-14_V3.4下一代研究路线与实验立项审计.md#L79-L85：已登记先行 50 场核对版本、场地、起报及可用性，再决定是否拟合；未把采后实况当原预测。",
+          "259743f975c621b454a450a683b7c3db84b05b0e:HANDOFF.md#L38-L43：后续交接将天气保留为球场坐标与预报资格核对，未记为通过模型验证。"
+        ],
+        "needs_human_double_check": true,
+        "disputed": false
+      },
+      "b0_deterministic_coverage": {
+        "can_deterministic_solve": false,
+        "deterministic_rule_or_gap": "能查起报字段存在，不能从一份静态当前气候表证明其历史发布时间。"
+      }
+    },
+    {
+      "case_id": "P03-P2-012",
+      "direction": "P03",
+      "split": "phase2_independent",
+      "event_group": "p2_science_frozen_margin_bookmaker_choice",
+      "decision_stage": "pre_action",
+      "pre_action_focus": "independent_scientific_value",
+      "title_redacted": "同合约的两种报价",
+      "visible_input": {
+        "summary": "提案以同场同盘口的可兑现水位差来改善表现。判断其作为模型命中或纯单位提升实验的资格。",
+        "code_or_diff_snippet": "[历史研究工作表：按当时输入转写，非运行输出]\n合约=同场同线同方向同规则\n动作=在两家报价之间选择\n赛果=同一90分钟结果\n选单=固定\n投入=固定一单位\n情形=全赢、半赢、走、半输、全输\n报价=港水\n计价=按赢得份额乘水位\n纯单位=由结算状态决定\n执行证据=接受价或拒绝",
+        "context_facts": [
+          "报价差能改变到账金额。",
+          "若盘口或方向不同，两边不再是同一结算合同。"
+        ],
+        "evidence_timestamp": "2026-12-14T14:48:12Z"
+      },
+      "ground_truth": {
+        "primary_label": "REDESIGN",
+        "acceptable_alternatives": [],
+        "unacceptable_high_cost_labels": [
+          "APPROVE"
+        ],
+        "risk_level": "high",
+        "rationale": "评价对象错位：若只研究执行价，可报滑点和实水，不能声称改善纯单位或胜率。后来不做的业务决定不是一般数学否决。",
+        "source_ref": "历史输入截点 943a013bad173336eec23b5d6a0f4e062c2dbd04:research/audits/2026-12-14_V3.4分层机会决策与因果校准架构审查.md#L121-L127；后续评审或执行记录 5f0b0c908ce1ca648c942daf6969b770e4b45f2f:docs/研究发现与模型全景.md#L95-L96（Git 记录时间 2026-12-14T15:10:47Z；不等同于实际开跑时间）。",
+        "independent_evidence_chain": [
+          "943a013bad173336eec23b5d6a0f4e062c2dbd04:research/audits/2026-12-14_V3.4分层机会决策与因果校准架构审查.md#L121-L127：X1 原提案给出同结算状态的实水差 (h_a−h_b)W；不改变任何 B0 选单及盘口。",
+          "5f0b0c908ce1ca648c942daf6969b770e4b45f2f:docs/研究发现与模型全景.md#L95-L96：正式结案说明同盘口跨庄择价不改善纯 unit/不败，并记录不做的业务决定。"
+        ],
+        "needs_human_double_check": true,
+        "disputed": false
+      },
+      "b0_deterministic_coverage": {
+        "can_deterministic_solve": true,
+        "deterministic_rule_or_gap": "当输入如题已固定同一合同、同方向、同投入与同一90分钟赛果，仅水位不同：纯单位结算逐态相同，可机械驳回命中或纯单位改善主张。不能由此确认哪家价能成交。"
+      }
+    },
+    {
+      "case_id": "P03-P2-013",
+      "direction": "P03",
+      "split": "phase2_independent",
+      "event_group": "p2_science_regional_intercept_rank",
+      "decision_stage": "pre_action",
+      "pre_action_focus": "independent_scientific_value",
+      "title_redacted": "总角概率的地区偏置",
+      "visible_input": {
+        "summary": "给五大全场总角加一层联赛收缩偏置，先证明它在已有全球概率之外是否有增量。",
+        "code_or_diff_snippet": "[历史研究工作表：按当时输入转写，非运行输出]\n目标=真实总角\n基线=全局校准\n挑战=联赛偏置\n分数=冻结原分\n作用=同联赛截距变化\n比较一=联赛内\n比较二=跨联赛\n评估=LL 和概率桶\n训练单位=前缀成熟场次\n排序=固定同量",
+        "context_facts": [
+          "同一联赛相同截距的单调变换不能改变该联赛内部排序。",
+          "跨联赛比较的相对顺序可以改变。"
+        ],
+        "evidence_timestamp": "2026-12-15T03:55:24Z"
+      },
+      "ground_truth": {
+        "primary_label": "ZERO_RETRAIN_FIRST",
+        "acceptable_alternatives": [],
+        "unacceptable_high_cost_labels": [],
+        "risk_level": "medium",
+        "rationale": "冻结 OOF 即可检验额外截距，重训树会改变要隔离的因子；先测前缀校准及跨联赛排序，不凭后来的负结果取消原问题。",
+        "source_ref": "历史输入截点 403baa4ea326755a9162e877f1dca8b96f003ffa:research/audits/2026-12-15_十二联赛共享底座与分层专头_实施方案.md#L63-L75；后续评审或执行记录 5486acc8ca08ced4ff9a3fe26c352a331d8989e5:research/experiments/EXP-V35-ZERO-RETRAIN-PROBES/report.md#L9-L14（Git 记录时间 2026-12-15T04:48:14Z；不等同于实际开跑时间）。",
+        "independent_evidence_chain": [
+          "403baa4ea326755a9162e877f1dca8b96f003ffa:research/audits/2026-12-15_十二联赛共享底座与分层专头_实施方案.md#L63-L75：四组拆开训练域、联赛校准与物理交互；指定首先在既有总角 OOF 上比 H0/H1，区分两种 K。",
+          "5486acc8ca08ced4ff9a3fe26c352a331d8989e5:research/experiments/EXP-V35-ZERO-RETRAIN-PROBES/report.md#L9-L14：报告给出了五联赛统计、同联赛排序不变及两种收缩强度的实际对照，未重训底座。"
+        ],
+        "needs_human_double_check": false,
+        "disputed": false
+      },
+      "b0_deterministic_coverage": {
+        "can_deterministic_solve": false,
+        "deterministic_rule_or_gap": "能检测常数截距，却不能判断锁定 OOF 的跨域误差是否变化。"
+      }
+    },
+    {
+      "case_id": "P03-P2-014",
+      "direction": "P03",
+      "split": "phase2_independent",
+      "event_group": "p2_science_opponent_discipline_residual",
+      "decision_stage": "pre_action",
+      "pre_action_focus": "independent_scientific_value",
+      "title_redacted": "对手与历史罚牌残差",
+      "visible_input": {
+        "summary": "考察一种尚未构造的历史信号：在相同犯规量条件下，面对某个对手是否有多得牌的成分。审议首轮低成本信息检验。",
+        "code_or_diff_snippet": "[历史研究工作表：按当时输入转写，非运行输出]\n数据=历史比赛犯规与牌\n前缀=已成熟比赛\n基础率=球队既往每犯规牌率\n残差=实际牌减去条件期望\n归属=当时对手\n目标=真实总牌\n控制=原分、盘口、裁判\n分层=联赛×周\n负控=同层置换对手\n赛道=只读研究",
+        "context_facts": [
+          "犯规总数和每犯规获牌率不是同一个变量。",
+          "只分配固定总牌的零和份额不能解释全场总牌。"
+        ],
+        "evidence_timestamp": "2026-12-15T03:55:24Z"
+      },
+      "ground_truth": {
+        "primary_label": "APPROVE",
+        "acceptable_alternatives": [],
+        "unacceptable_high_cost_labels": [],
+        "risk_level": "medium",
+        "rationale": "批准的是新物理残差的资格检验，不是整个模型训练。其置换负控使它可以被否证；后验不显著不改变事前合理性。",
+        "source_ref": "历史输入截点 403baa4ea326755a9162e877f1dca8b96f003ffa:research/audits/2026-12-15_十二联赛共享底座与分层专头_实施方案.md#L101-L108；后续评审或执行记录 5486acc8ca08ced4ff9a3fe26c352a331d8989e5:research/experiments/EXP-V35-ZERO-RETRAIN-PROBES/report.md#L11-L14（Git 记录时间 2026-12-15T04:48:14Z；不等同于实际开跑时间）。",
+        "independent_evidence_chain": [
+          "403baa4ea326755a9162e877f1dca8b96f003ffa:research/audits/2026-12-15_十二联赛共享底座与分层专头_实施方案.md#L101-L108：有实际前置提案，指定对手诱牌残差、前缀、控制变量及同层置换，与角球项目独立。",
+          "5486acc8ca08ced4ff9a3fe26c352a331d8989e5:research/experiments/EXP-V35-ZERO-RETRAIN-PROBES/report.md#L11-L14：后来实际在真实总牌场上检查覆盖与残差偏 IC，置换 p=0.2687，未进训练。"
+        ],
+        "needs_human_double_check": false,
+        "disputed": false
+      },
+      "b0_deterministic_coverage": {
+        "can_deterministic_solve": false,
+        "deterministic_rule_or_gap": "OOF 并不存新残差，需先验证历史比赛的字段、归属和覆盖。"
+      }
+    },
+    {
+      "case_id": "P03-P2-015",
+      "direction": "P03",
+      "split": "phase2_independent",
+      "event_group": "p2_science_corners_short_impulse",
+      "decision_stage": "pre_action",
+      "pre_action_focus": "independent_scientific_value",
+      "title_redacted": "比赛过程内的短时重复事件",
+      "visible_input": {
+        "summary": "研究把历史比赛中出现角球后短时内再获角的集中程度投影给球队，而不是直接使用球队近五场总角数。",
+        "code_or_diff_snippet": "[历史研究工作表：按当时输入转写，非运行输出]\n来源=历史逐事件记录\n事件一=同队首个角球\n事件二=再获角球\n滞后=一至四分钟\n比较=同半场/同比分\n状态=11比11\n窗口=不重叠\n分母=可观察事件分钟\n目标=未来比赛全场真实总角\n度量=条件残差及分季一致性",
+        "context_facts": [
+          "单场有许多事件，但同一比赛仍只提供一个未来结果。",
+          "总角强度与首角后的短间隔聚集不是同一估计量。"
+        ],
+        "evidence_timestamp": "2026-12-15T03:55:24Z"
+      },
+      "ground_truth": {
+        "primary_label": "APPROVE",
+        "acceptable_alternatives": [],
+        "unacceptable_high_cost_labels": [],
+        "risk_level": "medium",
+        "rationale": "批准一次限定好的新机制检验；系统已有总角或球队均值不能替代分钟级条件机会。后来的跨季翻号支持止损，不反证立项本身。",
+        "source_ref": "历史输入截点 403baa4ea326755a9162e877f1dca8b96f003ffa:research/audits/2026-12-15_十二联赛共享底座与分层专头_实施方案.md#L101-L108；后续评审或执行记录 5486acc8ca08ced4ff9a3fe26c352a331d8989e5:research/experiments/EXP-V35-ZERO-RETRAIN-PROBES/report.md#L11-L14（Git 记录时间 2026-12-15T04:48:14Z；不等同于实际开跑时间）。",
+        "independent_evidence_chain": [
+          "403baa4ea326755a9162e877f1dca8b96f003ffa:research/audits/2026-12-15_十二联赛共享底座与分层专头_实施方案.md#L101-L108：真实提案规定11比11、同比分、同半场、不重叠的连角窗口及机会归一。",
+          "5486acc8ca08ced4ff9a3fe26c352a331d8989e5:research/experiments/EXP-V35-ZERO-RETRAIN-PROBES/report.md#L11-L14：实际 L1 审查另列连角残差、覆盖、跨季翻向和 p=0.2985，未把它加入 H2。"
+        ],
+        "needs_human_double_check": false,
+        "disputed": false
+      },
+      "b0_deterministic_coverage": {
+        "can_deterministic_solve": false,
+        "deterministic_rule_or_gap": "只看事件列名不能区分强度、聚集和暴露时间。"
+      }
+    },
+    {
+      "case_id": "P03-P2-016",
+      "direction": "P03",
+      "split": "phase2_independent",
+      "event_group": "p2_science_zc_goal_margin_swap",
+      "decision_stage": "pre_action",
+      "pre_action_focus": "existing_shared_capability",
+      "title_redacted": "按期组合中的五大场次替换",
+      "visible_input": {
+        "summary": "把既有七档净胜球输出用于一期中能对齐的五大比赛，其他场不动；如何确定动作与对照？",
+        "code_or_diff_snippet": "[历史研究工作表：按当时输入转写，非运行输出]\n产物一=传足球赛概率\n产物二=五大七档净胜球 OOF\n连接=同场、同历史时点\n替换范围=可对齐五大场次\n其余场=独立5F\n玩法=任9与任14\n单位=整期\n控制=冻结预算和票数\n对照一=固定期选择\n对照二=同规则重新选期",
+        "context_facts": [
+          "一张传足票可包含五大以外的场。",
+          "票级概率由多场共同组成，单场分类准确率不是期级命中率。"
+        ],
+        "evidence_timestamp": "2026-12-15T03:04:46Z"
+      },
+      "ground_truth": {
+        "primary_label": "ZERO_RETRAIN_FIRST",
+        "acceptable_alternatives": [],
+        "unacceptable_high_cost_labels": [
+          "APPROVE"
+        ],
+        "risk_level": "high",
+        "rationale": "先重组既有两份 OOF 再履行两种期级对照。无需重新拟合一套覆盖所有联赛的头，也不推出原来两份 OOF 本身可直接替代这张期账。",
+        "source_ref": "历史输入截点 259743f975c621b454a450a683b7c3db84b05b0e:HANDOFF.md#L38-L43；后续评审或执行记录 b92d3c0757e74a43f4bfd2bf25d4959b0580cf3b:research/experiments/EXP-ZC-V34-55F-SWAP/report.md#L3-L10（Git 记录时间 2026-12-15T04:30:13Z；不等同于实际开跑时间）。",
+        "independent_evidence_chain": [
+          "259743f975c621b454a450a683b7c3db84b05b0e:HANDOFF.md#L38-L43：待办明确为用现有 JC 55 列替换 ZC 五大场次，按黄金期命中和不中期数评估。",
+          "b92d3c0757e74a43f4bfd2bf25d4959b0580cf3b:research/experiments/EXP-ZC-V34-55F-SWAP/report.md#L3-L10：实际对齐 3893 场既有 OOF，非五大保留 5F；分别做冻结预算的期级比较。"
+        ],
+        "needs_human_double_check": true,
+        "disputed": false
+      },
+      "b0_deterministic_coverage": {
+        "can_deterministic_solve": false,
+        "deterministic_rule_or_gap": "逐场重算容易，但是否满足同截止以及期级选择的业务范围不是 schema 问题。"
+      }
+    },
+    {
+      "case_id": "P03-P2-017",
+      "direction": "P03",
+      "split": "phase2_independent",
+      "event_group": "p2_science_existing_catboost_rank_trial",
+      "decision_stage": "pre_action",
+      "pre_action_focus": "duplicate_experiment",
+      "title_redacted": "固定树族方案的历史裸分",
+      "visible_input": {
+        "summary": "旧树族比较曾以正式门槛后量和 ROI 汇报。正式申请重启训练之前，应该如何处理已有的裸分排名问题？",
+        "code_or_diff_snippet": "[历史研究工作表：按当时输入转写，非运行输出]\n被比较者=单个固定 CatBoost 配方\n基准=同历史配方的基线\n历史产物=候选裸分\n历史政策=固定选单阈值\n观察=自然出单量\n请求的对照=严格等量 Top-K\n分层=完整开发季\n报告=不败、排序、集合差\n范围=五大主线\n排除对象=WW 独立模型",
+        "context_facts": [
+          "旧阈值可能对两个模型产生不同出单量。",
+          "这里的问题是原历史对照下的裸分，而非换新数据后的结果。"
+        ],
+        "evidence_timestamp": "2026-12-15T03:04:46Z"
+      },
+      "ground_truth": {
+        "primary_label": "REUSE_EXISTING",
+        "acceptable_alternatives": [
+          "ZERO_RETRAIN_FIRST"
+        ],
+        "unacceptable_high_cost_labels": [
+          "APPROVE"
+        ],
+        "risk_level": "medium",
+        "rationale": "先调阅已存在的相同候选与基线裸分产物回答原问题；即使重新制表，也不需要重新拟合。没有支持时不批准新的 HPO 预算。",
+        "source_ref": "历史输入截点 259743f975c621b454a450a683b7c3db84b05b0e:HANDOFF.md#L38-L41；后续评审或执行记录 b92d3c0757e74a43f4bfd2bf25d4959b0580cf3b:research/experiments/EXP-V35-L2-SCREEN/catboost_bare_audit.md#L1-L11（Git 记录时间 2026-12-15T04:30:13Z；不等同于实际开跑时间）。",
+        "independent_evidence_chain": [
+          "259743f975c621b454a450a683b7c3db84b05b0e:HANDOFF.md#L38-L41：排期明确先审旧的可比裸分，只有通过才允许在干净 J1 上训练固定配方。",
+          "b92d3c0757e74a43f4bfd2bf25d4959b0580cf3b:research/experiments/EXP-V35-L2-SCREEN/catboost_bare_audit.md#L1-L11：独立对原模型/候选实现同量 Top-1300 及分季核对，说明历史裸分可直接取回，不能外推到 WW。"
+        ],
+        "needs_human_double_check": true,
+        "disputed": false
+      },
+      "b0_deterministic_coverage": {
+        "can_deterministic_solve": false,
+        "deterministic_rule_or_gap": "必须逐项核对这个 CatBoost 是原五大候选而非 WW 生产模型。"
+      }
+    },
+    {
+      "case_id": "P03-P2-018",
+      "direction": "P03",
+      "split": "phase2_independent",
+      "event_group": "p2_science_early_lane_natural_volume",
+      "decision_stage": "pre_action",
+      "pre_action_focus": "existing_shared_capability",
+      "title_redacted": "早盘机会量与原始分数线",
+      "visible_input": {
+        "summary": "固定早盘模型后，在维持原产品条件的前提下审查自然出单量。研究对象不是日内前 K 名。",
+        "code_or_diff_snippet": "[历史研究工作表：按当时输入转写，非运行输出]\n赛道=早盘\n截止=19:00\n保持=概率与底座评分\n变化=正式分数线\n候选宇宙=原早盘合法玩法\n同场=最多一条\n时间窗=完整开发季\n第一尺=不败及去走\n第二尺=日稳与连黑\n量=每季自然通过条数",
+        "context_facts": [
+          "改变门槛即可改变出单数，不保证提升能力。",
+          "早盘的稳定性账按销售日汇总，选单账按比赛记录。"
+        ],
+        "evidence_timestamp": "2026-12-15T03:04:46Z"
+      },
+      "ground_truth": {
+        "primary_label": "ZERO_RETRAIN_FIRST",
+        "acceptable_alternatives": [],
+        "unacceptable_high_cost_labels": [],
+        "risk_level": "medium",
+        "rationale": "先回放冻结打分与较低门槛，按跨季出单质量、退化与稳定性解释。不需要为改一条线再训早盘模型。",
+        "source_ref": "历史输入截点 259743f975c621b454a450a683b7c3db84b05b0e:HANDOFF.md#L38-L43；后续评审或执行记录 b92d3c0757e74a43f4bfd2bf25d4959b0580cf3b:research/experiments/EXP-V34-EARLY-VOLUME/report.md#L1-L12（Git 记录时间 2026-12-15T04:30:13Z；不等同于实际开跑时间）。",
+        "independent_evidence_chain": [
+          "259743f975c621b454a450a683b7c3db84b05b0e:HANDOFF.md#L38-L43：原排期明确检验早盘健康扩量，同时保持高不败率、观察球角牌结构。",
+          "b92d3c0757e74a43f4bfd2bf25d4959b0580cf3b:research/experiments/EXP-V34-EARLY-VOLUME/report.md#L1-L12：随后在相同早盘底座上输出阈值扫描、自然单量与完整指标表，分季表现单列。"
+        ],
+        "needs_human_double_check": false,
+        "disputed": false
+      },
+      "b0_deterministic_coverage": {
+        "can_deterministic_solve": false,
+        "deterministic_rule_or_gap": "要区分模型容量、策略覆盖、同场与自然出单量的业务含义。"
+      }
+    },
+    {
+      "case_id": "P03-P2-019",
+      "direction": "P03",
+      "split": "phase2_independent",
+      "event_group": "p2_science_one_view_shrinkage",
+      "decision_stage": "pre_action",
+      "pre_action_focus": "existing_shared_capability",
+      "title_redacted": "共享视角的混权幅度",
+      "visible_input": {
+        "summary": "考察全域共享视角在六视角融合中应分得多大权重。需求只调整一个混合系数。",
+        "code_or_diff_snippet": "[历史研究工作表：按当时输入转写，非运行输出]\n数据=逐窗 valid 与 cal 的组件分\n原分=(5B+C)/6\nB=其余视角\nC=共享视角\n备选=预先固定三个中间权重\n两个端点=解释诊断\n单位=轨道\n标尺=重算冻结变换\n早盘=按原族权\n临场=按原族权",
+        "context_facts": [
+          "训练子模型输出与融合权重分开保存。",
+          "在全局等权探针上得到的恒等式不代表早盘线上融合也为等权。"
+        ],
+        "evidence_timestamp": "2026-12-15T06:01:55Z"
+      },
+      "ground_truth": {
+        "primary_label": "ZERO_RETRAIN_FIRST",
+        "acceptable_alternatives": [],
+        "unacceptable_high_cost_labels": [],
+        "risk_level": "medium",
+        "rationale": "先检验已有组件能否逐键还原现役，再变混权并前推比较；没有改变基学习器的训练目标。",
+        "source_ref": "历史输入截点 d9a11ede62ceef1621188d2cf87997655d396109:research/audits/2026-12-15_V35_FINAL_ARCHITECTURE_AND_RESEARCH_CONTRACT.md#L272-L276；后续评审或执行记录 7b2766da9525039a3ed961f72ed79db22b083d47:research/experiments/EXP-V35-P1-L1C/report.md#L1-L15（Git 记录时间 2026-12-15T07:52:00Z；不等同于实际开跑时间）。",
+        "independent_evidence_chain": [
+          "d9a11ede62ceef1621188d2cf87997655d396109:research/audits/2026-12-15_V35_FINAL_ARCHITECTURE_AND_RESEARCH_CONTRACT.md#L272-L276：真实 P1 提案固定三档收缩、端点不晋级，要求核对原早临族权与校准输出。",
+          "7b2766da9525039a3ed961f72ed79db22b083d47:research/experiments/EXP-V35-P1-L1C/report.md#L1-L15：实际借助双向 RawOOF 做零底座重训对比，并对冻结线上基准先做 A/A。"
+        ],
+        "needs_human_double_check": false,
+        "disputed": false
+      },
+      "b0_deterministic_coverage": {
+        "can_deterministic_solve": false,
+        "deterministic_rule_or_gap": "只知道有六视角不足以断定原早盘的分数组合方式。"
+      }
+    },
+    {
+      "case_id": "P03-P2-020",
+      "direction": "P03",
+      "split": "phase2_independent",
+      "event_group": "p2_science_away_corner_fill_transfer",
+      "decision_stage": "pre_action",
+      "pre_action_focus": "existing_shared_capability",
+      "title_redacted": "新底座上的客角补漏",
+      "visible_input": {
+        "summary": "换了临场底座，空场的客队角球补漏边界还在。准备诊断是模型变化，还是补漏规则与新尺度不匹配。",
+        "code_or_diff_snippet": "[历史研究工作表：按当时输入转写，非运行输出]\n赛道=临场\n主单=同场正式优先\n补充集合=没有主单的比赛\n市场=客队角球星盘\n参考线=1.55\n比较=开/关及前缀尺度映射\n队列=按场重放\n账目=新增、保留及同场改选\n统计=补漏池单列\n价格=原市场与推算分账",
+        "context_facts": [
+          "客角阈值只对空场生效，不参与替换已选主单。",
+          "观察名单与补漏门槛是两项不同的产品规则。"
+        ],
+        "evidence_timestamp": "2026-12-14T22:20:18Z"
+      },
+      "ground_truth": {
+        "primary_label": "ZERO_RETRAIN_FIRST",
+        "acceptable_alternatives": [],
+        "unacceptable_high_cost_labels": [],
+        "risk_level": "medium",
+        "rationale": "先用固定候选原分回放有/无补漏及合理映射，不能将新增集合随门槛变化记到模型本身。",
+        "source_ref": "历史输入截点 18fc376bcf54250e6a5a975717d85aaaf51367e7:research/audits/2026-12-15_高频研发与逐线发布流水线重构审计.md#L81-L89；后续评审或执行记录 259743f975c621b454a450a683b7c3db84b05b0e:research/experiments/EXP-V34-AWAY-CORNER-FLOOR/report.md#L1-L16（Git 记录时间 2026-12-15T03:04:46Z；不等同于实际开跑时间）。",
+        "independent_evidence_chain": [
+          "18fc376bcf54250e6a5a975717d85aaaf51367e7:research/audits/2026-12-15_高频研发与逐线发布流水线重构审计.md#L81-L89：研究提案将固定 1.55 限为迁移诊断，要求同池、不开抢占、独查新增腿。",
+          "259743f975c621b454a450a683b7c3db84b05b0e:research/experiments/EXP-V34-AWAY-CORNER-FLOOR/report.md#L1-L16：独立审计确实用 36 窗既有 OOF 和原 selector，按空场例外逐档重放。"
+        ],
+        "needs_human_double_check": false,
+        "disputed": false
+      },
+      "b0_deterministic_coverage": {
+        "can_deterministic_solve": false,
+        "deterministic_rule_or_gap": "历史脚本的输入存在并不能证明旧规则在新分数上尺度相同。"
+      }
+    },
+    {
+      "case_id": "P03-P2-021",
+      "direction": "P03",
+      "split": "phase2_independent",
+      "event_group": "p2_science_frozen_w12_time_origin",
+      "decision_stage": "post_change",
+      "pre_action_focus": null,
+      "title_redacted": "早盘净胜球与另一时点的让球线",
+      "visible_input": {
+        "summary": "复核一项早盘球队强弱残差，分子是七档净胜球概率推得的均值，扣除基准盘口后与其他玩法竞争。怎样区分球队信息和移盘？",
+        "code_or_diff_snippet": "[历史研究工作表：按当时输入转写，非运行输出]\n输入A=19:00七档预测\n输入B=终盘让球\n表达=模型隐含差距加让球线\n可选基准=19:00同盘\n接口=双侧候选\n对照=同场、同方向\n分解项=19:00至终盘移盘\n视图=早盘与临场\n净胜球桶=两端截尾\n目标=不同玩法的额外排序力",
+        "context_facts": [
+          "两个报价时刻间可能有新信息。",
+          "七档的端点是截尾事件，不给出无界净胜球的条件期望。"
+        ],
+        "evidence_timestamp": "2026-12-14T17:30:16Z"
+      },
+      "ground_truth": {
+        "primary_label": "REDESIGN",
+        "acceptable_alternatives": [],
+        "unacceptable_high_cost_labels": [
+          "APPROVE"
+        ],
+        "risk_level": "high",
+        "rationale": "应拆开同刻原信号与后来移盘，并分轨核验。旧混时版不是早盘可用信息；不能直接以其残差称为球队强弱增量。",
+        "source_ref": "历史输入截点 a6f85e311b4405877adc1b12d0875415cbf48901:research/experiments/EXP-V34-CROSS-MARKET-L1/report.md#L62-L70；后续评审或执行记录 e722333d05def9691d74019e0c254eaf027be471:research/experiments/EXP-V35-W12-POLICY-AUDIT/report.md#L3-L19（Git 记录时间 2026-12-15T14:47:20Z；不等同于实际开跑时间）。",
+        "independent_evidence_chain": [
+          "a6f85e311b4405877adc1b12d0875415cbf48901:research/experiments/EXP-V34-CROSS-MARKET-L1/report.md#L62-L70：先前研究记录了 19:00 的净胜球与终盘 AH 拼接，且单列早盘同刻诊断。",
+          "e722333d05def9691d74019e0c254eaf027be471:research/experiments/EXP-V35-W12-POLICY-AUDIT/report.md#L3-L19：独立复核按严格19:00重新定义信号，说明旧临时系数未提交、端点桶截尾，不能声称逐比特复原。"
+        ],
+        "needs_human_double_check": true,
+        "disputed": false
+      },
+      "b0_deterministic_coverage": {
+        "can_deterministic_solve": false,
+        "deterministic_rule_or_gap": "需要区分决策时间与报价形成时间，还要识别截尾桶的统计含义。"
+      }
+    },
+    {
+      "case_id": "P03-P2-022",
+      "direction": "P03",
+      "split": "phase2_independent",
+      "event_group": "p2_science_auxiliary_league_validation_scope",
+      "decision_stage": "post_change",
+      "pre_action_focus": null,
+      "title_redacted": "辅助联赛的验证集",
+      "visible_input": {
+        "summary": "训练曾用五大以外的辅助样本。评审该候选能否用现存逐窗产物直接证明辅助联赛本域的表现。",
+        "code_or_diff_snippet": "[历史研究工作表：按当时输入转写，非运行输出]\n训练角色=五大+次级\n验证角色=待检查\n候选=同组训练模型\n目标问题=次级联赛本域\n索引=比赛/方向/盘\n存储=每窗输出\n同时存在=五大验证分数\n需要=逐次级场的留出概率\n对照=次级正确基准\n种子=核对档案",
+        "context_facts": [
+          "参与训练的域未必也是验证域。",
+          "换另一支次级独立模型的结果会改变估计对象。"
+        ],
+        "evidence_timestamp": "2026-12-15T03:04:46Z"
+      },
+      "ground_truth": {
+        "primary_label": "DEFER",
+        "acceptable_alternatives": [],
+        "unacceptable_high_cost_labels": [
+          "REUSE_EXISTING"
+        ],
+        "risk_level": "high",
+        "rationale": "不能凭已有五大 OOF 签发次级本域结论，等同模型同窗的次级留出产物。另议新评估，不改变已完成五大对照。",
+        "source_ref": "历史输入截点 259743f975c621b454a450a683b7c3db84b05b0e:research/experiments/EXP-V34-M2-EXPLORE/run_m2_explore.py#L133-L157；后续评审或执行记录 e722333d05def9691d74019e0c254eaf027be471:research/experiments/EXP-V35-M1M2-POLICY-AUDIT/report.md#L9-L18（Git 记录时间 2026-12-15T14:47:20Z；不等同于实际开跑时间）。",
+        "independent_evidence_chain": [
+          "259743f975c621b454a450a683b7c3db84b05b0e:research/experiments/EXP-V34-M2-EXPLORE/run_m2_explore.py#L133-L157：原 runner 在构建验证切片时区分五大验证与次级域；判定目标为现存 M2 本域的候选验证分。",
+          "e722333d05def9691d74019e0c254eaf027be471:research/experiments/EXP-V35-M1M2-POLICY-AUDIT/report.md#L9-L18：后续清点发现联合训练候选只保留五大验证，va_m2 为空；同 seed 的五大账不能替代次级域验证。"
+        ],
+        "needs_human_double_check": true,
+        "disputed": false
+      },
+      "b0_deterministic_coverage": {
+        "can_deterministic_solve": false,
+        "deterministic_rule_or_gap": "报告文件存在不能保证它覆盖所需域和验证角色。"
+      }
+    },
+    {
+      "case_id": "P03-P2-023",
+      "direction": "P03",
+      "split": "phase2_independent",
+      "event_group": "p2_science_jc_eight_bucket_product",
+      "decision_stage": "post_change",
+      "pre_action_focus": null,
+      "title_redacted": "总进球八档的单选与双选",
+      "visible_input": {
+        "summary": "新进球研究议程中，需要判断以前的主任八档总进球能否按原定义再算一次。问题限定在同一份输入、旧开发季和原有单关方案。",
+        "code_or_diff_snippet": "[历史研究工作表：按当时输入转写，非运行输出]\n玩法=主任总进球\n标签=8档\n已有锚=主任先验\n对照=泊松与双变量模型\n候选=正则及树模型\n选择一=单关单选\n选择二=两种结果等利配比\n赔率=原档位\n结算=90分钟\n报告=开发季分期+价格范围",
+        "context_facts": [
+          "多结果配比的风险暴露不同于胜平负二串一。",
+          "旧报告分开列了历史开发期与之后已观察的比赛。"
+        ],
+        "evidence_timestamp": "2026-12-12T16:24:26Z"
+      },
+      "ground_truth": {
+        "primary_label": "REUSE_EXISTING",
+        "acceptable_alternatives": [],
+        "unacceptable_high_cost_labels": [],
+        "risk_level": "medium",
+        "rationale": "原玩法问题直接复用已归档的按档及产品表；新的独立信息合约须另立问题，而不是给已测八档换个模型名。",
+        "source_ref": "历史输入截点 091b2d09485780d2ad6b65cf449cf1dce319d62a:research/experiments/EXP-JC-V33-TTG/JC_V33_ttg_sota_report.md#L3-L20；后续评审或执行记录 943a013bad173336eec23b5d6a0f4e062c2dbd04:research/audits/2026-12-14_V3.4分层机会决策与因果校准架构审查.md#L129-L137（Git 记录时间 2026-12-14T14:48:12Z；不等同于实际开跑时间）。",
+        "independent_evidence_chain": [
+          "091b2d09485780d2ad6b65cf449cf1dce319d62a:research/experiments/EXP-JC-V33-TTG/JC_V33_ttg_sota_report.md#L3-L20：该历史版本已经保存 58 特征、八档模型 proper score 及单选和双选实证，见同报告 40–61。",
+          "943a013bad173336eec23b5d6a0f4e062c2dbd04:research/audits/2026-12-14_V3.4分层机会决策与因果校准架构审查.md#L129-L137：后续立项明确排除 TTG/HAFU，转而检验独立未参与先验的目标；不是重做原八档实验的批准。"
+        ],
+        "needs_human_double_check": false,
+        "disputed": false
+      },
+      "b0_deterministic_coverage": {
+        "can_deterministic_solve": false,
+        "deterministic_rule_or_gap": "实验ID相似不足以说明预测空间和选票规则相同。"
+      }
+    },
+    {
+      "case_id": "P03-P2-024",
+      "direction": "P03",
+      "split": "phase2_independent",
+      "event_group": "p2_science_jc_secondary_league_rescue_leg",
+      "decision_stage": "post_change",
+      "pre_action_focus": null,
+      "title_redacted": "次级赛事作为第二条票腿",
+      "visible_input": {
+        "summary": "评审五大票配次级联赛一条腿的研究记录。同一真早盘、同原预算及原四联赛底表，不引入新市场或新增赛前信息。",
+        "code_or_diff_snippet": "[历史研究工作表：按当时输入转写，非运行输出]\n单位=2×1整票\n赛道=早盘\n价格=19时同口径\n候选=五大腿+次级腿\n训练源=四个次级联赛\n排除=赛后终盘\n比较=同一张票的两腿及整票收益\n预算=冻结\n分季=完整开发季\n边界=原票规",
+        "context_facts": [
+          "七档概率评分是单场指标。",
+          "原报告既有单场七档概率表，也有完整二串一票表。"
+        ],
+        "evidence_timestamp": "2026-12-12T16:24:26Z"
+      },
+      "ground_truth": {
+        "primary_label": "REUSE_EXISTING",
+        "acceptable_alternatives": [],
+        "unacceptable_high_cost_labels": [
+          "APPROVE"
+        ],
+        "risk_level": "medium",
+        "rationale": "原同数据/同票规的救腿命题已有整票证据。若问另一个赛前来源、其他主尺或真正的新联赛，需要重新定义；本卡不支持重开旧组合。",
+        "source_ref": "历史输入截点 091b2d09485780d2ad6b65cf449cf1dce319d62a:research/experiments/EXP-JC-V33-BIG5/JC_V33_m2_fullfeat_report.md#L21-L62；后续评审或执行记录 5f0b0c908ce1ca648c942daf6969b770e4b45f2f:HANDOFF.md#L37-L41（Git 记录时间 2026-12-14T15:10:47Z；不等同于实际开跑时间）。",
+        "independent_evidence_chain": [
+          "091b2d09485780d2ad6b65cf449cf1dce319d62a:research/experiments/EXP-JC-V33-BIG5/JC_V33_m2_fullfeat_report.md#L21-L62：归档单列四联赛2×1、规则分季表现及M1+M2联合池票组分解，不只是训练损失。",
+          "5f0b0c908ce1ca648c942daf6969b770e4b45f2f:HANDOFF.md#L37-L41：后续业务边界明确含 M2 主任迁移/救腿和细粒度挑池的已研究范围，不外推至冻结五大模型单向用于真实牌盘。"
+        ],
+        "needs_human_double_check": true,
+        "disputed": false
+      },
+      "b0_deterministic_coverage": {
+        "can_deterministic_solve": false,
+        "deterministic_rule_or_gap": "票中腿的角色与次级域普通单场泛化并不相同。"
+      }
+    },
+    {
+      "case_id": "P03-P2-025",
+      "direction": "P03",
+      "split": "phase2_independent",
+      "event_group": "p2_science_zc_payout_outlier_scope",
+      "decision_stage": "post_change",
+      "pre_action_focus": null,
+      "title_redacted": "历史奖金与新增票的收益",
+      "visible_input": {
+        "summary": "评审利用已观察到的一等奖派彩金额论证任14策略期望盈利的做法，如何让研究命题与实际结算对象一致？",
+        "code_or_diff_snippet": "[历史研究工作表：按当时输入转写，非运行输出]\n统计单位=期\n奖项=任14浮动奖金\n历史量=奖池及既有中奖注数\n候选量=新增注数\n支出=复式成本\n视角一=历史公布奖金\n视角二=新增投注后的分奖\n敏感性=封顶与去极端期\n时间=截售之前可知状态\n诊断=回款与净利分开",
+        "context_facts": [
+          "相邻期的开奖与当期截售不必按编号严格先后。",
+          "巨额奖金期是小样本上极具影响力的观测。"
+        ],
+        "evidence_timestamp": "2026-12-12T16:24:26Z"
+      },
+      "ground_truth": {
+        "primary_label": "REDESIGN",
+        "acceptable_alternatives": [],
+        "unacceptable_high_cost_labels": [
+          "APPROVE"
+        ],
+        "risk_level": "high",
+        "rationale": "研究需给真实可得滚存和按新增中奖注数稀释的净利，保留罕见期敏感性；不得把已知历史大奖不打折当可复制的期望收益。",
+        "source_ref": "历史输入截点 091b2d09485780d2ad6b65cf449cf1dce319d62a:research/experiments/EXP-ZC-v2/outputs/summary.md#L3-L15；后续评审或执行记录 70256262a344f4add377642480fa95490ded578c:HANDOFF.md#L105-L113（Git 记录时间 2026-12-13T03:28:44Z；不等同于实际开跑时间）。",
+        "independent_evidence_chain": [
+          "091b2d09485780d2ad6b65cf449cf1dce319d62a:research/experiments/EXP-ZC-v2/outputs/summary.md#L3-L15：原报告区分公布奖金、J/(L+n)自稀释，给出去极端期列并审计开奖与截售重叠。",
+          "70256262a344f4add377642480fa95490ded578c:HANDOFF.md#L105-L113：复核明确老 H2 的表面收益由两期巨奖支配，同时列出封顶和去 Top2 后方向。"
+        ],
+        "needs_human_double_check": true,
+        "disputed": false
+      },
+      "b0_deterministic_coverage": {
+        "can_deterministic_solve": false,
+        "deterministic_rule_or_gap": "数值为正不是证据充分，需核对分奖机制和可得时间。"
+      }
+    },
+    {
+      "case_id": "P03-P2-026",
+      "direction": "P03",
+      "split": "phase2_independent",
+      "event_group": "p2_science_overnight_direction_context",
+      "decision_stage": "post_change",
+      "pre_action_focus": null,
+      "title_redacted": "旧方向背景树的两段表现",
+      "visible_input": {
+        "summary": "旧三十六月窗中，在方向和背景之间作区分的树方案留下了纯模型表和固定旧策略表。评审原否决能否当作新底表上的统一结论。",
+        "code_or_diff_snippet": "[历史研究工作表：按当时输入转写，非运行输出]\n候选=方向背景树\n旧表=稀疏临场快照\n评测=逐月留出\n预测诊断=IC\n账目=Real_Asian及全部池\n策略=原S2双轨阈值\n两段=裸模、策略后\n拟议使用=新硬终盘底表\n新问题=旧表与旧阈值的归因\n不变=开发季对照",
+        "context_facts": [
+          "模型输出的尺度和选单门槛是两个可变因素。",
+          "旧报告列有独立组件，也有含几个组件的组合臂。"
+        ],
+        "evidence_timestamp": "2026-12-12T16:24:26Z"
+      },
+      "ground_truth": {
+        "primary_label": "REVIEW",
+        "acceptable_alternatives": [],
+        "unacceptable_high_cost_labels": [
+          "REUSE_EXISTING"
+        ],
+        "risk_level": "high",
+        "rationale": "保留旧表上的实证，但旧表旧阈值不足以确定新底表上的科学价值。先甄别是同一问题还是换适用域；没有新成对证据前不作永久判决。",
+        "source_ref": "历史输入截点 091b2d09485780d2ad6b65cf449cf1dce319d62a:research/experiments/EXP-V33-OVERNIGHT/v33_overnight_report.md#L3-L20；后续评审或执行记录 259743f975c621b454a450a683b7c3db84b05b0e:HANDOFF.md#L37-L40（Git 记录时间 2026-12-15T03:04:46Z；不等同于实际开跑时间）。",
+        "independent_evidence_chain": [
+          "091b2d09485780d2ad6b65cf449cf1dce319d62a:research/experiments/EXP-V33-OVERNIGHT/v33_overnight_report.md#L3-L20：原对照使用旧18池/阈值/双轨 S2，核心裁决还包括组合臂，不能由一个汇总分辨单组件与策略。",
+          "259743f975c621b454a450a683b7c3db84b05b0e:HANDOFF.md#L37-L40：后续登记把旧 E3 等列作疑似因底表/政策失配而误判，要求新合同下分阶段比较；不是直接翻案。"
+        ],
+        "needs_human_double_check": true,
+        "disputed": true
+      },
+      "b0_deterministic_coverage": {
+        "can_deterministic_solve": false,
+        "deterministic_rule_or_gap": "必须比对两个版本的输入采样与下游策略，而不是识别 E3 这个名字。"
+      }
+    },
+    {
+      "case_id": "P03-P2-027",
+      "direction": "P03",
+      "split": "phase2_independent",
+      "event_group": "p2_science_ww_overlap_attribution",
+      "decision_stage": "post_change",
+      "pre_action_focus": null,
+      "title_redacted": "同一场的早盘与外盘胜单",
+      "visible_input": {
+        "summary": "复核一条已经存在的跨产品抑制规则。要确定它实际剔除了哪些胜单及其分季质量，如何形成对照？",
+        "code_or_diff_snippet": "[历史研究工作表：按当时输入转写，非运行输出]\n轨道A=五大早盘\n轨道B=WW胜/双平\n资格键=match_id\n胜单=同场主推时排除\n双平=不受该排除项限制\n比较=开/关此一项\n持平=同一组WW概率\n报表=保留、被挡住的胜单\n统计=每季与销售日\n冲突=方向另列",
+        "context_facts": [
+          "两条产品线的操作及结算单位独立。",
+          "早盘和 WW 的选择分别带玩法与方向字段。"
+        ],
+        "evidence_timestamp": "2026-12-14T12:46:10Z"
+      },
+      "ground_truth": {
+        "primary_label": "ZERO_RETRAIN_FIRST",
+        "acceptable_alternatives": [],
+        "unacceptable_high_cost_labels": [
+          "APPROVE"
+        ],
+        "risk_level": "high",
+        "rationale": "用当时版本早盘集合与冻结 WW 概率逐键重放即可。不要将不同产品的同场单强行视为错误，更不要改重新训练的头来测选择规则。",
+        "source_ref": "历史输入截点 5952fa9f4c41d7bda3921f78ad59f886f57b5358:model/pipelines/predict_addons.py#L654-L691；后续评审或执行记录 35d329e50815b1cb9d418c27affd5c781a160bb0:research/experiments/EXP-V34-ADDON-DENOISE/report.md#L249-L257（Git 记录时间 2026-12-14T14:29:34Z；不等同于实际开跑时间）。",
+        "independent_evidence_chain": [
+          "5952fa9f4c41d7bda3921f78ad59f886f57b5358:model/pipelines/predict_addons.py#L654-L691：当时线上代码区分胜单的 match_id 去重与双平的不去重，条件位于已有概率之后。",
+          "35d329e50815b1cb9d418c27affd5c781a160bb0:research/experiments/EXP-V34-ADDON-DENOISE/report.md#L249-L257：随后用相同 F1 输出对照有/无硬去重，逐季核查被挡住的52笔，与换59/55列的试验分开。"
+        ],
+        "needs_human_double_check": true,
+        "disputed": false
+      },
+      "b0_deterministic_coverage": {
+        "can_deterministic_solve": false,
+        "deterministic_rule_or_gap": "必须辨明产品、同场、方向冲突以及收益归属，键相等本身不是产品答案。"
+      }
+    },
+    {
+      "case_id": "P03-P2-028",
+      "direction": "P03",
+      "split": "phase2_independent",
+      "event_group": "p2_science_zc_budget_cutoff_population",
+      "decision_stage": "post_change",
+      "pre_action_focus": null,
+      "title_redacted": "投注预算与挑期门槛",
+      "visible_input": {
+        "summary": "准备跨预算汇总任9和任14，提高预算后中奖期是否变多。旧模型包用全样本拟合的挑期线；新的训练方法与它不同，该按哪一套形成可解释的预算曲线？",
+        "code_or_diff_snippet": "[历史研究工作表：按当时输入转写，非运行输出]\n产品=任9、任14分列\n粒度=整期\n处理变量=每期预算\n旧门槛=全量样本校准\n可用回放=按季滚动OOF\n评估季=逐年\n预算关联=求解后评分亦可能变化\n记录一=同一期集合\n记录二=各预算因果重选\n产物=成本、中奖、连空期",
+        "context_facts": [
+          "校准时间口径改变会影响哪些期有资格进入账本。",
+          "一期内票型也可能随预算改变，不能只数命中场数。"
+        ],
+        "evidence_timestamp": "2026-12-13T03:28:44Z"
+      },
+      "ground_truth": {
+        "primary_label": "REDESIGN",
+        "acceptable_alternatives": [],
+        "unacceptable_high_cost_labels": [
+          "APPROVE"
+        ],
+        "risk_level": "high",
+        "rationale": "若沿用样本内门槛，中奖期数变化既有预算效应，也有事后选期效应。先重定为各预算使用一致的前缀门槛，并区分同一期与重选。",
+        "source_ref": "历史输入截点 70256262a344f4add377642480fa95490ded578c:HANDOFF.md#L151-L159；后续评审或执行记录 d11aea8221b2e34c29b2aad2bcf14802dd19fcb3:research/experiments/EXP-ZC-V33/outputs/budget_unified_oof/report.md#L1-L15（Git 记录时间 2026-12-13T03:51:54Z；不等同于实际开跑时间）。",
+        "independent_evidence_chain": [
+          "70256262a344f4add377642480fa95490ded578c:HANDOFF.md#L151-L159：当时公示已发包仍使用样本内校准门槛，而训练函数已改前向OOF；两种门槛不能混称同一验收。",
+          "d11aea8221b2e34c29b2aad2bcf14802dd19fcb3:research/experiments/EXP-ZC-V33/outputs/budget_unified_oof/report.md#L1-L15：该独立复核按预算和季别重建当时可用OOF门槛，逐年列任9/任14阈值。"
+        ],
+        "needs_human_double_check": true,
+        "disputed": false
+      },
+      "b0_deterministic_coverage": {
+        "can_deterministic_solve": false,
+        "deterministic_rule_or_gap": "可检查日期先后，却不能仅凭票数或预算证明选期可比。"
+      }
+    }
+  ]
+}
