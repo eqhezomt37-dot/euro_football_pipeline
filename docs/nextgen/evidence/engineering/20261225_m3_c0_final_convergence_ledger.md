@@ -130,6 +130,8 @@
 | 全链路 Profiling（Parquet 列裁剪 A/B） | 29.152s | **28.290s** | **1.03×** | 训练峰值 RSS `1,866 → 1,182 MiB`（**-36.7%**） | SHA 一致 |
 | Batch 4 Parquet 列裁剪（真单窗 `B02_C_lgbm`，`aee5a14`） | 65.23s | **61.23s** | **1.07×** | OS 峰值 RSS `1,876.0 → 928.1 MiB`（**-50.5%**） | OOF SHA 逐字节一致 |
 | Batch 4 48 组扰动批推（真单窗 CPU LGBM，`aee5a14`） | 66.92s | **60.92s** | **1.10×**（省 6.0s/窗） | tracemalloc 峰值 `1,487.0 → 769.6 MiB`（**-48.2%**） | 52 项指标 `0.000e+00` |
+| Batch 4 逐窗断点 `--resume` 与 Dataset 复用（`daa0b64`） | 61.23s（重算） | **4.04s**（逐窗复原） | **15.1×**（断点恢复） | OS 峰值 RSS `928.0 MiB`，Py 峰值 `769.6 MiB` | OOF SHA 逐字节一致 / 52 项 `0.000e+00` |
+| `products/settlement.py:five_state_geometry`（250,024 行真数据，`965da49`） | 0.1815s | **0.0487s** | **3.73×**（单算子） | 按首次唯一键计算后原位 scatter | `np.array_equal == True` |
 
 *11 项候选加速方向剖析结论（Codex #1 实测）*：拟合本身占训练周期 **91.4%**；Parquet 列裁剪（省 36.7% RSS）与折级去重（Batch 2 已省 184/930 折）及 LightGBM Dataset 跨种子复用（单次省 0.56s、`0.0` 差，需隔离分箱参数）为后续高 ROI 方向；CPU `QuantileDMatrix` 实测反而慢 2.7%，Numba JIT 与本机 GPU 混排当前 ROI 偏低均暂缓。
 
@@ -151,4 +153,4 @@
 1. **M4 生产切流后物理退役队列（待 M4 切流验收批准）**：C1 的 18 个旧文件（13,182 行）、Cat D 的 13 个 joblib 类路径保护文件（含 `canonical_center.py`，4,033 行）以及被 `cloud_scheduler.py` subprocess 调用的 3 个采集脚本，须在 M4 生产切流、回滚验证完成后才可物理删除。
 2. **Wave 2 Commit 4（C3 只读特征薄桥解耦）**：已于 `03c4649` 完成合入验收（`BIG5_LEAGUES` 切权威源，water κ/去水/等效线迁入 `dataprep/odds.py`，11v11 纯算子迁入 `dataprep/events.py`，`model/features/` 保持同名 `re-export`）；`audit_history_memory_assets.py` 因独立 CLI 直调约束保留只读边，不新增 `sys.path` 债务。
 3. **Batch 4 科学输入阻断项**：当前输入下 Early B03 / Live B04 分别有 38 / 68 行缺同场同期配套总盘；旧 Batch 3 五态 OOF 含负数总盘触发几何门禁，需结合云端 Kaggle GPU v2 收菜与干净包口径统一推进。
-4. **全仓最终验收实测记录**：架构严格门禁 `0` 违规（`sys_path=204/204`，同步修复 `FINDINGS.md:65` 云端未跟踪路径断链）、`sync_docs --check` 一致、`football_cli doctor` 正常、全仓 `NEXTGEN_REQUIRE_M2_RECEIPTS=1 pytest` **2,470 passed / 49 subtests passed / 0 failed / 0 skipped（68.41s）**。
+4. **全仓最终验收实测记录**：架构严格门禁 `0` 违规（`sys_path=204/204`，同步修复 `FINDINGS.md:65` 云端未跟踪路径断链）、`sync_docs --check` 一致、`football_cli doctor` 正常、全仓 `NEXTGEN_REQUIRE_M2_RECEIPTS=1 pytest` **2,496 passed / 49 subtests passed / 0 failed / 0 skipped（81.61s）**。
