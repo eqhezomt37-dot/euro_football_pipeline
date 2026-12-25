@@ -43,10 +43,10 @@ L0–L9 表示业务职责，不是十轮实验；历史验证等级、变量编
 ## 依赖方向
 
 - [AST 静态合同](../../tests/test_v4_m1_static_contracts.py)锁定无环 DAG；核心不得依赖 `legacy/`。
-- [架构门禁](../../tests/test_architecture_fitness.py)禁止核心层反向导入 `scripts/`；标准指标与回放共用计算由 [eval_protocol](../../infrastructure/eval_protocol.py) 提供。
+- [架构门禁](../../tests/test_architecture_fitness.py)禁止核心层反向导入 `scripts/`，并已硬锁定禁止 V4 核心层回流导入已解除的旧入口（`model.pipelines.{predict_daily,predict_addons}`、`model.policy.auto_adapt`、`model.registry.deployment`、`code.ingest.sync_ultra_5dollar`）；标准指标与回放共用计算由 [eval_protocol](../../infrastructure/eval_protocol.py) 提供。
 - `infrastructure/` 不反向依赖业务包；唯一精确例外为 executor → dataprep.clock，同样参加环检测。
 - `dataprep/` 不调用预测或产品层；`prediction/` 不调用选单、基座和发布层；`products/` 不反向调用基座或发布。
-- `legacy/` 保留研究对照与历史 oracle；不可新增历史 runner 来绕开统一入口。旧类路径和锁包未批准不迁移。
+- `legacy/` 保留研究对照与历史 oracle；不可新增历史 runner 来绕开统一入口。现役冻结包 joblib 类路径（Cat D，共 13 文件，含字节级实证锁定的 `model/core/canonical_center.py`、`v2_engine.py`、`settlement_probability_head.py` 等）在 M4 切流与冷载替代前保持保护。
 - 已退役执行器在[固定历史树](https://github.com/eqhezomt37-dot/euro_football_pipeline/tree/815324e7cefb51f299638ac3408ba034bceebec6/legacy)查看，不是当前可调用入口。
 
 ## 边界的原始定义

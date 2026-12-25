@@ -50,6 +50,7 @@ KEEP＝可继承此条事实或合同；CONDITIONAL＝仅在所列分母/时点/
 | [20261223_m3_night_batch_experiments.md](research/20261223_m3_night_batch_experiments.md) | M3 第一批夜间 58 项单变量科学实验（P0 目标/消融/市场拆分 + P1 历史/衰减/权重）与修正评价合同看板 | CONDITIONAL | 限 Research Base v1 31 Dev 窗 LightGBM Full；Live 为 `closing_J1_proxy`；成熟时间 `m008_floor_proxy_150m`；严格区分已验证规律与探索性发现，不晋升 Champion。 |
 | [20261224_m3_batch2_history_and_zero_retrain.md](research/20261224_m3_batch2_history_and_zero_retrain.md) | M3 Batch 2 历史记忆专项（30 组桥接/长度/目标对照 + 预热审计 + 分市场补采决策）与零重训纯 Unit 产品地图 | CONDITIONAL | 限 7 季本地历史包（GC16 共同合法特征、31 Dev 窗）与 Batch 1 已有 OOF；Live 为 `closing_J1_proxy`；成熟时间 `m008_floor_proxy_150m`；不补采外部历史、不晋升 Champion。 |
 | [20261224_m3_batch3_target_market_product.md](research/20261224_m3_batch3_target_market_product.md) | M3 Batch 3 目标对齐、异构 5 种子、五态盘口审计、分市场专业化（B2）、均衡权重（B3）、纯 Unit 产品策略（C2–C4）及上轮补齐（A01–A05） | CONDITIONAL | 限 Research Base v1 31 Dev 窗与 A03.1 7 季本地包（GC16）；Live 为 `closing_J1_proxy`；成熟时间 `m008_floor_proxy_150m`；收拢 Pareto 候选池 `R0–R5`，不晋升 Champion。 |
+| [20261225_m3_c0_final_convergence_ledger.md](engineering/20261225_m3_c0_final_convergence_ledger.md) | M3-C0 Final Convergence（整块退役 + 薄桥切断 + 架构棘轮 + 跨会话永久无损性能优化）15 项最终验收总账 | KEEP | 覆盖 `2ecf155..HEAD` 统一代码量账本、M2 五产品黄金回执、0.0 漂移证据、冷/热缓存真实 benchmark、科研资产保护与 M4 保留队列。 |
 
 ## 历史 M3 · 候选与失效裁决
 

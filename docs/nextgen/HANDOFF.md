@@ -5,7 +5,15 @@
 
 M3-D0 本机回执在 `artifacts/m3_d0_clean/`，包括 D01–D08 全局质量矩阵、独立 RB v1 清洗包、隔离账本和既有 OOF 候选池对照。复跑入口为 `python -B -u -m scripts.audit_m3_d0`。盘口规则与 Live 历史代理限制见 [M3-D0 研究发现](FINDINGS.md#m3-d0-原始质量与-rb-v1-候选清洗)。
 
-## Batch 4 / M3-C0 / M3-D0 夜间断点（2026-12-25 01:07）
+## M3-C0 Final Convergence 与永久无损性能优化进度（2026-12-25 12:45）
+
+- **已完成（本地 `refactor/v4-clean-architecture`，详见[最终收敛总账](evidence/engineering/20261225_m3_c0_final_convergence_ledger.md)）**：
+  - **Wave 1 整块退役与全仓绿灯**：退役 A0 死代码与 B1–B2 无 V4 依赖模块及纯 V3.4 测试（恢复 3 个仍由 `cloud_scheduler.py` subprocess 调用的采集脚本避免悬空）；恢复 79 条历史 v1 协议测试与 10 条假绿负例；`sys_path` 棘轮从 **278 收紧至 204**（0 违规）。
+  - **Wave 2 薄桥切断与科研资产清理**：切断 V4 核心层至 `predict_addons`、`predict_daily`、`auto_adapt`、`deployment`、`sync_ultra_5dollar`、旧 `paths` 与 `eval_benchmark` 的薄桥并由架构门禁永久锁死（抽检概率/票面/结算与 Big5 双轨冻结窗 `0.0` 漂移）；在逐件内容核验后安全退役 35 个非科研临时/重复测试文件（保留 15 个科研价值文件与 4 个仍被台账/文档引用文件）。
+  - **跨会话永久无损性能优化**：`pytest.ini` 默认 `-p no:cacheprovider -n auto --dist worksteal`（全仓测试 `590.6s → 148.2s`，**3.98×**，`test_v4_sync01` **16.6×**）；`unified_feature_builder` **3.22×**、`analyze_m3_batch4_zero_retrain` **13.72×**、`early1900_builder` **1.63×**、Batch 4 原子磁盘缓存冷→热 **1.46×**（全部 `0.0` 漂移 / 逐字节 SHA 一致）；全链路 11 项 Profiling 剖析已完成。
+- **M3-D0 与 Batch 4 科学状态**：`M3-D0` 清洗包与合同测试已闭环；Batch 4 Kaggle GPU v3 任务在云端独立运行（按用户要求不轮询，待收菜）；当前 `M3-C0` 核心收敛与性能包验收完备，剩余 C3 只读特征薄桥（Commit 4）及 M4 生产切流后物理退役队列已登记于总账。
+
+## Batch 4 / M3-C0 / M3-D0 夜间断点（2026-12-25 01:07，历史记录）
 
 - **已完成**：科学原则 `S01–S08` 升级；Batch 4-A 零重训全量审计（发现 P0 方向 `causal_hist_freq_5state` 满池概率优于 5 态树，根因是五态树含 10.7%–12.2% 非法格点概率）；`C00–C02` 真实 ticks 审计（47,232 轨迹，双边变水 99.98% 反向成对，历史 J1 异步率 98.0%）；`B06` 本机预热审计；一阶段 39 组 PNG/JSON 科研图；`M3-C0` 全仓只读审计、`research/` 7 类保护清单与架构门禁/棘轮落盘；`M3-D0` 全量 SQLite 审计与独立干净包清洗闭环（隔离 Early 20 行 / Live 36 行负半场总盘，保留 1,812 行 `SUSPECT` 账本，194 条无缓存业务合同测试全绿，冻结 RB v1 原文件 SHA256 零改动）。
 - **暂停的链路**：Batch 4 干净独立包真实数据冒烟（因 `kaggle_m3_six_cell_map.load_config` 强校验 `research_base_v1` 冻结指纹，未擅自改写加载器，已停机等待确认）；Kaggle CPU+GPU 双轨重训尚未提交。

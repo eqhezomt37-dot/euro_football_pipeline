@@ -16,6 +16,15 @@ ROOT = Path(__file__).resolve().parents[1]
 LAYERS = ("infrastructure", "dataprep", "prediction", "products", "bases", "verification", "release")
 PROD = {"code", "model", "web_studio"}
 EXCEPTION = ("infrastructure.executor", "dataprep.clock")
+# 本轮已彻底切断的 V4 -> 旧生产/采集入口薄桥，禁止在 V4 核心层回流。
+FORBIDDEN_V4_LEGACY_BRIDGES = {
+    "model.pipelines.predict_daily",
+    "model.pipelines.predict_addons",
+    "model.policy.auto_adapt",
+    "model.registry.deployment",
+    "code.ingest.sync_ultra_5dollar",
+    "ingest.sync_ultra_5dollar",
+}
 DOCS = ("README.md", "AGENTS.md", *(f"docs/nextgen/{name}.md" for name in
         ("AGENTS", "ARCHITECTURE", "HANDOFF", "FINDINGS", "evidence/README")))
 DEBTS = ("scripts_train", "scripts_eval", "sys_path", "core_exceptions")
@@ -136,6 +145,8 @@ def _scan(root, files, health_files, errors):
             # 脚本是入口，核心层经普通辅助模块间接进入脚本也属于反向依赖。
             if target == "scripts" and layer in LAYERS:
                 errors.append(f"forbidden script import: {edge}")
+            if layer in LAYERS and dep in FORBIDDEN_V4_LEGACY_BRIDGES:
+                errors.append(f"forbidden retired V4 bridge: {edge}")
             if target in {"legacy", "research"}:
                 errors.append(f"forbidden historical import: {edge}")
             elif target in LAYERS or target == "football_cli":
@@ -399,3 +410,13 @@ def test_git_inventory_includes_pending_sources_not_ignored_outputs(tmp_path):
     (tmp_path / "scripts/kaggle_m3_new.py").write_text("", encoding="utf-8")
     errors = inspect_fitness(tmp_path)["errors"]
     assert errors == ["new debt scripts_train: scripts/kaggle_m3_new.py"]
+
+
+def test_resolved_v4_legacy_bridges_blocked(tmp_path):
+    _fixture(tmp_path)
+    (tmp_path / "model/pipelines").mkdir(parents=True)
+    (tmp_path / "model/pipelines/predict_addons.py").write_text("", encoding="utf-8")
+    (tmp_path / "products/policy.py").write_text(
+        "from model.pipelines import predict_addons\n", encoding="utf-8")
+    errors = inspect_fitness(tmp_path)["errors"]
+    assert "forbidden retired V4 bridge: products.policy -> model.pipelines.predict_addons" in errors
