@@ -93,6 +93,32 @@ def calibration(p, y):
     return {"intercept": float(fit.x[0]), "slope": float(fit.x[1])}
 
 
+def _is_lexsorted(frame: pd.DataFrame, cols: list[str]) -> bool:
+    """O(N) 字典序单调非减检查；若含缺失值则保守返回 False 交由 sort_values 处理。"""
+    if len(frame) <= 1:
+        return True
+    tied = np.ones(len(frame) - 1, dtype=bool)
+    for col in cols:
+        arr = frame[col].to_numpy()
+        if pd.isna(arr).any():
+            return False
+        prev, nxt = arr[:-1][tied], arr[1:][tied]
+        if np.any(prev > nxt):
+            return False
+        eq = prev == nxt
+        if not np.any(eq):
+            return True
+        tied[tied] = eq
+    return True
+
+
+def _ensure_sorted_by_key(frame: pd.DataFrame, cols: list[str]) -> pd.DataFrame:
+    """若已按 cols 升序且索引为连续 RangeIndex 则直接复用，跳过冗余全表排序。"""
+    if _is_lexsorted(frame, cols):
+        return frame if isinstance(frame.index, pd.RangeIndex) and frame.index.start == 0 and frame.index.step == 1 else frame.reset_index(drop=True)
+    return frame.sort_values(cols).reset_index(drop=True)
+
+
 def _top(f, fraction):
     groups = []
     for _, part in f.groupby("window_id", sort=True):
@@ -234,8 +260,8 @@ def describe(f, lane, name, target, complexity, tables):
             legal = np.where(admissible,p,0); mass = legal.sum(1)
             grid = (f.line.abs() % 1).map({0.:"integer",.5:"half",.25:"quarter",.75:"quarter"}).fillna("derived_nonquarter")
             for (mcat,line), g in f.groupby(["mcat",grid],sort=True):
-                vals = mass[f.index.get_indexer(g.index)]
                 ix=f.index.get_indexer(g.index)
+                vals = mass[ix]
                 illegal=np.where(~admissible[ix],p[ix],0.).sum(1)
                 upper = np.array([0.,.001,.01,.05,.1,.25,.5,1.])
                 hist = np.bincount(np.searchsorted(upper,illegal),minlength=len(upper))
@@ -283,7 +309,8 @@ def describe(f, lane, name, target, complexity, tables):
                 tables["season"].append(dict(**prefix,season=label,n=len(s),unit_sum=rec["unit_sum"],water_sum=rec["water_sum"]))
             if key=="mcat":
                 tables["concentration"].append(dict(**prefix,market=label,n=len(g),selected=len(s)))
-    key_csv=f.sort_values(b3.KEY)[b3.KEY].to_csv(index=False,lineterminator="\n",float_format="%.17g")
+    key_frame = f if _is_lexsorted(f, b3.KEY) else f.sort_values(b3.KEY)
+    key_csv=key_frame[b3.KEY].to_csv(index=False,lineterminator="\n",float_format="%.17g")
     denominator_sha=hashlib.sha256(key_csv.encode("utf-8")).hexdigest()
     return {"L0_scope":{"denominator_sha256":denominator_sha,"n":len(f),"fixtures":len(universe),"all_legal_days":len(days),"windows":sorted(f.window_id.unique()),"source_counts":f.price_origin.value_counts().to_dict()},
             "L1_prediction":prob or {"status":"NOT_APPLICABLE","reason":"ranking scores only"},
@@ -305,7 +332,7 @@ def complexity(meta):
 
 def _paired(a,b):
     """差值是每个共同比赛的净贡献，不是每手变化，也不是总和的区间。"""
-    _, b = ev._aligned(a,b); a=a.sort_values(b3.KEY).reset_index(drop=True)
+    _, b = ev._aligned(a,b); a=_ensure_sorted_by_key(a, b3.KEY)
     ap,bp = (_top(g,.25) for g in (a,b))
     days, pairs = paired_common_fixture_day_bootstrap(a, ap, bp, ("unit",))
     old, new, ci = pairs["unit"]
@@ -339,7 +366,7 @@ def fuse(cells, spec):
     if any(any(ids[k]!=identities[0][k] for k in (*SCOPE,"seeds")) for ids in identities[1:]):
         raise ValueError("different signed scope, maturity, windows, clocks or seeds")
     # validate exact opportunity keys + settlement/meta; then arrange matrices in that order.
-    frames=[cells[k][0].sort_values(b3.KEY).reset_index(drop=True) for k in names]
+    frames=[_ensure_sorted_by_key(cells[k][0], b3.KEY) for k in names]
     for idx in range(1,len(frames)): frames[idx]=b3.aligned_scores(frames[0],frames[idx])
     mode=spec.get("scale","ev_unit")
     def values(frame,ident):

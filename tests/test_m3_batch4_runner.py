@@ -297,3 +297,76 @@ def test_handicap_total_features_isolate_future_quotes(data):
     for quotes in (data, frame):
         with pytest.raises(ValueError, match="BLOCKED: missing identified"):
             r.contract_quotes(quotes.loc[~missing])
+
+
+def test_disk_cache_corrupt_rejection_and_version_isolation(tmp_path, data, monkeypatch):
+    """内容寻址磁盘缓存必须拒绝损坏/篡改文件，并在版本/代码哈希变更时严格隔离。"""
+    cache_dir = tmp_path / "disk_cache"
+    monkeypatch.setenv("M3_BATCH4_CACHE_DIR", str(cache_dir))
+    r._PREP_CACHE.clear()
+    r._SHOCK_CACHE.clear()
+
+    c = cfg()
+    lane = "big5_early"
+    subset = data.loc[(data.season == "2022-23") | data.match_id.eq(2**32 + 16)]
+    path = tmp_path / c["tracks"][lane]["data_file"]
+    subset.to_parquet(path, index=False)
+    c["tracks"][lane]["data_sha256"] = r.base.file_sha(path)
+
+    # 1) 冷缓存首次运行并落盘缓存文件
+    out_cold = tmp_path / "out_cold"
+    rec_cold = r.run(
+        tmp_path, out_cold, c, track=lane, exps=["B03_F_combo_xgb"],
+        seeds=[42, 1024], smoke=True, eval_perturb=True,
+    )[f"{lane}_B03_F_combo_xgb"]
+    assert rec_cold["status"] == "DONE", rec_cold
+    cache_files = sorted(cache_dir.glob("*.cache"))
+    assert len(cache_files) >= 2
+
+    # 2) 清空进程内缓存走热磁盘缓存，结果必须逐字节一致
+    r._PREP_CACHE.clear()
+    r._SHOCK_CACHE.clear()
+    out_warm = tmp_path / "out_warm"
+    rec_warm = r.run(
+        tmp_path, out_warm, c, track=lane, exps=["B03_F_combo_xgb"],
+        seeds=[42, 1024], smoke=True, eval_perturb=True,
+    )[f"{lane}_B03_F_combo_xgb"]
+    assert rec_warm["status"] == "DONE"
+    assert rec_warm["oof_sha256"] == rec_cold["oof_sha256"]
+    assert rec_warm["perturb_sha256"] == rec_cold["perturb_sha256"]
+
+    # 3) 破坏所有磁盘缓存（截断、篡改魔数、翻转载荷字节），必须安全拒绝并重算得到一致结果
+    for idx, cf in enumerate(cache_files):
+        raw = cf.read_bytes()
+        if idx % 3 == 0:
+            cf.write_bytes(raw[:16])  # 截断
+        elif idx % 3 == 1:
+            cf.write_bytes(b"BADMAGIC" + raw[8:])  # 魔数错误
+        else:
+            cf.write_bytes(raw[:-1] + bytes([raw[-1] ^ 0xFF]))  # 载荷校验和篡改
+    r._PREP_CACHE.clear()
+    r._SHOCK_CACHE.clear()
+    out_corrupt = tmp_path / "out_corrupt"
+    rec_corrupt = r.run(
+        tmp_path, out_corrupt, c, track=lane, exps=["B03_F_combo_xgb"],
+        seeds=[42, 1024], smoke=True, eval_perturb=True,
+    )[f"{lane}_B03_F_combo_xgb"]
+    assert rec_corrupt["status"] == "DONE"
+    assert rec_corrupt["oof_sha256"] == rec_cold["oof_sha256"]
+    assert rec_corrupt["perturb_sha256"] == rec_cold["perturb_sha256"]
+
+    # 4) 版本隔离：修改 schema 版本号后，旧缓存键不可命中且生成新的独立缓存文件
+    before_names = {p.name for p in cache_dir.glob("*.cache")}
+    monkeypatch.setattr(r, "_DISK_CACHE_SCHEMA_VERSION", "b4cache-v2-isolated")
+    r._PREP_CACHE.clear()
+    r._SHOCK_CACHE.clear()
+    out_v2 = tmp_path / "out_v2"
+    rec_v2 = r.run(
+        tmp_path, out_v2, c, track=lane, exps=["B03_F_combo_xgb"],
+        seeds=[42, 1024], smoke=True, eval_perturb=True,
+    )[f"{lane}_B03_F_combo_xgb"]
+    assert rec_v2["status"] == "DONE"
+    assert rec_v2["oof_sha256"] == rec_cold["oof_sha256"]
+    after_names = {p.name for p in cache_dir.glob("*.cache")}
+    assert len(after_names - before_names) >= 2
+

@@ -30,7 +30,7 @@ if str(ROOT / "code") not in sys.path:
 from dataprep.clock import DecisionContext, ScheduleVersion, fixture_int64, planned_cutoff
 from dataprep.expanded_domain_contract import classify_domain
 from dataprep.odds_expand import _decimal, _stamp, _unpack, market_semantics
-from core.common import BIG5_LEAGUES
+from core.common import BIG5_LEAGUES, decode_json as _fast_loads
 from core.settlement import effective_cards
 from model.features.water_lines import V31_WATER_KAPPAS, effective_line
 
@@ -232,17 +232,53 @@ def _labels(matches: pd.DataFrame, quotes: pd.DataFrame,
         return quotes
     rows = quotes.merge(matches[["match_id", "hg", "ag", "hc", "ac", "hy", "ay", "hr", "ar", "raw_json"]],
                         on="match_id", how="left", validate="many_to_one")
-    def _pick_events(mid: Any, raw_val: Any) -> list[dict[str, Any]]:
-        if events_by_id:
-            ev = events_by_id.get(np.int64(mid))
-            if ev:
-                return ev
-        return json.loads(raw_val).get("events", []) if isinstance(raw_val, str) else []
-    cards = [_pick_events(mid, raw_val) for mid, raw_val in zip(rows["match_id"], rows["raw_json"], strict=True)]
-    rows["hcards"] = [effective_cards(y, red, events=events, team="home") if pd.notna(y) else np.nan
-                       for y, red, events in zip(rows.hy, rows.hr, cards, strict=True)]
-    rows["acards"] = [effective_cards(y, red, events=events, team="away") if pd.notna(y) else np.nan
-                       for y, red, events in zip(rows.ay, rows.ar, cards, strict=True)]
+    # 按 (match_id, quote_ts, raw_json) 内容+时间身份缓存解析与有效牌数，绝不假设同 match_id 不同快照 raw_json 相同。
+    raw_events_cache: dict[tuple[int, Any, str], list[dict[str, Any]]] = {}
+    cards_cache: dict[tuple[Any, ...], tuple[float, float]] = {}
+    has_quote_ts = "quote_ts" in rows.columns
+    snap_vals = rows["quote_ts"].tolist() if has_quote_ts else [None] * len(rows)
+    hcards_out = np.full(len(rows), np.nan, dtype=np.float64)
+    acards_out = np.full(len(rows), np.nan, dtype=np.float64)
+    for idx, (mid, snap_ts, raw_val, hy, hr, ay, ar) in enumerate(zip(
+        rows["match_id"].to_numpy(dtype=np.int64),
+        snap_vals,
+        rows["raw_json"].tolist(),
+        rows["hy"].tolist(),
+        rows["hr"].tolist(),
+        rows["ay"].tolist(),
+        rows["ar"].tolist(),
+        strict=True,
+    )):
+        hy_k = None if pd.isna(hy) else hy
+        hr_k = None if pd.isna(hr) else hr
+        ay_k = None if pd.isna(ay) else ay
+        ar_k = None if pd.isna(ar) else ar
+        raw_k = raw_val if isinstance(raw_val, str) else None
+        ckey = (int(mid), snap_ts, raw_k, hy_k, hr_k, ay_k, ar_k)
+        hit = cards_cache.get(ckey)
+        if hit is None:
+            events: list[dict[str, Any]] | None = None
+            if events_by_id:
+                ev = events_by_id.get(np.int64(mid))
+                if ev:
+                    events = ev
+            if events is None:
+                if raw_k is not None:
+                    ekey = (int(mid), snap_ts, raw_k)
+                    events = raw_events_cache.get(ekey)
+                    if events is None:
+                        events = _fast_loads(raw_k).get("events", [])
+                        raw_events_cache[ekey] = events
+                else:
+                    events = []
+            hc_val = float(effective_cards(hy, hr, events=events, team="home")) if hy_k is not None else np.nan
+            ac_val = float(effective_cards(ay, ar, events=events, team="away")) if ay_k is not None else np.nan
+            hit = (hc_val, ac_val)
+            cards_cache[ckey] = hit
+        hcards_out[idx] = hit[0]
+        acards_out[idx] = hit[1]
+    rows["hcards"] = hcards_out
+    rows["acards"] = acards_out
     full_time = ~rows["market_raw"].isin(("asian_half", "goalline_half", "corner_half"))
     is_1x2 = rows["market_raw"].eq("1x2")
     hcap = rows["market_raw"].isin(("asian", "corner_asian", "cards_asian"))
@@ -282,11 +318,19 @@ def _ev11_asof(conn: sqlite3.Connection, spine: pd.DataFrame, matches: pd.DataFr
     from collections import defaultdict, deque
     from model.features.v2_loaders import _extract_11v11_metrics, _match_11v11, _py_nanmean
 
-    events = {np.int64(fid): json.loads(payload) for fid, payload in conn.execute(
+    events = {np.int64(fid): _fast_loads(payload) for fid, payload in conn.execute(
         "SELECT fixture_id, events_json FROM fixture_events") if payload}
     hist = spine.loc[spine.status.eq("finished")].copy()
     hist["ready_at"] = pd.to_datetime(hist["kickoff_utc"], utc=True) + pd.Timedelta(minutes=150)
     hist = hist.sort_values(["ready_at", "fixture_id"], kind="stable")
+    # 预提取只读数组与元组，避免回放循环内逐行 hist.iloc[cursor] 构造 Series。
+    hist_ready_ns = hist["ready_at"].astype("datetime64[ns, UTC]").astype("int64").to_numpy()
+    hist_records = list(hist[[
+        "fixture_id", "league", "season", "norm_home", "norm_away",
+        "home_goals", "away_goals", "home_corners", "away_corners",
+        "home_yellows", "home_reds", "away_yellows", "away_reds",
+    ]].itertuples(index=False, name=None))
+    hist_len = len(hist_records)
     team_hist = defaultdict(lambda: deque(maxlen=15))
     concede = defaultdict(lambda: defaultdict(list))
     prior_style: dict[tuple[str, str], dict[str, float]] = {}
@@ -301,27 +345,29 @@ def _ev11_asof(conn: sqlite3.Connection, spine: pd.DataFrame, matches: pd.DataFr
     cursor = 0
     for target in targets.itertuples(index=False):
         decision = pd.Timestamp(target.decision_at)
+        decision_ns = None if pd.isna(decision) else decision.value
         league, season = str(target.league), str(target.season)
-        while cursor < len(hist) and hist.iloc[cursor].ready_at <= decision:
-            past = hist.iloc[cursor]
+        while decision_ns is not None and cursor < hist_len and hist_ready_ns[cursor] <= decision_ns:
+            (p_fid, p_league, p_season, p_home, p_away,
+             p_hg, p_ag, p_hc, p_ac, p_hy, p_hr, p_ay, p_ar) = hist_records[cursor]
             cursor += 1
-            fid = np.int64(past.fixture_id)
-            hec = effective_cards(past.home_yellows, past.home_reds)
-            aec = effective_cards(past.away_yellows, past.away_reds)
-            met = _extract_11v11_metrics(events.get(fid), past.home_goals, past.away_goals,
-                                         past.home_corners, past.away_corners, hec, aec)
+            fid = np.int64(p_fid)
+            hec = effective_cards(p_hy, p_hr)
+            aec = effective_cards(p_ay, p_ar)
+            met = _extract_11v11_metrics(events.get(fid), p_hg, p_ag, p_hc, p_ac, hec, aec)
+            p_lg_s, p_ssn_s, p_home_s, p_away_s = str(p_league), str(p_season), str(p_home), str(p_away)
             if met["has_ev11"] > 0.5:
-                team_hist[(str(past.league), str(past.season), str(past.norm_home))].append(
-                    (met["h_g90"], met["h_c90"], met["h_k90"], met["h_late_cor"], 0.45, 0.45, str(past.norm_away)))
-                team_hist[(str(past.league), str(past.season), str(past.norm_away))].append(
-                    (met["a_g90"], met["a_c90"], met["a_k90"], met["a_late_cor"], 0.45, 0.45, str(past.norm_home)))
+                team_hist[(p_lg_s, p_ssn_s, p_home_s)].append(
+                    (met["h_g90"], met["h_c90"], met["h_k90"], met["h_late_cor"], 0.45, 0.45, p_away_s))
+                team_hist[(p_lg_s, p_ssn_s, p_away_s)].append(
+                    (met["a_g90"], met["a_c90"], met["a_k90"], met["a_late_cor"], 0.45, 0.45, p_home_s))
             for team, goals, corners, cards in (
-                (str(past.norm_home), past.away_goals, past.away_corners, aec),
-                (str(past.norm_away), past.home_goals, past.home_corners, hec),
+                (p_home_s, p_ag, p_ac, aec),
+                (p_away_s, p_hg, p_hc, hec),
             ):
                 for cat, value in (("goal", goals), ("corner", corners), ("card", cards)):
                     if pd.notna(value):
-                        concede[(str(past.league), str(past.season), team)][cat].append(float(value))
+                        concede[(p_lg_s, p_ssn_s, team)][cat].append(float(value))
         previous = last_season.get(league)
         if previous and previous != season:
             for (lg, ssn, team), rows in team_hist.items():
@@ -562,9 +608,12 @@ def _compute_features(conn: sqlite3.Connection, table: pd.DataFrame, matches: pd
         state_dict = {}
         ev11_by_id = {}
     # 当前比赛的盘口横截面，全部来自同一条真实 5Dollar tick。
-    quote_groups = {}
-    for mid, group in table.groupby("match_id", sort=False):
-        quote_groups[np.int64(mid)] = group
+    tbl_mids = table["match_id"].to_numpy(dtype=np.int64)
+    tbl_markets = table["market"].to_numpy()
+    tbl_dirs = table["direction"].to_numpy()
+    tbl_lines = pd.to_numeric(table["line"], errors="coerce").to_numpy(dtype=np.float64)
+    tbl_hk = pd.to_numeric(table["hk_odds"], errors="coerce").to_numpy(dtype=np.float64)
+    quoted_mid_set = set(tbl_mids.tolist())
     feature_by_id = {}
     histories: dict[tuple[str, str], list[tuple[float, float, float]]] = {}
     table_state: dict[tuple[int, int, str], dict[str, float]] = {}
@@ -574,185 +623,258 @@ def _compute_features(conn: sqlite3.Connection, table: pd.DataFrame, matches: pd
     history_rows = matches.copy()
     history_rows["history_ready_at"] = pd.to_datetime(history_rows["kickoff_utc"], utc=True) + pd.Timedelta(minutes=150)
     history_rows = history_rows.sort_values(["history_ready_at", "match_id"], kind="stable")
+    # 预提取只读数组与元组，避免因果扫描循环中重复 history_rows.iloc[cursor]。
+    hist_ready_ns = history_rows["history_ready_at"].astype("datetime64[ns, UTC]").astype("int64").to_numpy()
+    hist_records = list(history_rows[[
+        "league_id", "season_db", "home_team", "away_team",
+        "hg", "ag", "hc", "ac", "hy", "hr", "ay", "ar",
+    ]].itertuples(index=False, name=None))
+    hist_len = len(hist_records)
     cursor = 0
     started = time.perf_counter()
     total = len(order)
     for current in order.itertuples(index=False):
         mid = np.int64(current.match_id)
         cutoff = pd.Timestamp(current.cutoff_utc)
-        while cursor < len(history_rows) and history_rows.iloc[cursor].history_ready_at <= cutoff:
-            past = history_rows.iloc[cursor]
+        cutoff_ns = None if pd.isna(cutoff) else cutoff.value
+        is_league_domain = current.domain in ("big5", "non_big5")
+        while cutoff_ns is not None and cursor < hist_len and hist_ready_ns[cursor] <= cutoff_ns:
+            p_lid, p_ssn, p_ht, p_at, p_hg, p_ag, p_hc, p_ac, p_hy, p_hr, p_ay, p_ar = hist_records[cursor]
             cursor += 1
-            for side, team, opponent, gf, ga, corners, cards in (
-                ("h", past.home_team, past.away_team, past.hg, past.ag,
-                 past.hc, (past.hy or 0) + (past.hr or 0)),
-                ("a", past.away_team, past.home_team, past.ag, past.hg,
-                 past.ac, (past.ay or 0) + (past.ar or 0)),
-            ):
-                if pd.isna(gf) or pd.isna(corners):
-                    continue
-                key = (str(past.league_id), str(team))
-                histories.setdefault(key, []).append((float(gf), float(corners), float(cards or 0)))
-            if current.domain in ("big5", "non_big5"):
-                for team, gf, ga, pts in ((past.home_team, past.hg, past.ag, 3 if past.hg > past.ag else 1 if past.hg == past.ag else 0),
-                                          (past.away_team, past.ag, past.hg, 3 if past.ag > past.hg else 1 if past.hg == past.ag else 0)):
-                    key = (int(past.league_id), int(str(past.season_db)[:2]), str(team))
-                    state = table_state.setdefault(key, {"pts": 0.0, "gd": 0.0})
-                    if pd.notna(gf) and pd.notna(ga):
-                        state["pts"] += pts
-                        state["gd"] += float(gf - ga)
-        if mid not in quote_groups:
+            lid_s = str(p_lid)
+            if not (pd.isna(p_hg) or pd.isna(p_hc)):
+                histories.setdefault((lid_s, str(p_ht)), []).append((float(p_hg), float(p_hc), float((p_hy or 0) + (p_hr or 0))))
+            if not (pd.isna(p_ag) or pd.isna(p_ac)):
+                histories.setdefault((lid_s, str(p_at)), []).append((float(p_ag), float(p_ac), float((p_ay or 0) + (p_ar or 0))))
+            if is_league_domain and not (pd.isna(p_hg) or pd.isna(p_ag)):
+                lid_i = int(p_lid)
+                ssn_i = int(str(p_ssn)[:2])
+                h_pts = 3 if p_hg > p_ag else (1 if p_hg == p_ag else 0)
+                a_pts = 3 if p_ag > p_hg else (1 if p_ag == p_hg else 0)
+                hs = table_state.setdefault((lid_i, ssn_i, str(p_ht)), {"pts": 0.0, "gd": 0.0})
+                hs["pts"] += h_pts
+                hs["gd"] += float(p_hg - p_ag)
+                as_ = table_state.setdefault((lid_i, ssn_i, str(p_at)), {"pts": 0.0, "gd": 0.0})
+                as_["pts"] += a_pts
+                as_["gd"] += float(p_ag - p_hg)
+        if int(mid) not in quoted_mid_set:
             continue
         home_hist = histories.get((str(current.league_id), str(current.home_team)), [])
         away_hist = histories.get((str(current.league_id), str(current.away_team)), [])
         h_key = (int(current.league_id), int(str(current.season_db)[:2]), str(current.home_team))
         a_key = (int(current.league_id), int(str(current.season_db)[:2]), str(current.away_team))
         # 只存当时的均值，后续盘口投影不复制/重扫完整队史。
-        feature_by_id[mid] = (_history_means(home_hist, away_hist), min(len(home_hist), len(away_hist)),
-                              dict(table_state[h_key]) if h_key in table_state else None,
-                              dict(table_state[a_key]) if a_key in table_state else None)
+        feature_by_id[int(mid)] = (_history_means(home_hist, away_hist), min(len(home_hist), len(away_hist)),
+                                   dict(table_state[h_key]) if h_key in table_state else None,
+                                   dict(table_state[a_key]) if a_key in table_state else None)
         done = len(feature_by_id)
         interval = max(250, total // 10)
         if done % interval == 0 or done == total:
             elapsed = time.perf_counter() - started
             eta = elapsed * (total / max(done, 1) - 1)
             print(f"[{done}/{total}] {track} 因果特征扫描完成，耗时 {elapsed:.1f}s，预计剩余 {max(eta, 0):.1f}s", flush=True)
-    # 每个报价侧使用现役公式的方向投影；同场主/客、大小方向不能共用一个值。
-    quote_cache = {}
-    for mid, quote_group in quote_groups.items():
-        pair_odds = {}
-        for (market, line), pair in quote_group.groupby(["market", "line"], dropna=False, sort=False):
-            pair_odds[(market, None if pd.isna(line) else float(line))] = dict(zip(pair.direction, pair.hk_odds + 1.0))
-        eff_lines = {}
-        for market, pair in quote_group.groupby("market", sort=False):
-            first = pair.iloc[0]
-            raw_line = first.line
-            hcap_pair = market in HCAP_MARKETS
-            sides = ("home", "away") if hcap_pair else ("over", "under")
-            odds = pair_odds.get((market, None if pd.isna(raw_line) else float(raw_line)), {})
-            if pd.notna(raw_line) and all(side in odds for side in sides):
-                eff_lines[market] = effective_line(raw_line, odds[sides[0]], odds[sides[1]], market,
-                                                   kappas=V31_WATER_KAPPAS)
-        quote_cache[mid] = {"pairs": pair_odds, "eff": eff_lines,
-                            "1x2": pair_odds.get(("1x2", None), {})}
-    projected = []
-    projection_started = time.perf_counter()
-    projection_total = len(table)
-    projection_interval = max(10_000, projection_total // 10)
-    for projection_done, row in enumerate(table.itertuples(index=False), start=1):
-        means, history_length, home_table, away_table = feature_by_id[np.int64(row.match_id)]
-        values = dict.fromkeys(FEATURES[track], np.nan)
-        market = row.market
-        side = row.direction
-        hcap = market in HCAP_MARKETS
-        total = market in ("goal_line", "corner_line", "card_line", "goal_line_half", "corner_line_half")
-        sign = (1.0 if side == "home" else -1.0) if hcap else (1.0 if side in ("over", "home") else -1.0)
-        cached_quotes = quote_cache[np.int64(row.match_id)]
-        line_key = None if pd.isna(row.line) else float(row.line)
-        odds = cached_quotes["pairs"].get((market, line_key), {})
-        odds_1x2 = cached_quotes["1x2"]
-        if all(key in odds_1x2 and odds_1x2[key] > 1.0 for key in ("home", "draw", "away")):
-            raw_1x2 = np.array([1 / odds_1x2[key] for key in ("home", "draw", "away")], dtype=float)
-            probs_1x2 = raw_1x2 / raw_1x2.sum()
-            values["imp_1x2_h_prob"] = sign * probs_1x2[0]
-            values["imp_1x2_d_prob"] = sign * probs_1x2[1]
-            values["imp_1x2_gap"] = sign * (probs_1x2[0] - probs_1x2[2])
-        if market == "1x2":
-            if all(key in odds and odds[key] > 1.0 for key in ("home", "draw", "away")):
-                raw = np.array([1 / odds[key] for key in ("home", "draw", "away")], dtype=float)
-                probs = raw / raw.sum()
-                sgn = {"home": 1.0, "draw": 1.0, "away": -1.0}[side]
-                values["imp_1x2_h_prob"] = sgn * probs[0]
-                values["imp_1x2_d_prob"] = sgn * probs[1]
-                values["imp_1x2_gap"] = sgn * (probs[0] - probs[2])
+    # 单次线性扫描构建每场双边报价与等效线缓存，替代逐场双层 groupby。
+    raw_pairs_by_mid: dict[int, dict[tuple[str, float | None], dict[str, float]]] = {}
+    first_line_by_mid: dict[int, dict[str, float]] = {}
+    for mid_i, mkt, side, ln, hk in zip(tbl_mids.tolist(), tbl_markets.tolist(), tbl_dirs.tolist(), tbl_lines.tolist(), tbl_hk.tolist(), strict=True):
+        ln_key = None if np.isnan(ln) else float(ln)
+        mpairs = raw_pairs_by_mid.get(mid_i)
+        if mpairs is None:
+            mpairs = {}
+            raw_pairs_by_mid[mid_i] = mpairs
+            first_line_by_mid[mid_i] = {}
+        slot = mpairs.get((mkt, ln_key))
+        if slot is None:
+            slot = {}
+            mpairs[(mkt, ln_key)] = slot
+        slot[side] = hk + 1.0
+        flines = first_line_by_mid[mid_i]
+        if mkt not in flines:
+            flines[mkt] = ln
+    hcap_set = set(HCAP_MARKETS)
+    total_set = {"goal_line", "corner_line", "card_line", "goal_line_half", "corner_line_half"}
+    opp_map = {"home": "away", "away": "home", "over": "under", "under": "over"}
+    mkt_col_map = {"asian_handicap": 0, "goal_line": 0, "corner_asian": 1, "corner_line": 1,
+                   "card_asian": 2, "card_line": 2, "goal_line_half": 0, "corner_line_half": 1}
+    quote_cache: dict[int, dict[str, Any]] = {}
+    for mid_i, pair_odds in raw_pairs_by_mid.items():
+        eff_lines: dict[str, float] = {}
+        for mkt, raw_line in first_line_by_mid[mid_i].items():
+            sides = ("home", "away") if mkt in hcap_set else ("over", "under")
+            ln_key = None if np.isnan(raw_line) else float(raw_line)
+            odds = pair_odds.get((mkt, ln_key), {})
+            if not np.isnan(raw_line) and sides[0] in odds and sides[1] in odds:
+                eff_lines[mkt] = effective_line(raw_line, odds[sides[0]], odds[sides[1]], mkt,
+                                                kappas=V31_WATER_KAPPAS)
+        odds_1x2 = pair_odds.get(("1x2", None), {})
+        if ("home" in odds_1x2 and "draw" in odds_1x2 and "away" in odds_1x2
+                and odds_1x2["home"] > 1.0 and odds_1x2["draw"] > 1.0 and odds_1x2["away"] > 1.0):
+            r0, r1, r2 = 1.0 / odds_1x2["home"], 1.0 / odds_1x2["draw"], 1.0 / odds_1x2["away"]
+            rsum = r0 + r1 + r2
+            p0, p1, p2 = r0 / rsum, r1 / rsum, r2 / rsum
+            probs_1x2 = (p0, p1, p0 - p2)
         else:
-            opposite = {"home": "away", "away": "home", "over": "under", "under": "over"}.get(side)
+            probs_1x2 = None
+        xm_hcap_cor = (float(eff_lines["corner_asian"]) - 2.0 * float(eff_lines["asian_handicap"])
+                       if "asian_handicap" in eff_lines and "corner_asian" in eff_lines else np.nan)
+        xm_cor_goal = (float(eff_lines["corner_line"]) / max(0.5, float(eff_lines["goal_line"]))
+                       if "corner_line" in eff_lines and "goal_line" in eff_lines else np.nan)
+        xm_half_cor = (float(eff_lines["corner_line_half"]) / max(1.0, float(eff_lines["corner_line"]))
+                       if "corner_line_half" in eff_lines and "corner_line" in eff_lines else np.nan)
+        quote_cache[mid_i] = {
+            "pairs": pair_odds, "eff": eff_lines, "1x2": odds_1x2,
+            "probs_1x2": probs_1x2, "xm": (xm_hcap_cor, xm_cor_goal, xm_half_cor),
+        }
+    # 预分配各特征 float64 数组并直接写入，消除逐行 dict 构造与 17 次列表推导。
+    n_rows = len(table)
+    out_cols = {name: np.full(n_rows, np.nan, dtype=np.float64) for name in FEATURES[track]}
+    arr_water_edge = out_cols["water_edge_eff"]
+    arr_skew = out_cols["mkt_water_skew"]
+    arr_1x2_h = out_cols["imp_1x2_h_prob"]
+    arr_1x2_d = out_cols["imp_1x2_d_prob"]
+    arr_1x2_g = out_cols["imp_1x2_gap"]
+    arr_xm_hc = out_cols["xm_hcap_cor_dir"]
+    arr_xm_cg = out_cols["xm_cor_to_goal"]
+    arr_xm_hr = out_cols["xm_half_cor_ratio"]
+    arr_ev11 = out_cols["ev11_rate_edge"]
+    arr_ev11_r5 = out_cols["ev11_r5_edge"]
+    arr_sos = out_cols["sos_edge_all"]
+    arr_xg = out_cols["xg_edge_all"]
+    arr_luck = out_cols["luck_overperf"]
+    arr_pts = out_cols["pts_gap_dir"]
+    arr_rank = out_cols["rank_diff_dir"]
+    arr_rel = out_cols["relegation_pressure_dir"]
+    arr_euro = out_cols["euro_race_dir"]
+    is_live = track == "live"
+    arr_sa_ev = out_cols["state_adj_event_edge"] if is_live else None
+    arr_sa_cor = out_cols["state_adj_corner_shift"] if is_live else None
+    arr_ad_ev = out_cols["ad_event_edge"] if is_live else None
+    has_state_dict = bool(state_dict)
+    has_ev11_dict = bool(ev11_by_id)
+    state_by_int = {int(k): v for k, v in state_dict.items()} if has_state_dict else {}
+    ev11_by_int = {int(k): v for k, v in ev11_by_id.items()} if has_ev11_dict else {}
+
+    projection_started = time.perf_counter()
+    projection_interval = max(10_000, n_rows // 10)
+    for idx, (mid_i, market, side, raw_line) in enumerate(zip(
+        tbl_mids.tolist(), tbl_markets.tolist(), tbl_dirs.tolist(), tbl_lines.tolist(), strict=True
+    )):
+        means, history_length, home_table, away_table = feature_by_id[mid_i]
+        hcap = market in hcap_set
+        total = market in total_set
+        sign = (1.0 if side == "home" else -1.0) if hcap else (1.0 if side in ("over", "home") else -1.0)
+        cached_quotes = quote_cache[mid_i]
+        line_is_nan = np.isnan(raw_line)
+        line_key = None if line_is_nan else float(raw_line)
+        probs_1x2 = cached_quotes["probs_1x2"]
+        if probs_1x2 is not None:
+            arr_1x2_h[idx] = sign * probs_1x2[0]
+            arr_1x2_d[idx] = sign * probs_1x2[1]
+            arr_1x2_g[idx] = sign * probs_1x2[2]
+        if market == "1x2":
+            odds = cached_quotes["pairs"].get((market, line_key), {})
+            if ("home" in odds and "draw" in odds and "away" in odds
+                    and odds["home"] > 1.0 and odds["draw"] > 1.0 and odds["away"] > 1.0):
+                r0, r1, r2 = 1.0 / odds["home"], 1.0 / odds["draw"], 1.0 / odds["away"]
+                rsum = r0 + r1 + r2
+                p0, p1, p2 = r0 / rsum, r1 / rsum, r2 / rsum
+                sgn = 1.0 if side != "away" else -1.0
+                arr_1x2_h[idx] = sgn * p0
+                arr_1x2_d[idx] = sgn * p1
+                arr_1x2_g[idx] = sgn * (p0 - p2)
+        else:
+            odds = cached_quotes["pairs"].get((market, line_key), {})
+            opposite = opp_map.get(side)
             if opposite in odds and side in odds:
                 p = 1.0 / odds[side]
                 po = 1.0 / odds[opposite]
-                p_dv = p / (p + po)
-                values["mkt_water_skew"] = p_dv - 0.5
-                eff = cached_quotes["eff"].get(market, float(row.line) if pd.notna(row.line) else 0.0)
+                arr_skew[idx] = p / (p + po) - 0.5
+                eff = cached_quotes["eff"].get(market, 0.0 if line_is_nan else float(raw_line))
                 if means is not None:
-                    h, a, h5, a5 = means
-                    col = {"asian_handicap": 0, "goal_line": 0, "corner_asian": 1, "corner_line": 1,
-                           "card_asian": 2, "card_line": 2, "goal_line_half": 0, "corner_line_half": 1}.get(market)
+                    col = mkt_col_map.get(market)
                     if col is not None and (hcap or total):
+                        h, a, h5, a5 = means
                         if hcap:
-                            raw, recent = sign * (h[col] - a[col]), sign * (h5[col] - a5[col])
-                            values["ev11_rate_edge"] = raw + eff
-                            values["ev11_r5_edge"] = recent + eff
-                            values["sos_edge_all"] = raw + eff
-                            values["water_edge_eff"] = raw + eff
+                            raw_v = sign * (h[col] - a[col])
+                            recent_v = sign * (h5[col] - a5[col])
+                            val_r = raw_v + eff
+                            arr_ev11[idx] = val_r
+                            arr_ev11_r5[idx] = recent_v + eff
+                            arr_sos[idx] = val_r
+                            arr_water_edge[idx] = val_r
                         else:
-                            raw, recent = h[col] + a[col], h5[col] + a5[col]
-                            values["ev11_rate_edge"] = sign * (raw - eff)
-                            values["ev11_r5_edge"] = sign * (recent - eff)
-                            values["sos_edge_all"] = sign * (raw - eff)
-                            values["water_edge_eff"] = sign * (raw - eff)
-            eff_lines = cached_quotes["eff"]
-            if "asian_handicap" in eff_lines and "corner_asian" in eff_lines:
-                values["xm_hcap_cor_dir"] = sign * (float(eff_lines["corner_asian"]) - 2.0 * float(eff_lines["asian_handicap"]))
-            if "corner_line" in eff_lines and "goal_line" in eff_lines:
-                values["xm_cor_to_goal"] = sign * float(eff_lines["corner_line"]) / max(0.5, float(eff_lines["goal_line"]))
-            if "corner_line_half" in eff_lines and "corner_line" in eff_lines:
-                values["xm_half_cor_ratio"] = sign * float(eff_lines["corner_line_half"]) / max(1.0, float(eff_lines["corner_line"]))
-        state = state_dict.get(np.int64(row.match_id))
+                            raw_v = h[col] + a[col]
+                            recent_v = h5[col] + a5[col]
+                            val_r = sign * (raw_v - eff)
+                            arr_ev11[idx] = val_r
+                            arr_ev11_r5[idx] = sign * (recent_v - eff)
+                            arr_sos[idx] = val_r
+                            arr_water_edge[idx] = val_r
+            xm_hc, xm_cg, xm_hr = cached_quotes["xm"]
+            if not np.isnan(xm_hc):
+                arr_xm_hc[idx] = sign * xm_hc
+            if not np.isnan(xm_cg):
+                arr_xm_cg[idx] = sign * xm_cg
+            if not np.isnan(xm_hr):
+                arr_xm_hr[idx] = sign * xm_hr
+        state = state_by_int.get(mid_i) if has_state_dict else None
         if state is not None:
-            values["pts_gap_dir"] = sign * (float(state["home_pts"]) - float(state["away_pts"]))
-            values["rank_diff_dir"] = sign * float(state["rank_diff"]) if pd.notna(state.get("rank_diff")) else np.nan
-            values["relegation_pressure_dir"] = sign * (abs(float(state["home_gap_rel"])) - abs(float(state["away_gap_rel"])))
-            values["euro_race_dir"] = sign * (abs(float(state["home_gap_euro"])) - abs(float(state["away_gap_euro"])))
+            arr_pts[idx] = sign * (float(state["home_pts"]) - float(state["away_pts"]))
+            rd = state.get("rank_diff")
+            if pd.notna(rd):
+                arr_rank[idx] = sign * float(rd)
+            arr_rel[idx] = sign * (abs(float(state["home_gap_rel"])) - abs(float(state["away_gap_rel"])))
+            arr_euro[idx] = sign * (abs(float(state["home_gap_euro"])) - abs(float(state["away_gap_euro"])))
             xg_h, xg_a = state.get("home_slow_xg", np.nan), state.get("away_slow_xg", np.nan)
             if pd.notna(xg_h) and pd.notna(xg_a):
                 h_sign, a_sign = ((1.0, -1.0) if sign > 0 else (-1.0, 1.0)) if hcap else (sign, sign)
-                values["xg_edge_all"] = h_sign * float(xg_h) + a_sign * float(xg_a)
+                arr_xg[idx] = h_sign * float(xg_h) + a_sign * float(xg_a)
         elif home_table and away_table:
-            values["pts_gap_dir"] = sign * (float(home_table["pts"]) - float(away_table["pts"]))
-            values["rank_diff_dir"] = sign * (float(home_table["gd"]) - float(away_table["gd"]))
-        if track == "live" and history_length >= 5:
+            arr_pts[idx] = sign * (float(home_table["pts"]) - float(away_table["pts"]))
+            arr_rank[idx] = sign * (float(home_table["gd"]) - float(away_table["gd"]))
+        if is_live and history_length >= 5:
             h, a, _, _ = means
-            values["state_adj_event_edge"] = sign * (h[0] - a[0])
-            values["state_adj_corner_shift"] = sign * (h[1] - a[1])
-            values["ad_event_edge"] = sign * (h[0] - a[0])
-        current_history = ev11_by_id.get(np.int64(row.match_id), {}).get(MARKET_CATEGORY.get(row.market))
-        if current_history is not None:
-            ev_h, ev_a, ev_r5_h, ev_r5_a, _, _, h1_h, h1_a, sos_h, sos_a, has_history = current_history
-            is_half = str(row.market).endswith("_half")
-            ratio_h = h1_h if is_half else 1.0
-            ratio_a = h1_a if is_half else 1.0
-            line = float(row.line) if pd.notna(row.line) else 0.0
-            eff_line = cached_quotes["eff"].get(row.market, line)
-            if hcap:
-                raw = sign * (float(ev_h) * ratio_h - float(ev_a) * ratio_a)
-                recent = sign * (float(ev_r5_h) * ratio_h - float(ev_r5_a) * ratio_a)
-                oriented_line = sign * line
-                oriented_eff = sign * float(eff_line)
-                sos = sign * (float(sos_h) * ratio_h - float(sos_a) * ratio_a) + oriented_line
-                values["water_edge_eff"] = raw + oriented_eff
-                values["ev11_rate_edge"] = raw + oriented_line
-                values["ev11_r5_edge"] = recent + oriented_line
-                values["sos_edge_all"] = sos
-            elif total:
-                raw = float(ev_h) * ratio_h + float(ev_a) * ratio_a
-                recent = float(ev_r5_h) * ratio_h + float(ev_r5_a) * ratio_a
-                sos = sign * (float(sos_h) * ratio_h + float(sos_a) * ratio_a - line)
-                values["water_edge_eff"] = sign * (raw - float(eff_line))
-                values["ev11_rate_edge"] = sign * (raw - line)
-                values["ev11_r5_edge"] = sign * (recent - line)
-                values["sos_edge_all"] = sos
-            if state is not None:
-                xg_h, xg_a = state.get("home_slow_xg", np.nan), state.get("away_slow_xg", np.nan)
-                if pd.notna(xg_h) and pd.notna(xg_a):
-                    h_sign, a_sign = ((1.0, -1.0) if sign > 0 else (-1.0, 1.0)) if hcap else (sign, sign)
-                    values["luck_overperf"] = (float(xg_h) - float(ev_h)) * h_sign + (float(xg_a) - float(ev_a)) * a_sign
-        projected.append(values)
-        if projection_done % projection_interval == 0 or projection_done == projection_total:
+            d0 = sign * (h[0] - a[0])
+            arr_sa_ev[idx] = d0
+            arr_sa_cor[idx] = sign * (h[1] - a[1])
+            arr_ad_ev[idx] = d0
+        if has_ev11_dict:
+            current_history = ev11_by_int.get(mid_i, {}).get(MARKET_CATEGORY.get(market))
+            if current_history is not None:
+                ev_h, ev_a, ev_r5_h, ev_r5_a, _, _, h1_h, h1_a, sos_h, sos_a, _ = current_history
+                is_half = str(market).endswith("_half")
+                ratio_h = h1_h if is_half else 1.0
+                ratio_a = h1_a if is_half else 1.0
+                line_v = 0.0 if line_is_nan else float(raw_line)
+                eff_line = cached_quotes["eff"].get(market, line_v)
+                if hcap:
+                    raw_v = sign * (float(ev_h) * ratio_h - float(ev_a) * ratio_a)
+                    recent_v = sign * (float(ev_r5_h) * ratio_h - float(ev_r5_a) * ratio_a)
+                    oriented_line = sign * line_v
+                    oriented_eff = sign * float(eff_line)
+                    arr_water_edge[idx] = raw_v + oriented_eff
+                    arr_ev11[idx] = raw_v + oriented_line
+                    arr_ev11_r5[idx] = recent_v + oriented_line
+                    arr_sos[idx] = sign * (float(sos_h) * ratio_h - float(sos_a) * ratio_a) + oriented_line
+                elif total:
+                    raw_v = float(ev_h) * ratio_h + float(ev_a) * ratio_a
+                    recent_v = float(ev_r5_h) * ratio_h + float(ev_r5_a) * ratio_a
+                    arr_water_edge[idx] = sign * (raw_v - float(eff_line))
+                    arr_ev11[idx] = sign * (raw_v - line_v)
+                    arr_ev11_r5[idx] = sign * (recent_v - line_v)
+                    arr_sos[idx] = sign * (float(sos_h) * ratio_h + float(sos_a) * ratio_a - line_v)
+                if state is not None:
+                    xg_h, xg_a = state.get("home_slow_xg", np.nan), state.get("away_slow_xg", np.nan)
+                    if pd.notna(xg_h) and pd.notna(xg_a):
+                        h_sign, a_sign = ((1.0, -1.0) if sign > 0 else (-1.0, 1.0)) if hcap else (sign, sign)
+                        arr_luck[idx] = (float(xg_h) - float(ev_h)) * h_sign + (float(xg_a) - float(ev_a)) * a_sign
+        projection_done = idx + 1
+        if projection_done % projection_interval == 0 or projection_done == n_rows:
             elapsed = time.perf_counter() - projection_started
-            eta = elapsed * (projection_total / projection_done - 1)
-            print(f"[{projection_done}/{projection_total}] {track} 盘口方向投影完成，耗时 {elapsed:.1f}s，预计剩余 {max(eta, 0):.1f}s", flush=True)
-    for name in FEATURES[track]:
-        table[name] = [row[name] for row in projected]
+            eta = elapsed * (n_rows / projection_done - 1)
+            print(f"[{projection_done}/{n_rows}] {track} 盘口方向投影完成，耗时 {elapsed:.1f}s，预计剩余 {max(eta, 0):.1f}s", flush=True)
+    for name, arr in out_cols.items():
+        table[name] = arr
     if track == "live" and use_reference_states:
         # 历史 J1 复刻保留冻结版的开球代理，不得当作真实 T-20。
         from model.features.v32_new_features import build_s_tier_features
@@ -765,7 +887,7 @@ def _compute_features(conn: sqlite3.Connection, table: pd.DataFrame, matches: pd
         event_rows["kind"] = np.where(event_rows["market_key"].isin(HCAP_MARKETS), "hcap", "total")
         event_rows["is_half"] = event_rows["market_key"].astype(str).str.endswith("_half")
         event_rows["eff_line"] = [
-            quote_cache[np.int64(mid)]["eff"].get(market, line if pd.notna(line) else np.nan)
+            quote_cache[int(mid)]["eff"].get(market, line if pd.notna(line) else np.nan)
             * (-1.0 if market in HCAP_MARKETS and side == "away" else 1.0)
             for mid, market, line, side in zip(event_rows["match_id"], event_rows["market_key"], event_rows["line"], event_rows["side_tag"], strict=True)
         ]

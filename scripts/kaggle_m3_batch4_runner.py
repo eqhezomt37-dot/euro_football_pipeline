@@ -12,9 +12,12 @@ from importlib.metadata import version
 import json
 import multiprocessing
 from pathlib import Path
+import pickle
 import subprocess
 import sys
+import tempfile
 from tempfile import TemporaryDirectory
+import uuid
 
 import numpy as np
 import pandas as pd
@@ -362,13 +365,32 @@ def causal_hist_freq_prior_fn(y_train, mask_train):
     return lookup
 
 
-def _fit(tr, y, cols, family, cfg, seed, weights, device, exp, nclass, prior=None):
+def _extract_f64(df, cols):
+    """提取连续 float64 特征矩阵，供多 seed 与 48 路扰动无损复用。"""
+    return np.ascontiguousarray(df[cols].to_numpy(dtype=np.float64))
+
+
+def _make_eval_ctx(df, cols):
+    """单次提取验证/扰动批次的连续矩阵、合法掩码与分支 DMatrix 缓存。"""
+    return {"df": df, "X": _extract_f64(df, cols), "cols": list(cols), "mv": None, "dmatrix": {}}
+
+
+def _ctx_mask(f, ctx):
+    if ctx is not None:
+        if ctx["mv"] is None:
+            ctx["mv"] = geometry(f)[2]
+        return ctx["mv"]
+    return geometry(f)[2]
+
+
+def _fit(tr, y, cols, family, cfg, seed, weights, device, exp, nclass, prior=None,
+         *, _X_tr=None, _train_cache=None, _branch_key=None):
     """返回概率函数。不带先验时压紧未见标签；带先验时保留完整状态坐标。"""
     present, compact = np.unique(y,return_inverse=True)
     if not len(present):
         raise ValueError("no training support for requested legal branch")
     if prior is None and len(present) == 1:
-        return lambda f: np.tile(np.eye(nclass)[present[0]],(len(f),1)), 0
+        return lambda f, _ctx=None: np.tile(np.eye(nclass)[present[0]],(len(f),1)), 0
     if prior is not None:
         present, compact = np.arange(nclass),y
     n = len(present)
@@ -382,27 +404,50 @@ def _fit(tr, y, cols, family, cfg, seed, weights, device, exp, nclass, prior=Non
             return None
         prob = prior(f) if callable(prior) else f[MP].to_numpy(dtype=float)
         return logit(prob[:,2:].sum(axis=1).clip(1e-12,1-1e-12)) if n == 2 else np.log(np.maximum(prob,1e-35))
+    feat_names = list(cols)
     if family == "lightgbm":
         import lightgbm as lgb
         pars.update(num_threads=1,verbosity=-1,force_col_wise=True,objective="binary" if n==2 else "multiclass")
         if n>2:
             pars["num_class"] = n
-        fit = lgb.train(pars,lgb.Dataset(tr[cols],label=compact,weight=weights,init_score=margin(tr)),num_boost_round=rounds)
-        def infer(f):
-            raw = fit.predict(f[cols],raw_score=True,num_threads=1)
+        X_tr = _extract_f64(tr, cols) if _X_tr is None else _X_tr
+        tr_margin = margin(tr) if _train_cache is None else _train_cache.setdefault(("margin", _branch_key), margin(tr))
+        fit = lgb.train(pars,lgb.Dataset(X_tr,label=compact,weight=weights,init_score=tr_margin,feature_name=feat_names),num_boost_round=rounds)
+        def infer(f, _ctx=None, _sub_rows=None):
+            if _ctx is not None:
+                X_ev = _ctx["X"] if _sub_rows is None else np.ascontiguousarray(_ctx["X"][_sub_rows])
+            else:
+                X_ev = _extract_f64(f, cols)
+            raw = fit.predict(X_ev,raw_score=True,num_threads=1)
             return raw if prior is None else raw+margin(f)  # Booster 导出值不含 Dataset.init_score。
     else:
         import xgboost as xgb
         pars.update(nthread=1,tree_method="hist",device=xgb_device(device),objective="binary:logistic" if n==2 else "multi:softprob")
         if n>2:
             pars["num_class"] = n
-        def matrix(f, **kwargs):
-            return xgb.DMatrix(f[cols],base_margin=margin(f),nthread=1,**kwargs)
-        fit = xgb.train(pars,matrix(tr,label=compact,weight=weights),num_boost_round=rounds)
-        def infer(f):
-            return fit.predict(matrix(f),output_margin=True)  # 已包含验证行的 base_margin，不再加。
-    def predict(f):
-        raw = np.asarray(infer(f),dtype=float)
+        def build_dmatrix(X_mat, f_frame, **kwargs):
+            return xgb.DMatrix(X_mat,base_margin=margin(f_frame),nthread=1,feature_names=feat_names,**kwargs)
+        dtrain = None
+        if _train_cache is not None and _branch_key is not None:
+            dtrain = _train_cache.get(("xgb_dtrain", _branch_key))
+        if dtrain is None:
+            X_tr = _extract_f64(tr, cols) if _X_tr is None else _X_tr
+            dtrain = build_dmatrix(X_tr, tr, label=compact, weight=weights)
+            if _train_cache is not None and _branch_key is not None:
+                _train_cache[("xgb_dtrain", _branch_key)] = dtrain
+        fit = xgb.train(pars,dtrain,num_boost_round=rounds)
+        def infer(f, _ctx=None, _sub_rows=None):
+            if _ctx is not None:
+                dm_key = (_branch_key, n, prior is not None)
+                dtest = _ctx["dmatrix"].get(dm_key)
+                if dtest is None:
+                    X_ev = _ctx["X"] if _sub_rows is None else np.ascontiguousarray(_ctx["X"][_sub_rows])
+                    dtest = build_dmatrix(X_ev, f)
+                    _ctx["dmatrix"][dm_key] = dtest
+                return fit.predict(dtest,output_margin=True)  # 已包含验证行的 base_margin，不再加。
+            return fit.predict(build_dmatrix(_extract_f64(f, cols), f),output_margin=True)
+    def predict(f, _ctx=None, _sub_rows=None):
+        raw = np.asarray(infer(f, _ctx=_ctx, _sub_rows=_sub_rows),dtype=float)
         if n == 2:
             p = expit(raw)
             probs = np.column_stack([1-p,p])
@@ -428,42 +473,78 @@ def target(exp):
     return "5STATE" if exp.startswith(("B02_", "B03_F", "B04_B", "B04_C")) else "UNB"
 
 
-def fit_seed(train, exp, cols, cfg, seed, family, device, prepared_train=None):
+def fit_seed(train, exp, cols, cfg, seed, family, device, prepared_train=None, *, _train_cache=None):
     tr, w = augment(train,cols,exp,seed)
     tr = enrich(tr,exp) if prepared_train is None else prepared_train
-    mask = geometry(tr)[2]
-    y = np.searchsorted(UNITS,tr.unit)
-    if np.any(~np.isin(tr.unit,UNITS)) or not np.all(mask & (1 << y)):
-        raise ValueError("training settlement conflicts with signed legal grid")
+    # 数据增强臂每个 seed 的训练表不同，禁止跨 seed 复用训练矩阵缓存。
+    tcache = None if exp.startswith(("C08_odds", "C08_feat")) else _train_cache
+    if tcache is not None:
+        mask = tcache.get("mask")
+        if mask is None:
+            mask = geometry(tr)[2]
+            tcache["mask"] = mask
+        y = tcache.get("y")
+        if y is None:
+            y = np.searchsorted(UNITS,tr.unit)
+            if np.any(~np.isin(tr.unit,UNITS)) or not np.all(mask & (1 << y)):
+                raise ValueError("training settlement conflicts with signed legal grid")
+            tcache["y"] = y
+        X_all = tcache.get("X_all")
+        if X_all is None:
+            X_all = _extract_f64(tr, cols)
+            tcache["X_all"] = X_all
+    else:
+        mask = geometry(tr)[2]
+        y = np.searchsorted(UNITS,tr.unit)
+        if np.any(~np.isin(tr.unit,UNITS)) or not np.all(mask & (1 << y)):
+            raise ValueError("training settlement conflicts with signed legal grid")
+        X_all = _extract_f64(tr, cols)
     count = 0
-    def fit(rows, labels, n, prior=None):
+    def fit(rows, labels, n, prior=None, branch_key=None, is_all=False):
         nonlocal count
-        fn, k = _fit(tr.iloc[np.flatnonzero(rows)], labels[rows], cols,family,cfg,seed,w[rows],device,exp,n,prior)
+        if is_all:
+            tr_sub = tr
+            X_sub = X_all
+            y_sub = labels
+            w_sub = w
+        else:
+            idx = np.flatnonzero(rows)
+            tr_sub = tr.iloc[idx]
+            X_sub = tcache.get(("X_sub", branch_key)) if (tcache is not None and branch_key is not None) else None
+            if X_sub is None:
+                X_sub = np.ascontiguousarray(X_all[idx])
+                if tcache is not None and branch_key is not None:
+                    tcache[("X_sub", branch_key)] = X_sub
+            y_sub = labels[rows]
+            w_sub = w[rows]
+        fn, k = _fit(tr_sub, y_sub, cols,family,cfg,seed,w_sub,device,exp,n,prior,
+                     _X_tr=X_sub, _train_cache=tcache, _branch_key=branch_key)
         count += k
         return fn
     all_ = np.ones(len(tr),dtype=bool)
     if exp.startswith("B02_C"):
-        models = {m:fit(mask==m,y,5) for m in np.unique(mask)}
-        def pred(f):
-            mv = geometry(f)[2]
+        models = {m:fit(mask==m,y,5,branch_key=("B02_C", int(m))) for m in np.unique(mask)}
+        def pred(f, _ctx=None):
+            mv = _ctx_mask(f, _ctx)
             out = np.zeros((len(f),5))
             for m in np.unique(mv):
                 if m not in models:
                     raise ValueError("unseen legal grid in validation")
                 rows = mv==m
-                out[rows] = models[m](f.iloc[np.flatnonzero(rows)])
+                idx = np.flatnonzero(rows)
+                out[rows] = models[m](f.iloc[idx], _ctx=_ctx, _sub_rows=idx)
             return _restrict(out,mv)
     elif exp.startswith("B02_D"):
         coarse = np.where(y<2,0,np.where(y==2,1,2))
-        main = fit(all_,coarse,3)
+        main = fit(all_,coarse,3,branch_key=("B02_D", "main"),is_all=True)
         branches = {}
         for c, half in ((0,1),(2,3)):
             rows = ((mask & (1<<half))>0) & (coarse==c)
             if rows.any():
-                branches[c] = fit(rows,(y==half).astype(np.int64),2)
-        def pred(f):
-            mv = geometry(f)[2]
-            coarse_p = main(f)
+                branches[c] = fit(rows,(y==half).astype(np.int64),2,branch_key=("B02_D", c))
+        def pred(f, _ctx=None):
+            mv = _ctx_mask(f, _ctx)
+            coarse_p = main(f, _ctx=_ctx)
             out = np.zeros((len(f),5))
             out[:,[0,2,4]] = coarse_p
             for c, half, full in ((0,1,0),(2,3,4)):
@@ -471,72 +552,281 @@ def fit_seed(train, exp, cols, cfg, seed, family, device, prepared_train=None):
                 if rows.any():
                     if c not in branches:
                         raise ValueError("no mature training support for conditional boundary")
-                    p = branches[c](f.iloc[np.flatnonzero(rows)])[:,1]
+                    idx = np.flatnonzero(rows)
+                    p = branches[c](f.iloc[idx], _ctx=_ctx, _sub_rows=idx)[:,1]
                     out[rows,half] = coarse_p[rows,c]*p
                     out[rows,full] = coarse_p[rows,c]*(1-p)
             return _restrict(out,mv)
     else:
         five = target(exp) == "5STATE"
         if exp.startswith("B04_C"):
-            prior_spec = causal_hist_freq_prior_fn(y, mask)
+            prior_spec = (tcache.setdefault("prior_B04_C", causal_hist_freq_prior_fn(y, mask))
+                          if tcache is not None else causal_hist_freq_prior_fn(y, mask))
         elif exp.startswith("B04_"):
             prior_spec = True
         else:
             prior_spec = None
-        model = fit(all_,y if five else tr.y_unb.to_numpy(np.int64),5 if five else 2, prior_spec)
-        def pred(f):
-            p = model(f)
+        model = fit(all_,y if five else tr.y_unb.to_numpy(np.int64),5 if five else 2, prior_spec,
+                    branch_key=("single", exp), is_all=True)
+        def pred(f, _ctx=None):
+            p = model(f, _ctx=_ctx)
             # B03-F 是未经掩码的基线模型，供独立评估非法质量；B04-B/C 为合法先验残差。
-            return (_restrict(p,geometry(f)[2]) if exp.startswith(("B04_B", "B04_C")) else p) if five else p[:,1]
+            return (_restrict(p,_ctx_mask(f, _ctx)) if exp.startswith(("B04_B", "B04_C")) else p) if five else p[:,1]
     return pred, count
 
 
-def perturb_metrics(f, changed, old, new):
+def _pick_top_k(row, score, gated, top_k):
+    rank = row.assign(_rank=score)
+    if gated:
+        rank = rank.loc[rank.hk_odds.ge(.76)]
+    return rank.sort_values(["_rank",*base.KEY],ascending=[False,True,True,True,True],kind="stable").drop_duplicates("match_id").head(top_k)
+
+
+def _perturb_baseline(f, old):
+    """预计算原基准排序、门控入选与秩次，避免 52 路扰动循环重复排序 orig/s0。"""
     five = old.ndim == 2
-    raw0, raw = (old[:,2:].sum(axis=1),new[:,2:].sum(axis=1)) if five else (old,new)
+    s0 = (old @ UNITS) if five else old
+    top_k = (f.match_id.nunique() + 3) // 4
+    t0 = _pick_top_k(f, s0, False, top_k)
+    u = _pick_top_k(f, s0, True, top_k)
+    p = pd.Series(s0).rank().to_numpy()
+    return {
+        "five": five,
+        "s0": s0,
+        "top_k": top_k,
+        "t0_idx": set(t0.index),
+        "t0_len": len(t0),
+        "a": set(u.index),
+        "u_unit_sum": float(u.unit.sum()),
+        "u_water_sum": float(settlement_pnl(u.unit, u.hk_odds).sum()),
+        "p_rank": p,
+        "p_ptp": bool(np.ptp(p)),
+    }
+
+
+def perturb_metrics(f, changed, old, new, *, _baseline=None):
+    base_state = _perturb_baseline(f, old) if _baseline is None else _baseline
+    five = base_state["five"]
+    s0 = base_state["s0"]
+    top_k = base_state["top_k"]
+    t0_idx = base_state["t0_idx"]
+    t0_len = base_state["t0_len"]
+    a = base_state["a"]
+    p = base_state["p_rank"]
+    p_ptp = base_state["p_ptp"]
+    if changed is f and new is old:
+        rho = 1.0 if p_ptp else None
+        return dict(n=len(f),prob_mad=0.0,prob_p95=0.0,prob_p99=0.0,
+                    ev_unit_drift=0.0 if five else None,spearman=rho,
+                    top25_overlap=1.0,candidate_jaccard=1.0 if a else None,
+                    selection_retention=1.0 if a else None,selection_flip_rate=0.0,
+                    selected0=len(a),selected=len(a),pure_unit_delta=0.0,water_net_delta=0.0)
     diff = np.abs(new-old)
     # 五态排名按纯单位期望，二态按 UNB。每场最多 1 单，固定键破同分，赛后诊断不作因果策略。
-    s0, s = (old@UNITS,new@UNITS) if five else (raw0,raw)
-    def pick(row, score, gated):
-        rank = row.assign(_rank=score)
-        if gated:
-            rank = rank.loc[rank.hk_odds.ge(.76)]
-        return rank.sort_values(["_rank",*base.KEY],ascending=[False,True,True,True,True],kind="stable").drop_duplicates("match_id").head((f.match_id.nunique()+3)//4)
-    t0, t = pick(f,s0,False),pick(changed,s,False)
-    u, v = pick(f,s0,True),pick(changed,s,True)
-    a,b = set(u.index),set(v.index)
-    p,q = pd.Series(s0).rank().to_numpy(), pd.Series(s).rank().to_numpy()
-    rho = float(np.corrcoef(p,q)[0,1]) if np.ptp(p) and np.ptp(q) else None
+    s = (new@UNITS) if five else new
+    t = _pick_top_k(changed,s,False,top_k)
+    v = _pick_top_k(changed,s,True,top_k)
+    b = set(v.index)
+    q = pd.Series(s).rank().to_numpy()
+    rho = float(np.corrcoef(p,q)[0,1]) if p_ptp and np.ptp(q) else None
     return dict(n=len(f),prob_mad=float(diff.mean()),prob_p95=float(np.quantile(diff,.95)),
                 prob_p99=float(np.quantile(diff,.99)),ev_unit_drift=float(np.abs(s-s0).mean()) if five else None,
-                spearman=rho,top25_overlap=len(set(t0.index)&set(t.index))/len(t0),
+                spearman=rho,top25_overlap=len(t0_idx&set(t.index))/t0_len,
                 candidate_jaccard=len(a&b)/len(a|b) if a|b else None,
                 selection_retention=len(a&b)/len(a) if a else None,selection_flip_rate=len(a^b)/len(f),
-                selected0=len(a),selected=len(b),pure_unit_delta=float(v.unit.sum()-u.unit.sum()),
-                water_net_delta=float(settlement_pnl(v.unit,v.hk_odds).sum()-settlement_pnl(u.unit,u.hk_odds).sum()))
+                selected0=len(a),selected=len(b),pure_unit_delta=float(v.unit.sum())-base_state["u_unit_sum"],
+                water_net_delta=float(settlement_pnl(v.unit,v.hk_odds).sum())-base_state["u_water_sum"])
 
 
-# 进程内只读缓存：同一干净/冻结底表在多臂间复用 contract_quotes / market_features / shock，数值逐位等价。
+# 进程内 + 内容寻址磁盘缓存：多臂/多进程间复用 contract_quotes / market_features / shock，数值逐位等价。
 _PREP_CACHE = {}
 _SHOCK_CACHE = {}
+_DISK_CACHE_SCHEMA_VERSION = "b4cache-v1"
+_DISK_CACHE_MAGIC = b"M3B4C1\x00\x00"
 
 
-def _cached_contract_and_features(key, f, need_features):
+@lru_cache(maxsize=1)
+def _code_version_sha256():
+    """绑定当前脚本与结算几何源码哈希，任何代码变更自动隔离磁盘缓存。"""
+    h = sha256()
+    for p in (Path(__file__), ROOT / "products/settlement.py"):
+        h.update(Path(p).read_bytes())
+    return h.hexdigest()
+
+
+def _disk_cache_dir():
+    override = os.environ.get("M3_BATCH4_CACHE_DIR")
+    return Path(override) if override else Path(tempfile.gettempdir()) / "m3_batch4_cache_v1"
+
+
+def _cache_digest(payload):
+    raw = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode("utf-8")
+    return sha256(raw).hexdigest()
+
+
+def _disk_cache_path(digest):
+    return _disk_cache_dir() / f"{digest}.cache"
+
+
+def _disk_cache_get(digest, validator=None):
+    """读取并强校验内容寻址缓存：魔数、键哈希、载荷哈希与结构校验任一失败即拒绝。"""
+    path = _disk_cache_path(digest)
+    if not path.is_file():
+        return None
+    try:
+        blob = path.read_bytes()
+        if len(blob) < 72 or blob[:8] != _DISK_CACHE_MAGIC:
+            raise ValueError("invalid cache header")
+        expected_key = bytes.fromhex(digest)
+        if blob[8:40] != expected_key:
+            raise ValueError("cache key digest mismatch")
+        payload_bytes = blob[72:]
+        if sha256(payload_bytes).digest() != blob[40:72]:
+            raise ValueError("cache payload checksum mismatch")
+        obj = pickle.loads(payload_bytes)
+        if (not isinstance(obj, dict)
+                or obj.get("_schema") != _DISK_CACHE_SCHEMA_VERSION
+                or obj.get("_digest") != digest
+                or "value" not in obj):
+            raise ValueError("cache schema/version mismatch")
+        value = obj["value"]
+        if validator is not None and not validator(value):
+            raise ValueError("cache value failed structural validation")
+        return value
+    except Exception:
+        try:
+            path.unlink(missing_ok=True)
+        except OSError:
+            pass
+        return None
+
+
+def _disk_cache_put(digest, value):
+    """原子落盘（临时文件 + os.replace），并发写入同键安全。"""
+    cache_dir = _disk_cache_dir()
+    try:
+        cache_dir.mkdir(parents=True, exist_ok=True)
+    except OSError:
+        return
+    final_path = cache_dir / f"{digest}.cache"
+    tmp_path = cache_dir / f".tmp_{digest}_{os.getpid()}_{uuid.uuid4().hex}"
+    try:
+        payload = pickle.dumps({"_schema": _DISK_CACHE_SCHEMA_VERSION, "_digest": digest, "value": value},
+                               protocol=pickle.HIGHEST_PROTOCOL)
+        envelope = _DISK_CACHE_MAGIC + bytes.fromhex(digest) + sha256(payload).digest() + payload
+        with open(tmp_path, "wb") as fh:
+            fh.write(envelope)
+            fh.flush()
+        os.replace(tmp_path, final_path)
+    except OSError:
+        pass
+    finally:
+        try:
+            if tmp_path.exists():
+                tmp_path.unlink()
+        except OSError:
+            pass
+
+
+def _prep_cache_payload(ident, lane, f_len, idx_sha):
+    return {
+        "schema": _DISK_CACHE_SCHEMA_VERSION,
+        "code_sha256": _code_version_sha256(),
+        "data_sha256": ident["data_sha256"],
+        "config_sha256": ident["config_sha256"],
+        "maturity_evidence": ident["maturity_evidence"],
+        "lane": lane,
+        "quotes_sha256": ident["quote_sidecar"]["quotes_sha256"] if ident["quote_sidecar"] else None,
+        "smoke_windows": ident["smoke_windows"],
+        "rows": int(f_len),
+        "idx_sha256": idx_sha,
+    }
+
+
+def _cached_contract_and_features(key, f, need_features, *, disk_identity=None):
     entry = _PREP_CACHE.get(key)
+    if entry is None and disk_identity is not None:
+        idx_arr = f.index.to_numpy()
+        digest = _cache_digest({"kind": "prep", **disk_identity, "need_features": bool(need_features)})
+        def _valid_prep(val):
+            if not isinstance(val, dict) or not isinstance(val.get("quoted"), pd.DataFrame):
+                return False
+            if len(val["quoted"]) != len(f) or not np.array_equal(val["quoted"].index.to_numpy(), idx_arr):
+                return False
+            if need_features:
+                feats = val.get("features")
+                if not isinstance(feats, pd.DataFrame) or len(feats) != len(f):
+                    return False
+            return True
+        hit = _disk_cache_get(digest, _valid_prep)
+        if hit is not None:
+            entry = hit
+            _PREP_CACHE[key] = entry
     if entry is None:
         quoted = contract_quotes(f)
         entry = {"quoted": quoted, "features": None}
         _PREP_CACHE[key] = entry
+        if disk_identity is not None and not need_features:
+            digest = _cache_digest({"kind": "prep", **disk_identity, "need_features": False})
+            _disk_cache_put(digest, entry)
     if need_features and entry["features"] is None:
-        entry["features"] = market_features(entry["quoted"])
+        if disk_identity is not None:
+            idx_arr = f.index.to_numpy()
+            digest_feat = _cache_digest({"kind": "prep", **disk_identity, "need_features": True})
+            hit = _disk_cache_get(
+                digest_feat,
+                lambda val: (isinstance(val, dict) and isinstance(val.get("quoted"), pd.DataFrame)
+                             and isinstance(val.get("features"), pd.DataFrame)
+                             and len(val["quoted"]) == len(f) and len(val["features"]) == len(f)
+                             and np.array_equal(val["quoted"].index.to_numpy(), idx_arr)),
+            )
+            if hit is not None:
+                entry["features"] = hit["features"]
+        if entry["features"] is None:
+            entry["features"] = market_features(entry["quoted"])
+            if disk_identity is not None:
+                digest_feat = _cache_digest({"kind": "prep", **disk_identity, "need_features": True})
+                _disk_cache_put(digest_feat, entry)
     return entry["quoted"], entry["features"]
 
 
-def _cached_shock(shock_key, va, mode, delta, original_theory):
+def _cached_orig_theory(th_key, va, *, disk_identity=None, window=None):
+    hit = _SHOCK_CACHE.get(th_key)
+    if hit is not None:
+        return hit
+    digest = None
+    if disk_identity is not None and window is not None:
+        digest = _cache_digest({"kind": "orig_theory", **disk_identity, "window": window, "va_rows": len(va)})
+        hit = _disk_cache_get(digest, lambda val: isinstance(val, pd.DataFrame) and len(val) == len(va))
+    if hit is None:
+        hit = market_features(va, preserve_eff=False)
+        if digest is not None:
+            _disk_cache_put(digest, hit)
+    _SHOCK_CACHE[th_key] = hit
+    return hit
+
+
+def _cached_shock(shock_key, va, mode, delta, original_theory, *, disk_identity=None, window=None):
     hit = _SHOCK_CACHE.get(shock_key)
+    if hit is not None:
+        return hit
+    digest = None
+    if disk_identity is not None and window is not None:
+        digest = _cache_digest({
+            "kind": "shock", **disk_identity, "window": window,
+            "mode": mode, "delta_hex": float(delta).hex(), "seed": 42, "va_rows": len(va),
+        })
+        hit = _disk_cache_get(
+            digest,
+            lambda val: (isinstance(val, tuple) and len(val) == 2
+                         and isinstance(val[0], pd.DataFrame) and isinstance(val[1], pd.DataFrame)
+                         and len(val[0]) == len(va) and len(val[1]) == len(va)),
+        )
     if hit is None:
         hit = shock(va, mode, delta, 42, original_theory=original_theory, return_features=True)
-        _SHOCK_CACHE[shock_key] = hit
+        if digest is not None:
+            _disk_cache_put(digest, hit)
+    _SHOCK_CACHE[shock_key] = hit
     return hit
 
 
@@ -562,13 +852,17 @@ def execute(job):
         need_quote = ident["eval_perturb"] or exp.startswith(("B03_","B04_","C08_odds"))
         need_mkt = exp.startswith(("B03_","B04_"))
         cache_key = (ident["data_sha256"], lane, ident["quote_sidecar"]["quotes_sha256"] if ident["quote_sidecar"] else None, ident["smoke_windows"])
+        disk_identity = None
         cached_calc = None
         if need_quote:
             # 只准备本次计划实际读到的行。先验和扰动均依赖同场、同决策点的配套盘口。
             if quote_path is not None:
                 f = attach_quotes(f,quote_path,ident["quote_sidecar"]["quotes_sha256"],ident["clock"])
             needed = np.unique(np.concatenate([idx for _, ti, vi in plan for idx in (ti, vi)]))
-            f, cached_calc = _cached_contract_and_features(cache_key, f.loc[needed], need_mkt)
+            f_needed = f.loc[needed]
+            idx_sha = sha256(np.ascontiguousarray(f_needed.index.to_numpy()).tobytes()).hexdigest()
+            disk_identity = _prep_cache_payload(ident, lane, len(f_needed), idx_sha)
+            f, cached_calc = _cached_contract_and_features(cache_key, f_needed, need_mkt, disk_identity=disk_identity)
         # 解析不读标签，仅依赖本行/同一快照配套报价，跨窗可复用；增强仍仅在训练切片内。
         enriched_all = enrich(f,exp,cached_calc) if need_mkt else f
         frames,rows,fit_count = [],[],0
@@ -576,39 +870,44 @@ def execute(job):
             tr,va = f.loc[ti],f.loc[vi]
             enriched = enriched_all.loc[vi]
             prepared_train = enriched_all.loc[ti] if exp.startswith(("B03_","B04_")) else None
+            fold_train_cache = None if exp.startswith(("C08_odds", "C08_feat")) else {}
             fitted = {}
             for seed in ident["seeds"]:
-                fn,n = fit_seed(tr,exp,cols,cfg,seed,ident["model"],ident["requested_device"],prepared_train)
+                fn,n = fit_seed(tr,exp,cols,cfg,seed,ident["model"],ident["requested_device"],prepared_train,
+                                _train_cache=fold_train_cache)
                 fitted[seed] = fn
                 fit_count += n
-            predictions = {s:fn(enriched) for s,fn in fitted.items()}
+            eval_ctx = _make_eval_ctx(enriched, cols)
+            predictions = {s:fn(enriched, _ctx=eval_ctx) for s,fn in fitted.items()}
             scores = b3.score_frame(predictions,ident["seeds"],target(exp),va.index)
             if target(exp)=="5STATE":
                 for s,p in predictions.items():
                     for j,col in enumerate(P5):
                         scores[f"{col}_seed_{s}"] = p[:,j]
-            scores["legal_mask"] = geometry(va)[2]
+            scores["legal_mask"] = _ctx_mask(va, eval_ctx)
             if set(MP)<=set(enriched):
                 scores[MP] = enriched[MP]
             meta = batch.meta_frame(va,window,batch.cutoff_for(window,va))
             frames.append(meta.join(scores,validate="1:1"))
             if ident["eval_perturb"]:
                 orig = np.mean(list(predictions.values()),axis=0)
+                base_state = _perturb_baseline(va, orig)
                 th_key = (*cache_key, window, "orig_theory")
-                original_theory = _SHOCK_CACHE.get(th_key)
-                if original_theory is None:
-                    original_theory = market_features(va,preserve_eff=False)
-                    _SHOCK_CACHE[th_key] = original_theory
+                original_theory = _cached_orig_theory(th_key, va, disk_identity=disk_identity, window=window)
                 for mode in MODES:
                     for delta in DELTAS:
                         changed = va
                         if delta:
-                            changed, calc = _cached_shock((*cache_key, window, mode, delta), va, mode, delta, original_theory)
+                            changed, calc = _cached_shock(
+                                (*cache_key, window, mode, delta), va, mode, delta, original_theory,
+                                disk_identity=disk_identity, window=window,
+                            )
                             pert = enrich(changed,exp,calc)
-                            new = np.mean([fn(pert) for fn in fitted.values()],axis=0)
+                            pert_ctx = _make_eval_ctx(pert, cols)
+                            new = np.mean([fn(pert, _ctx=pert_ctx) for fn in fitted.values()],axis=0)
                         else:
                             new = orig
-                        rows.append(dict(window_id=window,mode=mode,delta=delta,**perturb_metrics(va,changed,orig,new)))
+                        rows.append(dict(window_id=window,mode=mode,delta=delta,**perturb_metrics(va,changed,orig,new,_baseline=base_state)))
             print(f"{name} {window} n={len(va)}",flush=True)
         oof = pd.concat(frames,ignore_index=True)
         if oof.match_id.dtype != np.dtype("int64") or oof.duplicated(b3.ROW_KEY).any():

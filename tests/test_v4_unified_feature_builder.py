@@ -270,3 +270,24 @@ def test_smoke_missing_input_not_evidence_of_no_opportunity(smoke_pair):
     frozen.drop(index=1, inplace=True)
     with pytest.raises(ValueError, match="missing fixture scope or frozen fixture evidence"):
         builder._compare_frozen(actual.iloc[:0], "early", actual.match_id)
+
+
+def test_labels_raw_json_cache_keys_by_content_not_only_match_id() -> None:
+    """同一 match_id 在不同 raw_json 内容下不得串用缓存，必须各自解析出准确的有效红黄牌结算。"""
+    fid = np.int64(4_267_814_299)
+    # raw_a 无两黄变一红事件 -> hy=2, hr=1 -> 2 + 2 = 4 张有效牌；raw_b 有两黄变一红 -> 3 张有效牌
+    raw_a = json.dumps({"events": []})
+    raw_b = json.dumps({"events": [
+        {"type": "yellowcard", "team": "home", "player": "P1", "minute": 20},
+        {"type": "yellowred", "team": "home", "player": "P1", "minute": 60},
+    ]})
+    quote = pd.DataFrame([
+        {"match_id": fid, "market_raw": "cards", "direction": "over", "line": 3.5, "hk_odds": 0.9, "quote_ts": "2024-01-01T11:00:00Z"},
+    ])
+    m_a = pd.DataFrame([{"match_id": fid, "hg": 1, "ag": 1, "hc": 5, "ac": 5, "hy": 2, "ay": 0, "hr": 1, "ar": 0, "raw_json": raw_a}])
+    m_b = pd.DataFrame([{"match_id": fid, "hg": 1, "ag": 1, "hc": 5, "ac": 5, "hy": 2, "ay": 0, "hr": 1, "ar": 0, "raw_json": raw_b}])
+    res_a = _labels(m_a, quote)
+    res_b = _labels(m_b, quote)
+    assert res_a["unit"].iloc[0] == 1.0
+    assert res_b["unit"].iloc[0] == -1.0
+

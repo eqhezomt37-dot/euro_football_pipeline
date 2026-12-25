@@ -277,7 +277,7 @@ def _load_match_teams_and_actuals(
                 at = translate_name(str(row["away_team"] or ""), league=lg) or str(row["away_team"] or "")
                 teams[fid] = (ht, at)
                 try:
-                    raw = json.loads(row["raw_json"] or "{}")
+                    raw = _fast_loads(row["raw_json"] or "{}")
                 except (TypeError, ValueError):
                     raw = {}
                 goals = raw.get("goals") or {}
@@ -291,7 +291,7 @@ def _load_match_teams_and_actuals(
                 hc_h1 = _clean_half_label(corners.get("half_home"), hc)
                 ac_h1 = _clean_half_label(corners.get("half_away"), ac)
                 try:
-                    events = json.loads(events_map.get(fid) or "[]")
+                    events = _fast_loads(events_map.get(fid) or "[]")
                 except (TypeError, ValueError):
                     events = []
                 hec = effective_cards(row["home_yellows"], row["home_reds"], events=events, team="home") if row["home_yellows"] is not None else None
@@ -760,12 +760,13 @@ def _legacy_rates(spine: pd.DataFrame, targets: pd.DataFrame, old_metrics: dict[
         part = hist[["league", "season", "ready_at", field]].rename(columns={field: "team"})
         part = part.assign(**{cat: hist[f"{short}_{stat}90"] for cat, stat in zip(_CATS, ("g", "c", "k"))}, n=1.0)
         parts.append(part)
-    hist = pd.concat(parts, ignore_index=True).sort_values("ready_at", kind="stable")
+    hist = pd.concat(parts, ignore_index=True).sort_values("ready_at", kind="stable").reset_index(drop=True)
     groups = ["league", "season", "team"]
-    rolling_cols = []
-    for cat in _CATS:
-        hist[f"{cat}_sum15"] = hist.groupby(groups, sort=False)[cat].transform(lambda v: v.rolling(15, min_periods=1).sum())
-        rolling_cols.append(f"{cat}_sum15")
+    cat_list = list(_CATS)
+    rolling_cols = [f"{cat}_sum15" for cat in cat_list]
+    # 使用原生 GroupBy.rolling 替代逐组 Python lambda transform，数值完全等价。
+    rolled = hist.groupby(groups, sort=False)[cat_list].rolling(15, min_periods=1).sum()
+    hist[rolling_cols] = rolled.droplevel([0, 1, 2]).reindex(hist.index).to_numpy()
     hist["n15"] = hist.groupby(groups, sort=False).cumcount().add(1).clip(upper=15)
     rolling_cols.append("n15")
     prior = hist.groupby(groups, sort=False).tail(15).copy()

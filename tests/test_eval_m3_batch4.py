@@ -203,3 +203,18 @@ def test_receipt_binds_status_bytes_and_scope(tmp_path, field, value, message):
     path.with_suffix(".receipt.json").write_text(json.dumps(receipt), encoding="utf-8-sig")
     with pytest.raises(ValueError, match=message):
         e._load(path)
+
+
+def test_is_lexsorted_and_ensure_sorted_skip_redundant_sort():
+    df_sorted = pd.DataFrame({"a": [1, 1, 2], "b": ["x", "y", "a"]})
+    assert e._is_lexsorted(df_sorted, ["a", "b"]) is True
+    assert e._ensure_sorted_by_key(df_sorted, ["a", "b"]) is df_sorted
+
+    df_unsorted = pd.DataFrame({"a": [1, 1, 2], "b": ["y", "x", "a"]})
+    assert e._is_lexsorted(df_unsorted, ["a", "b"]) is False
+    fixed = e._ensure_sorted_by_key(df_unsorted, ["a", "b"])
+    assert fixed["b"].tolist() == ["x", "y", "a"]
+
+    df_nan = pd.DataFrame({"a": [1.0, np.nan, 2.0], "b": [1, 2, 3]})
+    assert e._is_lexsorted(df_nan, ["a", "b"]) is False
+

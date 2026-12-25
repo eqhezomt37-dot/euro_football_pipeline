@@ -77,9 +77,17 @@ def line_grid_labels(df: pd.DataFrame) -> np.ndarray:
     return out
 
 
+def _unit_to_state_idx(unit_vals: np.ndarray) -> np.ndarray:
+    """将标准五态结算单位 {-1.0, -0.5, 0.0, 0.5, 1.0} 向量化映射到索引 {0, 1, 2, 3, 4}。"""
+    idx = np.rint(np.asarray(unit_vals, dtype=np.float64) * 2.0).astype(np.int64) + 2
+    if np.any((idx < 0) | (idx > 4)):
+        raise ValueError("unit values outside standard 5-state set {-1, -0.5, 0, 0.5, 1}")
+    return idx
+
+
 def ordered_rps(probs5: np.ndarray, unit_vals: np.ndarray) -> np.ndarray:
     """五态有序 Ranked Probability Score (FL < HL < P < HW < FW)，范围 [0, 1]，越小越好。"""
-    y_idx = np.vectorize(UNIT_TO_IDX.get)(np.round(unit_vals * 2.0) / 2.0)
+    y_idx = _unit_to_state_idx(unit_vals)
     cdf_p = np.cumsum(probs5, axis=1)[:, :4]
     cdf_y = (np.arange(4)[None, :] >= y_idx[:, None]).astype(np.float64)
     return np.mean((cdf_p - cdf_y) ** 2, axis=1)
@@ -152,20 +160,61 @@ def load_dev_meta(lane: str) -> pd.DataFrame:
 def historical_state_prior(df: pd.DataFrame, legal_mask: np.ndarray, y_idx: np.ndarray) -> np.ndarray:
     """按盘口格点和合法状态分组，只使用已经在本窗开始前成熟的历史窗结算。"""
     ready, cutoffs = window_evidence(df)
-    grids = line_grid_labels(df)
     p5_hist = legal_mask / legal_mask.sum(axis=1, keepdims=True)
-    for window, cutoff in cutoffs.items():
-        cur = df["window_id"].eq(window).to_numpy()
-        prev = (df["window_id"].lt(window) & ready.lt(cutoff)).to_numpy()
-        for grid in np.unique(grids[cur]):
-            rows = np.flatnonzero(cur & (grids == grid))
-            for pattern in np.unique(legal_mask[rows], axis=0):
-                matches = np.all(legal_mask == pattern, axis=1) & (grids == grid)
-                hist = prev & matches
-                if hist.sum() >= 50:
-                    counts = np.bincount(y_idx[hist], minlength=5)
+    if len(df) == 0:
+        return p5_hist
+    # 将 (盘口格点, 5位合法状态掩码) 编码为紧凑桶键，按桶做前缀计数替代 O(W*G*P*N) 全表扫描。
+    q = np.round(np.abs(df["line"].to_numpy(dtype=np.float64)) * 4.0).astype(np.int64) % 4
+    grid_code = np.where(q == 0, 0, np.where(q == 2, 1, 2))
+    legal_bits = (legal_mask.astype(np.int64) * (1 << np.arange(5, dtype=np.int64))).sum(axis=1)
+    bucket_keys = grid_code * 32 + legal_bits
+
+    win_names = list(cutoffs.index)
+    win_to_rank = {w: i for i, w in enumerate(win_names)}
+    win_rank = df["window_id"].map(win_to_rank).to_numpy(dtype=np.int64)
+    ready_ns = ready.astype("datetime64[ns, UTC]").astype("int64").to_numpy()
+    cutoffs_ns = cutoffs.astype("datetime64[ns, UTC]").astype("int64").to_numpy()
+    y_arr = np.asarray(y_idx, dtype=np.int64)
+
+    # 当窗口 cutoff 严格递增且无行在所属窗 cutoff 前即成熟时，(win < w) & (ready < cutoff_w) 恒等价于 ready < cutoff_w。
+    strict_mono = bool(len(cutoffs_ns) <= 1 or np.all(np.diff(cutoffs_ns) > 0))
+    no_early_ready = bool(np.all(ready_ns >= cutoffs_ns[win_rank]))
+    use_prefix = strict_mono and no_early_ready
+
+    order = np.argsort(bucket_keys, kind="stable")
+    sorted_keys = bucket_keys[order]
+    split_pts = np.flatnonzero(np.diff(sorted_keys)) + 1
+    starts = np.r_[0, split_pts]
+    ends = np.r_[split_pts, len(order)]
+
+    for s, e in zip(starts, ends):
+        b_idx = order[s:e]
+        b_bits = int(legal_bits[b_idx[0]])
+        pattern = np.array([(b_bits >> bit) & 1 for bit in range(5)], dtype=bool)
+        b_win = win_rank[b_idx]
+        b_ready = ready_ns[b_idx]
+        b_y = y_arr[b_idx]
+        if use_prefix:
+            r_ord = np.argsort(b_ready, kind="stable")
+            sr_ready = b_ready[r_ord]
+            sr_y = b_y[r_ord]
+            # 对 5 个状态构造前缀计数矩阵，O(log N) 查任意 cutoff 时刻的成熟计数。
+            prefix = np.zeros((len(sr_y) + 1, 5), dtype=np.int64)
+            np.add.at(prefix[1:], (np.arange(len(sr_y)), sr_y), 1)
+            np.cumsum(prefix, axis=0, out=prefix)
+            for w in np.unique(b_win):
+                k = int(np.searchsorted(sr_ready, cutoffs_ns[w], side="left"))
+                if k >= 50:
+                    counts = prefix[k]
                     dist = np.where(pattern, counts + 1.0, 0.0)
-                    p5_hist[cur & matches] = dist / dist.sum()
+                    p5_hist[b_idx[b_win == w]] = dist / dist.sum()
+        else:
+            for w in np.unique(b_win):
+                hist = (b_win < w) & (b_ready < cutoffs_ns[w])
+                if int(hist.sum()) >= 50:
+                    counts = np.bincount(b_y[hist], minlength=5)
+                    dist = np.where(pattern, counts + 1.0, 0.0)
+                    p5_hist[b_idx[b_win == w]] = dist / dist.sum()
     return p5_hist
 
 
@@ -179,7 +228,7 @@ def build_market_baselines(oof_ref: pd.DataFrame, dev_meta: pd.DataFrame) -> dic
     covered = np.isfinite(opp) & (opp > 0)
     y_unb = m["y_unb"].to_numpy(dtype=np.int8)
     unit = m["unit"].to_numpy(dtype=np.float64)
-    y_idx = np.vectorize(UNIT_TO_IDX.get)(np.round(unit * 2.0) / 2.0)
+    y_idx = _unit_to_state_idx(unit)
 
     p_raw = np.clip(1.0 / (1.0 + hk), 1e-6, 1.0 - 1e-6)
     # 双边真价缺失时只记覆盖率；去水概率和依赖去水的市场先验使用同一个覆盖子集。
@@ -396,7 +445,7 @@ def audit_illegal_5state(df: pd.DataFrame, lane: str, model_name: str) -> dict[s
     row_sums = masked_p5.sum(axis=1, keepdims=True)
     masked_p5 = np.where(row_sums > 0, masked_p5 / np.maximum(row_sums, 1e-12), legal / legal.sum(axis=1, keepdims=True))
     masked_ev = masked_p5 @ UNITS
-    y_idx = np.vectorize(UNIT_TO_IDX.get)(np.round(df["unit"].to_numpy() * 2.0) / 2.0)
+    y_idx = _unit_to_state_idx(df["unit"].to_numpy())
 
     df_m = df.copy()
     df_m["ev_unit_masked"] = masked_ev
@@ -435,7 +484,7 @@ def run_causal_calibration(df: pd.DataFrame, lane: str, model_name: str) -> dict
     ev_raw = df["ev_unit"].to_numpy(dtype=np.float64)
     y_unb = df["y_unb"].to_numpy(dtype=np.int8)
     unit = df["unit"].to_numpy(dtype=np.float64)
-    y_idx = np.vectorize(UNIT_TO_IDX.get)(np.round(unit * 2.0) / 2.0)
+    y_idx = _unit_to_state_idx(unit)
     legal = legal_state_mask_for_rows(df)
 
     p_platt = p_unb.copy()
@@ -737,7 +786,7 @@ def main() -> None:
                 })
             if all(c in df.columns for c in P5):
                 p5 = df[P5].to_numpy(dtype=np.float64)
-                y_idx = np.vectorize(UNIT_TO_IDX.get)(np.round(unit * 2.0) / 2.0)
+                y_idx = _unit_to_state_idx(unit)
                 l1["rps_5state"] = float(ordered_rps(p5, unit).mean())
                 l1["log_loss_5state"] = float(log_loss(y_idx, np.clip(p5, 1e-15, 1.0), labels=[0, 1, 2, 3, 4]))
             if ttype in ("UNIT", "5STATE"):

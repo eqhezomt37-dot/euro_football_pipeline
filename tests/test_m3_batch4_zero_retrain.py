@@ -130,3 +130,17 @@ def test_calibration_requires_ev_and_maturity_evidence():
         run_causal_calibration(frame.drop(columns="ready_at"), "big5_live", "sample")
     late = frame.assign(ready_at=frame.window_cutoff_utc.max())
     assert run_causal_calibration(late, "big5_live", "sample")["status"] == "NO_MATURE_CALIBRATION"
+
+
+def test_historical_state_prior_handles_early_ready_fallback_without_leakage():
+    """若个别样本 ready_at 早于所属窗 cutoff，回退分支仍须严格按 (window < w) & (ready < cutoff) 零前视。"""
+    frame = calibration_rows()
+    # 人为将第 3 窗的 ready_at 设得早于第 2 窗 cutoff，强制触发 fallback 分支
+    frame.loc[frame.window_id.eq("2024-10"), "ready_at"] = pd.Timestamp("2024-08-05T00:00:00Z")
+    legal = legal_state_mask_for_rows(frame)
+    outcomes = frame.unit.map(UNIT_TO_IDX).to_numpy(dtype=np.int64)
+    prior = historical_state_prior(frame, legal, outcomes)
+    # 2024-09 窗只能看到 2024-08 窗的 60 行（20 赢 / 40 输），绝不能看到 2024-10 窗
+    w2 = frame.window_id.eq("2024-09").to_numpy()
+    np.testing.assert_allclose(prior[w2, 4], (20 + 1) / (60 + 2))
+
