@@ -12,7 +12,7 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
-EVIDENCE = ROOT / "docs" / "nextgen" / "evidence" / "20261222_m2_champion_base_p1_p2_p3_verification.md"
+EVIDENCE = ROOT / "docs" / "nextgen" / "evidence" / "baseline" / "20261222_m2_champion_base_p1_p2_p3_verification.md"
 EVIDENCE_INDEX = ROOT / "docs" / "nextgen" / "evidence" / "README.md"
 
 GOLDEN_BIG5 = {

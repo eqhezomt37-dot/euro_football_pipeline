@@ -16,20 +16,20 @@ from scipy.stats import spearmanr
 
 from infrastructure.assets import validate_window_metadata
 from infrastructure.contracts import DEV, REFERENCE, Arm, assert_anchor, digest_file, read_json
+from infrastructure.eval_protocol import (
+    _r5_pool, _track_baseline_config, _track_market_regular_thresholds,
+    _week_context, _zpen_parts, evaluate,
+)
 from infrastructure.manifest import validate_artifact_bytes
-
-ROOT = Path(__file__).resolve().parents[1]
-
-from scripts import eval_benchmark as eb
-from scripts.eval_benchmark import split_daily_tiers  # 已绑定现役 tier 函数；不在核心层重复注入路径。
 from model.core.raw_oof_store import RawOOFStore
 from model.core.selector import (
     SelectorPolicy, bet_keys, select_official_picks, select_official_variants,
 )
 from model.pipelines.paths import baseline_oof_paths
-from model.pipelines.predict_daily import _is_derived_corner_mask
+from model.pipelines.predict_daily import _is_derived_corner_mask, split_daily_tiers
 
 
+ROOT = Path(__file__).resolve().parents[1]
 
 def _arm_metadata(meta, arm: Arm, family_weights=None):
     out = deepcopy(meta)
@@ -176,7 +176,7 @@ def load_scores(track, arms, expected_windows, asset_root=ROOT, family_weights=N
         frame["window_id"] = window
         for arm in arms:
             # Recompute reference scales on the original calibration tail after any ablation.
-            raw, penalty = eb._zpen_parts(
+            raw, penalty = _zpen_parts(
                 valid, cal, _arm_metadata(meta, arm, family_weights), track)
             frame[f"raw_{arm.id}"] = raw
             frame[f"score_{arm.id}"] = raw - gamma * penalty
@@ -184,7 +184,7 @@ def load_scores(track, arms, expected_windows, asset_root=ROOT, family_weights=N
                                      families=None, zpen_gamma=gamma, mkt_zcal=False,
                                      component_weights=None)
         # 原生 OOF A/A 始终验证 metadata 中的 F0 配方，与轨道生产权重无关。
-        native_raw, native_penalty = eb._zpen_parts(valid, cal, meta, track)
+        native_raw, native_penalty = _zpen_parts(valid, cal, meta, track)
         native_score = native_raw - gamma * native_penalty
         err = float(np.max(np.abs(direct - native_score))) if len(valid) else 0.0
         if not np.isfinite(err) or err > 1e-12:
@@ -227,8 +227,8 @@ def _eligibility(out, active, track):
         raise ValueError("unsupported active drift breaker")
     if active.get("pool") != "all_20" or active.get("min_hk") != 0.76 or active.get("min_season_round") != 5:
         raise ValueError("frozen baseline eligibility changed")
-    r5 = eb._r5_pool(out, active)
-    weeks, season_weeks, matches = eb._week_context(r5)
+    r5 = _r5_pool(out, active)
+    weeks, season_weeks, matches = _week_context(r5)
     _finite(r5, ("hk_odds",))
     base = r5.loc[r5["hk_odds"].ge(active["min_hk"])].copy()
     _finite(base, ("unit", "line", "round_no"))
@@ -247,8 +247,8 @@ def _eligibility(out, active, track):
 
 
 def _selection_policy(active, track):
-    regular, _ = eb._track_baseline_config(track, active)
-    floors = eb._track_market_regular_thresholds(track, active)
+    regular, _ = _track_baseline_config(track, active)
+    floors = _track_market_regular_thresholds(track, active)
     watch = frozenset(active["watchlist_only_markets"])
     return SelectorPolicy.from_config(active, watchlist=watch,
                                       regular_threshold=regular, market_regular_thresholds=floors)
@@ -286,7 +286,7 @@ def screen(track, arms, plan, active, *, asset_root=ROOT, progress=None):
         _finite(base, (f"raw_{arm.id}", f"score_{arm.id}"))
     policy = _selection_policy(active, track)
     champion = _legacy_parity(product, active, track, policy)
-    anchor = eb.evaluate(champion, weeks, season_weeks)
+    anchor = evaluate(champion, weeks, season_weeks)
     assert_anchor(anchor, plan["anchors"][track])
     budgets = {s: int(champion["season"].astype(str).eq(s).sum()) for s in (*DEV, REFERENCE)}
     top_policy = SelectorPolicy(pool=policy.pool, min_season_round=policy.min_season_round,
@@ -310,16 +310,16 @@ def screen(track, arms, plan, active, *, asset_root=ROOT, progress=None):
         common, added, removed = akeys & bkeys, bkeys - akeys, akeys - bkeys
         result = {"arm": arm.id,
                   "views": arm.views, "families": arm.families,
-                  "bare_equal_k": eb.evaluate(bare, weeks, season_weeks),
+                  "bare_equal_k": evaluate(bare, weeks, season_weeks),
                   "dev_rank_ic": _rank_ic(dev, raw_col),
                   "rank_ic_by_season": {s: _rank_ic(base.loc[season.eq(s)], raw_col)
                                         for s in (*DEV, REFERENCE)},
-                  "old_policy_diagnostic": eb.evaluate(picks, weeks, season_weeks),
+                  "old_policy_diagnostic": evaluate(picks, weeks, season_weeks),
                   "contract_key_sha256": _key_hash(sorted(bkeys)),
                   "dev_contract_key_sha256": _key_hash(dev_keys),
                   "cnr_all_seasons": {"common": len(common), "added": len(added), "removed": len(removed)},
-                  "cnr_added": eb.evaluate(picks.loc[bet_keys(picks).isin(added)], weeks, season_weeks),
-                  "cnr_removed": eb.evaluate(champion.loc[bet_keys(champion).isin(removed)], weeks, season_weeks)}
+                  "cnr_added": evaluate(picks.loc[bet_keys(picks).isin(added)], weeks, season_weeks),
+                  "cnr_removed": evaluate(champion.loc[bet_keys(champion).isin(removed)], weeks, season_weeks)}
         all_results.append(result)
     return {"track": track, "status": "SCREEN_ONLY_NOT_PROMOTABLE",
             "elapsed_seconds": round(perf_counter() - started, 3),

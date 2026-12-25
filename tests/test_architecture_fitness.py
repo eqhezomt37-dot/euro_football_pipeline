@@ -121,6 +121,9 @@ def _scan(root, errors):
             dep = path[-1]
             target = dep.partition(".")[0]
             edge = " -> ".join((mod, *path))
+            # 脚本是入口，核心层经普通辅助模块间接进入脚本也属于反向依赖。
+            if target == "scripts" and layer in LAYERS:
+                errors.append(f"forbidden script import: {edge}")
             if target in {"legacy", "research"}:
                 errors.append(f"forbidden historical import: {edge}")
             elif target in LAYERS or target == "football_cli":
@@ -261,7 +264,22 @@ def _fixture(root):
 
 def test_legal_dependencies(tmp_path):
     _fixture(tmp_path)
+    (tmp_path / "infrastructure/metrics.py").write_text("", encoding="utf-8")
+    (tmp_path / "scripts/report.py").write_text("from infrastructure import metrics\n", encoding="utf-8")
     assert inspect_fitness(tmp_path)["errors"] == []
+
+
+def test_core_cannot_import_scripts(tmp_path):
+    _fixture(tmp_path)
+    (tmp_path / "scripts/report.py").write_text("", encoding="utf-8")
+    (tmp_path / "infrastructure/metrics.py").write_text(
+        "def report():\n    from scripts import report\n", encoding="utf-8")
+    (tmp_path / "code/helper.py").write_text("import scripts.report as report\n", encoding="utf-8")
+    (tmp_path / "prediction/engine.py").write_text("from code import helper\n", encoding="utf-8")
+    assert inspect_fitness(tmp_path)["errors"] == [
+        "forbidden script import: infrastructure.metrics -> scripts.report",
+        "forbidden script import: prediction.engine -> code.helper -> scripts.report",
+    ]
 
 
 def test_transitive_cycle(tmp_path):

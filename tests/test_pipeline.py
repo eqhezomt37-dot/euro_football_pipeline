@@ -247,11 +247,13 @@ def test_display_team_requires_unique_identity():
     from core.team_lookup import display_team
 
     names = ({'one': '曼联', 'two': '曼城'},
-             {('ESPN', '1'): {'one'}, ('ESPN', '2'): {'one', 'two'}},
+             {'espn:1': {'one'}, 'espn:2': {'one', 'two'}},
              {('英超', 'manutd'): {'one'}, ('英超', 'manchester'): {'one', 'two'}})
     assert display_team(names, 'ESPN', '1', '英超', 'Manchester United') == '曼联'
     assert display_team(names, 'ESPN', '', '英超', 'Man Utd') == '曼联'
     assert display_team(names, 'ESPN', '2', '英超', 'Manchester') == 'Manchester'
+    # 非唯一来源 ID 即使遇到唯一别名，也必须保留原名。
+    assert display_team(names, 'ESPN', '2', '英超', 'Man Utd') == 'Man Utd'
     assert display_team(names, 'ESPN', '', '英超', 'Manchester') == 'Manchester'
 
 

@@ -28,14 +28,26 @@ ACTIVE_PATH = ROOT / "model/registry/deployments/active.json"
 LIVE_DS = ROOT / "model/artifacts/datasets/big5_v32_live_t20_train_clean.parquet"
 LEADERBOARD_CSV = ROOT / "research/leaderboard.csv"
 LEADERBOARD_MD = ROOT / "docs/模型实验冠军总榜.md"
-FAMILY_WEIGHTS = {name: 1.0 for name in ("lin_reg", "cls_bt", "krr_nys", "lgb_reg", "xgb_reg", "lgb_cls")}
-ZPEN_MAX_ABS_ERROR: dict[str, float] = {"live_j1": 0.0, "live": 0.0, "early": 0.0}
-DEV_SEASONS = ("2023-24", "2024-25", "2025-26")
-REFERENCE_SEASON = "2026-27"
 
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "code"))
 from core.picks_common import split_daily_tiers  # noqa: E402
+# 保留历史 CLI 和脚本调用使用的导出名，共享计算由评估协议维护。
+from infrastructure.eval_protocol import (  # noqa: E402
+    DEV_SEASONS,
+    FAMILY_WEIGHTS,
+    REFERENCE_SEASON,
+    ZPEN_MAX_ABS_ERROR,
+    _max_drawdown,
+    _pnl_values,
+    _r5_pool,
+    _track_baseline_config,
+    _track_market_regular_thresholds,
+    _week_context,
+    _zpen_parts,
+    evaluate,
+    risk_metrics,
+)
 from model.core.pools import POOL_ALIASES, filter_pool  # noqa: E402
 from model.core.raw_oof_store import (  # noqa: E402
     RawOOFStore,
@@ -51,40 +63,6 @@ from model.core.selector import (  # noqa: E402
     select_official_variants,
 )
 from model.pipelines.paths import EARLY_DS, EARLY_NAME, EARLY_OOF_DIR, J1_DS, J1_NAME, J1_OOF_DIR  # noqa: E402
-
-
-def _zpen_parts(valid: pd.DataFrame, cal: pd.DataFrame, metadata: dict[str, Any], track: str) -> tuple[np.ndarray, np.ndarray]:
-    """同窗算一次冻结标尺、原始底分和单位 zpen 扣分。"""
-    raw_parts: list[tuple[float, np.ndarray]] = []
-    penalty_parts: list[tuple[float, np.ndarray]] = []
-    direct_parts: list[tuple[float, np.ndarray]] = []
-    for idx, component in enumerate(metadata["components"]):
-        views = list(component["views"])
-        weight = float(component["weight"])
-        family_weights = {str(key): float(value) for key, value in component.get("family_weights", FAMILY_WEIGHTS).items()}
-        va_duals = {(view, fam): valid[f"comp__{idx}__{view}__{fam}"].to_numpy(dtype=float)
-                    for view in views for fam in family_weights}
-        cal_duals = {(view, fam): cal[f"comp__{idx}__{view}__{fam}"].to_numpy(dtype=float)
-                     for view in views for fam in family_weights}
-        scales = compute_ref_scales_from_duals(cal, cal_duals, views, family_weights,
-                                                cal_rounds=metadata.get("cal_rounds"))
-        # zpen 对 gamma 线性；gamma=1 提取原始分数与单位扣分供各档共用。
-        bundle = combine_view_family_duals(valid, va_duals, views, family_weights, scales,
-                                            zpen_gamma=1.0, mkt_zcal=False, return_bundle=True)
-        direct = combine_view_family_duals(valid, va_duals, views, family_weights, scales,
-                                            zpen_gamma=0.30, mkt_zcal=False, return_bundle=True)
-        raw_parts.append((weight, bundle["score_raw_odd"]))
-        penalty_parts.append((weight, bundle["peer_conflict_penalty"]))
-        direct_parts.append((weight, direct["score_policy"]))
-    raw = combine_spec_component_scores(raw_parts)
-    penalty = combine_spec_component_scores(penalty_parts)
-    cached = raw - 0.30 * penalty
-    direct = combine_spec_component_scores(direct_parts)
-    error = float(np.max(np.abs(cached - direct))) if len(cached) else 0.0
-    ZPEN_MAX_ABS_ERROR[track] = max(ZPEN_MAX_ABS_ERROR[track], error)
-    if error > 1e-12:
-        raise AssertionError(f"{track} 轨 zpen 线性缓存与现役重放误差超过 1e-12：{error:.3g}")
-    return raw, penalty
 
 
 def _derived_half_mask(frame: pd.DataFrame) -> np.ndarray:
@@ -169,60 +147,6 @@ def select_picks(frame: pd.DataFrame, active: dict[str, Any], *, score_col: str,
     return select_official_picks(frame, score_col=score_col, policy=policy, prepared=False)
 
 
-def _pnl_values(frame: pd.DataFrame) -> tuple[np.ndarray, np.ndarray]:
-    unit = pd.to_numeric(frame["unit"], errors="coerce").fillna(0).to_numpy(dtype=float)
-    hk = pd.to_numeric(frame["hk_odds"], errors="coerce").fillna(0).to_numpy(dtype=float)
-    return unit, np.where(unit > 0, unit * hk, unit)
-
-
-def _max_drawdown(values: np.ndarray) -> float:
-    cumulative = np.r_[0.0, np.cumsum(values, dtype=float)]
-    return float(np.max(np.maximum.accumulate(cumulative) - cumulative)) if len(values) else 0.0
-
-
-def risk_metrics(frame: pd.DataFrame, active_weeks: int = 0) -> dict[str, Any]:
-    """按北极星计算 1u 平注双口径指标，销售日回撤以北京时间 12:00 切日。"""
-    empty = {"picks": 0, "weekly_picks": 0.0, "mcat_mix": "球 0.0% / 角 0.0% / 牌 0.0%",
-             "wins": 0, "losses": 0, "pushes": 0, "unbeaten_rate": 0.0, "win_rate_no_push": 0.0,
-             "pure_unit": 0.0, "pure_unit_dd": 0.0, "pnl_u": 0.0, "max_dd_u": 0.0,
-             "roi_pct": 0.0, "max_losing_streak": 0, "max_losing_days": 0, "water_max_losing_days": 0}
-    if frame.empty:
-        return empty
-    ordered = frame.sort_values(["kickoff_utc", "match_id"], kind="mergesort")
-    unit, pnl = _pnl_values(ordered)
-    red = unit > 1e-12
-    black = unit < -1e-12
-    push = ~(red | black)
-    decisive = red | black
-    daily_unit = pd.DataFrame({"day": ordered["sales_day"].astype(str).to_numpy(), "value": unit}).groupby("day", sort=True)["value"].sum().to_numpy(dtype=float)
-    daily_pnl = pd.DataFrame({"day": ordered["sales_day"].astype(str).to_numpy(), "value": pnl}).groupby("day", sort=True)["value"].sum().to_numpy(dtype=float)
-    loss_changes = np.diff(np.r_[False, black, False].astype(np.int8))
-    starts, ends = np.flatnonzero(loss_changes == 1), np.flatnonzero(loss_changes == -1)
-    streak = int((ends - starts).max()) if len(starts) else 0
-    # 最长连亏日统一按纯 unit 日净负计算（与纯 unit / 连黑单口径一致），另留实水连亏日作副护栏字段。
-    unit_losing_day = daily_unit < -1e-12
-    unit_day_changes = np.diff(np.r_[False, unit_losing_day, False].astype(np.int8))
-    unit_day_starts, unit_day_ends = np.flatnonzero(unit_day_changes == 1), np.flatnonzero(unit_day_changes == -1)
-    losing_days = int((unit_day_ends - unit_day_starts).max()) if len(unit_day_starts) else 0
-    water_losing_day = daily_pnl < -1e-12
-    water_day_changes = np.diff(np.r_[False, water_losing_day, False].astype(np.int8))
-    water_day_starts, water_day_ends = np.flatnonzero(water_day_changes == 1), np.flatnonzero(water_day_changes == -1)
-    water_losing_days = int((water_day_ends - water_day_starts).max()) if len(water_day_starts) else 0
-    cats = ordered.get("mcat", pd.Series("", index=ordered.index)).astype(str).value_counts(normalize=True) * 100.0
-    n = len(ordered)
-    return {
-        "picks": n, "weekly_picks": round(n / max(1, active_weeks), 2),
-        "mcat_mix": f"球 {cats.get('goal', 0.0):.1f}% / 角 {cats.get('corner', 0.0):.1f}% / 牌 {cats.get('card', 0.0):.1f}%",
-        "wins": int(red.sum()), "losses": int(black.sum()), "pushes": int(push.sum()),
-        "unbeaten_rate": round(float((unit >= -1e-12).mean() * 100.0), 2),
-        "win_rate_no_push": round(float(red.sum() / decisive.sum() * 100.0), 2) if decisive.any() else 0.0,
-        "pure_unit": round(float(unit.sum()), 3), "pure_unit_dd": round(_max_drawdown(daily_unit), 3),
-        "pnl_u": round(float(pnl.sum()), 3), "max_dd_u": round(_max_drawdown(daily_pnl), 3),
-        "roi_pct": round(float(pnl.sum() / n * 100.0), 2),
-        "max_losing_streak": streak, "max_losing_days": losing_days, "water_max_losing_days": water_losing_days,
-    }
-
-
 def _bet_keys(frame: pd.DataFrame) -> pd.Series:
     return _selector_bet_keys(frame)
 
@@ -253,29 +177,6 @@ def diff_rbp(base: pd.DataFrame, candidate: pd.DataFrame) -> str:
     return " ".join(parts)
 
 
-def evaluate(picks: pd.DataFrame, active_weeks: int = 0,
-             season_weeks: dict[str, int] | None = None) -> dict[str, Any]:
-    dev = picks.loc[picks["season"].astype(str).isin(DEV_SEASONS)]
-    result: dict[str, Any] = risk_metrics(dev, active_weeks)
-    seasons = (*DEV_SEASONS, REFERENCE_SEASON)
-    week_counts = season_weeks or {}
-    result["season_metrics"] = {
-        season: risk_metrics(picks.loc[picks["season"].astype(str).eq(season)], week_counts.get(season, active_weeks))
-        for season in seasons
-    }
-    dev_seasons = result["season_metrics"]
-    result["season_pnl_u"] = {season: dev_seasons[season]["pnl_u"] for season in DEV_SEASONS}
-    result["seasons_all_pos"] = all(float(dev_seasons[season]["pnl_u"]) > 0 for season in DEV_SEASONS)
-    result["guard_pass"] = all(
-        float(dev_seasons[season]["pnl_u"]) > 0
-        and float(dev_seasons[season]["unbeaten_rate"]) >= 55.0
-        and float(dev_seasons[season]["pnl_u"]) >= -10.0
-        for season in DEV_SEASONS
-    )
-    result["reference_26_27"] = dev_seasons[REFERENCE_SEASON]
-    return result
-
-
 def _eligible_pool(oof: pd.DataFrame, active: dict[str, Any]) -> pd.DataFrame:
     """固定池、水门、R5+ 只筛一次，后续各项评测共享这份内存候选。"""
     return filter_eligible_candidates(
@@ -284,23 +185,6 @@ def _eligible_pool(oof: pd.DataFrame, active: dict[str, Any]) -> pd.DataFrame:
         min_season_round=int(active.get("min_season_round", 5)),
         min_hk=float(active.get("min_hk", 0.76)),
     )
-
-
-def _r5_pool(oof: pd.DataFrame, active: dict[str, Any]) -> pd.DataFrame:
-    pool = POOL_ALIASES.get(str(active.get("pool", "all_20")), str(active.get("pool", "all_20")))
-    frame = filter_pool(oof, pool)
-    return frame.loc[pd.to_numeric(frame["round_no"], errors="coerce").ge(int(active.get("min_season_round", 5)))].copy()
-
-
-def _week_context(base: pd.DataFrame) -> tuple[int, dict[str, int], dict[str, int]]:
-    matches = base.drop_duplicates(["season", "match_id"])
-    dev = matches.loc[matches["season"].astype(str).isin(DEV_SEASONS)]
-    season_weeks = {season: int(dev.loc[dev["season"].astype(str).eq(season), "sales_week"].nunique()) for season in DEV_SEASONS}
-    season_weeks[REFERENCE_SEASON] = int(matches.loc[matches["season"].astype(str).eq(REFERENCE_SEASON), "sales_week"].nunique())
-    return int(dev["sales_week"].nunique()), season_weeks, {
-        season: int(matches.loc[matches["season"].astype(str).eq(season), "match_id"].nunique())
-        for season in (*DEV_SEASONS, REFERENCE_SEASON)
-    }
 
 
 def _variant_specs(active: dict[str, Any]) -> list[tuple[str, str, frozenset[str]]]:
@@ -350,26 +234,6 @@ def _select_variants(oof: pd.DataFrame, active: dict[str, Any],
         dev_seasons=DEV_SEASONS,
         reference_season=REFERENCE_SEASON,
     )
-
-
-def _track_market_regular_thresholds(track: str, active: dict[str, Any]) -> dict[str, float] | None:
-    """仅临场轨道返回指定玩法降档门槛，早盘始终为 None。"""
-    if track == "early":
-        return None
-    raw = active.get("live_market_regular_thresholds")
-    if not isinstance(raw, dict) or not raw:
-        return None
-    return {str(k): float(v) for k, v in raw.items()}
-
-
-def _track_baseline_config(track: str, active: dict[str, Any]) -> tuple[float, str]:
-    """按轨道解析现役正式门槛与基准 zpen 变体（临场对齐 live_j1 zpen=0.15@1.82，早盘对齐 zpen=0.30@1.85）。"""
-    track_key = "early" if track == "early" else "live"
-    base_reg = float((active.get("thresholds") or {}).get("regular", 1.8))
-    track_cfg = (active.get("track_thresholds") or {}).get(track_key) or {}
-    regular = float(track_cfg.get("regular", base_reg))
-    baseline_variant = "+zpen_0.30" if track == "early" else "+zpen_0.15"
-    return regular, baseline_variant
 
 
 def plugin_ablation(oof: pd.DataFrame, active: dict[str, Any], *, base: pd.DataFrame | None = None,

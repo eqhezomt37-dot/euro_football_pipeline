@@ -43,6 +43,7 @@ L0–L9 表示业务职责，不是十轮实验；历史验证等级、变量编
 ## 依赖方向
 
 - [AST 静态合同](../../tests/test_v4_m1_static_contracts.py)锁定无环 DAG；核心不得依赖 `legacy/`。
+- [架构门禁](../../tests/test_architecture_fitness.py)禁止核心层反向导入 `scripts/`；标准指标与回放共用计算由 [eval_protocol](../../infrastructure/eval_protocol.py) 提供。
 - `infrastructure/` 不反向依赖业务包；唯一精确例外为 executor → dataprep.clock，同样参加环检测。
 - `dataprep/` 不调用预测或产品层；`prediction/` 不调用选单、基座和发布层；`products/` 不反向调用基座或发布。
 - `legacy/` 保留研究对照与历史 oracle；不可新增历史 runner 来绕开统一入口。旧类路径和锁包未批准不迁移。
