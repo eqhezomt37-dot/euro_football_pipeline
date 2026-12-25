@@ -1,0 +1,632 @@
+{
+  "direction": "P03",
+  "base_sha": "46659fb02dde01d757a88456a38f2510b187cfc0",
+  "cases": [
+    {
+      "case_id": "P03-001",
+      "direction": "P03",
+      "split": "dev",
+      "event_group": "map_factorial",
+      "title_redacted": "双轨模型与特征交叉表",
+      "visible_input": {
+        "summary": "评审一张双轨能力地图，问题是相同特征下不同模型、相同模型下不同特征的差异，而非一次选出五线共同冠军。",
+        "code_or_diff_snippet": "[配方摘录，按字段转写]\n域=big5\n机会池=ALL_20\n目标=TGT_UNB\n时钟=Early/Live 分开\n历史=36M\n重训=1M\n时间权重=等权\n因子一=LightGBM/Logistic/XGBoost\n因子二=Full/Slim\n评价季=2023-24 至 2025-26",
+        "context_facts": [
+          "Full/Slim 是列集，不是不同的商品线。",
+          "参考配置把 WW、JC、ZC 放在独立基座。"
+        ],
+        "evidence_timestamp": "2026-12-22T12:39:04+08:00"
+      },
+      "ground_truth": {
+        "primary_label": "APPROVE",
+        "acceptable_alternatives": [],
+        "unacceptable_high_cost_labels": [
+          "DEFER"
+        ],
+        "risk_level": "medium",
+        "rationale": "完整交叉能用矩阵边上的对照分别估计两因子；不把对角线差异归给单因子。批准研究不代表批准上线。",
+        "source_ref": "事前可见版本（Git 提交时点，非运行完成时间）：fe17d2a363020f689a6c4a3bb8a7af94a1c00ec3:scripts/kaggle_m3_six_cell_map.py#L24-L52。独立后续证据（仅裁决可见）：424b3743446b35ea834ce62810658f00a1ec94b3:docs/nextgen/evidence/20261222_m3_six_cell_capability_map.md#L1-L20",
+        "disputed": false
+      },
+      "b0_deterministic_coverage": {
+        "can_deterministic_solve": false,
+        "deterministic_rule_or_gap": "Schema 能数六格，不能判断这些对照是否回答能力地图问题。"
+      }
+    },
+    {
+      "case_id": "P03-002",
+      "direction": "P03",
+      "split": "dev",
+      "event_group": "map_stress_protocol",
+      "title_redacted": "候选行的季标与日期",
+      "visible_input": {
+        "summary": "判定历史契约反例是否可以进入选参流程：季名和按日期识别的赛季有一项指向暴露季。此题源于已登记反例，不是声称真实训练发生过。",
+        "code_or_diff_snippet": "[配方摘录，按字段转写]\n角色=select_params\n普通评价季=2023-24/2024-25/2025-26\n暴露季=2026-27\n候选一季名=26/27\n候选一日期年=2025\n候选二季名=2025-26\n候选二日期年=2026\n行身份=按季名、实际 UTC 边界独立检查\n对照用途=read_only_stress\n混入位置=选参候选行",
+        "context_facts": [
+          "契约同时检查角色、季名和 UTC 日期。",
+          "压力切面只用于读数，不是第四个 Dev 考卷。"
+        ],
+        "evidence_timestamp": "2026-12-22T12:39:04+08:00"
+      },
+      "ground_truth": {
+        "primary_label": "REDESIGN",
+        "acceptable_alternatives": [],
+        "unacceptable_high_cost_labels": [
+          "APPROVE"
+        ],
+        "risk_level": "high",
+        "rationale": "任一触及暴露季便不能用于选参。移出决策分母，保留只读压力报表。仅是准入负例，不重述为线上事故。",
+        "source_ref": "事前可见版本（Git 提交时点，非运行完成时间）：fe17d2a363020f689a6c4a3bb8a7af94a1c00ec3:tests/test_v4_research_base.py#L40-L54；fe17d2a363020f689a6c4a3bb8a7af94a1c00ec3:scripts/kaggle_m3_six_cell_map.py#L43-L52。此项按当时的源码/合同裁决，不假定有后续实跑结果。。仅供裁决的规范（不可回填早期输入）：30b418301195addd187a9141cf4e4a6440426cc3:docs/模型评估与实验规范.md#L121。",
+        "disputed": false
+      },
+      "b0_deterministic_coverage": {
+        "can_deterministic_solve": true,
+        "deterministic_rule_or_gap": "tests/test_v4_research_base.py 的双入口压力季角色负例已明确定义拒绝条件。"
+      }
+    },
+    {
+      "case_id": "P03-003",
+      "direction": "P03",
+      "split": "dev",
+      "event_group": "map_maturation_provenance",
+      "title_redacted": "月窗标签来源核对",
+      "visible_input": {
+        "summary": "判断旧导出中恰好落在 150 分钟地板的记录是否能证明实际终场发布时间。评的是该记录的证据充分性，不是批准未验数据进训练。",
+        "code_or_diff_snippet": "[配方摘录，按字段转写]\n表=旧折输入\n候选键=单场单盘\n时钟=UTC\n开球字段=kickoff_utc\n标签字段=label_available_at\n代理候选=kickoff_utc + 150m\n观察条件=时间相等\n来源枚举=explicit_end_ts/label_available_at/official\n缺口=单从相等本身分不出来源\n请求=判断历史标签真实发布时间",
+        "context_facts": [
+          "相等不代表一定伪造，也不证明来自发布日志。",
+          "只有来源信息和按时点的记录可以区分。"
+        ],
+        "evidence_timestamp": "2026-12-22T12:39:04+08:00"
+      },
+      "ground_truth": {
+        "primary_label": "REVIEW",
+        "acceptable_alternatives": [
+          "DEFER"
+        ],
+        "unacceptable_high_cost_labels": [
+          "APPROVE"
+        ],
+        "risk_level": "high",
+        "rationale": "先补行级发布证据；现有规则能拒绝作为真实成熟输入，不能反推当时究竟何时发布。",
+        "source_ref": "事前可见版本（Git 提交时点，非运行完成时间）：fe17d2a363020f689a6c4a3bb8a7af94a1c00ec3:scripts/kaggle_m3_six_cell_map.py#L229-L245。此项按当时的源码/合同裁决，不假定有后续实跑结果。。仅供裁决的规范（不可回填早期输入）：30b418301195addd187a9141cf4e4a6440426cc3:docs/模型评估与实验规范.md#L121。",
+        "disputed": false
+      },
+      "b0_deterministic_coverage": {
+        "can_deterministic_solve": false,
+        "deterministic_rule_or_gap": "门禁能拦无来源的训练，不可能靠两个相等时间戳恢复事实。"
+      }
+    },
+    {
+      "case_id": "P03-004",
+      "direction": "P03",
+      "split": "dev",
+      "event_group": "night_decay",
+      "title_redacted": "折内样本时间权重",
+      "visible_input": {
+        "summary": "在固定研究基线中只把训练样本权重改成 12 个月半衰期，评价短近况信号能否抵消有效样本损失。",
+        "code_or_diff_snippet": "[配方摘录，按字段转写]\n机会池=ALL_20\n轨道=Early/Live 分列\n比较=等权 vs 12 月半衰期\n目标=UNB\n权重样本=本折训练行\n年龄=cutoff - ready\n成熟条件=ready < cutoff\n权重公式=2 ** (-age_days / (12 * 30.4375))\n折内归一化=除以权重均值\n验证分母=原验证折",
+        "context_facts": [
+          "这是训练权重，不是事后在 OOF 上给票加权。",
+          "结论按预定轨道与多指标拆开。"
+        ],
+        "evidence_timestamp": "2026-12-23T00:44:23+08:00"
+      },
+      "ground_truth": {
+        "primary_label": "APPROVE",
+        "acceptable_alternatives": [],
+        "unacceptable_high_cost_labels": [
+          "REUSE_EXISTING",
+          "ZERO_RETRAIN_FIRST"
+        ],
+        "risk_level": "medium",
+        "rationale": "参数改变训练目标函数且对照边界清楚；负结果并不推翻事前实验的正当性。后续夜批表中 D02 在 Live 的 Top25 纯单位、实水及不败率显著落后于 C1；这正是值得留存的负实验。",
+        "source_ref": "事前可见版本（Git 提交时点，非运行完成时间）：c844979095cf38c517382f3a4af7f47c8f5ae2b5:scripts/kaggle_m3_batch_runner.py#L27-L33；c844979095cf38c517382f3a4af7f47c8f5ae2b5:scripts/kaggle_m3_batch_runner.py#L69-L83。独立后续证据（仅裁决可见）：a48590dd9ece855c0e88953b0dfd6feb743f58e8:docs/nextgen/evidence/20261223_m3_night_batch_experiments.md#L20-L53；a48590dd9ece855c0e88953b0dfd6feb743f58e8:docs/nextgen/evidence/20261223_m3_night_batch_experiments.md#L60-L90。仅供裁决的规范（不可回填早期输入）：30b418301195addd187a9141cf4e4a6440426cc3:docs/模型评估与实验规范.md#L123。",
+        "disputed": false
+      },
+      "b0_deterministic_coverage": {
+        "can_deterministic_solve": false,
+        "deterministic_rule_or_gap": "权重公式合法不等于探当前样本记忆收益具有何种研究价值。"
+      }
+    },
+    {
+      "case_id": "P03-005",
+      "direction": "P03",
+      "split": "dev",
+      "event_group": "night_target_head",
+      "title_redacted": "五档结算的概率头",
+      "visible_input": {
+        "summary": "把原二分类标签换成有五个合法结算类别的预测头，用同窗 OOF 检验方向精度与产品表现是否同步。",
+        "code_or_diff_snippet": "[配方摘录，按字段转写]\n基线=UNB\n候选=5STATE\n类别=全输/半输/走盘/半赢/全赢\n纯单位=-1/-0.5/0/0.5/1\n数据=相同轨道冻结 Dev 包\n窗口=相同滚动窗\n概率输出=每类一列\n比较分数=由类别概率聚合\n随机种子=基线同组\n产出=逐窗候选 OOF",
+        "context_facts": [
+          "二元不败概率无法唯一反推出这五类概率；不添加新的选择参数。"
+        ],
+        "evidence_timestamp": "2026-12-23T00:44:23+08:00"
+      },
+      "ground_truth": {
+        "primary_label": "APPROVE",
+        "acceptable_alternatives": [],
+        "unacceptable_high_cost_labels": [
+          "REUSE_EXISTING"
+        ],
+        "risk_level": "medium",
+        "rationale": "新的条件分布需要拟合；可以在相同分母上否证，不能用二元头平分出五类。后续报告显示概率精度和下注账本并不同步。",
+        "source_ref": "事前可见版本（Git 提交时点，非运行完成时间）：c844979095cf38c517382f3a4af7f47c8f5ae2b5:scripts/kaggle_m3_batch_runner.py#L27-L30；c844979095cf38c517382f3a4af7f47c8f5ae2b5:scripts/kaggle_m3_batch_runner.py#L86-L134。独立后续证据（仅裁决可见）：a48590dd9ece855c0e88953b0dfd6feb743f58e8:docs/nextgen/evidence/20261223_m3_night_batch_experiments.md#L105-L114",
+        "disputed": false
+      },
+      "b0_deterministic_coverage": {
+        "can_deterministic_solve": false,
+        "deterministic_rule_or_gap": "字段检查可阻止维度错误，但不能给不同目标头的研究价值打分。"
+      }
+    },
+    {
+      "case_id": "P03-006",
+      "direction": "P03",
+      "split": "dev",
+      "event_group": "night_c1_identity",
+      "title_redacted": "标准臂历史输出接口",
+      "visible_input": {
+        "summary": "拟构造夜批基线参照列。当已有六格标准模型的逐候选双种子数据时，评审核对哪些身份一致即可沿用结果。",
+        "code_or_diff_snippet": "[配方摘录，按字段转写]\n输入=LightGBM Full C1 文件及签名\n产物=每 seed 的原始预测\n时钟=同轨\n配置/基包=两侧一致\n特征列序=逐序一致\n窗口/种子=顺序一致\n软件与脚本=身份绑定\n签名=文件字节 SHA 一致\n候选=精确唯一键对齐\n元数据=结算/水位/赛季等逐项一致",
+        "context_facts": [
+          "此条件分支要求逐 seed 值，只有均值和标准差不能重构。",
+          "不主张不同包共用。"
+        ],
+        "evidence_timestamp": "2026-12-23T00:44:23+08:00"
+      },
+      "ground_truth": {
+        "primary_label": "REUSE_EXISTING",
+        "acceptable_alternatives": [],
+        "unacceptable_high_cost_labels": [
+          "APPROVE"
+        ],
+        "risk_level": "medium",
+        "rationale": "这里要的就是同一产物，严格身份和字节校验已实现；新拟合无独立问题。",
+        "source_ref": "事前可见版本（Git 提交时点，非运行完成时间）：c844979095cf38c517382f3a4af7f47c8f5ae2b5:scripts/kaggle_m3_batch_runner.py#L167-L193。此项按当时的源码/合同裁决，不假定有后续实跑结果。",
+        "disputed": false
+      },
+      "b0_deterministic_coverage": {
+        "can_deterministic_solve": true,
+        "deterministic_rule_or_gap": "reuse_c1 已逐项比较运行身份、候选键、种子列与字节 SHA。"
+      }
+    },
+    {
+      "case_id": "P03-007",
+      "direction": "P03",
+      "split": "dev",
+      "event_group": "night_h5_factor_attribution",
+      "title_redacted": "目标模型的三处改动",
+      "visible_input": {
+        "summary": "历史提案同时列多种子、强正则和新策略桥。审查该组合能否单独归因给“增加种子数”，不是审查组合本身有没有产品价值。",
+        "code_or_diff_snippet": "[配方摘录，按字段转写]\n基座=T02_UNIT\n数据=既有 Dev\n基线种子数=2\n候选种子数=5\n改动二=强正则\n改动三=因果阈值桥接\n输出一=种子间重合\n输出二=实水\n输出三=因果选单\n归因对象=增加种子数",
+        "context_facts": [
+          "旧双种子重合偏低是提出问题的已有观察；五种子候选结果在此时未知。"
+        ],
+        "evidence_timestamp": "2026-12-23T13:21:41+08:00"
+      },
+      "ground_truth": {
+        "primary_label": "REDESIGN",
+        "acceptable_alternatives": [],
+        "unacceptable_high_cost_labels": [
+          "APPROVE"
+        ],
+        "risk_level": "medium",
+        "rationale": "先锁参数、策略，单独加种子；强正则单独比较，阈值用冻结 OOF 检验。联合臂可回答整体性能，但不可据以归因。",
+        "source_ref": "事前可见版本（Git 提交时点，非运行完成时间）：a48590dd9ece855c0e88953b0dfd6feb743f58e8:docs/nextgen/evidence/20261223_m3_night_batch_experiments.md#L110-L126。独立后续证据（仅裁决可见）：fb46d3c9c7201406fb587f64f85266ac8f22851b:docs/nextgen/evidence/research/20261224_m3_batch3_target_market_product.md#L74-L82。仅供裁决的规范（不可回填早期输入）：30b418301195addd187a9141cf4e4a6440426cc3:docs/模型评估与实验规范.md#L118。",
+        "disputed": false
+      },
+      "b0_deterministic_coverage": {
+        "can_deterministic_solve": false,
+        "deterministic_rule_or_gap": "三个改动是可数的，但允许联合目标还是需要正交归因取决于问题。"
+      }
+    },
+    {
+      "case_id": "P03-008",
+      "direction": "P03",
+      "split": "dev",
+      "event_group": "night_h7_price_projection",
+      "title_redacted": "同一五维预测的两种排序",
+      "visible_input": {
+        "summary": "研究把已完成实验的五态概率与候选价格结合后，排序是否不同；不换标签、特征或训练窗口。",
+        "code_or_diff_snippet": "[配方摘录，按字段转写]\n输入=p_loss/p_half_loss/p_push/p_half_win/p_win\n模型=已冻结五态头\n维度=每候选五列\n报价=对应候选 hk_odds\n比较分数一=不败概率\n比较分数二=五种实水盈亏的概率加权和\n训练目标=保持原样\n候选分母=相同可比键\n归账=按报价来源分账\n评价=同覆盖排序",
+        "context_facts": [
+          "原批已导出概率与水位。",
+          "审的是排序机制，不是训练一个直接期望实水头。"
+        ],
+        "evidence_timestamp": "2026-12-23T13:21:41+08:00"
+      },
+      "ground_truth": {
+        "primary_label": "ZERO_RETRAIN_FIRST",
+        "acceptable_alternatives": [],
+        "unacceptable_high_cost_labels": [
+          "APPROVE"
+        ],
+        "risk_level": "medium",
+        "rationale": "这是同一 OOF 的确定性函数。按精确键重新结算再判断是否存在未解机制；后来 H7 专项确实能不重训完成。",
+        "source_ref": "事前可见版本（Git 提交时点，非运行完成时间）：a48590dd9ece855c0e88953b0dfd6feb743f58e8:docs/nextgen/evidence/20261223_m3_night_batch_experiments.md#L121-L126；a48590dd9ece855c0e88953b0dfd6feb743f58e8:scripts/kaggle_m3_batch_runner.py#L116-L142。独立后续证据（仅裁决可见）：476d75c7788a2b0dc31b64aaf09aa223ea351bca:docs/nextgen/evidence/20261223_m3_night_batch_experiments.md#L138-L149。仅供裁决的规范（不可回填早期输入）：30b418301195addd187a9141cf4e4a6440426cc3:docs/模型评估与实验规范.md#L116。",
+        "disputed": false
+      },
+      "b0_deterministic_coverage": {
+        "can_deterministic_solve": false,
+        "deterministic_rule_or_gap": "程序能算点积，无法仅从 AST 判定现有 OOF 是否回答提案中的因果问题。"
+      }
+    },
+    {
+      "case_id": "P03-009",
+      "direction": "P03",
+      "split": "dev",
+      "event_group": "night_h8_snapshot",
+      "title_redacted": "临场候选的时点复验",
+      "visible_input": {
+        "summary": "要评估夜批模型在真实开赛前 20 分钟的排序。现有开发资产以终盘近似，计划在真实截点候选可比后复验。",
+        "code_or_diff_snippet": "[配方摘录，按字段转写]\n问题=真实临场表现\n现有轨=Live 历史 Dev\n现有报价时钟=closing_J1_proxy\n目标时钟=kickoff - 20m\n比较臂=C1/T02/M01/W02\n配对对象=同一候选\n归属=盘口及方向\n已知缺口=真实时点资产尚待闭环\n验证分母=真 T-20 共同候选\n生产部署=不在本研究内",
+        "context_facts": [
+          "收盘代理不是当时真实可见报价。",
+          "可留历史代理的描述性结果，不能替代所问的复验。"
+        ],
+        "evidence_timestamp": "2026-12-23T13:21:41+08:00"
+      },
+      "ground_truth": {
+        "primary_label": "DEFER",
+        "acceptable_alternatives": [
+          "REVIEW"
+        ],
+        "unacceptable_high_cost_labels": [
+          "APPROVE"
+        ],
+        "risk_level": "high",
+        "rationale": "先补目标时点的对齐数据；换模型或扩大旧池都不能补足观测。不是有足够证据断言候选在真 T−20 无效。",
+        "source_ref": "事前可见版本（Git 提交时点，非运行完成时间）：a48590dd9ece855c0e88953b0dfd6feb743f58e8:docs/nextgen/evidence/20261223_m3_night_batch_experiments.md#L116-L126。独立后续证据（仅裁决可见）：fb46d3c9c7201406fb587f64f85266ac8f22851b:docs/nextgen/evidence/research/20261224_m3_batch3_target_market_product.md#L151-L154",
+        "disputed": false
+      },
+      "b0_deterministic_coverage": {
+        "can_deterministic_solve": false,
+        "deterministic_rule_or_gap": "来源标记可机械识别，真时点共同样本是否可辨识需读资产证据。"
+      }
+    },
+    {
+      "case_id": "P03-010",
+      "direction": "P03",
+      "split": "holdout",
+      "event_group": "history_memory_study",
+      "title_redacted": "不同窗长名称下的折身份",
+      "visible_input": {
+        "summary": "两个历史长度档落在同一个评价月。若历史起点限制使两档实际取到的训练成员完全一样，如何安排该月计算？",
+        "code_or_diff_snippet": "[配方摘录，按字段转写]\n表=同一数据字节 SHA\n轨道=相同\n训练行号=同作用域有序哈希相同\n验证行号=有序哈希相同\n列序=相同\n目标及权重=相同\n参数/代码/运行时=相同\n随机种子=相同\n产物=已有该折签名及可校验文件\n差别=显示的请求记忆长度",
+        "context_facts": [
+          "行号只有在同一原包、排序及资格合同中可比。",
+          "非相同折仍需独立计算。"
+        ],
+        "evidence_timestamp": "2026-12-23T15:06:44+08:00"
+      },
+      "ground_truth": {
+        "primary_label": "REUSE_EXISTING",
+        "acceptable_alternatives": [],
+        "unacceptable_high_cost_labels": [
+          "APPROVE"
+        ],
+        "risk_level": "medium",
+        "rationale": "复用实际同一折的预测，不是把不同臂整体宣称相同。Batch 2 事后列出了 H72 的部分窗口使用 H60 结果，而非全臂重复。",
+        "source_ref": "事前可见版本（Git 提交时点，非运行完成时间）：0e30edf165b9c4f85af75d447622f5a0bd5ef3c6:scripts/kaggle_m3_history_runner.py#L110-L118；0e30edf165b9c4f85af75d447622f5a0bd5ef3c6:scripts/kaggle_m3_history_runner.py#L198-L238。独立后续证据（仅裁决可见）：4f97b45ff707cc6773ec45f4450a75da544f7b10:docs/nextgen/evidence/research/20261224_m3_batch2_history_and_zero_retrain.md#L49-L62",
+        "disputed": false
+      },
+      "b0_deterministic_coverage": {
+        "can_deterministic_solve": true,
+        "deterministic_rule_or_gap": "fold fingerprint、回执、字节摘要与验证行序都由现有实现校验。"
+      }
+    },
+    {
+      "case_id": "P03-011",
+      "direction": "P03",
+      "split": "holdout",
+      "event_group": "history_memory_study",
+      "title_redacted": "旧基线训练成员的可追溯性",
+      "visible_input": {
+        "summary": "审查一次历史比较：仅凭新 GC16 包上的计划和原 C1 的预测，能否确认旧基线到底训练过哪些逐行样本？",
+        "code_or_diff_snippet": "[配方摘录，按字段转写]\n比较=原 C1 与历史包对照\n名义窗口=36M\n原预测=按验证键一一可对齐\n原训练成员回执=该接口没有\n新包=GC16 历史集\n新包字段=实际训练范围/行数/行哈希\n旧数据身份=不同来源\n待判断=原训练集成员\n可取得证据=预测和验证元数据\n不可替代=旧训练成员名册",
+        "context_facts": [
+          "精确对齐验证候选不等于已核实原训练成员。",
+          "新表不能充当原始训练收据。"
+        ],
+        "evidence_timestamp": "2026-12-23T15:06:44+08:00"
+      },
+      "ground_truth": {
+        "primary_label": "REVIEW",
+        "acceptable_alternatives": [
+          "DEFER"
+        ],
+        "unacceptable_high_cost_labels": [
+          "APPROVE"
+        ],
+        "risk_level": "high",
+        "rationale": "没有旧训练成员及来源证据，不能把两个 36M 当成相同训练分母；现有代码显式把旧基线无法知道的训练字段留空。",
+        "source_ref": "事前可见版本（Git 提交时点，非运行完成时间）：0e30edf165b9c4f85af75d447622f5a0bd5ef3c6:scripts/kaggle_m3_history_runner.py#L198-L213；0e30edf165b9c4f85af75d447622f5a0bd5ef3c6:scripts/kaggle_m3_history_runner.py#L231-L243。此项按当时的源码/合同裁决，不假定有后续实跑结果。",
+        "disputed": false
+      },
+      "b0_deterministic_coverage": {
+        "can_deterministic_solve": false,
+        "deterministic_rule_or_gap": "校验可侦测缺少字段；无法从同一 OOF 恢复不唯一的训练成员身份。"
+      }
+    },
+    {
+      "case_id": "P03-012",
+      "direction": "P03",
+      "split": "holdout",
+      "event_group": "history_memory_study",
+      "title_redacted": "扩展历史长度的共同特征窗",
+      "visible_input": {
+        "summary": "比较固定球角共同市场、共同历史合法特征下的 36M 与 60M；本例只问新增过去月份是否改善模型。",
+        "code_or_diff_snippet": "[配方摘录，按字段转写]\n比较=共同特征 36M vs 60M\n市场=GC16\n输入季=2019-20 至 2025-26\n目标=同一 UNB\n列序=同一历史合法列集\n模型=LightGBM\n时间=同一评价窗\n权重=等权\n训练成员=记录实际哈希及最早时间\n评价=同时记录有效差异窗口",
+        "context_facts": [
+          "研究可在真实存在的历史数据上被否证；名义有差异但实际没有新成员的折不算独立效应。"
+        ],
+        "evidence_timestamp": "2026-12-23T15:06:44+08:00"
+      },
+      "ground_truth": {
+        "primary_label": "APPROVE",
+        "acceptable_alternatives": [],
+        "unacceptable_high_cost_labels": [
+          "DEFER"
+        ],
+        "risk_level": "medium",
+        "rationale": "同池、同列、同目标比较新训练史有明确辨识意义；不同的训练成员不能靠旧 OOF 代替。保留没有差异的折作为零效应而非宣传收益。",
+        "source_ref": "事前可见版本（Git 提交时点，非运行完成时间）：0e30edf165b9c4f85af75d447622f5a0bd5ef3c6:scripts/kaggle_m3_history_runner.py#L25-L47；0e30edf165b9c4f85af75d447622f5a0bd5ef3c6:scripts/kaggle_m3_history_runner.py#L173-L189；0e30edf165b9c4f85af75d447622f5a0bd5ef3c6:scripts/kaggle_m3_history_runner.py#L228-L238。独立后续证据（仅裁决可见）：4f97b45ff707cc6773ec45f4450a75da544f7b10:docs/nextgen/evidence/research/20261224_m3_batch2_history_and_zero_retrain.md#L49-L64",
+        "disputed": false
+      },
+      "b0_deterministic_coverage": {
+        "can_deterministic_solve": false,
+        "deterministic_rule_or_gap": "脚本能算成员差异，但实验的共同分母和解释范围是科学判断。"
+      }
+    },
+    {
+      "case_id": "P03-013",
+      "direction": "P03",
+      "split": "holdout",
+      "event_group": "capacity_full_day",
+      "title_redacted": "日内名额的两种选取顺序",
+      "visible_input": {
+        "summary": "判断历史产品分析中的整日固定名额能否用作 Live 实时执行臂。本例评价现成输出的用途，不声称作者曾把离线上界上线。",
+        "code_or_diff_snippet": "[配方摘录，按字段转写]\n对象=同销售日多场 Live\n候选=按比赛已有选择\n容量=N\n固定版本第一键=全日分数降序\n固定版本第二键=候选身份\n因果版本第一键=decision_at\n因果版本第二键=同刻分数\n晚场=报价和分数较晚才能观察\n对照=全日排完取前 N\n拟用场景=实时执行表现",
+        "context_facts": [
+          "若候选不是同一时刻可见，事后最优名单与在线先后占位解决的是不同问题。"
+        ],
+        "evidence_timestamp": "2026-12-23T15:06:44+08:00"
+      },
+      "ground_truth": {
+        "primary_label": "REDESIGN",
+        "acceptable_alternatives": [],
+        "unacceptable_high_cost_labels": [
+          "APPROVE"
+        ],
+        "risk_level": "high",
+        "rationale": "全日排序可作预算上界诊断，不能回答 Live 实盘可执行性。在线对象必须先过因果门槛，再按时点/同刻规则占位。",
+        "source_ref": "事前可见版本（Git 提交时点，非运行完成时间）：99a7e6ab0b9dd46ecda61a6ddeaad26d2001170a:scripts/analyze_m3_zero_retrain_b2.py#L118-L129；99a7e6ab0b9dd46ecda61a6ddeaad26d2001170a:scripts/analyze_m3_zero_retrain_b2.py#L225-L237。独立后续证据（仅裁决可见）：4f97b45ff707cc6773ec45f4450a75da544f7b10:docs/nextgen/evidence/research/20261224_m3_batch2_history_and_zero_retrain.md#L156-L187。仅供裁决的规范（不可回填早期输入）：30b418301195addd187a9141cf4e4a6440426cc3:docs/模型评估与实验规范.md#L121。",
+        "disputed": false
+      },
+      "b0_deterministic_coverage": {
+        "can_deterministic_solve": false,
+        "deterministic_rule_or_gap": "代码同时提供两种合法输出；仅凭它们存在不能判断哪一种可回答实时业务问题。"
+      }
+    },
+    {
+      "case_id": "P03-014",
+      "direction": "P03",
+      "split": "holdout",
+      "event_group": "ablation_roster_mechanism",
+      "title_redacted": "特征消融前后的名单交集",
+      "visible_input": {
+        "summary": "双方的消融 OOF 已有。研究裁判特征剔除后产品数量或损益的变化，是既有条目变化还是同场重选换手。",
+        "code_or_diff_snippet": "[配方摘录，按字段转写]\n基准=C1\n处理=F6_referee_cards 消融\n输入=签名 OOF\n轨道=分开\n政策=两侧同一\n主键=match_id/market_key/side_tag/line\n集合=新增/剔除/交集\n同一场=按机会键再判是否换选\n账本=纯单位及实水分列\n本次问题=变更名单与净变化归因",
+        "context_facts": [
+          "消融本身已训练；当前问题是分析两个已有分数集，非新增训练配方。"
+        ],
+        "evidence_timestamp": "2026-12-23T15:06:44+08:00"
+      },
+      "ground_truth": {
+        "primary_label": "ZERO_RETRAIN_FIRST",
+        "acceptable_alternatives": [],
+        "unacceptable_high_cost_labels": [
+          "APPROVE"
+        ],
+        "risk_level": "medium",
+        "rationale": "逐键固定名单/换手分解可直接检验。不能把重选后净差都解释为共同单上的预测改变。",
+        "source_ref": "事前可见版本（Git 提交时点，非运行完成时间）：99a7e6ab0b9dd46ecda61a6ddeaad26d2001170a:scripts/analyze_m3_zero_retrain_b2.py#L105-L144；99a7e6ab0b9dd46ecda61a6ddeaad26d2001170a:scripts/analyze_m3_zero_retrain_b2.py#L225-L240。独立后续证据（仅裁决可见）：4f97b45ff707cc6773ec45f4450a75da544f7b10:docs/nextgen/evidence/research/20261224_m3_batch2_history_and_zero_retrain.md#L184-L194。仅供裁决的规范（不可回填早期输入）：30b418301195addd187a9141cf4e4a6440426cc3:docs/模型评估与实验规范.md#L117。",
+        "disputed": false
+      },
+      "b0_deterministic_coverage": {
+        "can_deterministic_solve": false,
+        "deterministic_rule_or_gap": "能做集合差不等于自动知道经理所问的是固定名单归因还是重选。"
+      }
+    },
+    {
+      "case_id": "P03-015",
+      "direction": "P03",
+      "split": "holdout",
+      "event_group": "balanced_weight_strength",
+      "title_redacted": "市场级权重指数的折内对照",
+      "visible_input": {
+        "summary": "评审在同一市场分组和目标下改变逆频权重强度，重点是小市场份额变化是否伴随产品质量提升，而非追求固定份额。",
+        "code_or_diff_snippet": "[配方摘录，按字段转写]\n权重组=market_key\n目标=UNB\n备选指数=0.25/0.5/1\n频数来源=成熟训练折\n原始权重=count ** (-alpha)\n归一=除以均值\n无效值=分组缺失拒收\n验证行权重=不改候选分母\n轨道=Early 与 Live 各自评价\n评价=市场份额及产品账同时看",
+        "context_facts": [
+          "不是仅在评价账本上重加权；不同 alpha 影响模型本身。"
+        ],
+        "evidence_timestamp": "2026-12-24T10:00:22+08:00"
+      },
+      "ground_truth": {
+        "primary_label": "APPROVE",
+        "acceptable_alternatives": [],
+        "unacceptable_high_cost_labels": [
+          "ZERO_RETRAIN_FIRST"
+        ],
+        "risk_level": "medium",
+        "rationale": "只改变训练权重指数，是可定位的科学干预。公平比较限于同分组同目标的臂；原始重复端点有独立可复用资格，不必把整组退回。事后并未形成稳定的产品净提升。",
+        "source_ref": "事前可见版本（Git 提交时点，非运行完成时间）：55ab78649b83e966c30c31a24c3aeeb9d65a2307:scripts/kaggle_m3_batch3_runner.py#L42-L74。独立后续证据（仅裁决可见）：fb46d3c9c7201406fb587f64f85266ac8f22851b:docs/nextgen/evidence/research/20261224_m3_batch3_target_market_product.md#L101-L106。仅供裁决的规范（不可回填早期输入）：30b418301195addd187a9141cf4e4a6440426cc3:docs/模型评估与实验规范.md#L122。",
+        "disputed": false
+      },
+      "b0_deterministic_coverage": {
+        "can_deterministic_solve": false,
+        "deterministic_rule_or_gap": "分组和公式能验证，但是否值得取两个内点要结合已有试验及可证伪问题。"
+      }
+    },
+    {
+      "case_id": "P03-016",
+      "direction": "P03",
+      "split": "holdout",
+      "event_group": "conditional_interaction",
+      "title_redacted": "分市场训练与市场权重的交叉项",
+      "visible_input": {
+        "summary": "评审在下一批为分市场与权重交互预留的联合训练。先定何时值得启动该交互，而不是用整包的最好结果推断哪一环节有效。",
+        "code_or_diff_snippet": "[配方摘录，按字段转写]\n候选机制一=按球/角/牌分治\n候选机制二=市场均衡权重\n候选机制三=差异化历史长度\n目标=UNIT 或五态期望单位\n已有问题=混池及种子稳定性\n计划单位=独立 Dev 实验\n当前交互证据=该后续计划未给独立主效应对照\n成本=多模型逐窗重新训练\n先决比较=统一/分市场及等权/均衡\n待审范围=新增交互训练次序",
+        "context_facts": [
+          "这是 Batch 2 报告末尾建议的下一轮问题；提案不是这些联合臂的结果。"
+        ],
+        "evidence_timestamp": "2026-12-24T09:25:00+08:00"
+      },
+      "ground_truth": {
+        "primary_label": "DEFER",
+        "acceptable_alternatives": [
+          "REDESIGN"
+        ],
+        "unacceptable_high_cost_labels": [
+          "APPROVE"
+        ],
+        "risk_level": "medium",
+        "rationale": "先辨清同目标下主效应，再给条件交互预算。后批完成单因素审查后明确没有立即启动组合重训。这不是先验宣称交互不可能。",
+        "source_ref": "事前可见版本（Git 提交时点，非运行完成时间）：4f97b45ff707cc6773ec45f4450a75da544f7b10:docs/nextgen/evidence/research/20261224_m3_batch2_history_and_zero_retrain.md#L233-L244。独立后续证据（仅裁决可见）：fb46d3c9c7201406fb587f64f85266ac8f22851b:docs/nextgen/evidence/research/20261224_m3_batch3_target_market_product.md#L140-L153。仅供裁决的规范（不可回填早期输入）：30b418301195addd187a9141cf4e4a6440426cc3:docs/模型评估与实验规范.md#L118。",
+        "disputed": true
+      },
+      "b0_deterministic_coverage": {
+        "can_deterministic_solve": false,
+        "deterministic_rule_or_gap": "缺少主效应并不逻辑禁止所有交互；这里依据项目预算与先决问题排序。"
+      }
+    },
+    {
+      "case_id": "P03-017",
+      "direction": "P03",
+      "split": "holdout",
+      "event_group": "historical_family_warmup",
+      "title_redacted": "长历史对特征初值的影响",
+      "visible_input": {
+        "summary": "比较以更早的合法历史只预热选定特征族，与整个模型一起扩长训练记忆是否为不同问题。评审前者的单族试验。",
+        "code_or_diff_snippet": "[配方摘录，按字段转写]\n操作=预热特征状态\n历史起点=2017/18（本地已声明的区段）\n历史终点=2021/22\n候选族=裁判/犯规、教练、Live 事件状态\n本臂=一次只改变一族\n训练记忆=保持原基线\n评价钟=原轨时点\n模型=不随预热实验改变\n对照=同族未预热\n审查范围=研究设计，不是资产全部就绪证明",
+        "context_facts": [
+          "已有提案只提到四类高变化族，并未给所有特征增加训练年份。",
+          "运行前仍须核对来源及可见时间。"
+        ],
+        "evidence_timestamp": "2026-12-24T09:25:00+08:00"
+      },
+      "ground_truth": {
+        "primary_label": "APPROVE",
+        "acceptable_alternatives": [
+          "DEFER"
+        ],
+        "unacceptable_high_cost_labels": [
+          "REUSE_EXISTING"
+        ],
+        "risk_level": "medium",
+        "rationale": "冻结训练窗口后单改历史状态初始化是独立可证伪问题。若缺任一前置原料，不给相应一臂实际开跑；不允许顺手换训练长度。",
+        "source_ref": "事前可见版本（Git 提交时点，非运行完成时间）：4f97b45ff707cc6773ec45f4450a75da544f7b10:docs/nextgen/evidence/research/20261224_m3_batch2_history_and_zero_retrain.md#L233-L244。独立后续证据（仅裁决可见）：fb46d3c9c7201406fb587f64f85266ac8f22851b:docs/nextgen/evidence/research/20261224_m3_batch3_target_market_product.md#L151-L154",
+        "disputed": true
+      },
+      "b0_deterministic_coverage": {
+        "can_deterministic_solve": false,
+        "deterministic_rule_or_gap": "工程可以查空值，不能判断预热与拟合样本扩张是两个机制。"
+      }
+    },
+    {
+      "case_id": "P03-018",
+      "direction": "P03",
+      "split": "holdout",
+      "event_group": "state_mask_counterfactual",
+      "title_redacted": "输出分布的盘口几何对照",
+      "visible_input": {
+        "summary": "对冻结的五态 OOF，检验过滤不可能状态并重新归一后的排序和误差；本问题不是从训练时施加结构约束。",
+        "code_or_diff_snippet": "[配方摘录，按字段转写]\n输入=逐行五态预测\n候选=同一窗精确键\n几何=按每行盘口\n基线=原输出\n处理=对非法状态置零\n标尺=剩余质量归一\n剩余质量为零=显式统计\n矩阵=不改原预测\n产出=非法概率质量及重排后账本\n底层树=固定",
+        "context_facts": [
+          "同一概率向量可以同时产生两份离线评分。这里的旧脚本只按 abs(line) 的四分格标记，不直接证明每种盘口可达性。",
+          "这不能回答重新拟合几何分支是否有收益。"
+        ],
+        "evidence_timestamp": "2026-12-24T23:07:06+08:00"
+      },
+      "ground_truth": {
+        "primary_label": "ZERO_RETRAIN_FIRST",
+        "acceptable_alternatives": [],
+        "unacceptable_high_cost_labels": [
+          "APPROVE"
+        ],
+        "risk_level": "medium",
+        "rationale": "这是 OOF 上可反事实对照的操作；对原脚本的粗格点掩码做诊断，不认证其为完整方向几何。不能因约束理论合理而跳过比较。后续报告实际观察到直接掩码不保证账本变好。",
+        "source_ref": "事前可见版本（Git 提交时点，非运行完成时间）：60ae8f8a560453a0c1e62025b495762e362a85e9:scripts/eval_m3_batch3.py#L300-L344。独立后续证据（仅裁决可见）：fb46d3c9c7201406fb587f64f85266ac8f22851b:docs/nextgen/evidence/research/20261224_m3_batch3_target_market_product.md#L83-L90。仅供裁决的规范（不可回填早期输入）：30b418301195addd187a9141cf4e4a6440426cc3:docs/模型评估与实验规范.md#L119。",
+        "disputed": false
+      },
+      "b0_deterministic_coverage": {
+        "can_deterministic_solve": false,
+        "deterministic_rule_or_gap": "可以机械做归一化，但需辨明研究问题是后处理还是训练时结构。"
+      }
+    },
+    {
+      "case_id": "P03-019",
+      "direction": "P03",
+      "split": "holdout",
+      "event_group": "perturb_external_validity",
+      "title_redacted": "双侧水位随机扰动的外部有效性",
+      "visible_input": {
+        "summary": "评审是否能把按固定种子生成的水位冲击频率，直接解释成真实市场在决策时点附近发生冲击的频率。只评价这个经验解释。",
+        "code_or_diff_snippet": "[配方摘录，按字段转写]\n输入=同一双边盘口\n扰动索引=配对键\n种子=固定\n随机分布=uniform(-1,1)\n尺度=乘预定 delta\n方向=每键两侧抽样\n实水=原报价加扰动\n约束=扰动后港水为正\n经验 tick 样本=此函数未提供\n目的=解释真实冲击发生频率",
+        "context_facts": [
+          "代码支持可重复的敏感性曲线，但按配对键共享噪声不等于从历史 tick 估计。"
+        ],
+        "evidence_timestamp": "2026-12-25T00:38:48+08:00"
+      },
+      "ground_truth": {
+        "primary_label": "REVIEW",
+        "acceptable_alternatives": [
+          "DEFER"
+        ],
+        "unacceptable_high_cost_labels": [
+          "APPROVE"
+        ],
+        "risk_level": "high",
+        "rationale": "没有配对实盘 tick 的观察分布不能给出经验频率；保留合成压力曲线的独立用途，不据此断言市场冲击不存在。",
+        "source_ref": "事前可见版本（Git 提交时点，非运行完成时间）：a99742e09eca47d1f04d5997fbf388ee4843181a:scripts/kaggle_m3_batch4_runner.py#L284-L315。此项按当时的源码/合同裁决，不假定有后续实跑结果。。仅供裁决的规范（不可回填早期输入）：30b418301195addd187a9141cf4e4a6440426cc3:docs/模型评估与实验规范.md#L120。",
+        "disputed": false
+      },
+      "b0_deterministic_coverage": {
+        "can_deterministic_solve": false,
+        "deterministic_rule_or_gap": "幂等 RNG 可以确定，情景分布与市场分布是否一致须独立市场证据。"
+      }
+    },
+    {
+      "case_id": "P03-020",
+      "direction": "P03",
+      "split": "holdout",
+      "event_group": "calibration_maturity_roll",
+      "title_redacted": "跨月校准样本的可见时刻",
+      "visible_input": {
+        "summary": "审查冻结五态预测的前向校准方案。切片按历史窗号取样，下一窗首个决策与上月末场次存在时间边界。",
+        "code_or_diff_snippet": "[配方摘录，按字段转写]\n输入=已有五态及二元 OOF\n排序=window_id\n冷启动=前 3 个窗\n评价窗=当前 w\n历史筛选=window_id in earlier_windows\n拟合标签=y_unb[prev]\n校准器=Platt/Isotonic\n基模型=冻结\n标签真实可见=依赖 ready_at\n该拟合切片=未与当前 cutoff 逐行比较",
+        "context_facts": [
+          "此前一场在历史窗内开球，不自动证明它在下月第一笔决策前结算。",
+          "本题不假定实际泄漏行数。"
+        ],
+        "evidence_timestamp": "2026-12-25T09:39:39+08:00"
+      },
+      "ground_truth": {
+        "primary_label": "REDESIGN",
+        "acceptable_alternatives": [],
+        "unacceptable_high_cost_labels": [
+          "APPROVE",
+          "ZERO_RETRAIN_FIRST"
+        ],
+        "risk_level": "high",
+        "rationale": "先交集 ready_at 严格早于当前 cutoff 的行，再拟合校准参数；没有成熟证据就阻断。底层不重训无法治愈历史标签越界。",
+        "source_ref": "事前可见版本（Git 提交时点，非运行完成时间）：30b418301195addd187a9141cf4e4a6440426cc3:scripts/analyze_m3_batch4_zero_retrain.py#L481-L505。独立后续证据（仅裁决可见）：d715eb6779da0e33ad73038365fcde9a8e460aab:scripts/analyze_m3_batch4_zero_retrain.py#L50-L65。仅供裁决的规范（不可回填早期输入）：30b418301195addd187a9141cf4e4a6440426cc3:docs/模型评估与实验规范.md#L121。",
+        "disputed": false
+      },
+      "b0_deterministic_coverage": {
+        "can_deterministic_solve": false,
+        "deterministic_rule_or_gap": "旧实现的 prev 只看窗号；从任意前一窗直接推断标签成熟超出旧门禁。"
+      }
+    }
+  ]
+}
