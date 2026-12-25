@@ -350,8 +350,8 @@ def causal_hist_freq_prior_fn(y_train, mask_train):
         cnt = np.where(bits > 0, cnt + 1.0, 0.0)
         table[int(m)] = cnt / max(1.0, cnt.sum())
 
-    def lookup(f):
-        mv = geometry(f)[2]
+    def lookup(f, mask=None):
+        mv = geometry(f)[2] if mask is None else mask
         out = np.zeros((len(f), 5), dtype=float)
         for m in np.unique(mv):
             rows = mv == m
@@ -380,8 +380,27 @@ def _ctx_mask(f, ctx):
     if ctx is not None:
         if ctx["mv"] is None:
             ctx["mv"] = geometry(f)[2]
+            ctx["mv"].setflags(write=False)
         return ctx["mv"]
     return geometry(f)[2]
+
+
+def _branch_indices(mask, hierarchical, ctx):
+    # 位置只随本批次几何与行序变化，不随模型种子变化。
+    key = ("branches", hierarchical)
+    if ctx is None or key not in ctx:
+        groups = ({c: np.flatnonzero(mask & (1 << h)) for c, h in ((0, 1), (2, 3))}
+                  if hierarchical else {m: np.flatnonzero(mask == m) for m in np.unique(mask)})
+        if ctx is not None:
+            ctx[key] = groups
+        return groups
+    return ctx[key]
+
+
+def _lgb_reusable(nrows, params):
+    # 采样建箱时 seed 可以改变分箱，因此按冻结参数及两个合法别名取保守上界。
+    return nrows <= min(200_000, *(int(params.get(k, 200_000)) for k in
+                                  ("bin_construct_sample_cnt", "subsample_for_bin")))
 
 
 def _fit(tr, y, cols, family, cfg, seed, weights, device, exp, nclass, prior=None,
@@ -391,7 +410,7 @@ def _fit(tr, y, cols, family, cfg, seed, weights, device, exp, nclass, prior=Non
     if not len(present):
         raise ValueError("no training support for requested legal branch")
     if prior is None and len(present) == 1:
-        return lambda f, _ctx=None: np.tile(np.eye(nclass)[present[0]],(len(f),1)), 0
+        return lambda f, _ctx=None, _sub_rows=None: np.tile(np.eye(nclass)[present[0]],(len(f),1)), 0
     if prior is not None:
         present, compact = np.arange(nclass),y
     n = len(present)
@@ -400,10 +419,10 @@ def _fit(tr, y, cols, family, cfg, seed, weights, device, exp, nclass, prior=Non
     pars.update(seed=seed)
     if exp == "C08_reg_strong":
         pars.update(reg_lambda=10.,max_depth=5,min_child_samples=200)
-    def margin(f):
+    def margin(f, mask=None):
         if prior is None:
             return None
-        prob = prior(f) if callable(prior) else f[MP].to_numpy(dtype=float)
+        prob = prior(f, mask) if callable(prior) else f[MP].to_numpy(dtype=float)
         return logit(prob[:,2:].sum(axis=1).clip(1e-12,1-1e-12)) if n == 2 else np.log(np.maximum(prob,1e-35))
     feat_names = list(cols)
     if family == "lightgbm":
@@ -412,22 +431,30 @@ def _fit(tr, y, cols, family, cfg, seed, weights, device, exp, nclass, prior=Non
         if n>2:
             pars["num_class"] = n
         X_tr = _extract_f64(tr, cols) if _X_tr is None else _X_tr
-        tr_margin = margin(tr) if _train_cache is None else _train_cache.setdefault(("margin", _branch_key), margin(tr))
-        fit = lgb.train(pars,lgb.Dataset(X_tr,label=compact,weight=weights,init_score=tr_margin,feature_name=feat_names),num_boost_round=rounds)
+        # 此缓存仅由 execute 为同臂同折创建；增强臂不传缓存。同一分支的 X、列序、
+        # y、权重与先验都来自同一冻结切片。每次 train 仍使用原 seed 与预筛设置。
+        cache = _train_cache if _lgb_reusable(len(tr), pars) else None
+        key = ("lgb_dataset", _branch_key)
+        ds = None if cache is None else cache.get(key)
+        if ds is None:
+            ds = lgb.Dataset(X_tr, label=compact, weight=weights, init_score=margin(tr), feature_name=feat_names)
+            if cache is not None:
+                cache[key] = ds
+        fit = lgb.train(pars, ds, num_boost_round=rounds)
         def infer(f, _ctx=None, _sub_rows=None):
             if _ctx is not None:
                 X_ev = _ctx["X"] if _sub_rows is None else np.ascontiguousarray(_ctx["X"][_sub_rows])
             else:
                 X_ev = _extract_f64(f, cols)
             raw = fit.predict(X_ev,raw_score=True,num_threads=1)
-            return raw if prior is None else raw+margin(f)  # Booster 导出值不含 Dataset.init_score。
+            return raw if prior is None else raw+margin(f, _ctx_mask(f, _ctx) if callable(prior) else None)  # Booster 导出值不含 Dataset.init_score。
     else:
         import xgboost as xgb
         pars.update(nthread=1,tree_method="hist",device=xgb_device(device),objective="binary:logistic" if n==2 else "multi:softprob")
         if n>2:
             pars["num_class"] = n
-        def build_dmatrix(X_mat, f_frame, **kwargs):
-            return xgb.DMatrix(X_mat,base_margin=margin(f_frame),nthread=1,feature_names=feat_names,**kwargs)
+        def build_dmatrix(X_mat, f_frame, mask=None, **kwargs):
+            return xgb.DMatrix(X_mat,base_margin=margin(f_frame, mask),nthread=1,feature_names=feat_names,**kwargs)
         dtrain = None
         if _train_cache is not None and _branch_key is not None:
             dtrain = _train_cache.get(("xgb_dtrain", _branch_key))
@@ -443,7 +470,7 @@ def _fit(tr, y, cols, family, cfg, seed, weights, device, exp, nclass, prior=Non
                 dtest = _ctx["dmatrix"].get(dm_key)
                 if dtest is None:
                     X_ev = _ctx["X"] if _sub_rows is None else np.ascontiguousarray(_ctx["X"][_sub_rows])
-                    dtest = build_dmatrix(X_ev, f)
+                    dtest = build_dmatrix(X_ev, f, _ctx_mask(f, _ctx) if callable(prior) else None)
                     _ctx["dmatrix"][dm_key] = dtest
                 return fit.predict(dtest,output_margin=True)  # 已包含验证行的 base_margin，不再加。
             return fit.predict(build_dmatrix(_extract_f64(f, cols), f),output_margin=True)
@@ -528,12 +555,10 @@ def fit_seed(train, exp, cols, cfg, seed, family, device, prepared_train=None, *
         def pred(f, _ctx=None):
             mv = _ctx_mask(f, _ctx)
             out = np.zeros((len(f),5))
-            for m in np.unique(mv):
+            for m, idx in _branch_indices(mv, False, _ctx).items():
                 if m not in models:
                     raise ValueError("unseen legal grid in validation")
-                rows = mv==m
-                idx = np.flatnonzero(rows)
-                out[rows] = models[m](f.iloc[idx], _ctx=_ctx, _sub_rows=idx)
+                out[idx] = models[m](f.iloc[idx], _ctx=_ctx, _sub_rows=idx)
             return _restrict(out,mv)
     elif exp.startswith("B02_D"):
         coarse = np.where(y<2,0,np.where(y==2,1,2))
@@ -548,21 +573,24 @@ def fit_seed(train, exp, cols, cfg, seed, family, device, prepared_train=None, *
             coarse_p = main(f, _ctx=_ctx)
             out = np.zeros((len(f),5))
             out[:,[0,2,4]] = coarse_p
+            indices = _branch_indices(mv, True, _ctx)
             for c, half, full in ((0,1,0),(2,3,4)):
-                rows = (mv & (1<<half))>0
-                if rows.any():
+                idx = indices[c]
+                if len(idx):
                     if c not in branches:
                         raise ValueError("no mature training support for conditional boundary")
-                    idx = np.flatnonzero(rows)
                     p = branches[c](f.iloc[idx], _ctx=_ctx, _sub_rows=idx)[:,1]
-                    out[rows,half] = coarse_p[rows,c]*p
-                    out[rows,full] = coarse_p[rows,c]*(1-p)
+                    out[idx,half] = coarse_p[idx,c]*p
+                    out[idx,full] = coarse_p[idx,c]*(1-p)
             return _restrict(out,mv)
     else:
         five = target(exp) == "5STATE"
         if exp.startswith("B04_C"):
-            prior_spec = (tcache.setdefault("prior_B04_C", causal_hist_freq_prior_fn(y, mask))
-                          if tcache is not None else causal_hist_freq_prior_fn(y, mask))
+            prior_spec = tcache.get("prior_B04_C") if tcache is not None else None
+            if prior_spec is None:
+                prior_spec = causal_hist_freq_prior_fn(y, mask)
+                if tcache is not None:
+                    tcache["prior_B04_C"] = prior_spec
         elif exp.startswith("B04_"):
             prior_spec = True
         else:
@@ -875,7 +903,7 @@ def _track_plan(path, data_sha, lane, cfg_json, proxy, smoke, need_quote):
     return df, base.windows(df, cfg, smoke)
 
 
-def _predict_shocks(cases, exp, cols, fitted, nrows, *, max_rows=400_000):
+def _predict_shocks(cases, exp, cols, fitted, nrows, *, max_rows=400_000, geometry_frame=None, legal_mask=None):
     """先按原顺序逐情景 enrich，再拼预测矩阵。计分仍使用原验证索引和本情景实水。"""
     scenarios = iter(cases)
     step = max(1, min(48, max_rows // nrows))
@@ -884,6 +912,11 @@ def _predict_shocks(cases, exp, cols, fitted, nrows, *, max_rows=400_000):
     while True:
         frames, meta = [], []
         for mode, delta, changed, calc in islice(scenarios, step):
+            if legal_mask is None:
+                geometry_frame = changed[[*base.KEY, "kind", "is_star"]]
+                legal_mask = geometry(changed)[2]
+            elif not changed[[*base.KEY, "kind", "is_star"]].equals(geometry_frame):
+                raise ValueError("shock changed geometry or row order")
             frames.append(enrich(changed, exp, calc)[pred_cols])
             meta.append((mode, delta, changed[[*base.KEY, "hk_odds", "unit"]]))
         if not frames:
@@ -891,10 +924,39 @@ def _predict_shocks(cases, exp, cols, fitted, nrows, *, max_rows=400_000):
         joined = pd.concat(frames, ignore_index=True)
         del frames
         ctx = _make_eval_ctx(joined, cols)
+        ctx["mv"] = np.tile(legal_mask, len(meta))
+        ctx["mv"].setflags(write=False)
         avg = np.mean([fn(joined, _ctx=ctx) for fn in fitted.values()], axis=0)
         del ctx, joined  # 释放 DMatrix 后才构造下一块
         for j, (mode, delta, ledger) in enumerate(meta):
             yield mode, delta, ledger, avg[j*nrows:(j+1)*nrows]
+
+
+def _save_window(dest, identity, frame, rows, model_count):
+    # 临时目录与目标同一文件系统，整窗只发布一次。receipt 摘要也覆盖模型数等元数据。
+    with TemporaryDirectory(dir=dest.parent, prefix=".staging-") as tmp:
+        stage = Path(tmp) / "ready"
+        stage.mkdir()
+        frame.to_parquet(stage/"oof.parquet", index=False)
+        batch.save_json(stage/"metrics.json", rows)
+        rec = dict(identity=identity, model_count=model_count, rows=len(frame),
+                   oof_sha256=base.file_sha(stage/"oof.parquet"), perturb_sha256=base.file_sha(stage/"metrics.json"))
+        batch.save_json(stage/"receipt.json", rec)
+        (stage/"receipt.sha256").write_text(base.file_sha(stage/"receipt.json"), encoding="ascii")
+        stage.rename(dest)
+
+
+def _window_record(dest, identity, expected_rows):
+    receipt = dest/"receipt.json"
+    if base.file_sha(receipt) != (dest/"receipt.sha256").read_text("ascii"):
+        raise ValueError("window receipt SHA-256 mismatch")
+    rec = b3.read_json(receipt)
+    if (rec["identity"] != identity or rec["rows"] != expected_rows or
+            type(rec["model_count"]) is not int or rec["model_count"] < 0 or
+            rec["oof_sha256"] != base.file_sha(dest/"oof.parquet") or
+            rec["perturb_sha256"] != base.file_sha(dest/"metrics.json")):
+        raise ValueError("window checkpoint identity or SHA-256 mismatch")
+    return rec
 
 
 def execute(job):
@@ -910,14 +972,28 @@ def execute(job):
             raise ValueError("frozen unit inconsistent with signed market/side/line settlement grid")
         cols = list(cfg["tracks"][lane]["full_features"])+extra(exp)
         ident.update(windows=[k for k,_,_ in plan],feature_order_sha256=base.semantic(cols))
-        if any(p.exists() for p in (out,receipt,per)):
+        winroot = outdir/(name+".windows")
+        winroot.mkdir(exist_ok=True)
+        if any(p.name not in ident["windows"] and not p.name.startswith(".staging-") for p in winroot.iterdir()):
+            raise ValueError("stale checkpoint window plan; choose a new output directory")
+        cached = {}
+        for window,ti,vi in plan:
+            dest = winroot/window
+            if dest.exists():
+                if not resume:
+                    raise ValueError("existing window checkpoint; use matching --resume or a new output directory")
+                cached[window] = _window_record(dest, dict(arm=ident, window=window), len(vi))
+        if receipt.exists():
             if resume and out.is_file() and receipt.is_file():
                 r = b3.read_json(receipt)
-                if (r.get("status")=="DONE" and r.get("identity")==ident and r.get("oof_sha256")==base.file_sha(out)
+                if (len(cached)==len(plan) and r.get("status")=="DONE" and r.get("identity")==ident and r.get("oof_sha256")==base.file_sha(out)
                         and (base.file_sha(per) if per.is_file() else None)==r.get("perturb_sha256")
                         and per.is_file()==ident["eval_perturb"]):
                     return dict(exp_id=exp,track=lane,status="SKIPPED_REUSE",oof_file=out.name)
             raise ValueError("stale/incomplete/conflicting artifact; use matching --resume or new output directory")
+        partial_final = out.exists() or per.exists()
+        if partial_final and (not resume or len(cached) != len(plan) or (per.exists() and not ident["eval_perturb"])):
+            raise ValueError("incomplete arm artifacts without matching window checkpoints")
         need_mkt = exp.startswith(("B03_","B04_"))
         cache_key = (ident["data_sha256"], lane, ident["quote_sidecar"]["quotes_sha256"] if ident["quote_sidecar"] else None, ident["smoke_windows"])
         disk_identity = None
@@ -935,7 +1011,25 @@ def execute(job):
         enriched_all = enrich(f,exp,cached_calc) if need_mkt else f
         frames,rows,fit_count = [],[],0
         for window,ti,vi in plan:
-            tr,va = f.loc[ti],f.loc[vi]
+            va = f.loc[vi]
+            dest = winroot/window
+            if window in cached:
+                frame = pd.read_parquet(dest/"oof.parquet")
+                expected = batch.meta_frame(va, window, batch.cutoff_for(window, va)).reset_index(drop=True)
+                if any(not frame[c].eq(expected[c]).fillna(False).all() for c in expected):
+                    raise ValueError("checkpoint candidate keys, order or metadata mismatch")
+                saved_rows = b3.read_json(dest/"metrics.json")
+                grid = [(window, m, d) for m in MODES for d in DELTAS] if ident["eval_perturb"] else []
+                if [(r["window_id"], r["mode"], r["delta"]) for r in saved_rows] != grid:
+                    raise ValueError("checkpoint perturb grid mismatch")
+                # Arrow 将 timestamp[s] 提升到 ms；逐值核对后恢复原合同 dtype，避免整臂字节漂移。
+                frames.append(expected.join(frame.drop(columns=expected.columns), validate="1:1"))
+                rows.extend(saved_rows)
+                fit_count += cached[window]["model_count"]
+                print(f"{name} {window} SKIPPED_REUSE", flush=True)
+                continue
+            tr = f.loc[ti]
+            before_fit, before_rows = fit_count, len(rows)
             enriched = enriched_all.loc[vi]
             prepared_train = enriched_all.loc[ti] if exp.startswith(("B03_","B04_")) else None
             fold_train_cache = None if exp.startswith(("C08_odds", "C08_feat")) else {}
@@ -967,10 +1061,12 @@ def execute(job):
                     disk_identity=disk_identity, window=window))
                     for mode in MODES for delta in DELTAS if delta)
                 metrics = {(m, d): perturb_metrics(va, changed, orig, new, _baseline=base_state)
-                           for m, d, changed, new in _predict_shocks(cases, exp, cols, fitted, len(va))}
+                           for m, d, changed, new in _predict_shocks(cases, exp, cols, fitted, len(va),
+                               geometry_frame=va[[*base.KEY, "kind", "is_star"]], legal_mask=eval_ctx["mv"])}
                 zero = perturb_metrics(va, va, orig, orig, _baseline=base_state)
                 rows.extend(dict(window_id=window, mode=m, delta=d, **(metrics[m,d] if d else zero))
                             for m in MODES for d in DELTAS)
+            _save_window(dest, dict(arm=ident, window=window), frames[-1], rows[before_rows:], fit_count-before_fit)
             print(f"{name} {window} n={len(va)}",flush=True)
         oof = pd.concat(frames,ignore_index=True)
         if oof.match_id.dtype != np.dtype("int64") or oof.duplicated(b3.ROW_KEY).any():
@@ -991,6 +1087,9 @@ def execute(job):
                     oof_sha256=report["oof_sha256"],rows=rows))
                 report["perturb_sha256"] = base.file_sha(tmp/per.name)
             batch.save_json(tmp/receipt.name,report)
+            # 若上次在整臂发布中断，仅补齐已经验证、且现存残片逐字节吻合的输出。
+            if partial_final and any(p.exists() and base.file_sha(p) != base.file_sha(tmp/p.name) for p in (out, per)):
+                raise ValueError("partial arm artifact SHA-256 mismatch")
             for target_path in ([out,per,receipt] if ident["eval_perturb"] else [out,receipt]):
                 (tmp/target_path.name).replace(target_path)
         return report

@@ -477,3 +477,121 @@ def test_signed_projection_matches_full_plan_features_and_oof(tmp_path, data, mo
         r._track_plan(*args, True)
     with pytest.raises(ValueError, match="frozen input SHA-256 mismatch"):
         run(tmp_path/"tampered")
+
+
+
+def test_window_resume_byte_parity_and_rejection(tmp_path, data, monkeypatch):
+    c, lane, exp = cfg(), "big5_early", "B03_F_combo_lgbm"
+    # 合成两个不重叠的月窗，保留四个零档与 48 个真实扰动。
+    sub = data[data.match_id.isin([2**32+i for i in (*range(16), 16, 17)])].copy()
+    for col in ("kickoff_utc", "label_available_at"):
+        sub.loc[sub.match_id == 2**32+17, col] += pd.Timedelta(days=31)
+    path = tmp_path/c["tracks"][lane]["data_file"]
+    sub.to_parquet(path, index=False)
+    c["tracks"][lane]["data_sha256"] = r.base.file_sha(path)
+    kw = dict(track=lane, exps=[exp], seeds=[42], smoke=2, eval_perturb=True)
+    name = f"{lane}_{exp}"
+    def run(out, resume=False, **overrides):
+        return r.run(tmp_path, out, c, resume=resume, **(kw | overrides))[name]
+    full, out = tmp_path/"full", tmp_path/"interrupted"
+    assert run(full)["status"] == "DONE"
+    original = r.fit_seed
+    calls = []
+    def interrupted(*a, **k):
+        calls.append(1)
+        if len(calls) == 2:
+            raise RuntimeError("simulated stop")
+        return original(*a, **k)
+    monkeypatch.setattr(r, "fit_seed", interrupted)
+    assert "simulated stop" in run(out)["error"]
+    window, = (out/(name+".windows")).iterdir()
+    for part in ("oof.parquet", "metrics.json", "receipt.json"):
+        path = window/part
+        before = path.read_bytes()
+        path.write_bytes(before+b" ")
+        assert "SHA-256" in run(out, True)["error"]
+        path.write_bytes(before)
+    assert "identity" in run(out, True, seeds=[43])["error"]
+    rec = run(out, True)
+    assert rec["status"] == "DONE", rec
+    assert len(calls) == 3  # 已验真的第一窗不能再次训练。
+    for suffix in (".parquet", "_perturb.json", ".receipt.json"):
+        assert (out/(name+suffix)).read_bytes() == (full/(name+suffix)).read_bytes()
+    # 最后一次 replace 前中断：验证既有残片，不覆盖被改动的整臂文件。
+    (out/(name+".receipt.json")).unlink()
+    arm = out/(name+".parquet")
+    before = arm.read_bytes()
+    arm.write_bytes(before+b"!")
+    assert "partial arm" in run(out, True)["error"]
+    arm.write_bytes(before)
+    assert run(out, True)["status"] == "DONE" and len(calls) == 3
+
+
+@pytest.mark.parametrize("exp", ["C08_reg_strong", "B02_C_grid_split_lgbm", "B02_D_hier_lgbm",
+                                 "B04_B_5state_init_score", "B04_C_hist_freq_prior_resid_lgbm",
+                                 "C08_odds_noise_aug", "C08_feat_dropout_aug"])
+def test_lgb_dataset_reuse_exact_per_seed(data, monkeypatch, exp):
+    import lightgbm as lgb
+    c = cfg()
+    cols = c["tracks"]["big5_early"]["full_features"] + r.extra(exp)
+    quoted = r.contract_quotes(data)
+    train, valid = quoted.iloc[:640], r.enrich(quoted.iloc[640:700], exp)
+    prepared = r.enrich(train, exp) if exp.startswith("B04_") else None
+    train_fn, predict_fn = lgb.train, lgb.Booster.predict
+    handles, margins = [], []
+    def observed(pars, dataset, **kw):
+        booster = train_fn(pars, dataset, **kw)
+        handles.append(dataset)  # 持有对象，不把 Python 地址重用误报为 Dataset 复用。
+        return booster
+    def raw(booster, *a, **kw):
+        values = predict_fn(booster, *a, **kw)
+        margins.append(values.copy())
+        return values
+    monkeypatch.setattr(lgb, "train", observed)
+    monkeypatch.setattr(lgb.Booster, "predict", raw)
+    cache = {}
+    cached_sets = []
+    for seed in (1, 7, 42, 1024, 2026):
+        def predict(fold_cache):
+            margins.clear(); handles.clear()
+            fn, _ = r.fit_seed(train, exp, cols, c, seed, "lightgbm", "cpu", prepared, _train_cache=fold_cache)
+            return fn(valid, _ctx=r._make_eval_ctx(valid, cols)), list(margins), list(handles)
+        expected, raw_ref, _ = predict(None)
+        actual, raw_out, ds = predict(cache)
+        cached_sets.append(ds)
+        np.testing.assert_array_equal(actual, expected)
+        for ref, got in zip(raw_ref, raw_out, strict=True):
+            np.testing.assert_array_equal(ref, got)
+    reusable = exp not in ("C08_odds_noise_aug", "C08_feat_dropout_aug")
+    assert cached_sets[0]
+    for previous, following in zip(cached_sets, cached_sets[1:]):
+        for first, second in zip(previous, following, strict=True):
+            assert (first is second) == reusable
+    assert r._lgb_reusable(200_000, {}) and not r._lgb_reusable(200_001, {})
+    assert not r._lgb_reusable(99, {"subsample_for_bin": 98})
+
+
+
+def test_lgb_branch_over_sampling_cap_not_reused(monkeypatch):
+    import lightgbm as lgb
+    n = 200_001
+    X = np.zeros((n, 1))
+    frame = pd.DataFrame(X, columns=["x"])
+    labels = np.arange(n, dtype=np.int64) % 2
+    seen = []
+    # 不跑大规模拟合，只观察实际交给 lgb.train 的训练集对象。
+    monkeypatch.setattr(lgb, "train", lambda p, ds, **kw: seen.append(ds))
+    cache = {}
+    for seed in (7, 42):
+        r._fit(frame, labels, ["x"], "lightgbm", cfg(), seed, np.ones(n), "cpu", "C08_reg_strong", 2,
+               _X_tr=X, _train_cache=cache, _branch_key=("single", "C08_reg_strong"))
+    assert len(seen) == 2 and seen[0] is not seen[1]
+
+
+def test_shock_mask_rejects_row_swap_with_same_index(shocked_window):
+    _, va, cases = shocked_window
+    mode, delta, changed, calc = cases[0]
+    bad = changed.iloc[::-1].set_axis(changed.index)
+    with pytest.raises(ValueError, match="shock changed geometry or row order"):
+        next(r._predict_shocks([(mode, delta, bad, calc)], "C08_reg_strong", [], {}, len(va),
+                               geometry_frame=va[[*r.base.KEY, "kind", "is_star"]], legal_mask=r.geometry(va)[2]))
