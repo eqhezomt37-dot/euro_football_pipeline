@@ -6,6 +6,7 @@ import importlib.util
 import json
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -33,6 +34,25 @@ def test_risk_metrics_use_water_pnl_daily_drawdown_and_losing_streak():
         "pnl_u": -1.3, "max_dd_u": 1.3, "roi_pct": -21.67,
         "max_losing_streak": 2, "max_losing_days": 1, "water_max_losing_days": 3,
     }
+
+
+def test_k01_3_unit_water_pnl_roi_and_losing_days_are_separate():
+    frame = pd.DataFrame({
+        "unit": [1.0, -1.0, -1.0, 0.0],
+        "hk_odds": [0.1, 1.0, 1.0, 0.8],
+        "kickoff_utc": pd.to_datetime([
+            "2026-01-01T10:00:00Z", "2026-01-01T11:00:00Z",
+            "2026-01-02T10:00:00Z", "2026-01-02T11:00:00Z",
+        ], utc=True),
+        "match_id": np.array([1, 2, 3, 4], dtype=np.int64),
+        "sales_day": ["2026-01-01", "2026-01-01", "2026-01-02", "2026-01-02"],
+    })
+    metrics = benchmark.risk_metrics(frame)
+    assert metrics["pure_unit"] == -1.0
+    assert metrics["pnl_u"] == -1.9
+    assert metrics["roi_pct"] == -47.5  # 4 注各 1u 的 stake 分母
+    assert metrics["max_losing_days"] == 1  # 第一天纯 unit 净额为 0
+    assert metrics["water_max_losing_days"] == 2  # 实水两日均亏
 
 
 def _active():

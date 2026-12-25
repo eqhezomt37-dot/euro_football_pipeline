@@ -61,6 +61,12 @@ def score_diagnostics(scores: Sequence[float], outcomes: Sequence[float],
     return {"spearman_rank_ic": ic, "top_k_mean": top_k}
 
 
+def binary_log_loss_rows(probabilities, outcomes):
+    """按 M3 配对评估口径裁剪端点，逐行计算二元损失；分母由调用方决定。"""
+    prob = np.clip(probabilities, 1e-15, 1 - 1e-15)
+    return -(outcomes * np.log(prob) + (1 - outcomes) * np.log1p(-prob))
+
+
 def probability_diagnostics(probabilities: Sequence[float], outcomes: Sequence[int],
                             *, bins: int = 10) -> dict[str, float]:
     """只接收二元真概率；分数需先经合法概率模型校准后才能传入。"""

@@ -1,6 +1,8 @@
 """全部输入都是合成的期档、冻结概率、校准参数与官方票款回执。"""
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
+import importlib.util
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -74,6 +76,32 @@ def test_export_and_frozen_calibration():
 def test_causal_decision_has_no_current_or_future_result(patch):
     with pytest.raises(ValueError):
         replace(issue(), **patch)
+
+
+def test_k01_1_future_rollover_cannot_change_current_issue_input():
+    # 直接加载被审计的研究引擎，目录名中的连字符不能用于普通导入。
+    path = Path(__file__).resolve().parents[1] / "research/experiments/EXP-ZC-V33/zc_engine.py"
+    spec = importlib.util.spec_from_file_location("v4_test_zc_engine", path)
+    assert spec is not None and spec.loader is not None
+    engine = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(engine)
+    issues = [
+        {"draw_num": "601", "sale_end_time": "2026-01-09 20:00:00", "draw_time": "2026-01-10 21:00:00", "sfc_pool_balance": 100},
+        {"draw_num": "602", "sale_end_time": "2026-01-10 20:00:00", "draw_time": "2026-01-11 21:00:00", "sfc_pool_balance": 200},
+        {"draw_num": "603", "sale_end_time": "2026-01-12 20:00:00", "draw_time": "2026-01-13 21:00:00", "sfc_pool_balance": 300},
+    ]
+    changed = [dict(issue) for issue in issues]
+    # 601 的开奖晚于 602 截售；事后注入其滚存变化，不得改变 602 可见信息。
+    changed[0]["sfc_pool_balance"] = 9_999_999
+    baseline_map = engine.build_known_rollover_map(issues)
+    changed_map = engine.build_known_rollover_map(changed)
+    assert baseline_map["602"]["source_draw_num"] is None
+    assert baseline_map["602"] == changed_map["602"]
+    assert engine.build_b0_features([], baseline_map["602"]["known_pool_yuan"]) == (
+        engine.build_b0_features([], changed_map["602"]["known_pool_yuan"])
+    )
+    # 603 截售时 602 已开奖，确保时间边界不是全量丢弃历史滚存。
+    assert changed_map["603"]["source_draw_num"] == "602"
 
 
 def test_clock_roster_keyed_probabilities():

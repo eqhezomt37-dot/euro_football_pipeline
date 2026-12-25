@@ -48,6 +48,7 @@ ACTIVE_PATH = ROOT / "model" / "registry" / "deployments" / "active.json"
 OUT_JSON = OOF_DIR / "m3_six_cell_eval.json"
 
 KEY = ["match_id", "market", "side", "line"]
+TOP1_KEYS = ("match_id", "market_key", "side_tag", "line")
 DEV_SEASONS = ("2023-24", "2024-25", "2025-26")
 META_COLS = [
     "match_id", "market_key", "side_tag", "line", "season_round",
@@ -64,16 +65,6 @@ def _sales_calendar(kickoff_utc: pd.Series) -> tuple[pd.Series, pd.Series]:
     return sales_day, sales_week
 
 
-def _best_per_fixture(frame: pd.DataFrame, prob_col: str = "prob_unb") -> pd.DataFrame:
-    """同场确定性单选最高预测概率候选。"""
-    ranked = frame.sort_values(
-        [prob_col, "match_id", "market_key", "side_tag", "line"],
-        ascending=[False, True, True, True, True],
-        kind="stable",
-    )
-    return ranked.drop_duplicates("match_id").reset_index(drop=True)
-
-
 def _pure_metrics(frame: pd.DataFrame, prob_col: str = "prob_unb") -> dict[str, Any]:
     """复用 eval_protocol 计算纯预测能力与同场 Top-25% 指标。"""
     if frame.empty:
@@ -82,7 +73,7 @@ def _pure_metrics(frame: pd.DataFrame, prob_col: str = "prob_unb") -> dict[str, 
     y = frame["y_unb"].to_numpy(dtype=np.int64)
     p_diag = probability_diagnostics(prob, y, bins=10)
     s_diag = score_diagnostics(prob, y, top_ks=(min(50, len(y)),))
-    best = _best_per_fixture(frame, prob_col=prob_col)
+    best = runner.best_per_fixture(frame, prob_col, TOP1_KEYS).reset_index(drop=True)
     top_n = (len(best) + 3) // 4
     top = best.iloc[:top_n].copy()
     top_pnl = settlement_pnl(top["unit"].to_numpy(dtype=float), top["hk_odds"].to_numpy(dtype=float))
@@ -111,8 +102,8 @@ def _seed_diagnostics(frame: pd.DataFrame, seeds: list[int]) -> dict[str, Any]:
     by_seed = {str(s): _pure_metrics(frame, prob_col=f"prob_unb_seed_{s}") for s in seeds}
     mat = frame[cols].to_numpy(dtype=np.float64)
     abs_diff = np.abs(mat[:, 0] - mat[:, 1])
-    best_a = _best_per_fixture(frame, cols[0])
-    best_b = _best_per_fixture(frame, cols[1])
+    best_a = runner.best_per_fixture(frame, cols[0], TOP1_KEYS).reset_index(drop=True)
+    best_b = runner.best_per_fixture(frame, cols[1], TOP1_KEYS).reset_index(drop=True)
     top_n = (len(best_a) + 3) // 4
     keys_a = set(zip(best_a.iloc[:top_n]["match_id"], best_a.iloc[:top_n]["market_key"],
                      best_a.iloc[:top_n]["side_tag"], best_a.iloc[:top_n]["line"]))

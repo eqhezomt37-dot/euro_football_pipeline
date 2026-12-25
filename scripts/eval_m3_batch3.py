@@ -12,7 +12,9 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from infrastructure.eval_protocol import binary_log_loss_rows
 from scripts import eval_m3_batch_contract as ev
+from scripts.eval_m3_batch_contract import validate_mass
 from scripts.kaggle_m3_batch3_runner import B1_SEEDS, BALANCE, GROUPS, LEGACY_SEEDS
 from model.core.evaluation import drawdown_curve
 from products.policy import Big5EarlyPolicy, Big5LivePolicy, apply_zpen, run_big5_early_policy, run_big5_live_policy
@@ -96,15 +98,6 @@ def normalize_oof(frame, lane, target, seeds):
     if "window_cutoff_utc" in result:
         result["window_cutoff_utc"] = ev._utc(result.window_cutoff_utc)
     return result
-
-
-def validate_mass(p):
-    if not np.isfinite(p).all() or (p < 0).any() or (p > 1).any():
-        raise ValueError("五态概率含非有限值或超出 [0, 1]")
-    error = float(np.abs(p.sum(axis=1) - 1).max(initial=0))
-    if error > 1e-10:
-        raise ValueError(f"五态概率行和与 1 的最大偏差 {error:.6g} 超标")
-    return error
 
 
 def find_oof(folder, name):
@@ -262,13 +255,8 @@ def paired_books(frame, reference, candidate, n_boot):
 
 def probability_ci(frame, reference, candidate, n_boot):
     y = frame.y_unb.to_numpy(dtype=np.float64)
-    p, q = (np.clip(x, 1e-15, 1 - 1e-15) for x in (reference, candidate))
-
-    def log_loss(score):
-        return -y * np.log(score) - (1 - y) * np.log1p(-score)
-
     return {name: ev.paired_block_bootstrap(frame.sales_day, a, b, n_resamples=n_boot, seed=42)
-            for name, a, b in (("log_loss", log_loss(p), log_loss(q)),
+            for name, a, b in (("log_loss", binary_log_loss_rows(reference, y), binary_log_loss_rows(candidate, y)),
                                ("brier", (reference - y)**2, (candidate - y)**2))}
 
 

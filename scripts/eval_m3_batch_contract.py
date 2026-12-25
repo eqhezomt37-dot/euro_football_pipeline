@@ -20,7 +20,7 @@ import pandas as pd
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from infrastructure.eval_protocol import paired_block_bootstrap, probability_diagnostics
+from infrastructure.eval_protocol import binary_log_loss_rows, paired_block_bootstrap, probability_diagnostics
 from products.policy import (Big5EarlyPolicy, Big5LivePolicy, apply_zpen,
                              run_big5_early_policy, run_big5_live_policy)
 from products.settlement import settlement_pnl
@@ -51,6 +51,16 @@ def blocked(reason):
 def _utc(s):
     # 旧六格与批量版均输出 UTC；按相同时间轴读取。
     return pd.to_datetime(s, utc=True, format="mixed", errors="raise")
+
+
+def validate_mass(p):
+    """校验五态基础概率质量，并返回诊断使用的最大行和偏差。"""
+    if not np.isfinite(p).all() or (p < 0).any() or (p > 1).any():
+        raise ValueError("五态概率含非有限值或超出 [0, 1]")
+    error = float(np.abs(p.sum(axis=1) - 1).max(initial=0))
+    if error > 1e-10:
+        raise ValueError(f"五态概率行和与 1 的最大偏差 {error:.6g} 超标")
+    return error
 
 
 def normalize(frame, lane, target):
@@ -117,9 +127,12 @@ def normalize(frame, lane, target):
         raise ValueError("non-UNB output declares prob_unb")
     if target == "5STATE":
         p = f[MASS].to_numpy(dtype=float)
-        if (not np.isfinite(p).all() or ((p < 0) | (p > 1)).any()
-                or not np.allclose(p.sum(axis=1), 1, atol=1e-10, rtol=0)
-                or not np.allclose(p[:, 2:].sum(axis=1), f.raw_score, atol=1e-12, rtol=0)):
+        # 共享概率校验，保留批量合同原有的拒收原因。
+        try:
+            validate_mass(p)
+        except ValueError:
+            raise ValueError("invalid five-state probability mass") from None
+        if not np.allclose(p[:, 2:].sum(axis=1), f.raw_score, atol=1e-12, rtol=0):
             raise ValueError("invalid five-state probability mass")
     for col, allowed in {"is_star": (0, 1), "is_half": (0, 1), "mcat": ("goal", "corner", "card"),
                           "pool_tag": ("Real_Asian", "Derived_Star"),
@@ -152,8 +165,7 @@ def rank_ic(x, y):
 
 
 def picks(f, col="raw_score", frac=.25):
-    best = f.sort_values([col, "match_id", "market_key", "side_tag", "line"], ascending=[False, True, True, True, True],
-                         kind="stable").drop_duplicates("match_id")
+    best = frozen.best_per_fixture(f, col, ("match_id", "market_key", "side_tag", "line"))
     n = (len(best) + 3) // 4 if frac == .25 else max(1, round(len(best) * frac))
     return best.iloc[:n]
 
@@ -288,9 +300,8 @@ def paired(f, ref, target):
             n_resamples=2000, seed=42)
     if target in ("UNB", "5STATE"):
         y = a.y_unb.to_numpy(dtype=float)
-        p, q = (np.clip(x.prob_unb.to_numpy(dtype=float), 1e-15, 1-1e-15) for x in (a, b))
-        losses = lambda z: -(y*np.log(z) + (1-y)*np.log1p(-z))
-        output["unb_log_loss"] = paired_block_bootstrap(a.sales_day, losses(p), losses(q), n_resamples=2000, seed=42)
+        loss_a, loss_b = (binary_log_loss_rows(x.prob_unb.to_numpy(dtype=float), y) for x in (a, b))
+        output["unb_log_loss"] = paired_block_bootstrap(a.sales_day, loss_a, loss_b, n_resamples=2000, seed=42)
         output["unb_brier"] = paired_block_bootstrap(a.sales_day, (a.prob_unb-y)**2,
                                                    (b.prob_unb-y)**2, n_resamples=2000, seed=42)
     return {"status": "OK", "n_fixture": len(day), "n_candidate": len(a), "delta_candidate_minus_C1": output}

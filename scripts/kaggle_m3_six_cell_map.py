@@ -311,6 +311,12 @@ def fit_probs(model, x, y, v, cfg):
     return np.mean(stacked, axis=0), np.std(stacked, axis=0), predictions
 
 
+def best_per_fixture(rows, score_col, tie_keys):
+    """分数降序，调用方的同分键依次升序；保留每场首行及原索引。"""
+    return rows.sort_values([score_col, *tie_keys], ascending=[False] + [True] * len(tie_keys),
+                            kind="stable").drop_duplicates("match_id")
+
+
 def metrics(rows):
     """同场最多一单；先做每场最优，再对独立比赛取前 25%（上取整）。拆账的分母各自独立。"""
     if rows.empty:
@@ -319,8 +325,7 @@ def metrics(rows):
     y, p = rows.y_unb.to_numpy(dtype=np.float64), rows.prob_unb.to_numpy(dtype=np.float64)
     q = np.clip(p, 1e-15, 1 - 1e-15)
     err = np.bincount(np.minimum((p*10).astype(np.int64), 9), weights=p-y, minlength=10)
-    ranked = rows.sort_values(["prob_unb", *KEY], ascending=[False, True, True, True, True], kind="stable")
-    best = ranked.drop_duplicates("match_id")
+    best = best_per_fixture(rows, "prob_unb", KEY)
     top = best.iloc[:(len(best) + 3) // 4]
     ic = rows.prob_unb.rank().corr(rows.y_unb.rank()) if len(set(y)) > 1 and p.min() != p.max() else None
     return {"rows": len(rows), "fixtures": len(best), "rank_ic": ic,

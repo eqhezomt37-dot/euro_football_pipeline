@@ -2,6 +2,8 @@ from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from math import nextafter
 
+import numpy as np
+import pandas as pd
 import polars as pl
 import pytest
 
@@ -28,6 +30,19 @@ def test_uint32_ids_widen_exactly_but_leave_null():
     assert normalize_ids(pl.DataFrame({"id": [str(MAX_U32), None]}), "id").equals(
         normalized[[0, 2]],
     )
+
+
+def test_k01_4_uint32_boundary_ids_survive_merge_and_isin():
+    # pandas 路径也要保住超过 Windows int32 上限的 ID。
+    ids = np.array([2**31 + 12345, 2**32 - 1], dtype=np.int64)
+    left = pd.DataFrame({"fixture_id": ids, "match_id": ids.copy()})
+    right = pd.DataFrame({"fixture_id": ids.copy(), "value": ["a", "b"]})
+    merged = left.merge(right, on="fixture_id", how="left", validate="one_to_one")
+    assert merged["fixture_id"].dtype == np.dtype("int64")
+    assert (merged["fixture_id"] >= 0).all()
+    assert merged["value"].tolist() == ["a", "b"]
+    assert pd.Series(ids, dtype="int64").isin(right["fixture_id"]).all()
+    assert merged["match_id"].tolist() == ids.tolist()
 
 
 @pytest.mark.parametrize("value", [-1, 0, 3.0, True, " 42", "042", "2.5", 2**63])

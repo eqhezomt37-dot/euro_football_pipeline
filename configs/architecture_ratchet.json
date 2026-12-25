@@ -1,12 +1,14 @@
 ﻿{
   "scripts_train": [
     "scripts/kaggle_m3_batch3_runner.py",
+    "scripts/kaggle_m3_batch4_runner.py",
     "scripts/kaggle_m3_batch_runner.py",
     "scripts/kaggle_m3_history_runner.py",
     "scripts/kaggle_m3_six_cell_map.py"
   ],
   "scripts_eval": [
     "scripts/eval_m3_batch3.py",
+    "scripts/eval_m3_batch4.py",
     "scripts/eval_m3_batch_contract.py",
     "scripts/eval_m3_history_memory.py",
     "scripts/eval_m3_six_cell_map.py"
@@ -289,8 +291,6 @@
     "tests/test_v35_s0_and_heads_isolation.py::<module>: sys.path.insert(0, str(ROOT))",
     "tests/test_v40_card_count.py::<module>: sys.path.insert(0, str(V40_DIR))",
     "tests/test_v4_eval_protocol.py::<module>: sys.path.insert(0, str(ROOT))",
-    "tests/test_v4_invariants.py::<module>: sys.path.insert(0, str(ROOT / 'code'))",
-    "tests/test_v4_invariants.py::<module>: sys.path.insert(0, str(ROOT))",
     "tests/test_v4_policy.py::<module>: sys.path.insert(0, str(entry))"
   ],
   "core_exceptions": [

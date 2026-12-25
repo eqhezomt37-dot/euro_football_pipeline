@@ -18,6 +18,7 @@ import numpy as np
 import pandas as pd
 from sklearn.metrics import roc_auc_score
 
+from infrastructure.eval_protocol import binary_log_loss_rows
 from products.settlement import settlement_pnl
 from scripts import analyze_m3_batch3_water_audit as water
 from scripts import analyze_m3_zero_retrain_b2 as b2
@@ -61,8 +62,8 @@ def effective_windows(before, after):
 
 def loss_rows(rows, col):
     if col == "unb_log_loss":
-        p = np.clip(rows.prob_unb.to_numpy(dtype=float), 1e-15, 1 - 1e-15)
-        return -np.where(rows.y_unb, np.log(p), np.log1p(-p))
+        # 原分支按标签真值选择损失项，保留其布尔转换。
+        return binary_log_loss_rows(rows.prob_unb.to_numpy(dtype=float), rows.y_unb.to_numpy(dtype=bool))
     cls = np.searchsorted(ev.STATES, rows.unit)
     p = rows[ev.MASS].to_numpy()[np.arange(len(rows)), cls]
     return -np.log(np.clip(p, 1e-15, 1))
