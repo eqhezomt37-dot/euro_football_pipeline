@@ -224,34 +224,39 @@ def contract_quotes(df):
             ).to_numpy()
         unresolved = h & (~np.isfinite(f.market_total_mean) | f.market_total_mean.le(0))
         if unresolved.any():
-            raise ValueError(f"BLOCKED: missing identified same-fixture total for handicap ({unresolved.sum()} rows)")
+            # 方案 1：保留全部合法样本，绝不用历史均值伪造当前比赛盘口；仅缺失同场同期总盘的让球行置 NaN。
+            f.loc[unresolved, "market_total_mean"] = np.nan
     return f
 
 
 def market_features(f, *, preserve_eff=True):
     h = f.kind.isin(["hcap","handicap"]).to_numpy()
-    mu, prior = np.empty(len(f)), np.empty((len(f),5))
-    for flags, is_h in ((~h,False),(h,True)):
+    mtm = f["market_total_mean"].to_numpy(float) if "market_total_mean" in f else np.full(len(f), np.nan)
+    h_valid = h & np.isfinite(mtm) & (mtm > 0)
+    h_missing = h & ~h_valid
+    mu, prior = np.full(len(f), np.nan), np.full((len(f), 5), np.nan)
+    for flags, is_h in ((~h, False), (h_valid, True)):
         if flags.any():
             g = f.iloc[np.flatnonzero(flags)]
-            mu[flags], prior[flags] = _invert(g,g.market_total_mean.to_numpy(float) if is_h else None)
-    fair = np.where(h,-mu,mu)
-    observed = f.get("eff_line", pd.Series(np.nan,index=f.index)).to_numpy(float)
+            mu[flags], prior[flags] = _invert(g, mtm[flags] if is_h else None)
+    fair = np.where(h, -mu, mu)
+    observed = f.get("eff_line", pd.Series(np.nan, index=f.index)).to_numpy(float)
     if np.isinf(observed).any():
         raise ValueError("invalid effective quote line")
-    use = np.where(np.isfinite(observed),observed,fair) if preserve_eff else fair
+    use = np.where(np.isfinite(observed), observed, fair) if preserve_eff else fair
     dif = use - f.line.to_numpy(float)
     # 四分之一盘口取整的相邻切换点位于 n/4 ± 1/8。
-    dist = np.maximum(0.,.125-np.abs(use*4.-np.rint(use*4.))*.25)
-    res = pd.DataFrame(prior,columns=MP,index=f.index)
-    for c, v in zip(B+C,[mu,use,dif,dist]):
+    dist = np.maximum(0., .125 - np.abs(use * 4. - np.rint(use * 4.)) * .25)
+    res = pd.DataFrame(prior, columns=MP, index=f.index)
+    for c, v in zip(B + C, [mu, use, dif, dist]):
         res[c] = v
-    res["EV_unit_mkt"] = prior @ UNITS
-    pos, neg = prior @ UNITS.clip(0), prior @ (-UNITS).clip(0)
-    if np.any(pos <= 0):
+    res["EV_unit_mkt"] = np.where(h_missing, np.nan, np.where(np.isfinite(prior).all(axis=1), prior @ UNITS, np.nan))
+    pos = np.where(h_missing, np.nan, prior @ UNITS.clip(0))
+    neg = np.where(h_missing, np.nan, prior @ (-UNITS).clip(0))
+    if np.any((~h_missing) & (~np.isfinite(pos) | (pos <= 0))):
         raise ValueError("unidentifiable fair HK price")
-    res["water_bias"] = f.hk_odds - neg/pos
-    if not np.isfinite(res.to_numpy()).all():
+    res["water_bias"] = np.where(h_missing, np.nan, f.hk_odds.to_numpy(float) - neg / np.where(h_missing, 1.0, pos))
+    if (~h_missing).any() and not np.isfinite(res.loc[~h_missing].to_numpy()).all():
         raise ValueError("nonfinite market features")
     return res
 
@@ -295,7 +300,9 @@ def shock(f, mode, delta, seed, *, original_theory=None, return_features=False):
     if r[["hk_odds","opp_hk_odds"]].le(0).any().any():
         raise ValueError("BLOCKED: perturbation crosses zero HK; cannot price full matched pool")
     after = market_features(r,preserve_eff=False)
-    change = after.fair_line - before.fair_line
+    raw_change = after.fair_line - before.fair_line
+    # 缺失同场同期总盘的让球行无法做 Skellam 理论反解：保持原 eff_line / water_edge_eff 不变，仅扰动双边水位与 skew。
+    change = raw_change.where(np.isfinite(raw_change), 0.0)
     eff = f.get("eff_line",before.fair_line).fillna(before.fair_line)
     r["eff_line"] = eff + change
     edge_change = np.where(f.kind.isin(["hcap","handicap"]) | f.side.eq("under"),change,-change)
@@ -422,7 +429,16 @@ def _fit(tr, y, cols, family, cfg, seed, weights, device, exp, nclass, prior=Non
     def margin(f, mask=None):
         if prior is None:
             return None
-        prob = prior(f, mask) if callable(prior) else f[MP].to_numpy(dtype=float)
+        if callable(prior):
+            prob = prior(f, mask)
+        else:
+            prob = f[MP].to_numpy(dtype=float, copy=True)
+            missing = ~np.isfinite(prob).all(axis=1)
+            if missing.any():
+                # 缺失同场总盘的极少数让球行绝不编造比赛盘口：仅在合法格点上退回无偏均匀先验。
+                mv = geometry(f)[2] if mask is None else mask
+                bits = ((mv[missing, None] & (1 << np.arange(5))) > 0).astype(float)
+                prob[missing] = bits / bits.sum(axis=1, keepdims=True)
         return logit(prob[:,2:].sum(axis=1).clip(1e-12,1-1e-12)) if n == 2 else np.log(np.maximum(prob,1e-35))
     feat_names = list(cols)
     if family == "lightgbm":
@@ -633,6 +649,16 @@ def _perturb_baseline(f, old):
     }
 
 
+def _uninvertible_handicap_count(f):
+    h = f.kind.isin(["hcap", "handicap"]).to_numpy()
+    if not h.any():
+        return 0
+    if "market_total_mean" not in f:
+        return int(h.sum())
+    mtm = f["market_total_mean"].to_numpy(float)
+    return int(np.sum(h & (~np.isfinite(mtm) | (mtm <= 0))))
+
+
 def perturb_metrics(f, changed, old, new, *, _baseline=None):
     base_state = _perturb_baseline(f, old) if _baseline is None else _baseline
     five = base_state["five"]
@@ -643,13 +669,21 @@ def perturb_metrics(f, changed, old, new, *, _baseline=None):
     a = base_state["a"]
     p = base_state["p_rank"]
     p_ptp = base_state["p_ptp"]
+    uninv = _uninvertible_handicap_count(f)
+    cov = float((len(f) - uninv) / len(f)) if len(f) else 1.0
+    uninv_meta = dict(
+        uninvertible_handicap_rows=uninv,
+        uninvertible_skip_reason="missing_same_fixture_total_for_handicap" if uninv else None,
+        perturb_theoretical_coverage=cov,
+    )
     if changed is f and new is old:
         rho = 1.0 if p_ptp else None
         return dict(n=len(f),prob_mad=0.0,prob_p95=0.0,prob_p99=0.0,
                     ev_unit_drift=0.0 if five else None,spearman=rho,
                     top25_overlap=1.0,candidate_jaccard=1.0 if a else None,
                     selection_retention=1.0 if a else None,selection_flip_rate=0.0,
-                    selected0=len(a),selected=len(a),pure_unit_delta=0.0,water_net_delta=0.0)
+                    selected0=len(a),selected=len(a),pure_unit_delta=0.0,water_net_delta=0.0,
+                    **uninv_meta)
     diff = np.abs(new-old)
     # 五态排名按纯单位期望，二态按 UNB。每场最多 1 单，固定键破同分，赛后诊断不作因果策略。
     s = (new@UNITS) if five else new
@@ -664,7 +698,8 @@ def perturb_metrics(f, changed, old, new, *, _baseline=None):
                 candidate_jaccard=len(a&b)/len(a|b) if a|b else None,
                 selection_retention=len(a&b)/len(a) if a else None,selection_flip_rate=len(a^b)/len(f),
                 selected0=len(a),selected=len(b),pure_unit_delta=float(v.unit.sum())-base_state["u_unit_sum"],
-                water_net_delta=float(settlement_pnl(v.unit,v.hk_odds).sum())-base_state["u_water_sum"])
+                water_net_delta=float(settlement_pnl(v.unit,v.hk_odds).sum())-base_state["u_water_sum"],
+                **uninv_meta)
 
 
 # 进程内 + 内容寻址磁盘缓存：多臂/多进程间复用 contract_quotes / market_features / shock，数值逐位等价。
@@ -1074,8 +1109,14 @@ def execute(job):
         with TemporaryDirectory(dir=outdir) as tmp:
             tmp = Path(tmp)
             oof.to_parquet(tmp/out.name,index=False)
+            uninv_oof = sum(_uninvertible_handicap_count(f.loc[vi]) for _, _, vi in plan) if need_quote else 0
+            cov_oof = float((len(oof) - uninv_oof) / len(oof)) if len(oof) else 1.0
             report = dict(status="DONE",exp_id=exp,track=lane,target_type=target(exp),identity=ident,rows=len(oof),
-                          feature_count=len(cols),model_count=fit_count,oof_file=out.name,oof_sha256=base.file_sha(tmp/out.name))
+                          feature_count=len(cols),model_count=fit_count,oof_file=out.name,oof_sha256=base.file_sha(tmp/out.name),
+                          missing_total_handicap_rows=uninv_oof,
+                          missing_total_skip_reason="missing_same_fixture_total_for_handicap" if uninv_oof else None,
+                          perturb_theoretical_coverage=cov_oof if ident["eval_perturb"] else None,
+                          missing_prior_fallback_rows=(uninv_oof if exp.startswith(("B04_A", "B04_B")) else 0))
             if ident["eval_perturb"]:
                 batch.save_json(tmp/per.name,dict(track=lane,exp_id=exp,scope="offline_window_top25",
                     score="ev_unit" if target(exp)=="5STATE" else "prob_unb",water_gate=.76,
@@ -1083,7 +1124,10 @@ def execute(job):
                                          *([*B,*C,*D] if exp.startswith(("B03_","B04_")) else [])],
                     held_fixed_features=[c for c in cols if c not in ({"water_edge_eff","mkt_water_skew"}|set(B+C+D))],
                     empirical_tick_distribution=False, probability_change_measure="absolute per-row per-state (UNB for binary)",
-                    assumptions="Local-market intervention. Companion total, cross-market and historical features held fixed. Uniform simulated noise, not real ticks. Source ledger includes theoretical prices.",
+                    missing_total_handicap_rows=uninv_oof,
+                    missing_total_skip_reason="missing_same_fixture_total_for_handicap" if uninv_oof else None,
+                    perturb_theoretical_coverage=cov_oof,
+                    assumptions="Local-market intervention. Companion total, cross-market and historical features held fixed. Uniform simulated noise, not real ticks. Source ledger includes theoretical prices. Handicap rows without same-fixture companion total keep NaN theory features and 0.0 theoretical fair_line shift (explicitly counted in missing_total_handicap_rows).",
                     oof_sha256=report["oof_sha256"],rows=rows))
                 report["perturb_sha256"] = base.file_sha(tmp/per.name)
             batch.save_json(tmp/receipt.name,report)

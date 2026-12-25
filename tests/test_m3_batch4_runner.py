@@ -86,8 +86,11 @@ def test_continuous_prior_signed_side_and_missing_source(data):
         r.with_opposites(data.iloc[:1].drop(columns=["opp_hk_odds"]))
     with pytest.raises(ValueError,match="disagrees"):
         r.with_opposites(data.head(2).assign(opp_hk_odds=3.))
-    with pytest.raises(ValueError,match="missing identified"):
-        r.contract_quotes(data.loc[data.kind.eq("hcap")])
+    hcap_only = r.contract_quotes(data.loc[data.kind.eq("hcap")])
+    assert len(hcap_only) == int(data.kind.eq("hcap").sum())
+    assert hcap_only["market_total_mean"].isna().all()
+    hcap_mf = r.market_features(hcap_only)
+    assert hcap_mf[["market_lambda", *r.MP, "EV_unit_mkt", "water_bias"]].isna().all().all()
 
 
 @pytest.mark.parametrize("model",["lightgbm","xgboost"])
@@ -286,7 +289,7 @@ def test_handicap_total_features_isolate_future_quotes(data):
     pred, _ = r.fit_seed(before_rows, exp, cols, c, 42, "lightgbm", "cpu", prepared)
     np.testing.assert_array_equal(pred(prepared), pred(r.enrich(after_rows, exp, after)))
 
-    # 有同场全场进球盘时，只为半场进球让盘使用折半代理；两者都缺则阻断。
+    # 有同场全场进球盘时，只为半场进球让盘使用折半代理；两者都缺时保留全部合法样本并将理论反解特征置 NaN，绝不伪造总盘。
     first = data.match_id.eq(data.match_id.iloc[0])
     missing_half = data.loc[~(first & data.market.eq("goal_line_half"))]
     contracted = r.contract_quotes(missing_half)
@@ -295,8 +298,29 @@ def test_handicap_total_features_isolate_future_quotes(data):
     np.testing.assert_allclose(half_handicap.market_total_mean, r.market_features(goal).market_lambda.iloc[0] * 0.5)
     missing = first & data.market.isin(["goal_line", "goal_line_half"])
     for quotes in (data, frame):
-        with pytest.raises(ValueError, match="BLOCKED: missing identified"):
-            r.contract_quotes(quotes.loc[~missing])
+        sub = quotes.loc[~missing]
+        c_sub = r.contract_quotes(sub)
+        assert len(c_sub) == len(sub)
+        first_hcap = c_sub.match_id.eq(data.match_id.iloc[0]) & c_sub.kind.isin(["hcap", "handicap"]) & c_sub.mcat.eq("goal")
+        assert first_hcap.any() and c_sub.loc[first_hcap, "market_total_mean"].isna().all()
+        mf = r.market_features(c_sub)
+        assert mf.loc[first_hcap, ["market_lambda", *r.MP, "EV_unit_mkt", "water_bias"]].isna().all().all()
+        assert np.isfinite(mf.loc[~first_hcap].to_numpy()).all()
+        # 扰动对缺总盘行不伪造 fair_line / water_edge_eff 偏移，且显式记账不可反解行数与覆盖率。
+        shocked = r.shock(c_sub, "both_opposite", 0.02, 42)
+        np.testing.assert_allclose(shocked.loc[first_hcap, "water_edge_eff"], c_sub.loc[first_hcap, "water_edge_eff"])
+        assert shocked.loc[first_hcap, "eff_line"].isna().all()
+        pm = r.perturb_metrics(c_sub, shocked, np.full(len(c_sub), 0.5), np.full(len(c_sub), 0.5))
+        assert pm["uninvertible_handicap_rows"] == int(first_hcap.sum())
+        assert pm["uninvertible_skip_reason"] == "missing_same_fixture_total_for_handicap"
+        assert np.isclose(pm["perturb_theoretical_coverage"], (len(c_sub) - int(first_hcap.sum())) / len(c_sub))
+        # B04_A / B04_B 在缺总盘行上必须退回合法格点无偏均匀先验且输出合法有限概率。
+        for b04_exp in ("B04_A_unb_logit_resid", "B04_B_5state_init_score"):
+            b04_cols = c["tracks"]["big5_early"]["full_features"]
+            b04_prep = r.enrich(c_sub, b04_exp, mf)
+            pred_fn, _ = r.fit_seed(c_sub, b04_exp, b04_cols, c, 42, "lightgbm", "cpu", b04_prep)
+            preds = pred_fn(b04_prep)
+            assert np.isfinite(preds).all()
 
 
 def test_disk_cache_corrupt_rejection_and_version_isolation(tmp_path, data, monkeypatch):
