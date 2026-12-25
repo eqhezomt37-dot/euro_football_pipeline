@@ -34,6 +34,28 @@ _TIMESTAMP = re.compile(
     re.ASCII,
 )
 _PRICE_COLUMNS = tuple(f"{side}_decimal" for side in ("home", "draw", "away", "over", "under", "yes", "no"))
+TOTAL_MARKETS = frozenset(key for key, _, sides, _ in _MARKETS.values() if sides[0] == "over")
+TOTAL_DEPENDENTS = {
+    total: tuple(f"{side}_{suffix}" for side in ("home", "away"))
+    for total, suffix in (
+        ("goal_line", "goal_ft"), ("goal_line_half", "goal_h1"),
+        ("corner_line", "corner_ft"), ("corner_line_half", "corner_h1"),
+        ("card_line", "card_ft"),
+    )
+}
+
+
+def market_semantics(market, line, prices=(), *, peers=(), kind=None, price_floor=1.0):
+    """校验盘口语义。总盘 <= 0 数学非法；0.25 半场总盘撞让盘仅记 SUSPECT；跨市场正常巧合放行。"""
+    market = _MARKETS.get(market, (market,))[0]
+    is_total = market in TOTAL_MARKETS or kind in ("total", "team_total")
+    if is_total and line is not None and line <= 0:
+        return "INVALID", ("negative_total" if line < 0 else "non_positive_total")
+    if market == "goal_line_half" and line is not None and line == .25 and "asian_handicap_half" in peers:
+        return "SUSPECT", "half_goal_025_peer_match"
+    if any(price is not None and price_floor < price <= price_floor + .10 for price in prices):
+        return "SUSPECT", "extreme_low_water"
+    return "PASS", None
 
 ODDS_TICK_SCHEMA = {
     "fixture_id": pl.Int64,
@@ -166,6 +188,7 @@ def expand_5dollar_ticks(
     fixture_id: int | str,
     market: str,
     kickoff_at: datetime | str | None = None,
+    asian_half_ticks: object = None,
 ) -> pl.DataFrame:
     """展开归档 ticks_json 数组或 API data.ticks；一行保留同庄同刻整组报价。
 
@@ -184,6 +207,13 @@ def expand_5dollar_ticks(
 
     market_key, period, sides, lined = _MARKETS[market]
     ticks, meta, envelope_error = _unpack(payload)
+    # 同场上下文由调用方传入；只用结构合法、同庄的半场让盘作串线证据。
+    half_peers = set()
+    if market == "goalline_half" and asian_half_ticks is not None:
+        peers = expand_5dollar_ticks(asian_half_ticks, fixture_id=fixture, market="asian_half", kickoff_at=kickoff_at)
+        for at, raw in peers.filter("structural_valid").select("recorded_at", "raw_tick_json").iter_rows():
+            peer = json.loads(raw, parse_float=Decimal)
+            half_peers.add((at, _decimal(peer["line"]), _decimal(peer["home"]), _decimal(peer["away"])))
     wrapped_bm = meta.get("bookmaker")
     if isinstance(wrapped_bm, Mapping):
         wrapped_bm = wrapped_bm.get("slug") or wrapped_bm.get("name")
@@ -228,9 +258,17 @@ def expand_5dollar_ticks(
 
         raw_line = tick.get("line")
         quarter = _line(raw_line) if lined else None
-        if lined and (quarter is None or (sides[0] == "over" and quarter < 0)):
+        matched = ()
+        if half_peers and not flags and quarter is not None and all(_price(tick.get(side)) is not None for side in sides):
+            fingerprint = (at, _decimal(raw_line), _decimal(tick["over"]), _decimal(tick["under"]))
+            if fingerprint in half_peers:
+                matched = ("asian_handicap_half",)
+        status, reason = market_semantics(market, quarter / 4 if quarter is not None else None, peers=matched)
+        if lined and (quarter is None or reason in ("negative_total", "non_positive_total")):
             flags.append("missing_line" if raw_line is None else "invalid_line")
             quarter = None
+        elif status == "INVALID":
+            flags.append(reason)
         if not lined and raw_line is not None:
             # 无盘口玩法的原值仍随 JSON 保留，不用 0 伪造可连接的合约。
             flags.append("unexpected_line")

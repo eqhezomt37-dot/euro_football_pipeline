@@ -155,8 +155,8 @@ def test_same_tick_without_main_line_evidence_is_not_chosen_by_order(reverse):
     matches=pd.DataFrame([dict(match_id=np.int64(2**32-1),kickoff_utc="2024-01-01T13:00:00Z")])
     ticks=[dict(line=line,over=1.9,under=1.8,recorded_at="2024-01-01T12:00:00Z") for line in (2.25,2.5)]
     with sqlite3.connect(":memory:") as conn:
-        conn.execute("create table fixture_odds_history (fixture_id integer,market text,ticks_json text,is_complete integer)")
-        conn.execute("insert into fixture_odds_history values (?,?,?,1)",(2**32-1,"goalline",json.dumps(ticks[::-1] if reverse else ticks)))
+        conn.execute("create table fixture_odds_history (fixture_id integer,market text,bookmaker text,ticks_json text,is_complete integer)")
+        conn.execute("insert into fixture_odds_history values (?,?,'bet365',?,1)",(2**32-1,"goalline",json.dumps(ticks[::-1] if reverse else ticks)))
         with pytest.raises(ValueError):
             builder._quotes(conn,matches,"live")
 

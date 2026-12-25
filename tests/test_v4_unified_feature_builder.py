@@ -1,6 +1,7 @@
 """V4 统一特征建表的不变量测试。"""
 from __future__ import annotations
 
+import json
 import numpy as np
 import pandas as pd
 import sqlite3
@@ -30,6 +31,70 @@ def test_large_fixture_ids_remain_int64() -> None:
     ids = _int64_ids([4_267_814_228, 4_294_967_295])
     assert ids.dtype == np.dtype("int64")
     assert ids.tolist() == [4_267_814_228, 4_294_967_295]
+
+
+@pytest.mark.parametrize("line,peer_line,invalid", [
+    (-.25, -.25, True), (-.50, -.25, True), (-.75, -.25, True),
+    (0., -.25, True), (.25, .25, False), (.25, -.25, False),
+])
+def test_snapshot_quarantines_only_polluted_total(line, peer_line, invalid):
+    from model.features.early1900_builder import _opening_lookup
+
+    fid = np.int64(4_267_814_228)
+    stamp = "2025-08-09T11:00:00Z"
+    older = "2025-08-09T10:00:00Z"
+    markets = {
+        "goalline_half": [{"recorded_at": older, "line": 1., "over": 1.90, "under": 2.00},
+                          {"recorded_at": stamp, "line": line, "over": 1.90, "under": 2.00}],
+        "asian_half": [{"recorded_at": stamp, "line": peer_line, "home": 1.90, "away": 2.00}],
+        "asian": [{"recorded_at": stamp, "line": -.75, "home": 1.90, "away": 2.00}],
+        "corner": [{"recorded_at": stamp, "line": 9.5, "over": 1.90, "under": 2.00}],
+        "cards": [{"recorded_at": stamp, "line": 4.5, "over": 1.90, "under": 2.00}],
+    }
+    matches = pd.DataFrame({"match_id": [fid], "cutoff_utc": [stamp]})
+    with sqlite3.connect(":memory:") as conn:
+        conn.execute("CREATE TABLE fixture_odds_history (fixture_id, market, bookmaker, ticks_json, is_complete)")
+        conn.executemany("INSERT INTO fixture_odds_history VALUES (?, ?, 'bet365', ?, 1)",
+                         [(int(fid), m, json.dumps(ticks)) for m, ticks in markets.items()])
+        result = builder._quotes(conn, matches, "early")
+    assert result.match_id.dtype == np.dtype("int64")
+    assert set(result.market_raw) == (set(markets) - {"goalline_half"} if invalid else set(markets))
+    assert len(result.attrs["quote_semantic_rejections"]) == int(invalid)
+    assert result.loc[result.market_raw == "asian", "line"].eq(-.75).all()
+    # 派生入口使用同份最新主盘；若总盘被拒绝，半场单队盘失去依赖。
+    raw = pd.DataFrame([(fid, builder.MARKETS[m][1], pd.Timestamp(stamp), ticks[-1]["line"], 1.90, 2.00, np.nan)
+                        for m, ticks in markets.items()],
+                       columns=["match_id", "market_key", "recorded_at", "src_line", "src_first", "src_second", "src_draw"])
+    opening = _opening_lookup(raw)
+    assert {"asian_handicap_half", "corner_line", "card_line"} <= set(opening.market_key)
+    if invalid:
+        assert {"goal_line_half", "home_goal_h1", "away_goal_h1"}.isdisjoint(opening.market_key)
+
+
+@pytest.mark.parametrize("line,reason", [(-.5, "negative_total"), (0., "non_positive_total")])
+def test_strict_t20_snapshot_keeps_independent_quotes(line, reason):
+    fid = np.int64(4_267_814_228)
+    stamp = "2025-08-09T11:30:00Z"
+    schedule = {"schedule_id": "schedule-1", "kickoff_at": "2025-08-09T12:00:00Z",
+                "source_at": stamp, "available_at": stamp}
+    features = {key: {"available_at": stamp, "source_id": key, "value": None} for key in builder.FEATURES["live"]}
+    snapshots = [
+        {"match_id": int(fid), "schedule": schedule, "quote_id": f"{market}-{side}", "market_raw": market,
+         "direction": side, "line": value, "hk_odds": hk, "price_source": "real_quote", "features": features,
+         "available_at": stamp, "recorded_at": stamp, "bookmaker": "Bet365"}
+        for market, value, sides in (("goalline_half", line, ("over", "under")),
+                                     ("asian_half", .25, ("home", "away")),
+                                     ("corner", 9.5, ("over", "under")))
+        for side, hk in zip(sides, (.9, 1.0), strict=True)
+    ]
+    matches = pd.DataFrame([{"match_id": fid, "league_id": np.int64(4160026622), "domain": "big5",
+                             "league": "英超", "season": "2025-26", "label_ready_at": "2025-08-09T14:30:00Z",
+                             "is_stress_2627": False,
+                             "hg": 2, "ag": 1, "hc": 6, "ac": 4, "hy": 2, "ay": 1, "hr": 0, "ar": 0,
+                             "raw_json": "{}"}])
+    result = builder._strict_live_table(matches, snapshots)
+    assert set(result.market_raw) == {"asian_half", "corner"}
+    assert {item["reason"] for item in result.attrs["quote_semantic_rejections"]} == {reason}
 
 
 def test_missing_feature_values_stay_null() -> None:

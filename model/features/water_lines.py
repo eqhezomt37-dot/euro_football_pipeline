@@ -574,6 +574,9 @@ def derive_team_totals(
                     handicap_q = (float(half_line), home_hk + 1.0, away_hk + 1.0)
         if total_q is None or handicap_q is None:
             continue
+        # 派生只消费有效总盘；拒绝后仍保留独立的让盘和其他品类。
+        if total_q[0] < 0:
+            continue
         if mcat == "goal":
             means = solve_goal_lambdas(*total_q, *handicap_q, is_half=is_half, kappas=kappas)
         else:

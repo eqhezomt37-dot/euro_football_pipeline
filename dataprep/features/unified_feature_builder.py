@@ -29,6 +29,7 @@ if str(ROOT / "code") not in sys.path:
     sys.path.insert(0, str(ROOT / "code"))
 from dataprep.clock import DecisionContext, ScheduleVersion, fixture_int64, planned_cutoff
 from dataprep.expanded_domain_contract import classify_domain
+from dataprep.odds_expand import _decimal, _stamp, _unpack, market_semantics
 from core.common import BIG5_LEAGUES
 from core.settlement import effective_cards
 from model.features.water_lines import V31_WATER_KAPPAS, effective_line
@@ -160,46 +161,68 @@ def _quotes(conn: sqlite3.Connection, matches: pd.DataFrame, track: str) -> pd.D
     deadlines = matches.set_index("match_id")["cutoff_utc" if track == "early" else "kickoff_utc"]
     ids = matches["match_id"].tolist()
     output = []
+    rejected = []
     for start in range(0, len(ids), 500):
         batch = ids[start:start + 500]
         marks = ",".join("?" for _ in batch)
         latest = {}
-        for fid, market, raw in conn.execute(
-            f"SELECT fixture_id, market, ticks_json FROM fixture_odds_history "
+        half_peers = set()
+        for fid, market, bookmaker, raw in conn.execute(
+            f"SELECT fixture_id, market, bookmaker, ticks_json FROM fixture_odds_history "
             f"WHERE is_complete=1 AND fixture_id IN ({marks})", batch,
         ):
             if market not in MARKETS or pd.isna(deadlines.at[fid]):
                 continue
             cutoff = pd.Timestamp(deadlines.at[fid])
-            try:
-                ticks = json.loads(raw)
-            except (TypeError, ValueError):
+            ticks, meta, error = _unpack(raw)
+            if error:
                 continue
-            for tick in ticks if isinstance(ticks, list) else ():
-                if not isinstance(tick, dict) or tick.get("minute") is not None or not tick.get("recorded_at"):
+            for tick in ticks:
+                if not isinstance(tick, dict) or tick.get("minute") is not None:
                     continue
-                stamp = pd.Timestamp(_iso_utc(tick["recorded_at"]))
-                if stamp > cutoff:
+                stamp = _stamp(tick.get("recorded_at"))
+                if stamp is None or stamp > cutoff:
                     continue
+                line = None if market == "1x2" else _decimal(tick.get("line"))
+                prices = tuple(_decimal(tick.get(side)) for side in _sides(market))
+                if any(value is not None and not value.is_finite() for value in (line, *prices)):
+                    continue
+                source = (str(tick.get("bookmaker", meta.get("bookmaker", bookmaker))).casefold(),
+                          tick.get("price_source", meta.get("price_source", "observed")))
+                if market == "asian_half" and line is not None and 0 <= line <= .25 and all(
+                    price is not None and price > 1 for price in prices
+                ):
+                    half_peers.add((fid, stamp, source, line, prices))
                 key = (fid, market)
                 if key not in latest or latest[key][0] < stamp:
                     latest[key] = (stamp, set())
                 if latest[key][0] == stamp:
                     # 保全同刻全部盘口与水位身份；无主盘证据时不按包序取第一条。
-                    line = None if market == "1x2" else tick.get("line")
-                    prices = tuple(None if tick.get(side) is None else float(tick[side]) for side in _sides(market))
-                    source = json.dumps([tick.get("bookmaker"), tick.get("price_source")], sort_keys=True)
-                    latest[key][1].add((source, None if line is None else float(line), *prices))
+                    latest[key][1].add((source, line, prices))
         for (fid, market), (stamp, identities) in latest.items():
-            if len(identities) != 1:
-                raise ValueError(f"ambiguous main line/price: {fid}/{market} at {stamp}, {len(identities)} identities")
-            _, line, *prices = next(iter(identities))
+            accepted = []
+            for source, line, prices in identities:
+                peers = ("asian_handicap_half",) if (fid, stamp, source, line, prices) in half_peers else ()
+                status, reason = market_semantics(market, line, prices, peers=peers if market == "goalline_half" else ())
+                if status == "INVALID":
+                    rejected.append({"match_id": np.int64(fid), "market_raw": market,
+                                     "quote_ts": _iso_utc(stamp), "reason": reason})
+                else:
+                    accepted.append((line, prices))
+            # 拒绝的末笔不得回退到陈旧报价，也不阻塞无依赖市场。
+            if not accepted:
+                continue
+            if len(accepted) != 1:
+                raise ValueError(f"ambiguous main line/price: {fid}/{market} at {stamp}, {len(accepted)} identities")
+            line, prices = accepted[0]
             for side, price in zip(_sides(market), prices, strict=True):
                 if price is not None and np.isfinite(float(price)) and float(price) > 1.0:
                     output.append({"match_id": np.int64(fid), "market_raw": market, "direction": side,
-                                   "line": line, "hk_odds": float(price) - 1, "quote_ts": _iso_utc(stamp),
+                                   "line": None if line is None else float(line), "hk_odds": float(price) - 1, "quote_ts": _iso_utc(stamp),
                                    "quote_source": "5d_history_1900" if track == "early" else "5d_closing_j1_proxy"})
-    return pd.DataFrame.from_records(output)
+    quotes = pd.DataFrame.from_records(output, columns=("match_id", "market_raw", "direction", "line", "hk_odds", "quote_ts", "quote_source"))
+    quotes.attrs["quote_semantic_rejections"] = rejected
+    return quotes
 
 
 def _labels(matches: pd.DataFrame, quotes: pd.DataFrame,
@@ -318,9 +341,13 @@ def _ev11_asof(conn: sqlite3.Connection, spine: pd.DataFrame, matches: pd.DataFr
 
 
 def _base_table(conn: sqlite3.Connection, track: str, matches: pd.DataFrame) -> pd.DataFrame:
-    quotes = _labels(matches, _quotes(conn, matches, track))
+    parsed = _quotes(conn, matches, track)
+    rejected = parsed.attrs["quote_semantic_rejections"]
+    quotes = _labels(matches, parsed)
     if quotes.empty:
-        return pd.DataFrame(columns=[*META, *FEATURES[track]])
+        result = pd.DataFrame(columns=[*META, *FEATURES[track]])
+        result.attrs["quote_semantic_rejections"] = rejected
+        return result
     quotes = quotes.merge(matches[["match_id", "league_id", "domain", "league", "season", "kickoff_utc",
                                    "cutoff_utc", "label_ready_at", "is_stress_2627"]],
                           on="match_id", how="left", validate="many_to_one")
@@ -333,6 +360,7 @@ def _base_table(conn: sqlite3.Connection, track: str, matches: pd.DataFrame) -> 
     result = quotes[[*META, *FEATURES[track]]].copy()
     result["match_id"] = result["match_id"].astype(np.int64)
     result["league_id"] = result["league_id"].astype(np.int64)
+    result.attrs["quote_semantic_rejections"] = rejected
     if track == "live":
         # 历史代理确有多个输入时钟，不能用 cutoff_utc 冒充统一决策时点。
         result["clock_mode"] = "historical_j1_proxy"
@@ -344,6 +372,7 @@ def _base_table(conn: sqlite3.Connection, track: str, matches: pd.DataFrame) -> 
 def _strict_live_table(matches, snapshots):
     """逐候选读取冻结 T-20 JSONL 收据；绝不从 J1/现存 XI 反推真实可用时间。"""
     rows, schedule_by_id = [], {}
+    rejected = []
 
     def timestamp(value, name):
         ts = pd.Timestamp(value)
@@ -372,12 +401,16 @@ def _strict_live_table(matches, snapshots):
         market, line, side = record["market_raw"], record["line"], record["direction"]
         valid_line = line is None if market == "1x2" else (
             isinstance(line, (float, int)) and not isinstance(line, bool) and np.isfinite(line)
-            and line * 4 % 1 == 0 and (side not in ("over", "under") or line >= 0))
+            and line * 4 % 1 == 0)
         if (record["price_source"] != "real_quote" or not stamp <= received <= cutoff
                 or market not in MARKETS or side not in _sides(market)
                 or not np.isfinite(record["hk_odds"]) or record["hk_odds"] <= 0
                 or not valid_line):
             raise ValueError("strict T-20 invalid quote identity, price or availability")
+        status, reason = market_semantics(market, line)
+        if status == "INVALID":
+            rejected.append({"match_id": int(fid), "market_raw": market, "quote_ts": _iso_utc(stamp), "reason": reason})
+            continue
         feature_evidence = record["features"]
         if set(feature_evidence) != set(FEATURES["live"]):
             raise ValueError("strict T-20 missing per-feature source evidence")
@@ -403,11 +436,28 @@ def _strict_live_table(matches, snapshots):
         raise ValueError("strict T-20 duplicate frozen candidate")
     if not quotes.match_id.isin(matches.match_id).all():
         raise ValueError("strict T-20 unknown fixture in frozen snapshot")
+    # 单边收据只有凑齐同庄同刻的两边，才能作为跨市场串线证据。
+    slots = ["match_id", "bookmaker", "quote_ts", "line"]
+    half = quotes.loc[quotes.market_raw.isin(("asian_half", "goalline_half"))]
+    pairs = half.pivot(index=slots, columns=["market_raw", "direction"], values="hk_odds")
+    columns = [("goalline_half", "over"), ("goalline_half", "under"),
+               ("asian_half", "home"), ("asian_half", "away")]
+    paired = pairs.reindex(columns=pd.MultiIndex.from_tuples(columns)).dropna()
+    exact = paired.loc[paired[columns[0]].eq(paired[columns[2]]) &
+                       paired[columns[1]].eq(paired[columns[3]])].index
+    invalid = [slot for slot in exact if market_semantics(
+        "goalline_half", slot[-1], peers=("asian_handicap_half",))[0] == "INVALID"]
+    mask = quotes.market_raw.eq("goalline_half") & pd.MultiIndex.from_frame(quotes[slots]).isin(invalid)
+    dropped = quotes.loc[mask, ["match_id", "market_raw", "quote_ts"]].drop_duplicates()
+    rejected.extend(dropped.assign(reason="half_goal_handicap_crosstalk").to_dict("records"))
+    quotes = quotes.loc[~mask].copy()
     # 完赛事实仅用于事后标签；不为任何预测特征提供输入。
     quotes["line"] = pd.to_numeric(quotes.line, errors="raise")
     meta = ["match_id", "league_id", "domain", "league", "season", "label_ready_at", "is_stress_2627"]
-    return (_labels(matches, quotes).merge(matches[meta], on="match_id", validate="many_to_one")
-            .assign(label_ready_source="floor_150min_proxy"))
+    result = (_labels(matches, quotes).merge(matches[meta], on="match_id", validate="many_to_one")
+              .assign(label_ready_source="floor_150min_proxy"))
+    result.attrs["quote_semantic_rejections"] = rejected
+    return result
 
 
 def _compare_frozen(table: pd.DataFrame, track: str, fixture_ids: pd.Series, *,
@@ -735,6 +785,7 @@ def _write_table(table: pd.DataFrame, track: str, path: Path) -> dict[str, Any]:
     table.to_parquet(path, index=False, engine="pyarrow")
     counts = table[list(FEATURES[track])].isna().mean().to_dict()
     return {"rows": len(table), "matches": int(table["match_id"].nunique()), "missing_rate": counts,
+            "quote_semantic_rejections": table.attrs.get("quote_semantic_rejections", []),
             "sha256": hashlib.sha256(path.read_bytes()).hexdigest(), "bytes": path.stat().st_size}
 
 
@@ -773,8 +824,12 @@ def run(mode: str, track: str, *, strict_snapshots: Path | None = None,
         tables, summaries, comparisons = {}, {}, {}
         for one_track in tracks:
             table = _base_table(conn, one_track, matches)
+            rejected = table.attrs.get("quote_semantic_rejections", [])
             if not table.empty:
                 table = _compute_features(conn, table, matches, one_track)
+            table.attrs["quote_semantic_rejections"] = [
+                {**item, "match_id": int(item["match_id"])} for item in rejected
+            ]
             if mode == "smoke":
                 try:
                     comparisons[one_track] = _compare_frozen(table, one_track, matches.match_id,

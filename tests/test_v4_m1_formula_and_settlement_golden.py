@@ -62,6 +62,47 @@ def test_regulation_five_states_and_two_ledgers(kind, side, lines, slot, pure, w
     assert (metrics["picks"], metrics["pure_unit"], metrics["pnl_u"]) == (1, pure, water)
 
 
+def test_k01_2_settlement_uses_regulation_time_fields_only():
+    base = {
+        "actual_home_score": 2, "actual_away_score": 1,
+        "主队全场进球": 2, "客队全场进球": 1,
+        "主队全场角球": 5, "客队全场角球": 3,
+        "主队全场牌数": 2, "客队全场牌数": 4,
+    }
+    with_extra = {**base, "extra_time_home_score": 4, "extra_time_away_score": 3,
+                  "penalty_home_score": 5, "penalty_away_score": 4}
+    cases = [
+        ({"kind": "total", "mcat": "goal", "side_tag": "over"}, {"exec_line": 2.5}),
+        ({"kind": "hcap", "mcat": "goal", "side_tag": "home"}, {"exec_line": -0.5}),
+        ({"kind": "total", "mcat": "corner", "side_tag": "over"}, {"exec_line": 7.5}),
+    ]
+    # 给同一份 90 分钟赛果补上加时和点球字段，三个盘口的结算都应相同。
+    for forecast, decision in cases:
+        assert frozen_contract_unit(base, decision, forecast) == (
+            frozen_contract_unit(with_extra, decision, forecast)
+        )
+
+
+@pytest.mark.parametrize("half,kind,side,line,pure,water", [
+    ((0, 0), "hcap", "home", -.25, -.5, -.5),
+    ((0, 0), "hcap", "away", +.25, +.5, +.39),
+    ((0, 0), "total", "over", 0., 0., 0.),
+    ((0, 0), "total", "under", .25, +.5, +.39),
+    ((1, 0), "hcap", "home", -.25, 1., .78),
+    ((1, 0), "total", "under", .25, -1., -1.),
+])
+def test_half_score_five_states_and_two_ledgers(half, kind, side, line, pure, water):
+    # 半场 0:0 主让 -0.25 拆成 0（走）和 -0.5（输）；全场 2:1 会给出相反结果。
+    facts = {"actual_home_score": 2, "actual_away_score": 1,
+             "主队半场进球": half[0], "客队半场进球": half[1]}
+    row = {"match_id": MATCH, "kind": kind, "mcat": "goal", "side_tag": side,
+           "is_half": True, "exec_line": line, "hk_odds": .78}
+    settled = settle_market_rows([row], {str(MATCH): facts})
+    assert settled[0]["unit"] == pure
+    assert frozen_contract_unit(facts, row, row)[0] == pure
+    assert settlement_pnl(np.array([pure]), np.array([.78])).item() == water
+
+
 def test_selected_side_handicap_on_non_draw():
     # 2:1 时主让 0.75 赢半，反买客受让 0.75 输半，绝不能正反都返回同一档。
     rows = [{"match_id": MATCH, "mcat": "goal", "kind": "hcap", "is_half": False,

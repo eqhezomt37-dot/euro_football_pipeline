@@ -417,7 +417,20 @@ def _opening_lookup(source: pd.DataFrame) -> pd.DataFrame:
                       "i1x2_home", "i1x2_draw", "i1x2_gap", "xm_hcap_cor", "xm_cor_goal", "xm_half_cor"):
             out_empty[num_c] = pd.Series(dtype=float)
         return out_empty
+    from dataprep.odds_expand import market_semantics
+
     odds = source[source["market_key"].ne("1x2")].copy()
+    keys = ["match_id", "recorded_at", "src_line", "src_first", "src_second"]
+    peer_rows = odds.loc[odds["market_key"].eq("asian_handicap_half") & odds["src_line"].between(0., .25), keys]
+    identities = set(peer_rows.itertuples(index=False, name=None))
+    candidates = odds.loc[odds["src_line"].lt(0) |
+                          (odds["market_key"].eq("goal_line_half") & odds["src_line"].le(.25))]
+    denied = [row.Index for row in candidates.itertuples() if market_semantics(
+        row.market_key, row.src_line, peers=("asian_handicap_half",)
+        if (row.match_id, row.recorded_at, row.src_line, row.src_first, row.src_second) in identities else ()
+    )[0] == "INVALID"]
+    # 派生和原始报价走同一尺寸的输入，避免坏数据进入反解或等效线。
+    odds = odds.drop(index=denied)
     if odds.empty:
         out_empty = pd.DataFrame({c: pd.Series(dtype=object) for c in empty_cols})
         for num_c in ("opening_line", "opening_eff", "opening_hk", "opening_water_skew",

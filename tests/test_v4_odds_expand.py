@@ -180,6 +180,35 @@ def test_negative_totals_are_not_handicaps_and_unsigned_id_stays_int64():
     assert out["validation_flags"].item().to_list() == ["invalid_line"]
 
 
+@pytest.mark.parametrize("line", [-0.25, -0.50, -0.75, 0., 0.25])
+def test_half_total_signed_lines(line):
+    total = [{"recorded_at": AT, "line": line, "over": 1.9, "under": 2.0}]
+    handicap = [{"recorded_at": AT, "line": line, "home": 1.9, "away": 2.0}]
+    # 总盘 <= 0 数学非法；+0.25 可结算；同一负盘口/平手盘在让盘属于合法方向。
+    output = expand_5dollar_ticks(total, fixture_id=FID, market="goalline_half")
+    peer = expand_5dollar_ticks(handicap, fixture_id=FID, market="asian_half")
+    assert output["structural_valid"].item() == (line > 0)
+    assert peer["structural_valid"].item()
+    assert peer["line_quarters"].item() == line * 4
+
+
+@pytest.mark.parametrize("line,stamp,away,invalid", [
+    (0., "2025-08-09T11:00:00Z", 2., True),
+    (.25, "2025-08-09T11:00:00Z", 2., False),
+    (.25, "2025-08-09T11:00:01Z", 2., False),
+    (.75, "2025-08-09T11:00:00Z", 2., False),
+])
+def test_half_total_crosstalk_requires_exact_peer(line, stamp, away, invalid):
+    total = [{"recorded_at": AT, "line": line, "over": 1.9, "under": 2.0}]
+    peer = [{"recorded_at": stamp, "line": line, "home": 1.9, "away": away}]
+    args = dict(fixture_id=FID, market="goalline_half", asian_half_ticks=peer)
+    result = expand_5dollar_ticks(total, **args)
+    assert result["structural_valid"].item() == (not invalid)
+    if invalid:
+        assert result["validation_flags"].item().to_list() == ["invalid_line"]
+    assert_frame_equal(result, expand_5dollar_ticks(total + total, **args))
+
+
 def test_duplicate_api_history_ids_merge_under_canonical_int64_id():
     canonical, duplicate = 3_308_019_339, 2_716_010_485
     tick = {"recorded_at": AT, "line": "-0.75", "home": 1.91, "away": 1.99}
