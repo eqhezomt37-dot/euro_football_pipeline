@@ -13,6 +13,8 @@ import re
 import sqlite3
 import sys
 from tempfile import TemporaryDirectory
+from concurrent.futures import Future
+from threading import Thread
 from typing import Any
 from time import monotonic, sleep
 from urllib.request import Request, urlopen
@@ -1302,7 +1304,10 @@ def build_feed(slot: str, *, now: datetime | None = None, picks_dir: Path | None
             "live_review_text": live_review_text,
             "live_review_state": live_review_state,
             "live_verified_match_count": len(verified_ids),
-            "last_error": last_error,
+            "last_error": last_error,  # 旧看板的日级展示字段，不用它归责某条线
+            "early_error": "failed" if run_state == "failed" else None,
+            "live_error": "failed" if isinstance(live_run, dict)
+                          and live_run.get("status") == "failed" else None,
             "has_early_snapshot": has_early,
             "has_live_snapshot": has_live,
             "corner_pending_count": sum(
@@ -1470,32 +1475,65 @@ def _load_addons_feed(snapshots: Path, day: date, lottery_db: Path | None = None
             if dk > today_iso:
                 continue
             try:
-                ww_by_date[dk] = json.loads(ww_path.read_text(encoding="utf-8"))
-            except (json.JSONDecodeError, OSError):
+                doc = json.loads(ww_path.read_text(encoding="utf-8-sig"))
+                if isinstance(doc, dict) and isinstance(doc.get("picks"), list):
+                    ww_by_date[dk] = doc
+            except (ValueError, OSError):
                 pass
         for jc_path in sorted(snapshots.glob("jc_parlay_*.json"), reverse=True):
             dk = jc_path.stem.removeprefix("jc_parlay_")
             if dk > today_iso:
                 continue
             try:
-                jc_by_date[dk] = json.loads(jc_path.read_text(encoding="utf-8"))
-            except (json.JSONDecodeError, OSError):
+                doc = json.loads(jc_path.read_text(encoding="utf-8-sig"))
+                if isinstance(doc, dict) and isinstance(doc.get("parlays"), list):
+                    jc_by_date[dk] = doc
+            except (ValueError, OSError):
                 pass
 
-        # 异常状态优先于可能只写了一半的结果，不能把任务失败记作正常轮空。
-        for path in snapshots.glob("addons_status_*.json"):
-            dk = path.stem.removeprefix("addons_status_")
-            if dk <= today_iso:
-                status = json.loads(path.read_text(encoding="utf-8")).get("status")
-                if status in ("failed", "running"):
-                    ww_by_date[dk] = {"status": status, "picks": []}
-                    jc_by_date[dk] = {"status": status, "parlays": []}
+        # 以各线标记为准。旧总标记无归属时不能连坐已明确产出的一线。
+        for lane, table, items in (("ww", ww_by_date, "picks"), ("jc", jc_by_date, "parlays")):
+            prefix = f"addons_{lane}_status_"
+            days = {p.stem.removeprefix(prefix) for p in snapshots.glob(prefix + "*.json")}
+            days.update(p.stem.removeprefix("addons_status_") for p in snapshots.glob("addons_status_*.json"))
+            for dk in days:
+                if dk > today_iso:
+                    continue
+                per_lane = snapshots / f"{prefix}{dk}.json"
+                try:
+                    scoped = per_lane.is_file()
+                    path = per_lane if scoped else snapshots / f"addons_status_{dk}.json"
+                    marker = json.loads(path.read_text(encoding="utf-8-sig"))
+                    if not isinstance(marker, dict):
+                        raise ValueError("invalid status")
+                    st = marker.get("status")
+                    if not scoped:
+                        if marker.get(lane + "_ok") is True:
+                            st = "computed"
+                        elif marker.get(lane + "_ok") is False:
+                            st = "failed"
+                        elif dk in table:
+                            continue  # 无归属的历史总错，不推翻实际的独立产物
+                        elif st in ("failed", "partial", "exhausted"):
+                            st = "missing_data"
+                    if lane == "jc" and marker.get("data_status") == "missing_data":
+                        st = "missing_data"
+                    if st == "exhausted":
+                        st = "failed"
+                    if st in ("failed", "running", "missing_data", "unknown"):
+                        table[dk] = {"status": st, items: []}
+                except (OSError, ValueError):
+                    if scoped or dk not in table:
+                        table[dk] = {"status": "missing_data", items: []}
 
     # 传统足彩：保留最近 3 期详情，旧期仅下发统计所需字段（供历史回顾完整展示）+ 从隔离体彩库读取下期在售倒计时预告
     zc_issues: list[dict] = []
+    zc_latest_unknown = False
     for p in sorted(snapshots.glob("zc_issue_*.json"), reverse=True):
         try:
-            issue = json.loads(p.read_text(encoding="utf-8"))
+            issue = json.loads(p.read_text(encoding="utf-8-sig"))
+            if not isinstance(issue, dict):
+                raise ValueError("非法期次记录")
             st = issue.get("settlement")
             if isinstance(st, dict) and st.get("all_finished"):
                 games = issue.get("matches") or []
@@ -1528,7 +1566,9 @@ def _load_addons_feed(snapshots: Path, day: date, lottery_db: Path | None = None
                 for match in issue.get("matches", []):
                     match.pop("fixture_id", None)
             zc_issues.append(issue)
-        except (json.JSONDecodeError, OSError):
+        except (ValueError, OSError, TypeError, AttributeError):
+            if not zc_issues:
+                zc_latest_unknown = True  # 最新期坏档，不把上期冒充本期
             continue
 
 
@@ -1648,7 +1688,8 @@ def _load_addons_feed(snapshots: Path, day: date, lottery_db: Path | None = None
     return {
         "ww_win_dd": {"by_date": ww_by_date, "current_date": day.isoformat()},
         "jc_parlay": {"by_date": jc_by_date, "current_date": day.isoformat()},
-        "zc_lottery": {"next_preview": next_preview, "issues": zc_issues},
+        "zc_lottery": {"next_preview": next_preview, "issues": zc_issues,
+                       **({"status": "unknown"} if zc_latest_unknown else {})},
         "addons_recap": {
             "window_days": 30,
             "ww_win_dd": {"won": ww_w, "lost": ww_l, "total": ww_w + ww_l, "pnl_u": round(ww_pnl, 2)},
@@ -1902,8 +1943,17 @@ def _stage_lanes(feed, store, slot, identities, drift_alerts=None):
             payload.update(picks=rows, state=today.get("early_state" if track == "early" else "live_review_state"),
                            history=[p for p in recap.get("football_settled", [])
                                     if p.get("pick_id") in pick_ids])
-            has_items = any(not p.get("voided") for p in rows)
-            error = today.get("last_error") if slot == track else None
+            # 多日展示行仍参与签名，但昨天的选单不能证明今天有供。
+            current = [p for p in rows if p.get("sales_date", day) == day]
+            has_items = any(not p.get("voided") for p in current)
+            state = payload["state"]
+            error = today.get(track + "_error") or ("failed" if state == "failed" else None)
+            known_empty = state in ("done_empty", "no_fixtures") if track == "early" else (
+                (today.get("fixture_count") == 0 and not today.get("live_waves_total"))
+                or (today.get("has_live_snapshot") and state == "done" and today.get("live_verified_match_count")
+                    and (today.get("last_wave_receipt") or {}).get("scanned_matches") != 0))
+            if not error and not has_items and not known_empty:
+                error = "UNKNOWN: 未证实当日完成且空仓"
         else:
             field, items = sections[lane]
             section = feed.get(field)
@@ -1914,7 +1964,21 @@ def _stage_lanes(feed, store, slot, identities, drift_alerts=None):
             current = current or {}
             payload.update(payload=section, recap=recap.get(field))
             has_items = bool(current.get(items))
-            error = current.get("error") or (current.get("status") if current.get("status") in ("failed", "running") else None)
+            st = current.get("status")
+            if field == "zc_lottery" and has_items and current.get("issues"):
+                issue = current["issues"][0]
+                if issue.get("status") == "off_season":
+                    st, has_items = "done_empty", False
+                elif issue.get("status") == "skipped_chaotic":
+                    reasons = (issue.get("rj9_reason"), issue.get("sfc14_reason"))
+                    st, has_items = ("done_empty" if all(x == "below_threshold" for x in reasons)
+                                     else "missing_data"), False
+                if current.get("status") == "unknown":
+                    st = "unknown"
+            error = current.get("error") or (st if st in ("failed", "exhausted") else None)
+            if not error and (st in ("missing_data", "unknown", "running") or not isinstance(current.get(items), list)
+                              or (not has_items and field == "zc_lottery" and st != "done_empty")):
+                error = "UNKNOWN: " + str(st or "缺少有效产物")
         digest = _digest(payload)
         if error:
             updated = (cur if cur.get("error") == str(error) and cur["status"] in ("STALE", "FAILED")
@@ -1926,6 +1990,9 @@ def _stage_lanes(feed, store, slot, identities, drift_alerts=None):
             updated = store.commit_lane(lane, release_id=rel_id, artifact_sha256=digest, payload=payload,
                                         expected_rev=cur["rev"], status="READY" if has_items else "EMPTY")
         snapshot[lane] = {k: updated.get(k) for k in ("rev", "status", "active_release_id", "last_good_at_utc", "error")}
+        # 兼容 serving 状态 STALE/FAILED；单列描述缺供与有凭据的失败。
+        snapshot[lane]["observation"] = ("UNKNOWN" if str(error).startswith("UNKNOWN:") else
+                                          "FAILED" if error else "READY" if has_items else "DONE_EMPTY")
         snapshot[lane]["drift_alert"] = (drift_alerts or {}).get(lane)
     return {"schema_version": "1.0", "policy": "ADR-006-3A-ALERT-ONLY", "lanes": snapshot}
 
@@ -1964,20 +2031,84 @@ def _remote_feed_sha() -> str:
         return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
 
+_READBACK_SECONDS = 12.0
+_READBACK_ATTEMPTS = 3
+
+
+def _probe_remote(expected, previous, *, wait_for_write):
+    """只读回；单次验证总预算含 SDK 阻塞。超时后不再启动下一次读操作。"""
+    deadline = monotonic() + _READBACK_SECONDS
+    for attempt in range(_READBACK_ATTEMPTS):
+        if monotonic() >= deadline:
+            raise TimeoutError("远端只读回超时")
+        result = Future()
+        def read_once(future=result):
+            try:
+                future.set_result(_remote_feed_sha())
+            except FileNotFoundError:
+                future.set_result(None)  # SDK 已核实仓库及文件列表
+            except Exception as exc:
+                future.set_exception(exc)
+        Thread(target=read_once, daemon=True).start()
+        try:
+            sha = result.result(timeout=max(0.0, deadline - monotonic()))
+        except (OSError, RuntimeError):
+            if not result.done() or attempt + 1 == _READBACK_ATTEMPTS or monotonic() >= deadline:
+                raise
+        else:
+            if sha == expected:
+                return sha
+            if sha != previous:
+                raise ValueError("远端读回 SHA-256 不属原版本或准备版本，禁止覆盖")
+            if not wait_for_write or attempt + 1 == _READBACK_ATTEMPTS or monotonic() >= deadline:
+                return sha
+        sleep(min(0.15 * (attempt + 1), max(0.0, deadline - monotonic())))
+
+
+def _journal(store):
+    file = store.root_dir / "publication.json"
+    return json.loads(file.read_text(encoding="utf-8-sig")) if file.is_file() else {}
+
+
+def _unfinished(last, store, out):
+    if not last or last.get("installed") is True:
+        return False
+    # 兼容旧版没有 installed 标记的已经完成事务。
+    return not (last.get("status") == "verified_remote"
+                and store.load_targets()["lanes"] == last["targets"]["lanes"]
+                and out.is_file() and hashlib.sha256(out.read_bytes()).hexdigest() == last["feed_sha256"])
+
+
+def _wave_identity(slot, day):
+    state = state_read(SNAPSHOTS / f"run_status_{day}.json").get(slot) or {}
+    receipt = state.get("wave_receipt") or {}
+    return (receipt.get("scheduled_at_utc") if state.get("pending_publish") else None) or os.getenv("CLOUD_SCHEDULED_AT_UTC")
+
+
 def _publish_verified(feed, out: Path, store: LanePointerStore, slot: str, identities: dict):
     repo = os.environ["FEED_REPO_ID"]
-    # 仅排除生成时钟；真正的报价、状态、各线历史、结算、更正、顺序均参与身份。
-    key = _digest([repo, slot, {k: v for k, v in feed.items() if k != "updated_at_bjt"}, identities])
-    journal = store.root_dir / "publication.json"
-    last = json.loads(journal.read_text(encoding="utf-8-sig")) if journal.is_file() else {}
+    last = _journal(store)
+    pending = _unfinished(last, store, out)
+    if last.get("repo", last.get("remote_repo", repo)) != repo:
+        raise ValueError("准备事务远端身份不匹配，禁止换仓")
+    if pending and feed is not None and (last.get("slot", slot) != slot
+            or last["feed"]["current_sales_date"] != feed["current_sales_date"]):
+        _publish_verified(None, out, store, slot, identities)
+        return _publish_verified(feed, out, store, slot, identities)
+    key = _digest([repo, slot, {k: v for k, v in feed.items() if k != "updated_at_bjt"}, identities]) if feed is not None else None
     base = store.load_targets()
-    retry = last.get("key") == key
+    retry = bool(last) and (pending or key is None or last["key"] == key)
     if retry:
         txn = last
+        # 旧版 journal 未记录目标仓库时，仅接受原输入/原 key 或明确的远端回执身份。
+        if txn.get("repo", txn.get("remote_repo")) != repo and not (
+                "repo" not in txn and "remote_repo" not in txn and key == txn["key"]):
+            raise ValueError("准备事务远端身份不匹配，禁止续发")
         if base["lanes"] not in (txn["base_lanes"], txn["targets"]["lanes"]):
-            raise RuntimeError("准备期间指针发生变化，不覆盖回滚")
+            raise ValueError("准备期间指针代次冲突，拒绝覆盖")
     else:
-        # 复用既有五线发布/故障隔离逻辑，但绝不提前写生产指针。
+        if feed is None:
+            raise ValueError("没有可恢复的准备事务")
         with TemporaryDirectory(prefix="feed_prepare_") as directory:
             staged = LanePointerStore(Path(directory))
             state_write(staged.targets_path, base)
@@ -1985,13 +2116,19 @@ def _publish_verified(feed, out: Path, store: LanePointerStore, slot: str, ident
             prepared = {**feed, "lane_release_status": status}
             targets = staged.load_targets()
             records = [json.loads(p.read_text(encoding="utf-8-sig")) for p in sorted(staged.releases_dir.glob("*/*.json"))]
+        # 只允许更新明确的旧版本；无回执的首次切换必须有匹配的本地旧文件或确认远端为空。
+        predecessor = last.get("remote_sha256") if last else (
+            hashlib.sha256(out.read_bytes()).hexdigest() if out.is_file() else None)
         txn = {"key": key, "status": "prepared", "base_lanes": base["lanes"], "targets": targets,
-               "records": records, "feed": prepared}
-    plan_sha = _digest([txn["key"], txn["base_lanes"], txn["targets"], txn["records"]])
+               "records": records, "feed": prepared, "repo": repo, "slot": slot,
+               "wave": _wave_identity(slot, feed["current_sales_date"]), "previous_remote_sha": predecessor}
+    plan = [txn["key"], txn["base_lanes"], txn["targets"], txn["records"]]
+    if "repo" in txn:
+        plan += [txn["repo"], txn["slot"], txn["wave"], txn["previous_remote_sha"]]
+    plan_sha = _digest(plan)
     if retry and plan_sha != txn["plan_sha256"]:
         raise ValueError("准备区指针计划指纹不符")
     txn["plan_sha256"] = plan_sha
-    # 以持久化的原始字节重试；没有收到服务回执时也不会造出第二个 release。
     with TemporaryDirectory(prefix="feed_upload_", dir=out.parent) as tmp:
         artifact = Path(tmp) / "latest_picks.json"
         state_write(artifact, txn["feed"])
@@ -2001,23 +2138,31 @@ def _publish_verified(feed, out: Path, store: LanePointerStore, slot: str, ident
         txn["feed_sha256"] = expected
         if not retry:
             store.write_publication(txn)
-        observed = None
-        if retry:
-            # 判断上次是否实际到达；网络失败不得被当作文件不存在或成功。
-            try:
-                observed = _remote_feed_sha()
-            except FileNotFoundError:
-                pass  # 首发此前未落到远端，仍须上传并再次读回。
+        previous = txn.get("previous_remote_sha")
+        attempted = txn.get("upload_attempted", retry and "repo" not in txn)
+        observed = _probe_remote(expected, previous, wait_for_write=attempted or txn["status"] == "verified_remote")
         if observed != expected:
+            # 已明确收到写成功的事务，只能读回；绝不因旧读覆盖后来的第三版本。
+            if txn.get("upload_ack") or txn["status"] == "verified_remote" or (
+                    attempted and previous is not None):
+                raise ValueError("远端读回仍为旧版本，保留冻结事务；不盲重传")
+            if store.load_targets()["lanes"] != txn["base_lanes"]:
+                raise ValueError("准备期间指针代次冲突，拒绝上传")
+            txn["upload_attempted"] = True
+            store.write_publication(txn)
             upload_feed(artifact, attempts=1)
-            observed = _remote_feed_sha()
+            txn["upload_ack"] = True
+            store.write_publication(txn)
+            observed = _probe_remote(expected, previous, wait_for_write=True)
         if observed != expected:
             raise ValueError("远端读回 SHA-256 不匹配，本地指针未推进")
         txn.update(status="verified_remote", remote_sha256=observed, remote_repo=repo)
         store.write_publication(txn)
         store.install_verified(txn)
-        # 保留本地看板原 UTF-8 wire 格式；同一份字节已由远端证明。
         os.replace(artifact, out)
+        if not txn.get("installed"):
+            txn["installed"] = True
+            store.write_publication(txn)
     return txn["feed"]
 
 
@@ -2047,10 +2192,14 @@ def main(argv: list[str] | None = None) -> int:
             if not acquired:
                 raise RuntimeError("已有打包任务正在执行")
             identities = {}
-            feed = build_feed(args.slot, target_day=args.date, _release_identity=identities)
-            json.dumps(feed, allow_nan=False)
-            _record_wave_timing(args.date or sales_date(datetime.now(BJT)), args.slot, "feed_built_at_utc")
+            day = args.date or sales_date(datetime.now(BJT))
+            def build():
+                payload = build_feed(args.slot, target_day=args.date, _release_identity=identities)
+                json.dumps(payload, allow_nan=False)
+                _record_wave_timing(day, args.slot, "feed_built_at_utc")
+                return payload
             if args.dry_run or args.local_only:
+                feed = build()
                 state_write(args.local_out, feed)
             else:
                 phase = "上传与读回验签"
@@ -2058,8 +2207,16 @@ def main(argv: list[str] | None = None) -> int:
                 with file_lock(store.root_dir / "publication.lock") as locked:
                     if not locked:
                         raise RuntimeError("已有发布事务")
-                    feed = _publish_verified(feed, args.local_out, store, args.slot, identities)
-                _record_wave_timing(args.date or sales_date(datetime.now(BJT)), args.slot, "published_at_utc")
+                    last = _journal(store)
+                    wave = _wave_identity(args.slot, day)
+                    same_wave = bool(last and wave and last.get("wave") == wave
+                                     and last.get("slot") == args.slot and last["feed"]["current_sales_date"] == day.isoformat())
+                    # 恢复优先于重读任何快照。不可把另一日期/波次的成功误报成本次完成。
+                    if _unfinished(last, store, args.local_out) or same_wave:
+                        feed = _publish_verified(None, args.local_out, store, args.slot, identities)
+                    if not same_wave:
+                        feed = _publish_verified(build(), args.local_out, store, args.slot, identities)
+                _record_wave_timing(day, args.slot, "published_at_utc")
         mode = "本地校验" if args.dry_run else "本地更新模式" if args.local_only else "魔搭数据上传"
         valid_count = sum(not pick.get("voided") for pick in feed["picks"])
         print(f"{mode}完成，共 {valid_count} 条选单。")

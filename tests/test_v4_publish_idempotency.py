@@ -210,3 +210,153 @@ def test_sdk_ambiguous_not_found_never_treated_as_confirmed_absence(monkeypatch)
     hub.get_dataset_files = lambda *a, **k: []
     with pytest.raises(FileNotFoundError):
         pub._remote_feed_sha()
+
+
+def test_cli_recovers_frozen_transaction_before_rebuild(sandbox, monkeypatch):
+    feed, store, out, remote, publish = sandbox
+    monkeypatch.setattr(pub, "SNAPSHOTS", out.parent)
+    day = pub.date.fromisoformat(DAY)
+    pub.state_write(out.parent / f"run_status_{day}.json", {
+        "live": {"pending_publish": True, "wave_receipt": {"scheduled_at_utc": "2026-12-26T03:40:00Z"}}})
+    monkeypatch.setattr(pub, "LANE_STORE_DIR", store.root_dir)
+    monkeypatch.setattr(pub, "load_env", lambda: None)
+    monkeypatch.setattr(pub, "report_failure", lambda *a, **k: None)
+    uploaded = pub.upload_feed
+    def lose_ack(*a, **k):
+        uploaded(*a, **k)
+        raise TimeoutError("已上传，回执丢失")
+    with monkeypatch.context() as m:
+        m.setattr(pub, "build_feed", lambda *a, **k: copy.deepcopy(feed))
+        m.setattr(pub, "upload_feed", lose_ack)
+        assert pub.main(["--slot", "live", "--date", DAY, "--local-out", str(out)]) == 1
+    def no_rebuild(*a, **k):
+        pytest.fail("冻结事务应在 build_feed 之前恢复")
+    monkeypatch.setattr(pub, "build_feed", no_rebuild)
+    assert pub.main(["--slot", "live", "--date", DAY, "--local-out", str(out)]) == 0
+    assert remote == [out.read_bytes()]
+
+
+def test_acknowledged_upload_with_stale_or_foreign_readback_never_reuploaded(sandbox, monkeypatch):
+    feed, store, out, remote, publish = sandbox
+    publish()
+    original, targets = out.read_bytes(), store.targets_path.read_bytes()
+    previous = hashlib.sha256(original).hexdigest()
+    feed['picks'][0]['line'] = .75
+    read = pub._remote_feed_sha
+    with monkeypatch.context() as m:
+        m.setattr(pub, "sleep", lambda _: None)
+        m.setattr(pub, "_remote_feed_sha", lambda: previous)
+        with pytest.raises(ValueError, match="远端读回"):
+            publish()
+        assert len(remote) == 2
+        frozen = remote[-1]
+        feed["next_refresh"] = {"label":"重试时钟已漂移"}
+        for observed in (previous, 'f'*64):
+            m.setattr(pub, "_remote_feed_sha", lambda: observed)
+            with pytest.raises(ValueError, match="远端读回"):
+                publish()
+            assert len(remote) == 2 and store.targets_path.read_bytes() == targets and out.read_bytes() == original
+    publish()
+    assert remote == [original, frozen] and out.read_bytes() == frozen
+
+
+def test_bounded_readback_recovers_timeout_then_stale(sandbox, monkeypatch):
+    feed, store, out, remote, publish = sandbox
+    publish()
+    old = hashlib.sha256(out.read_bytes()).hexdigest()
+    feed["picks"][1]["line"] = .75
+    read = pub._remote_feed_sha
+    errors = iter([TimeoutError("暂态"), old, None])
+    def eventually():
+        if len(remote) == 1:
+            return old
+        val = next(errors)
+        if isinstance(val, Exception):
+            raise val
+        return val or read()
+    monkeypatch.setattr(pub, "_remote_feed_sha", eventually)
+    monkeypatch.setattr(pub, "sleep", lambda _: None)
+    publish()
+    assert len(remote) == 2 and remote[-1] == out.read_bytes()
+
+
+def test_lane_input_unknown_vs_empty_and_scoped_error(sandbox):
+    feed, store, out, _, publish = sandbox
+    publish()
+    initial = store.load_targets()["lanes"]
+    feed["daily_status"] = {DAY: {"early_state": "failed", "early_error": "early failed",
+                                 "last_error": "early failed", "live_review_state": "done"}}
+    feed["jc_parlay"]["by_date"][DAY] = {"status":"missing_data", "parlays":[]}
+    feed["ww_win_dd"]["by_date"][DAY] = {"status":"done_empty", "picks":[]}
+    feed["zc_lottery"] = {"issues":[]}
+    publish()
+    lanes = store.load_targets()["lanes"]
+    for lane in ("jc_big5_2x1", "zc_leadgen"):
+        assert lanes[lane]["active_release_id"] == initial[lane]["active_release_id"]
+        assert lanes[lane]["status"] == "STALE" and "UNKNOWN" in lanes[lane]["error"]
+    assert lanes["big5_live"]["status"] == "READY" and lanes["big5_early"]["status"] == "STALE"
+    assert lanes["ww_win_dd"]["status"] == "EMPTY"
+
+
+def test_per_lane_addon_markers_override_unscoped_status(tmp_path):
+    day = pub.date.fromisoformat(DAY)
+    for name, doc in {
+        f'ww_win_dd_{day}':{'picks':[{'id':45}]}, f'jc_parlay_{day}':{'parlays':[]},
+        f'addons_status_{day}':{'status':'failed'}, f'addons_ww_status_{day}':{'status':'computed'},
+        f'addons_jc_status_{day}':{'status':'failed'},
+    }.items():
+        pub.state_write(tmp_path / (name+'.json'), doc)
+    (tmp_path / "addons_status_2026-12-24.json").write_text("bad")
+    result = pub._load_addons_feed(tmp_path, day)
+    assert result['ww_win_dd']['by_date'][DAY]['picks'] == [{'id':45}]
+    assert result['jc_parlay']['by_date'][DAY]['status'] == 'failed'
+
+
+def test_hung_reader_obeys_absolute_budget_without_upload(sandbox, monkeypatch):
+    from threading import Event
+    _, store, out, remote, publish = sandbox
+    release = Event()
+    def delayed():
+        release.wait(3)
+        raise FileNotFoundError
+    monkeypatch.setattr(pub, "_remote_feed_sha", delayed)
+    monkeypatch.setattr(pub, "_READBACK_SECONDS", .05)
+    start = pub.monotonic()
+    try:
+        with pytest.raises(TimeoutError):
+            publish()
+        assert pub.monotonic() - start < 1 and not remote and not out.exists() and not store.targets_path.exists()
+    finally:
+        release.set()
+
+
+def test_remote_newer_content_blocks_new_write(sandbox, monkeypatch):
+    feed, store, out, remote, publish = sandbox
+    publish()
+    old = out.read_bytes(), store.targets_path.read_bytes()
+    remote.append(b"newer remote writer")
+    feed["picks"][0]["line"] = .75
+    with pytest.raises(ValueError, match="禁止覆盖"):
+        publish()
+    assert remote[-1] == b"newer remote writer" and (out.read_bytes(), store.targets_path.read_bytes()) == old
+
+
+def test_zc_reports_empty_only_for_real_no_action(sandbox):
+    feed, store, out, _, publish = sandbox
+    for reason, observed in [("below_threshold", "DONE_EMPTY"), ("missing_data", "UNKNOWN")]:
+        feed["zc_lottery"] = {"issues":[{"status":"skipped_chaotic", "rj9_reason":reason, "sfc14_reason":reason}]}
+        result = publish()["lane_release_status"]["lanes"]["zc_leadgen"]
+        assert result["observation"] == observed
+        assert result["status"] == ("EMPTY" if reason == "below_threshold" else "STALE")
+
+
+def test_live_zero_scores_is_not_a_completed_empty_wave(sandbox):
+    feed, store, out, _, publish = sandbox
+    publish()
+    feed["picks"] = [p for p in feed["picks"] if p["slot"] == "early"]
+    today = {"live_review_state":"done", "has_live_snapshot":True, "live_verified_match_count":8,
+             "live_waves_total":2, "last_wave_receipt":{"scanned_matches":0}}
+    feed["daily_status"] = {DAY:today}
+    assert publish()["lane_release_status"]["lanes"]["big5_live"]["observation"] == "UNKNOWN"
+    today["last_wave_receipt"]["scanned_matches"] = 3
+    assert publish()["lane_release_status"]["lanes"]["big5_live"]["observation"] == "DONE_EMPTY"
