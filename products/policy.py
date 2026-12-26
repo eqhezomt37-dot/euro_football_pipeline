@@ -11,6 +11,7 @@ from typing import Any, Mapping, Sequence
 import numpy as np
 import pandas as pd
 
+from dataprep.clock import fixture_int64, planned_cutoff, utc_time
 from infrastructure.contracts import DEV
 from prediction.model_adapters import lambdas_to_7probs
 from products.settlement import evaluate_zc_hits, settle_contract_unit
@@ -914,3 +915,183 @@ def validate_no_open_season_leak(seasons: Sequence[str], dev_seasons: Sequence[s
     if any(season not in allowed_dev for season in requested):
         raise ValueError("策略调参季必须属于冻结 Dev seasons")
     return requested
+
+
+def _wave_utc(value):
+    return pd.Timestamp(utc_time(pd.Timestamp(value)))
+
+
+def _sales_day(at):
+    # 北京不使用夏令时，12:00 切日即 UTC 04:00。
+    return (at - pd.Timedelta(hours=4)).date().isoformat()
+
+
+def _online_pool(frame, mode):
+    """输入为单产品的时点快照，而不是包含赛后修订的最新全量状态。"""
+    out = frame.copy().reset_index(drop=True)
+    if not out.empty:
+        if "eligible" in out:
+            if not out.eligible.dropna().map(lambda x: isinstance(x, (bool, np.bool_))).all():
+                raise ValueError("eligible must be boolean")
+            out = out.loc[out.eligible.eq(True)]
+        if "status" in out:
+            # 未知状态、未定新赛程的延期及取消，均不是可发机会。
+            out = out.loc[out.status.fillna("scheduled").isin(("scheduled", "confirmed", "active", "rescheduled"))]
+    if out.empty:
+        return out.assign(match_id=pd.Series(dtype="int64"), decision_at=pd.Series(dtype="datetime64[ns, UTC]"),
+                          sales_day=pd.Series(dtype=str))
+    out = out.copy()
+    out["match_id"] = out.match_id.map(fixture_int64).astype("int64")
+    if not out.opportunity_key.map(lambda k: isinstance(k, str) and bool(k.strip())).all():
+        raise ValueError("opportunity_key must be a non-empty string")
+    out["kickoff_utc"] = out.kickoff_utc.map(_wave_utc)
+    if mode == "early_batch":
+        days = out.kickoff_utc.map(_sales_day)
+        if "sales_day" in out and not out.sales_day.map(str).eq(days).all():
+            raise ValueError("Early sales_day must match frozen kickoff")
+        planned = days.map(lambda d: planned_cutoff("early_1900", sales_day=date.fromisoformat(d)))
+    else:
+        planned = out.kickoff_utc.map(lambda t: planned_cutoff("live_t20", kickoff_at=t))
+    if "decision_at" in out:
+        explicit = out.decision_at.map(lambda t: pd.NaT if pd.isna(t) else _wave_utc(t))
+        out["decision_at"] = explicit.where(explicit.notna(), planned)
+    else:
+        out["decision_at"] = planned
+    # 改期只消费已知的新赛程；临场实际迟到不能扩大计划截点。
+    legal = out.decision_at.lt(out.kickoff_utc) & (
+        out.decision_at.eq(planned) if mode == "early_batch" else out.decision_at.le(planned))
+    if "available_at" in out:
+        available = pd.to_datetime(out.available_at.map(lambda t: pd.NaT if pd.isna(t) else _wave_utc(t)), utc=True)
+        legal &= available.le(out.decision_at)
+    out = out.loc[legal].copy()
+    out["sales_day"] = out.decision_at.map(_sales_day)
+    out["ev_unit"] = pd.to_numeric(out.ev_unit, errors="raise").astype("float64")
+    out = out.loc[np.isfinite(out.ev_unit)].copy()
+    ready = out.get("label_available_at", pd.Series(pd.NaT, index=out.index))
+    out["label_available_at"] = pd.to_datetime(ready.map(lambda t: pd.NaT if pd.isna(t) else _wave_utc(t)), utc=True)
+    keys = ["decision_at", "match_id", "opportunity_key"]
+    # 重复投递不占两手、也不重复进入历史分布；同身份的矛盾证据不能按输入行序裁决。
+    out = out.drop_duplicates(keys + ["ev_unit", "label_available_at", "kickoff_utc"])
+    if out.duplicated(keys).any():
+        raise ValueError("conflicting duplicate opportunity")
+    return out
+
+
+def prior_positive_ev_q25(history, decision_at, *, history_maturity="mature_only", history_days=None):
+    """单产品合格机会历史（时点已标准化为 UTC），严格过去、正 EV；冷启动返回 None。"""
+    values = _prior_positive_scores(history, _wave_utc(decision_at), history_maturity, history_days)
+    return float(values.quantile(.25)) if not values.empty else None
+
+
+def _prior_positive_scores(history, at, maturity, days):
+    if maturity not in {"mature_only", "prior_waves"}:
+        raise ValueError("unknown history_maturity")
+    if days is not None and (isinstance(days, bool) or not isinstance(days, (int, np.integer)) or days < 1):
+        raise ValueError("history_days must be positive, or None for expanding")
+    if history.empty:
+        return pd.Series(dtype="float64")
+    keep = history.decision_at.lt(at) & history.ev_unit.gt(0) & np.isfinite(history.ev_unit)
+    if "eligible" in history:
+        keep &= history.eligible.eq(True)
+    if days is not None:
+        keep &= history.decision_at.ge(at - pd.Timedelta(days=int(days)))
+    if maturity == "mature_only":
+        if "label_available_at" not in history:
+            return pd.Series(dtype="float64")
+        keep &= history.label_available_at.lt(at)
+        if "kickoff_utc" in history:
+            # 未知到达绝不以代理时间冒充；已知到达亦须同时过 150 分钟下界。
+            keep &= (history.label_available_at.ge(history.kickoff_utc)
+                     & history.kickoff_utc.add(pd.Timedelta(minutes=150)).lt(at))
+    return history.loc[keep, "ev_unit"]
+
+
+def select_v4_online(candidates, *, mode, cap=5, hard_cap=5, ev_min=.02,
+                     q25_mode="prior_positive_ev_q25", history_maturity="mature_only",
+                     history_days=None, history=None, schedule=None, density_per_slot=None,
+                     dynamic_quality=False, oracle_hindsight=False):
+    """单产品纯算子。输入完整不可变决策前缀；跨调用续接须重放已发前缀，不能只传末波。
+
+    match_id / opportunity_key / kickoff_utc / ev_unit 为必需字段；可选 eligible、status、
+    decision_at、available_at、label_available_at。调用方保证报价/评分及赛程版本均当时可见。
+    与 DecisionContext 一致：显式已冻结的早于 T−20 的实际决策波可单独记录，不能把预取
+    时间当作发布波；复刻统一 T−20 的历史实验时应只传计划锚点（缺省行为）。
+    schedule 是日前冻结的 {销售日 ISO: 每场一次的计划决策时间序列}，不能用完赛场次倒算。
+    动态容量=ceil(D0/density_per_slot)，质量分位=1-剩余名额/剩余赛程；均非已批准生产参数。
+    prior_waves 与 oracle_hindsight 分别是赛前分数研究对照、事后诊断；默认不开启。
+    """
+    if mode not in {"early_batch", "live_wave"} or q25_mode not in {"disabled", "prior_positive_ev_q25"}:
+        raise ValueError("unknown mode or q25_mode")
+    for name, x, minimum in (("cap", cap, 0), ("hard_cap", hard_cap, 0), ("density_per_slot", density_per_slot, 1)):
+        if (x is not None or name != "density_per_slot") and (
+                isinstance(x, bool) or not isinstance(x, (int, np.integer)) or x < minimum):
+            raise ValueError(f"invalid {name}")
+    if not isfinite(ev_min) or not isinstance(oracle_hindsight, bool) or not isinstance(dynamic_quality, bool):
+        raise ValueError("invalid threshold or diagnostic flag")
+    if (density_per_slot is not None or dynamic_quality) and schedule is None:
+        raise ValueError("dynamic policy requires a frozen schedule")
+    if oracle_hindsight and dynamic_quality:
+        raise ValueError("oracle must not claim an online remaining-capacity quality threshold")
+    _prior_positive_scores(pd.DataFrame(), None, history_maturity, history_days)  # 空输入也检验配置。
+    pool = _online_pool(candidates, mode)
+    meta = {"mode": mode, "is_hindsight_oracle": oracle_hindsight, "history_maturity": history_maturity,
+            "q25_mode": q25_mode, "ev_min": ev_min, "hard_cap": hard_cap, "history_days": history_days,
+            "density_per_slot": density_per_slot, "dynamic_quality": dynamic_quality, "waves": []}
+    if pool.empty:
+        return pool.reset_index(drop=True), meta
+    history = _online_pool(history, mode) if history is not None else pd.DataFrame()
+    fields = ["decision_at", "match_id", "opportunity_key", "ev_unit", "label_available_at", "kickoff_utc"]
+    records = pd.concat([f[fields] for f in (history, pool) if not f.empty], ignore_index=True).drop_duplicates()
+    if records.duplicated(fields[:3]).any():
+        raise ValueError("conflicting opportunity history")
+    records = records.sort_values("decision_at").reset_index(drop=True)
+    order = ["ev_unit", "match_id", "opportunity_key"]
+
+    def best(frame):
+        return frame.sort_values(order, ascending=[False, True, True]).drop_duplicates("match_id")
+
+    issued, parts = set(), []
+    for day, day_pool in pool.groupby("sales_day", sort=True):
+        times = []
+        if density_per_slot is not None or dynamic_quality:
+            if day not in schedule:
+                raise ValueError(f"missing frozen schedule for {day}")
+            times = sorted(_wave_utc(t) for t in schedule[day])
+            if any(_sales_day(t) != day for t in times):
+                raise ValueError("schedule timestamp outside sales day")
+        capacity = min(hard_cap, cap if density_per_slot is None else math.ceil(len(times) / density_per_slot))
+        remaining, hindsight = capacity, []
+        by_at = {}
+        for at, wave in day_pool.groupby("decision_at", sort=True):
+            # 即使一次传入全日，也只把严格过去的机会传给门槛算子。
+            past = records.iloc[:records.decision_at.searchsorted(at)]
+            q25 = (prior_positive_ev_q25(past, at, history_maturity=history_maturity, history_days=history_days)
+                   if q25_mode == "prior_positive_ev_q25" else None)
+            threshold = max(ev_min, q25) if q25 is not None else ev_min
+            if dynamic_quality:
+                mature = _prior_positive_scores(past, at, "mature_only", history_days)
+                opportunities = sum(t >= at for t in times)
+                if not mature.empty and opportunities:
+                    threshold = max(threshold, float(mature.quantile(max(0., 1 - remaining / opportunities))))
+            receipt = {"sales_day": day, "decision_at": at, "q25": q25, "threshold": threshold, "cap": capacity,
+                       "remaining_before": None if oracle_hindsight else remaining, "selected_keys": []}
+            if mode == "live_wave":
+                receipt["contains_pre_t20"] = bool(wave.kickoff_utc.gt(at + pd.Timedelta(minutes=20)).any())
+            meta["waves"].append(receipt)
+            by_at[at] = receipt
+            options = wave.loc[wave.ev_unit.gt(ev_min) & wave.ev_unit.ge(threshold) & ~wave.match_id.isin(issued)]
+            if oracle_hindsight:
+                hindsight.append(options)
+                continue
+            selected = best(options).head(remaining)
+            issued.update(selected.match_id)
+            remaining -= len(selected)
+            receipt["selected_keys"] = list(zip(selected.match_id, selected.opportunity_key))
+            parts.append(selected)
+        if oracle_hindsight:
+            selected = best(pd.concat(hindsight)).head(capacity)
+            for at, group in selected.groupby("decision_at"):
+                by_at[at]["selected_keys"] = list(zip(group.match_id, group.opportunity_key))
+            issued.update(selected.match_id)
+            parts.append(selected)
+    return pd.concat(parts, ignore_index=True), meta
