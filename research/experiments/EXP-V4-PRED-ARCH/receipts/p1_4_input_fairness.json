@@ -1,0 +1,123 @@
+{
+  "tracks": {
+    "v4_early_37f": {
+      "source_path": "D:\\euro_football_pipeline\\artifacts\\m3_d0_clean\\rb_v1_clean\\big5_early_dev_clean.parquet",
+      "all_seasons_in_eligible": [
+        "2022-23",
+        "2023-24",
+        "2024-25",
+        "2025-26"
+      ],
+      "contains_2026_27": false,
+      "dev_rows": 182644,
+      "dev_matches": 5206,
+      "feature_count": 37,
+      "missing_feature_cols": [],
+      "cols_with_nan_count": 2,
+      "cols_with_nan_top": {
+        "xg_edge_all": 750,
+        "luck_overperf": 750
+      },
+      "cols_with_inf": {}
+    },
+    "v4_live_54f": {
+      "source_path": "D:\\euro_football_pipeline\\artifacts\\m3_final_val\\t20_pack\\big5_live_dev_clean.parquet",
+      "all_seasons_in_eligible": [
+        "2022-23",
+        "2023-24",
+        "2024-25",
+        "2025-26"
+      ],
+      "contains_2026_27": false,
+      "dev_rows": 184534,
+      "dev_matches": 5247,
+      "feature_count": 54,
+      "missing_feature_cols": [],
+      "cols_with_nan_count": 2,
+      "cols_with_nan_top": {
+        "xg_edge_all": 750,
+        "luck_overperf": 750
+      },
+      "cols_with_inf": {}
+    },
+    "Early_37F_V4clean_vs_V32early1900": {
+      "status": "COMPARED",
+      "left_rows": 182644,
+      "right_rows": 182688,
+      "common_unique_keys": 182644,
+      "left_only_keys": 0,
+      "right_only_keys": 44,
+      "features_checked": 37,
+      "features_exact": 37,
+      "features_diff": 0,
+      "features_missing": 0
+    },
+    "Live_54F_V4T20_vs_V32LiveT20clean": {
+      "status": "COMPARED",
+      "left_rows": 184534,
+      "right_rows": 205872,
+      "common_unique_keys": 162960,
+      "left_only_keys": 21574,
+      "right_only_keys": 42912,
+      "features_checked": 54,
+      "features_exact": 23,
+      "features_diff": 31,
+      "features_missing": 0
+    },
+    "Live_54F_V4T20_vs_V32LiveJ1": {
+      "status": "COMPARED",
+      "left_rows": 184534,
+      "right_rows": 217140,
+      "common_unique_keys": 177334,
+      "left_only_keys": 7200,
+      "right_only_keys": 39806,
+      "features_checked": 54,
+      "features_exact": 46,
+      "features_diff": 8,
+      "features_missing": 0
+    }
+  },
+  "pairing": {
+    "v4_early_clean_eligible": {
+      "label": "v4_early_clean_eligible",
+      "dev_rows": 182644,
+      "dev_matches": 5206,
+      "paired_rows_exact_2": 182644,
+      "paired_row_rate": 1.0,
+      "single_sided_rows": 0,
+      "ambiguous_gt2_rows": 0,
+      "same_side_dup_rows": 0,
+      "legal_mask_zero_rows": 0,
+      "pair_id_check": {
+        "total_pairs": 91322,
+        "count_eq_2": 91322,
+        "count_eq_1_single_sided": 0,
+        "count_gt_2_ambiguous": 0
+      }
+    },
+    "v4_live_t20_eligible": {
+      "label": "v4_live_t20_eligible",
+      "dev_rows": 184534,
+      "dev_matches": 5247,
+      "paired_rows_exact_2": 184534,
+      "paired_row_rate": 1.0,
+      "single_sided_rows": 0,
+      "ambiguous_gt2_rows": 0,
+      "same_side_dup_rows": 0,
+      "legal_mask_zero_rows": 0,
+      "pair_id_check": {
+        "total_pairs": 92267,
+        "count_eq_2": 92267,
+        "count_eq_1_single_sided": 0,
+        "count_gt_2_ambiguous": 0
+      }
+    }
+  },
+  "raw_vs_eligible": {
+    "v4_early_raw_rows": 276188,
+    "v4_early_eligible_rows": 250024,
+    "v4_early_filtered_out_rows": 26164,
+    "v4_live_raw_rows": 252708,
+    "v4_live_eligible_rows": 252708
+  }
+}

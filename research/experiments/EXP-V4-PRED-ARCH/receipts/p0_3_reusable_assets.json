@@ -1,0 +1,479 @@
+{
+  "inventory": [
+    {
+      "path": "D:\\euro_football_pipeline\\artifacts\\m3_d0_clean\\rb_v1_clean\\big5_early_dev_clean.parquet",
+      "bytes": 30879940,
+      "rows": 276188,
+      "cols": 143,
+      "sha256": "7dc2587f42ca08226d264321f484219a75b6d7815de35ebf4b5174fedb2a2f58"
+    },
+    {
+      "path": "D:\\euro_football_pipeline\\artifacts\\m3_d0_clean\\rb_v1_clean\\big5_live_dev_clean.parquet",
+      "bytes": 28561028,
+      "rows": 276152,
+      "cols": 129,
+      "sha256": "061ab4ee1d5f08d04cbbe517777ef5a4e67fd02a93f37d7ecc0c899abfdbe7ea"
+    },
+    {
+      "path": "D:\\euro_football_pipeline\\artifacts\\m3_t2_poc\\live_t20_strict_rebuilt_4season.parquet",
+      "bytes": 51928088,
+      "rows": 252708,
+      "cols": 156,
+      "sha256": "f4d5bc65c9472732dc1a76d83433f40aef4334824df71969180a7893a539f555"
+    },
+    {
+      "path": "D:\\euro_football_pipeline\\output\\v4\\kaggle_research_pack\\big5_early_dev.parquet",
+      "bytes": 32819939,
+      "rows": 276232,
+      "cols": 143,
+      "sha256": "ac7ed96b241aefeb72542be85aa2429a32fbfc1599b4bb81ca85ebb78042a144"
+    },
+    {
+      "path": "D:\\euro_football_pipeline\\output\\v4\\kaggle_research_pack\\big5_live_dev.parquet",
+      "bytes": 30332261,
+      "rows": 276232,
+      "cols": 129,
+      "sha256": "e602d186067c40ece5d4d7912f35fb8c7c8dd1b55931025ba9fbfa620cb8a3e8"
+    },
+    {
+      "path": "D:\\euro_football_pipeline\\model\\artifacts\\datasets\\big5_v32_early1900_dataset.parquet",
+      "bytes": 45378063,
+      "rows": 312772,
+      "cols": 143,
+      "sha256": "1c7a4d2e68be943c74ee920cf367545917e4cdc38bdf233249e6f61cc0a744af"
+    },
+    {
+      "path": "D:\\euro_football_pipeline\\model\\artifacts\\datasets\\big5_v32_live_t20_dataset.parquet",
+      "bytes": 40490871,
+      "rows": 310744,
+      "cols": 141,
+      "sha256": "78a0715475f7765d013eb33cc5c10fc3dbbbbfef9a5460da3ea0394c3c16276f"
+    },
+    {
+      "path": "D:\\euro_football_pipeline\\model\\artifacts\\datasets\\big5_v32_live_t20_train_clean.parquet",
+      "bytes": 45985925,
+      "rows": 310744,
+      "cols": 144,
+      "sha256": "d731ab748c45cf02718f93e952160b7f887c3dd07d6cfe70a062db0ba984df95"
+    },
+    {
+      "path": "D:\\euro_football_pipeline\\model\\artifacts\\datasets\\big5_v32_dataset.parquet",
+      "bytes": 41651982,
+      "rows": 312772,
+      "cols": 129,
+      "sha256": "c38af59adbc4981ec8240e30e33cdd0683d8fe05fdc92fc374db66841162e84a"
+    },
+    {
+      "path": "D:\\euro_football_pipeline\\artifacts\\m3_final_val\\local_t20_lgbm\\big5_live_B04_B_5state_init_score.parquet",
+      "bytes": 59242513,
+      "rows": 184534,
+      "cols": 77,
+      "sha256": "2c2e47a68b4fabae39e57aa53e958481eb1339cac526787ae070ea01a975a1fb"
+    },
+    {
+      "path": "D:\\euro_football_pipeline\\artifacts\\m3_final_val\\smoke_1win\\big5_live_B04_B_5state_init_score.parquet",
+      "bytes": 659592,
+      "rows": 4912,
+      "cols": 49,
+      "sha256": "d592e8023f0f7c92e127d4839907072997bdf116099657cfe5d1c9d033c93f03"
+    },
+    {
+      "path": "D:\\euro_football_pipeline\\artifacts\\m3_final_val\\t20_pack\\big5_live_dev_clean.parquet",
+      "bytes": 35222116,
+      "rows": 252708,
+      "cols": 129,
+      "sha256": "223d317e728d4551851249e07a0e1328c95b62e7b371f3ddd8c32e26ad1c4b36"
+    },
+    {
+      "path": "D:\\euro_football_pipeline\\artifacts\\m3_final_val\\cloud_out\\t20_xgb\\big5_live_B04_C_hist_freq_prior_resid_xgb.parquet",
+      "bytes": 58802285,
+      "rows": 184534,
+      "cols": 77,
+      "sha256": "a0c2879ba0e2b774acea89ea9028f72c9850dae7889cbbfa13f011ffa2425fb1"
+    },
+    {
+      "path": "D:\\euro_football_pipeline\\artifacts\\m3_final_val\\local_t20_lgbm\\big5_live_B04_B_5state_init_score.windows\\2023-24_2023-08\\oof.parquet",
+      "bytes": 1677618,
+      "rows": 4912,
+      "cols": 77,
+      "sha256": "ae71c30004261dc3e78f91cc18a2e021126b4e0521fc22a228fe540d431d3a50"
+    },
+    {
+      "path": "D:\\euro_football_pipeline\\artifacts\\m3_final_val\\local_t20_lgbm\\big5_live_B04_B_5state_init_score.windows\\2023-24_2023-09\\oof.parquet",
+      "bytes": 2522238,
+      "rows": 7504,
+      "cols": 77,
+      "sha256": "44d9fafa74cde13d5f734c4ab7b8f7701499a8c5e6bc9f7704f1d0d4e9cbc5b2"
+    },
+    {
+      "path": "D:\\euro_football_pipeline\\artifacts\\m3_final_val\\local_t20_lgbm\\big5_live_B04_B_5state_init_score.windows\\2023-24_2023-10\\oof.parquet",
+      "bytes": 2202336,
+      "rows": 6520,
+      "cols": 77,
+      "sha256": "8dfc32dbecf01cc76c7fe95be0d9791e214aa46dab97b25d1ddb4594736d030c"
+    },
+    {
+      "path": "D:\\euro_football_pipeline\\artifacts\\m3_final_val\\local_t20_lgbm\\big5_live_B04_B_5state_init_score.windows\\2023-24_2023-11\\oof.parquet",
+      "bytes": 1937483,
+      "rows": 5704,
+      "cols": 77,
+      "sha256": "32ecb8b567e2d584ecae19a46a250bd125fa53a30b1dcc8741d52f8c9d5cfc42"
+    },
+    {
+      "path": "D:\\euro_football_pipeline\\artifacts\\m3_final_val\\local_t20_lgbm\\big5_live_B04_B_5state_init_score.windows\\2023-24_2023-12\\oof.parquet",
+      "bytes": 3080285,
+      "rows": 9104,
+      "cols": 77,
+      "sha256": "20d7fc165074dec562a9f9a4cbb42f5e464105f400e0a8821b62da86a64476a2"
+    },
+    {
+      "path": "D:\\euro_football_pipeline\\artifacts\\m3_final_val\\local_t20_lgbm\\big5_live_B04_B_5state_init_score.windows\\2023-24_2024-01\\oof.parquet",
+      "bytes": 1889136,
+      "rows": 5538,
+      "cols": 77,
+      "sha256": "74a66d0f00f500ab6b229089658cb5ffc4149e3b8ebdc09e506a94f79acfcf63"
+    },
+    {
+      "path": "D:\\euro_football_pipeline\\artifacts\\m3_final_val\\local_t20_lgbm\\big5_live_B04_B_5state_init_score.windows\\2023-24_2024-02\\oof.parquet",
+      "bytes": 2655102,
+      "rows": 7888,
+      "cols": 77,
+      "sha256": "1c6847332caa510a4a8e2fa79c41e2447ac379c64e45adcf66ae97d09cdbd398"
+    },
+    {
+      "path": "D:\\euro_football_pipeline\\artifacts\\m3_final_val\\local_t20_lgbm\\big5_live_B04_B_5state_init_score.windows\\2023-24_2024-03\\oof.parquet",
+      "bytes": 2410573,
+      "rows": 7136,
+      "cols": 77,
+      "sha256": "2b6c7b7846f11054922a7cfc35ce68cd28311bb92200fbf380afa879b5ebd256"
+    },
+    {
+      "path": "D:\\euro_football_pipeline\\artifacts\\m3_final_val\\local_t20_lgbm\\big5_live_B04_B_5state_init_score.windows\\2023-24_2024-04\\oof.parquet",
+      "bytes": 2679616,
+      "rows": 7972,
+      "cols": 77,
+      "sha256": "e5e29dd5e0b46f71ebe3f4e9e51614394d74c9cd95bdff49bf036f4b6abcb6cb"
+    },
+    {
+      "path": "D:\\euro_football_pipeline\\artifacts\\m3_final_val\\local_t20_lgbm\\big5_live_B04_B_5state_init_score.windows\\2023-24_2024-05\\oof.parquet",
+      "bytes": 2369518,
+      "rows": 7028,
+      "cols": 77,
+      "sha256": "0a289444e26bb5e7abf32b3e5597066fc39a8df17ae73c5199ccdbe7015e3b6e"
+    },
+    {
+      "path": "D:\\euro_football_pipeline\\artifacts\\m3_final_val\\local_t20_lgbm\\big5_live_B04_B_5state_init_score.windows\\2023-24_2024-06\\oof.parquet",
+      "bytes": 67335,
+      "rows": 40,
+      "cols": 77,
+      "sha256": "7a681d3b0efb02856dcb7b936c80e002f03c48be42f2fee5f9b10b4041deb6fa"
+    },
+    {
+      "path": "D:\\euro_football_pipeline\\artifacts\\m3_final_val\\local_t20_lgbm\\big5_live_B04_B_5state_init_score.windows\\2024-25_2024-08\\oof.parquet",
+      "bytes": 1653366,
+      "rows": 4842,
+      "cols": 77,
+      "sha256": "fc19ad627ae6307c471b83e7ca21db1e706c39a240099baa0530a0f2580426cc"
+    },
+    {
+      "path": "D:\\euro_football_pipeline\\artifacts\\m3_final_val\\local_t20_lgbm\\big5_live_B04_B_5state_init_score.windows\\2024-25_2024-09\\oof.parquet",
+      "bytes": 1646047,
+      "rows": 4860,
+      "cols": 77,
+      "sha256": "968d265c048dc41e00fd697e688292fc623c5b142d5005fa651c697b5cb163fe"
+    },
+    {
+      "path": "D:\\euro_football_pipeline\\artifacts\\m3_final_val\\local_t20_lgbm\\big5_live_B04_B_5state_init_score.windows\\2024-25_2024-10\\oof.parquet",
+      "bytes": 1271678,
+      "rows": 3746,
+      "cols": 77,
+      "sha256": "21b996e20ba382f0b64485cefdfffffa3723856f9bcce15535c73b16926506bf"
+    },
+    {
+      "path": "D:\\euro_football_pipeline\\artifacts\\m3_final_val\\local_t20_lgbm\\big5_live_B04_B_5state_init_score.windows\\2024-25_2024-11\\oof.parquet",
+      "bytes": 1840004,
+      "rows": 5420,
+      "cols": 77,
+      "sha256": "7b8dc4570d39889acedaefcede9674350ee836186960360ad7bbbe831b82a00c"
+    },
+    {
+      "path": "D:\\euro_football_pipeline\\artifacts\\m3_final_val\\local_t20_lgbm\\big5_live_B04_B_5state_init_score.windows\\2024-25_2024-12\\oof.parquet",
+      "bytes": 2679873,
+      "rows": 7960,
+      "cols": 77,
+      "sha256": "1308b6fe4944cafe6f83b97afae61831bec43a3b351a123b5bcc8b1cd404c558"
+    },
+    {
+      "path": "D:\\euro_football_pipeline\\artifacts\\m3_final_val\\local_t20_lgbm\\big5_live_B04_B_5state_init_score.windows\\2024-25_2025-01\\oof.parquet",
+      "bytes": 2471846,
+      "rows": 7352,
+      "cols": 77,
+      "sha256": "0d0a6aaae215e72568f2c988dc3bca862edd241bc824c9d4fd42b02f3f5e4a15"
+    },
+    {
+      "path": "D:\\euro_football_pipeline\\artifacts\\m3_final_val\\local_t20_lgbm\\big5_live_B04_B_5state_init_score.windows\\2024-25_2025-02\\oof.parquet",
+      "bytes": 2627541,
+      "rows": 7794,
+      "cols": 77,
+      "sha256": "369d1bf5f75c70e7990c578f83a20e6e5e264b3139ad633ff7af42f903d346cb"
+    },
+    {
+      "path": "D:\\euro_football_pipeline\\artifacts\\m3_final_val\\local_t20_lgbm\\big5_live_B04_B_5state_init_score.windows\\2024-25_2025-03\\oof.parquet",
+      "bytes": 2197593,
+      "rows": 6498,
+      "cols": 77,
+      "sha256": "7f8a1f268fc6ad20ac1cec4e2abebee98260a4761f943cfd39e224e34f35e822"
+    },
+    {
+      "path": "D:\\euro_football_pipeline\\artifacts\\m3_final_val\\local_t20_lgbm\\big5_live_B04_B_5state_init_score.windows\\2024-25_2025-04\\oof.parquet",
+      "bytes": 2726149,
+      "rows": 8108,
+      "cols": 77,
+      "sha256": "70b429d3b324dca39b483f835cbdf11c0a12fbe10b0720542281b58cda331ff1"
+    },
+    {
+      "path": "D:\\euro_football_pipeline\\artifacts\\m3_final_val\\local_t20_lgbm\\big5_live_B04_B_5state_init_score.windows\\2024-25_2025-05\\oof.parquet",
+      "bytes": 2150545,
+      "rows": 6386,
+      "cols": 77,
+      "sha256": "76ecbe57138752f04c9e70f6100c256f570847e1e1621586c53642e34ebce6c1"
+    },
+    {
+      "path": "D:\\euro_football_pipeline\\artifacts\\m3_final_val\\local_t20_lgbm\\big5_live_B04_B_5state_init_score.windows\\2025-26_2025-08\\oof.parquet",
+      "bytes": 1197614,
+      "rows": 3528,
+      "cols": 77,
+      "sha256": "b63f3a832b9a279a0d0003a1f6405959fd5b997bed613ac4917b3c3a68493340"
+    },
+    {
+      "path": "D:\\euro_football_pipeline\\artifacts\\m3_final_val\\local_t20_lgbm\\big5_live_B04_B_5state_init_score.windows\\2025-26_2025-09\\oof.parquet",
+      "bytes": 1452546,
+      "rows": 4268,
+      "cols": 77,
+      "sha256": "9e0edea6694da902ae5613829c2e2ebdcb7b0e2e4a519e0844b26f18146c6026"
+    },
+    {
+      "path": "D:\\euro_football_pipeline\\artifacts\\m3_final_val\\local_t20_lgbm\\big5_live_B04_B_5state_init_score.windows\\2025-26_2025-10\\oof.parquet",
+      "bytes": 1561481,
+      "rows": 4612,
+      "cols": 77,
+      "sha256": "f1becce8c0bcea3bfd3d330a93de1014a63ad58dac6b74f03813511cf36d18d5"
+    },
+    {
+      "path": "D:\\euro_football_pipeline\\artifacts\\m3_final_val\\local_t20_lgbm\\big5_live_B04_B_5state_init_score.windows\\2025-26_2025-11\\oof.parquet",
+      "bytes": 1768284,
+      "rows": 5264,
+      "cols": 77,
+      "sha256": "2151ae4789543c1e2f9dc3f41bc39770b015220b39004e52efc6a23251219210"
+    },
+    {
+      "path": "D:\\euro_football_pipeline\\artifacts\\m3_final_val\\local_t20_lgbm\\big5_live_B04_B_5state_init_score.windows\\2025-26_2025-12\\oof.parquet",
+      "bytes": 1606825,
+      "rows": 4760,
+      "cols": 77,
+      "sha256": "5d40ec5052e673a6a00c890cfecc80f2be4a6e75ac5d2bb8615406689ac2a528"
+    },
+    {
+      "path": "D:\\euro_football_pipeline\\artifacts\\m3_final_val\\local_t20_lgbm\\big5_live_B04_B_5state_init_score.windows\\2025-26_2026-01\\oof.parquet",
+      "bytes": 2095148,
+      "rows": 6244,
+      "cols": 77,
+      "sha256": "3c66f3de62b12347ba2d63c6427bcc11c8081446d00c3b470276b7ae40c8b4a2"
+    },
+    {
+      "path": "D:\\euro_football_pipeline\\artifacts\\m3_final_val\\local_t20_lgbm\\big5_live_B04_B_5state_init_score.windows\\2025-26_2026-02\\oof.parquet",
+      "bytes": 1799437,
+      "rows": 5352,
+      "cols": 77,
+      "sha256": "430c236d9629f07bcdb6be9ba7d2724b60bacb22d016782714c77c7ceba5fb61"
+    },
+    {
+      "path": "D:\\euro_football_pipeline\\artifacts\\m3_final_val\\local_t20_lgbm\\big5_live_B04_B_5state_init_score.windows\\2025-26_2026-03\\oof.parquet",
+      "bytes": 1574149,
+      "rows": 4648,
+      "cols": 77,
+      "sha256": "3fcfa5bbe1c3aa094579f0b0425899c4ea6af2a23f79d52e742f3af7948b2a58"
+    },
+    {
+      "path": "D:\\euro_football_pipeline\\artifacts\\m3_final_val\\local_t20_lgbm\\big5_live_B04_B_5state_init_score.windows\\2025-26_2026-04\\oof.parquet",
+      "bytes": 2064272,
+      "rows": 6112,
+      "cols": 77,
+      "sha256": "7cbd9f1afafd3fdfbd81b38720aa5210060ad898d1be2f1004bf8054ba8556b2"
+    },
+    {
+      "path": "D:\\euro_football_pipeline\\artifacts\\m3_final_val\\local_t20_lgbm\\big5_live_B04_B_5state_init_score.windows\\2025-26_2026-05\\oof.parquet",
+      "bytes": 2494685,
+      "rows": 7434,
+      "cols": 77,
+      "sha256": "42f4cd3a3d13eacb724270c834bea5e3583615ea1d47516b5d72c95ab1496b2b"
+    },
+    {
+      "path": "D:\\euro_football_pipeline\\artifacts\\m3_final_val\\smoke_1win\\big5_live_B04_B_5state_init_score.windows\\2023-24_2023-08\\oof.parquet",
+      "bytes": 659592,
+      "rows": 4912,
+      "cols": 49,
+      "sha256": "d592e8023f0f7c92e127d4839907072997bdf116099657cfe5d1c9d033c93f03"
+    },
+    {
+      "path": "D:\\euro_football_pipeline\\artifacts\\m3_d0_clean\\rb_v1_clean\\quarantine_ledger.parquet",
+      "bytes": 10502,
+      "rows": 124,
+      "cols": 19,
+      "sha256": "3d62d57d6b934c6980e82c28225aedae03f8f9c0fa5643bc0bda17fdfb46fca4"
+    },
+    {
+      "path": "D:\\euro_football_pipeline\\artifacts\\m3_final_conv\\track_a_6win_oof.parquet",
+      "bytes": 5071574,
+      "rows": 34670,
+      "cols": 33,
+      "sha256": "44a4d266f1bfe26371dbd03f4f0842602432bb9b489f540ec8e7c86bfffeb0ba"
+    }
+  ],
+  "live_t20_b04b_receipt_sha": "223d317e728d4551851249e07a0e1328c95b62e7b371f3ddd8c32e26ad1c4b36",
+  "live_t20_b04b_matched_source_file": "D:\\euro_football_pipeline\\artifacts\\m3_final_val\\t20_pack\\big5_live_dev_clean.parquet",
+  "live_t20_b04b_seeds": [
+    42,
+    2024,
+    7,
+    100,
+    2025
+  ],
+  "live_t20_b04b_win_oof_cols": [
+    "match_id",
+    "season",
+    "market",
+    "side",
+    "line",
+    "is_star",
+    "y_unb",
+    "unit",
+    "pool_tag",
+    "price_origin",
+    "league",
+    "kind",
+    "mcat",
+    "is_half",
+    "market_key",
+    "side_tag",
+    "season_round",
+    "market_name",
+    "hk_odds",
+    "kickoff_utc",
+    "label_available_at",
+    "window_id",
+    "window_cutoff_utc",
+    "ready_at",
+    "decision_at",
+    "sales_day",
+    "p_loss",
+    "p_half_loss",
+    "p_push",
+    "p_half_win",
+    "p_win",
+    "ev_unit_seed_42",
+    "prob_unb_seed_42",
+    "ev_unit_seed_2024",
+    "prob_unb_seed_2024",
+    "ev_unit_seed_7",
+    "prob_unb_seed_7",
+    "ev_unit_seed_100",
+    "prob_unb_seed_100",
+    "ev_unit_seed_2025",
+    "prob_unb_seed_2025",
+    "ev_unit",
+    "ev_unit_seed_std",
+    "raw_score",
+    "seed_std",
+    "prob_unb",
+    "p_loss_seed_42",
+    "p_half_loss_seed_42",
+    "p_push_seed_42",
+    "p_half_win_seed_42",
+    "p_win_seed_42",
+    "p_loss_seed_2024",
+    "p_half_loss_seed_2024",
+    "p_push_seed_2024",
+    "p_half_win_seed_2024",
+    "p_win_seed_2024",
+    "p_loss_seed_7",
+    "p_half_loss_seed_7",
+    "p_push_seed_7",
+    "p_half_win_seed_7",
+    "p_win_seed_7",
+    "p_loss_seed_100",
+    "p_half_loss_seed_100",
+    "p_push_seed_100",
+    "p_half_win_seed_100",
+    "p_win_seed_100",
+    "p_loss_seed_2025",
+    "p_half_loss_seed_2025",
+    "p_push_seed_2025",
+    "p_half_win_seed_2025",
+    "p_win_seed_2025",
+    "legal_mask",
+    "pFL_mkt",
+    "pHL_mkt",
+    "pP_mkt",
+    "pHW_mkt",
+    "pFW_mkt"
+  ],
+  "live_t20_b04b_has_per_seed_42": true,
+  "live_t20_b04b_single_seed_reusable": true,
+  "live_t20_b04b_win_receipt_keys": [
+    "identity",
+    "model_count",
+    "rows",
+    "oof_sha256",
+    "perturb_sha256"
+  ],
+  "early_b04b_oof_exists": true,
+  "early_37f_reusable_from_43f": false,
+  "track_a_6win_info": {
+    "path": "D:\\euro_football_pipeline\\artifacts\\m3_final_conv\\track_a_6win_oof.parquet",
+    "rows": 34670,
+    "cols": [
+      "match_id",
+      "market_key",
+      "side_tag",
+      "line",
+      "hk_odds",
+      "unit",
+      "y_unb",
+      "mcat",
+      "is_half",
+      "is_star",
+      "kickoff_utc",
+      "window_id",
+      "A0_B04_B_ev",
+      "A0_B04_B_unb",
+      "A0_B04_B_p_loss",
+      "A0_B04_B_p_half_loss",
+      "A0_B04_B_p_push",
+      "A0_B04_B_p_half_win",
+      "A0_B04_B_p_win",
+      "A1_B04_B_G2_ev",
+      "A1_B04_B_G2_unb",
+      "A1_B04_B_G2_p_loss",
+      "A1_B04_B_G2_p_half_loss",
+      "A1_B04_B_G2_p_push",
+      "A1_B04_B_G2_p_half_win",
+      "A1_B04_B_G2_p_win",
+      "A2_P5_w025_ev",
+      "A2_P5_w025_unb",
+      "A2_P5_w025_p_loss",
+      "A2_P5_w025_p_half_loss",
+      "A2_P5_w025_p_push",
+      "A2_P5_w025_p_half_win",
+      "A2_P5_w025_p_win"
+    ],
+    "windows": [
+      "2023-24_2023-11",
+      "2023-24_2024-03",
+      "2024-25_2024-11",
+      "2024-25_2025-03",
+      "2025-26_2025-11",
+      "2025-26_2026-03"
+    ]
+  }
+}

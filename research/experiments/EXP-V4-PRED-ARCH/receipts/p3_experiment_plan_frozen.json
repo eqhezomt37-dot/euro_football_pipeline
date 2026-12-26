@@ -1,0 +1,84 @@
+{
+  "program": "V4-PREDICTIVE-ARCHITECTURE",
+  "stage": "P0-P2_FROZEN_AWAITING_P3_APPROVAL",
+  "research_branch": "research/v34-h2h-advantage-decomposition",
+  "research_base_head": "9d9ca68c3c5be1de49ea9a2ce29d42fdd54a03fd",
+  "v4_engineering_baseline": "5c91fb89b27a501ed32ab9e08bf0fa1725e63449",
+  "frozen_constraints": {
+    "main_frozen": true,
+    "active_json_frozen": true,
+    "champion_base_frozen": true,
+    "policy_and_loader_readonly": true,
+    "exclude_2026_27_strict": true,
+    "single_legal_5state_pipeline": true,
+    "zero_illegal_probability_mass": true,
+    "history_months": 36,
+    "retrain_months": 1,
+    "sample_weight": "equal",
+    "seed": 42,
+    "maturity_floor_minutes": 150
+  },
+  "tracks": {
+    "big5_early_37f": {
+      "source_parquet": "D:\\euro_football_pipeline\\artifacts\\m3_d0_clean\\rb_v1_clean\\big5_early_dev_clean.parquet",
+      "source_sha256": "7dc2587f42ca08226d264321f484219a75b6d7815de35ebf4b5174fedb2a2f58",
+      "feature_count": 37,
+      "removed_unknown_utc_cols": [
+        "fifa_callups_dir",
+        "fifa_starters_dir",
+        "fifa_longhaul_dir",
+        "fifa_mins_dir",
+        "new_coach_w5_dir",
+        "continuity_w_dir"
+      ],
+      "new_p1_suspects_reported_to_agent_a": [
+        "ev11_rate_edge",
+        "ev11_r5_edge",
+        "rest_days_dir",
+        "games_7d_dir",
+        "games_14d_dir",
+        "closing_skeleton_survivorship_bias"
+      ],
+      "baseline_arm_A_reusable": false
+    },
+    "big5_live_54f": {
+      "source_parquet": "D:\\euro_football_pipeline\\artifacts\\m3_final_val\\t20_pack\\big5_live_dev_clean.parquet",
+      "source_sha256": "223d317e728d4551851249e07a0e1328c95b62e7b371f3ddd8c32e26ad1c4b36",
+      "feature_count": 54,
+      "baseline_arm_A_reusable": true,
+      "baseline_arm_A_oof_parquet": "D:\\euro_football_pipeline\\artifacts\\m3_final_val\\local_t20_lgbm\\big5_live_B04_B_5state_init_score.parquet",
+      "baseline_arm_A_oof_sha256": "2c2e47a68b4fabae39e57aa53e958481eb1339cac526787ae070ea01a975a1fb",
+      "baseline_arm_A_seed42_cols": [
+        "p_loss_seed_42",
+        "p_half_loss_seed_42",
+        "p_push_seed_42",
+        "p_half_win_seed_42",
+        "p_win_seed_42"
+      ]
+    }
+  },
+  "representative_windows": [
+    "2023-24_2023-09",
+    "2023-24_2023-11",
+    "2024-25_2025-02",
+    "2024-25_2025-03",
+    "2025-26_2025-10",
+    "2025-26_2025-11"
+  ],
+  "p3_arms_budget": {
+    "A_base_B04_B": {"early_new_fits": 6, "live_new_fits": 0, "live_reused_fits": 6},
+    "N_combo_preprocess": {"early_new_fits": 6, "live_new_fits": 6},
+    "D_antisym_half_diff": {"early_new_fits": 6, "live_new_fits": 6},
+    "C_causal_c1_center": {"early_new_fits": 6, "live_new_fits": 6},
+    "S_card_local_expert": {"early_new_fits": 6, "live_new_fits": 6, "zero_fit_variants": ["S_replace", "S_blend50"]},
+    "L_joint_5state_logit": {"early_new_fits": 6, "live_new_fits": 6, "zero_fit_blends": ["A+L_eq", "N+L_eq"]},
+    "DC_interaction_guard": {"early_new_fits": 6, "live_new_fits": 6},
+    "totals": {
+      "main_matrix_new_fits": 66,
+      "with_dc_total_new_fits": 78,
+      "reused_exact_signature_fits": 6,
+      "calibration_fits": 0,
+      "estimated_wall_minutes_local_4proc_full_pipeline": "20-35"
+    }
+  }
+}

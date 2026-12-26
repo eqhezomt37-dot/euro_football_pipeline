@@ -1,0 +1,58 @@
+{
+  "selection_rule": "Per Dev season (2023-24/2024-25/2025-26), pick 2 Dev months closest to season P25 and P75 of pre-match scheduled fixture count (tie -> earlier month). Strictly blind to returns/win-rate/OOF.",
+  "seed": 42,
+  "history_months": 36,
+  "maturity_floor_minutes": 150,
+  "selected_windows": [
+    "2023-24_2023-09",
+    "2023-24_2023-11",
+    "2024-25_2025-02",
+    "2024-25_2025-03",
+    "2025-26_2025-10",
+    "2025-26_2025-11"
+  ],
+  "season_stats": {
+    "2023-24": {
+      "total_dev_months": 11,
+      "live_p25_target_matches": 142.0,
+      "live_p75_target_matches": 194.0,
+      "selected_p25": "2023-24_2023-11",
+      "selected_p25_matches": 144,
+      "selected_p75": "2023-24_2023-09",
+      "selected_p75_matches": 189,
+      "early_matches_rule_identical": true,
+      "early_rule_selected": [
+        "2023-24_2023-11",
+        "2023-24_2023-09"
+      ]
+    },
+    "2024-25": {
+      "total_dev_months": 10,
+      "live_p25_target_matches": 164.75,
+      "live_p75_target_matches": 192.5,
+      "selected_p25": "2024-25_2025-03",
+      "selected_p25_matches": 164,
+      "selected_p75": "2024-25_2025-02",
+      "selected_p75_matches": 195,
+      "early_matches_rule_identical": true,
+      "early_rule_selected": [
+        "2024-25_2025-03",
+        "2024-25_2025-02"
+      ]
+    },
+    "2025-26": {
+      "total_dev_months": 10,
+      "live_p25_target_matches": 165.25,
+      "live_p75_target_matches": 187.5,
+      "selected_p25": "2025-26_2025-10",
+      "selected_p25_matches": 165,
+      "selected_p75": "2025-26_2025-11",
+      "selected_p75_matches": 188,
+      "early_matches_rule_identical": true,
+      "early_rule_selected": [
+        "2025-26_2025-10",
+        "2025-26_2025-11"
+      ]
+    }
+  }
+}
