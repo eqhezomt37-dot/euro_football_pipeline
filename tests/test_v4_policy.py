@@ -242,6 +242,34 @@ class OnlinePolicyTests(unittest.TestCase):
         self.assertEqual(expanding["match_id"].tolist(), [1])
         self.assertTrue(recent.empty)
 
+    def test_fixed_quantiles_hand_calculated_and_q25_default_parity(self):
+        mature = ONLINE_AT - pd.Timedelta(minutes=1)
+        history = pd.DataFrame([online_row(90 + i, -1440, x, label_available_at=mature)
+                                for i, x in enumerate((.125, .375, .625, .875))])
+        rows = [online_row(i, 0, x) for i, x in enumerate((.5, .44, .4), 1)]
+        default, before = online(rows, history=history)
+        explicit, after = online(rows, history=history, q_quantile=.25)
+        pd.testing.assert_frame_equal(default, explicit, check_exact=True)
+        self.assertEqual(before, after)  # 包含全部回执字段而非只比较选单数。
+        for q, threshold, ids in ((.25, .3125, [1, 2, 3]), (.4, .425, [1, 2]), (.5, .5, [1])):
+            picks, meta = online(rows, history=history, q_quantile=q, cap=8, hard_cap=8)
+            self.assertEqual(picks.match_id.tolist(), ids)
+            for record in (meta, meta["waves"][0]):
+                self.assertEqual(record["q_quantile"], q)
+                self.assertAlmostEqual(record["q_threshold"], threshold)
+            self.assertEqual(meta["waves"][0]["q25"], .3125)
+            self.assertAlmostEqual(meta["waves"][0]["threshold"], threshold)
+
+    def test_invalid_quantile_fails_closed_even_if_disabled_or_no_history(self):
+        from products.policy import prior_positive_ev_q25
+
+        for q in (0., 1., -.1, True, np.bool_(False), float("nan"), float("inf"), "0.4"):
+            with self.subTest(q=q):
+                with self.assertRaisesRegex(ValueError, "q_quantile"):
+                    online([], q25_mode="disabled", q_quantile=q)
+                with self.assertRaisesRegex(ValueError, "q_quantile"):
+                    prior_positive_ev_q25(pd.DataFrame(), ONLINE_AT, q_quantile=q)
+
     def test_early_batch_uses_one_1900_anchor_instead_of_live_arrival_order(self):
         rows = [online_row(1, 0, .20), online_row(2, 60, .90)]
         early, em = online(rows, mode="early_batch", cap=1)

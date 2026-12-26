@@ -977,10 +977,24 @@ def _online_pool(frame, mode):
     return out
 
 
-def prior_positive_ev_q25(history, decision_at, *, history_maturity="mature_only", history_days=None):
+def _validate_q_quantile(q_quantile):
+    if not isinstance(q_quantile, (float, np.floating)) or not isfinite(q_quantile) or not 0 < q_quantile < 1:
+        raise ValueError("q_quantile must be a finite float between 0 and 1")
+
+
+def prior_positive_ev_q25(history, decision_at, *, q_quantile: float = 0.25,
+                          history_maturity="mature_only", history_days=None):
     """单产品合格机会历史（时点已标准化为 UTC），严格过去、正 EV；冷启动返回 None。"""
-    values = _prior_positive_scores(history, _wave_utc(decision_at), history_maturity, history_days)
-    return float(values.quantile(.25)) if not values.empty else None
+    _validate_q_quantile(q_quantile)
+    return _prior_ev_quantiles(history, _wave_utc(decision_at), history_maturity, history_days, q_quantile)[1]
+
+
+def _prior_ev_quantiles(history, at, maturity, days, quantile):
+    values = _prior_positive_scores(history, at, maturity, days)
+    if values.empty:
+        return None, None
+    q25 = float(values.quantile(.25))
+    return q25, q25 if quantile == .25 else float(values.quantile(quantile))
 
 
 def _prior_positive_scores(history, at, maturity, days):
@@ -1007,7 +1021,7 @@ def _prior_positive_scores(history, at, maturity, days):
 
 
 def select_v4_online(candidates, *, mode, cap=5, hard_cap=5, ev_min=.02,
-                     q25_mode="prior_positive_ev_q25", history_maturity="mature_only",
+                     q25_mode="prior_positive_ev_q25", q_quantile: float = 0.25, history_maturity="mature_only",
                      history_days=None, history=None, schedule=None, density_per_slot=None,
                      dynamic_quality=False, oracle_hindsight=False):
     """单产品纯算子。输入完整不可变决策前缀；跨调用续接须重放已发前缀，不能只传末波。
@@ -1018,8 +1032,11 @@ def select_v4_online(candidates, *, mode, cap=5, hard_cap=5, ev_min=.02,
     时间当作发布波；复刻统一 T−20 的历史实验时应只传计划锚点（缺省行为）。
     schedule 是日前冻结的 {销售日 ISO: 每场一次的计划决策时间序列}，不能用完赛场次倒算。
     动态容量=ceil(D0/density_per_slot)，质量分位=1-剩余名额/剩余赛程；均非已批准生产参数。
+    q_threshold 是该波历史分位值（顶层摘要取末波）；threshold 才是叠加各下限后的执行门槛。
+    旧回执 q25 始终表示同一组历史样本的 25% 分位，不会代指其他分位。
     prior_waves 与 oracle_hindsight 分别是赛前分数研究对照、事后诊断；默认不开启。
     """
+    _validate_q_quantile(q_quantile)  # 禁用门槛、空候选也不能静默接受非法配置。
     if mode not in {"early_batch", "live_wave"} or q25_mode not in {"disabled", "prior_positive_ev_q25"}:
         raise ValueError("unknown mode or q25_mode")
     for name, x, minimum in (("cap", cap, 0), ("hard_cap", hard_cap, 0), ("density_per_slot", density_per_slot, 1)):
@@ -1036,6 +1053,7 @@ def select_v4_online(candidates, *, mode, cap=5, hard_cap=5, ev_min=.02,
     pool = _online_pool(candidates, mode)
     meta = {"mode": mode, "is_hindsight_oracle": oracle_hindsight, "history_maturity": history_maturity,
             "q25_mode": q25_mode, "ev_min": ev_min, "hard_cap": hard_cap, "history_days": history_days,
+            "q_quantile": float(q_quantile), "q_threshold": None,
             "density_per_slot": density_per_slot, "dynamic_quality": dynamic_quality, "waves": []}
     if pool.empty:
         return pool.reset_index(drop=True), meta
@@ -1065,15 +1083,17 @@ def select_v4_online(candidates, *, mode, cap=5, hard_cap=5, ev_min=.02,
         for at, wave in day_pool.groupby("decision_at", sort=True):
             # 即使一次传入全日，也只把严格过去的机会传给门槛算子。
             past = records.iloc[:records.decision_at.searchsorted(at)]
-            q25 = (prior_positive_ev_q25(past, at, history_maturity=history_maturity, history_days=history_days)
-                   if q25_mode == "prior_positive_ev_q25" else None)
-            threshold = max(ev_min, q25) if q25 is not None else ev_min
+            q25, q_threshold = (_prior_ev_quantiles(past, at, history_maturity, history_days, q_quantile)
+                                if q25_mode != "disabled" else (None, None))
+            meta["q_threshold"] = q_threshold
+            threshold = max(ev_min, q_threshold) if q_threshold is not None else ev_min
             if dynamic_quality:
                 mature = _prior_positive_scores(past, at, "mature_only", history_days)
                 opportunities = sum(t >= at for t in times)
                 if not mature.empty and opportunities:
                     threshold = max(threshold, float(mature.quantile(max(0., 1 - remaining / opportunities))))
-            receipt = {"sales_day": day, "decision_at": at, "q25": q25, "threshold": threshold, "cap": capacity,
+            receipt = {"sales_day": day, "decision_at": at, "q_quantile": float(q_quantile), "q_threshold": q_threshold,
+                       "q25": q25, "threshold": threshold, "cap": capacity,
                        "remaining_before": None if oracle_hindsight else remaining, "selected_keys": []}
             if mode == "live_wave":
                 receipt["contains_pre_t20"] = bool(wave.kickoff_utc.gt(at + pd.Timedelta(minutes=20)).any())

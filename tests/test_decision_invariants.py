@@ -464,3 +464,22 @@ def test_live_q25_label_arrival_cannot_bypass_150_minute_maturity_floor():
         expected = None if minute <= 170 else .6
         assert meta["waves"][0]["q25"] == expected
         assert picks.empty == (minute > 170)
+
+
+def test_live_q50_hard8_uses_only_mature_history_and_never_replaces_issued_picks():
+    from test_v4_policy import ONLINE_AT, online, online_row
+
+    past = ONLINE_AT - pd.Timedelta(minutes=1)
+    # .99 在首波恰到截点，仅可影响后波；未观测到成熟时间的记录永不入样。
+    history = pd.DataFrame([online_row(90 + i, -1440, ev, label_available_at=ready)
+                            for i, (ev, ready) in enumerate(((.25, past), (.75, past),
+                                                            (.99, ONLINE_AT), (999., pd.NaT)))])
+    opts = dict(history=history, q_quantile=.5, cap=8, hard_cap=8)
+    first = [online_row(i, 0, .5) for i in range(1, 10)]
+    prefix, before = online(first, **opts)
+    picks, meta = online(first + [online_row(10, 60, 1000.)], **opts)
+    assert prefix.match_id.tolist() == list(range(1, 9))
+    pd.testing.assert_frame_equal(picks, prefix, check_exact=True)
+    assert meta["waves"][0] == before["waves"][0]
+    assert [w["q_threshold"] for w in meta["waves"]] == [.5, .75]
+    assert meta["q_threshold"] == .75 and meta["waves"][1]["remaining_before"] == 0
