@@ -5,8 +5,12 @@
 
 M3-D0 本机回执在 `artifacts/m3_d0_clean/`，包括 D01–D08 全局质量矩阵、独立 RB v1 清洗包、隔离账本和既有 OOF 候选池对照。复跑入口为 `python -B -u -m scripts.audit_m3_d0`。盘口规则与 Live 历史代理限制见 [M3-D0 研究发现](FINDINGS.md#m3-d0-原始质量与-rb-v1-候选清洗)。
 
-## 当前多线收官进展（2026-12-26 20:20）
+## 当前多线收官进展（2026-12-26 21:30）
 
+- **M3-S-STRATEGY-CONVERGENCE & M4-CANDIDATE-READINESS 策略终局收敛、Track R 科学闭环与候选资产就绪（已收官，详见[策略收敛与候选就绪主报告](evidence/research/20261226_m3_strategy_convergence_and_m4_candidate_readiness.md)）**：
+  - **Track A & Track R（0-fit 科学闭环）**：A1 证实 Early 57 场早开球在 31 窗 OOF 及 V3.4/P11/P19 评价中出现 `0` 场（排除前后差值 `0.00`）；A2 六列元数据维持 `UNKNOWN_ANNOUNCEMENT_UTC`；A3 完整 V3.4 `T-20` 重推理标 `BLOCKED`（缺逐窗历史权重）；A5 证实 `DUAL_eq` 概率融合与标量 EV 线性等价（误差 `≤1.67e-16`，非法质量 `0.0000`）。R1 锁定 `50:50` 等权 `DUAL_eq`；R2 证实 `EV_unit` 在纯 Unit 与实水双维均显著碾压 `EV_water`；R4 证实因果温度校准降 LogLoss 但降产品实水。
+  - **Track S & S-CAP（CAP4 纠偏 + 历史机制消融 + 机会密度容量）**：纠偏上轮 Live 全天事后排序（Hindsight Oracle）为严格 `T-20` 逐波因果回放（Live `g0.60 P19` 因果 `+328.0u / +103.87w` vs Oracle `+364.5u / +135.48w`，`g0.76 P19` 因果 `+221.0u / +59.40w` vs Oracle `+316.0u / +144.44w`，Live 维持 **`CONDITIONAL`**）；淘汰 `Zpen`（双轨负收益 `RETIRE`）、Early 停推算角（`RETIRE`）与 Live 机械波次预留（`RETIRE`）；保留固定 `Cap3/Cap5 + q25` 为正式基线，`C3_sched` 赛程密度动态容量列为 **`CONDITIONAL`**。
+  - **Track B & Track F3/F4（Dot `4d0a242..41370d1` 已合入 + Live 10 fits 冷加载 0.0 A/A）**：补齐 WW/JC/ZC M0.06 旁路归档（默认 OFF）与独立版本化候选加载合同（`load_candidate_lane`）；按批准预算完成 **Live 10 fits**（严格 `< 2026-07-01`，`model_asset_id: ed9d32191043b758`，3 套配方共享同一权重包，冷加载 A/A 误差 `0.000e+00`、非法质量 `0.0`）；**Early 10 fits 因 A2 六列维持 `UNKNOWN_ANNOUNCEMENT_UTC` 暂 `HOLD`**。隔离真实私库继续 **`BLOCKED`**，实机 ECS / Shadow / Champion / M4 继续 **`HOLD`**（全局进度 `91% → 93%`，M4 `65% → 78%`）。
 - **M3-FINAL-VALIDATION 31 窗严格 `T-20` 终局验证与生产调用链就绪（已收官，详见[终局验证主报告](evidence/research/20261226_m3_final_validation.md)）**：
   - **Track A（310-fit 31 窗严格 `T-20` + Early 19:00 因果核验与五级 H2H）**：Colab T4 GPU 完成 `B04_C_xgb`（`155 fits`）并自动停机，本机 12 核完成 `B04_B`（`155 fits`）并通过官方 `--resume` 全 31 窗验签（`0.0000` 非法质量）。双轨 31 窗下等权双模 `DUAL_eq`（`B04_B + B04_C_xgb`）全面超越单模：Early `DUAL_eq + g0.70 + P19` 达 `+353.0u / +139.96w`（vs V3.4 `+187.0u`，95% CI `[+98.49, +278.00]` 严格 `>0`，获 **`PASS_FOR_CANDIDATE_FREEZE`**）；Live 严格 `T-20` `DUAL_eq + g0.60 + P19` 达 `+363.5u / +134.48w`、`g0.76 + P19` 达 `+316.0u / +144.44w`（同场改选双正、牌盘占比降至 `36%–42%`，但实水略低于 J1 代理 V3.4 且 CI 跨零，判 **`CONDITIONAL`**）。Early A2 确认 8 列滚动/赛程 `0` 跨 `19:00→kickoff` 赛果泄露并披露 57 场夏令时早开球与 6 列元数据 `UNKNOWN_ANNOUNCEMENT_UTC`。
   - **Track B（Dot `dot/m3-final-prod-wiring-20261226 @ 95cc97c` 已合入 `refactor/v4-clean-architecture`）**：落地 Big5 M0.06 五阶段旁路热路径（默认关闭，含 B7 五时间戳观测）、`verification/v4_inference_bundle.py` 九项冻结资产与三类生命周期合同、隔离 Shadow/回滚/五线回归与资源基准（热段 `+13.10ms`、RSS `+1.05 MiB`）；专项 9 套测试 `184 passed`。隔离真实私库、真实 Champion 打包、Shadow 启动与 M4 发布继续 **`HOLD`**（全局进度 `86% → 91%`）。
