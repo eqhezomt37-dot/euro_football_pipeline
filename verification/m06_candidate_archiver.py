@@ -232,6 +232,10 @@ def archive_wave(path, source, *, previous=None, revision_reason=None):
     return _write_once(dest, evidence)
 
 
+class _ArchiveConflictError(FileExistsError):
+    """目标不可变归档文件已存在且内容字节不一致（区别于 Windows mkdir 的普通 FileExistsError）。"""
+
+
 def _write_once(path, evidence):
     dest = Path(path)
     payload = _bytes(evidence)
@@ -257,7 +261,7 @@ def _write_once(path, evidence):
             os.link(name, dest)
         except FileExistsError:
             if dest.read_bytes() != payload:
-                raise FileExistsError("immutable archive already contains different evidence") from None
+                raise _ArchiveConflictError("immutable archive already contains different evidence") from None
         # Linux 断电语义：落盘文件内容还不够，还要持久化新链接及新建目录的目录项。
         if os.name == "posix":
             for folder in (dest.parent, *(d.parent for d in created_dirs)):
@@ -336,7 +340,7 @@ def append_archive_event(root, spool, *, run_id, input_snapshot, event, payload)
     try:
         _persist_event(root, record)
         return {**receipt, "storage": "ARCHIVED"}
-    except FileExistsError as exc:
+    except _ArchiveConflictError as exc:
         return {**receipt, "status": "ARCHIVE_FAILED", "storage": "REJECTED", "reason": str(exc)}
     except OSError as exc:
         failure = str(exc)
@@ -374,7 +378,7 @@ def replay_archive_spool(root, spool):
             _persist_event(root, record)
             path.unlink(missing_ok=True)
             result.update(status="ARCHIVE_PENDING", storage="ARCHIVED")
-        except (ValueError, KeyError, TypeError, FileExistsError) as exc:
+        except (ValueError, KeyError, TypeError, _ArchiveConflictError) as exc:
             result["reason"] = str(exc)
         except OSError as exc:
             result.update(status="ARCHIVE_PENDING", storage="SPOOLED", reason=str(exc))
