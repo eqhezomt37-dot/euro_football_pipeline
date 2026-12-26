@@ -1,0 +1,21 @@
+﻿feature,season,scope,affected_rows,affected_matches,max_abs_delta
+ev11_rate_edge,2022-23,historical baseline,40241,1371,24.0
+ev11_rate_edge,2023-24,Dev,41439,1362,19.285714285714285
+ev11_rate_edge,2024-25,Dev,35971,1326,23.272727272727273
+ev11_rate_edge,2025-26,Dev,28877,1346,17.285714285714285
+ev11_r5_edge,2022-23,historical baseline,39429,1371,24.0
+ev11_r5_edge,2023-24,Dev,42611,1362,19.285714285714285
+ev11_r5_edge,2024-25,Dev,36445,1326,23.272727272727273
+ev11_r5_edge,2025-26,Dev,29255,1346,17.285714285714285
+rest_days_dir,2022-23,historical baseline,26546,1371,21.0
+rest_days_dir,2023-24,Dev,27278,1362,14.03125
+rest_days_dir,2024-25,Dev,23032,1326,14.000000000000002
+rest_days_dir,2025-26,Dev,17736,1346,14.000000000000002
+games_7d_dir,2022-23,historical baseline,19762,1195,3.0
+games_7d_dir,2023-24,Dev,19082,1099,2.0
+games_7d_dir,2024-25,Dev,16586,1094,2.0
+games_7d_dir,2025-26,Dev,12632,1088,2.0
+games_14d_dir,2022-23,historical baseline,24534,1317,6.0
+games_14d_dir,2023-24,Dev,25100,1293,4.0
+games_14d_dir,2024-25,Dev,21548,1269,4.0
+games_14d_dir,2025-26,Dev,16626,1286,5.0

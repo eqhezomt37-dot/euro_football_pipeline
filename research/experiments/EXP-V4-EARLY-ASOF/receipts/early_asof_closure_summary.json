@@ -1,0 +1,333 @@
+﻿{
+  "task": "EARLY-ASOF-CONTRACT-CLOSURE",
+  "baseline_commit": "5c91fb89b27a501ed32ab9e08bf0fa1725e63449",
+  "branch": "refactor/v4-clean-architecture",
+  "seasons": [
+    "2022-23",
+    "2023-24",
+    "2024-25",
+    "2025-26"
+  ],
+  "dev_seasons": [
+    "2023-24",
+    "2024-25",
+    "2025-26"
+  ],
+  "exposure_season_excluded": "2026-27",
+  "database_access": "SQLite URI mode=ro via open_readonly_db",
+  "data_sha256": {
+    "base_eligible_rows_signature": "90eaa1e1adab0176d53be68a15e118493aef8ba0bdf74c4a703b0aa0c08d4a89",
+    "old_early_eligible_rows_signature": "aee4de75c29a815a71eb38071cf3677794cc4401d4147437b0af48abfe073934",
+    "repaired_early_rows_signature": "0080872fb4e04ad76f85e765325b43b6ed199a3260bf6034d292a3cf166f5fab"
+  },
+  "feature_impacts": {
+    "ev11_rate_edge": {
+      "comparable_rows": 250032,
+      "affected_rows": 146528,
+      "affected_matches": 5405,
+      "max_abs_delta": 24.0,
+      "mean_abs_delta_affected": 1.08594276703831
+    },
+    "ev11_r5_edge": {
+      "comparable_rows": 250032,
+      "affected_rows": 147740,
+      "affected_matches": 5405,
+      "max_abs_delta": 24.0,
+      "mean_abs_delta_affected": 1.1377441212488684
+    },
+    "rest_days_dir": {
+      "comparable_rows": 250032,
+      "affected_rows": 94592,
+      "affected_matches": 5405,
+      "max_abs_delta": 21.0,
+      "mean_abs_delta_affected": 6.749346771064344
+    },
+    "games_7d_dir": {
+      "comparable_rows": 250032,
+      "affected_rows": 68062,
+      "affected_matches": 4476,
+      "max_abs_delta": 3.0,
+      "mean_abs_delta_affected": 1.2305838794040727
+    },
+    "games_14d_dir": {
+      "comparable_rows": 250032,
+      "affected_rows": 87808,
+      "affected_matches": 5165,
+      "max_abs_delta": 6.0,
+      "mean_abs_delta_affected": 2.0509520772594754
+    }
+  },
+  "candidate_key_difference": {
+    "early_1900_keys": 250160,
+    "terminal_candidate_keys": 285320,
+    "only_1900_keys": 128,
+    "only_1900_matches": 22,
+    "only_terminal_keys": 35288,
+    "only_terminal_matches": 4692,
+    "common_keys": 250032,
+    "only_1900_by_market": {
+      "asian_handicap_half": 40,
+      "goal_line_half": 40,
+      "home_goal_h1": 26,
+      "away_goal_h1": 20,
+      "corner_line_half": 2
+    },
+    "only_1900_by_season": {
+      "2022-23": 42,
+      "2023-24": 6,
+      "2024-25": 74,
+      "2025-26": 6
+    },
+    "only_terminal_by_market": {
+      "btts": 9088,
+      "corner_asian": 3992,
+      "corner_asian_half": 3990,
+      "away_corner_ft": 3988,
+      "away_corner_h1": 3988,
+      "home_corner_ft": 3988,
+      "home_corner_h1": 3986,
+      "card_asian": 260,
+      "away_card_ft": 234,
+      "home_card_ft": 234,
+      "card_line": 232,
+      "goal_line_half": 194,
+      "asian_handicap_half": 156,
+      "away_goal_h1": 130,
+      "home_goal_h1": 128,
+      "corner_line_half": 124,
+      "corner_line": 120,
+      "goal_line": 114,
+      "away_goal_ft": 114,
+      "home_goal_ft": 114,
+      "asian_handicap": 114
+    },
+    "only_terminal_by_season": {
+      "2022-23": 800,
+      "2023-24": 2930,
+      "2024-25": 9936,
+      "2025-26": 21622
+    },
+    "early_covered_keys": 250160,
+    "materialized_only_1900_keys": 128,
+    "rebuilt_rows": 285448
+  },
+  "assets": [
+    {
+      "path": "model\\artifacts\\datasets\\big5_v31_clean_early1900_dataset.coverage.json",
+      "bytes": 537,
+      "sha256": "7fce0a476f07cdf4d4c6de6d6e184f9f35540165580ed78a36814cc8aab8c61b",
+      "status": "SUPERSEDED"
+    },
+    {
+      "path": "model\\artifacts\\datasets\\big5_v31_clean_early1900_dataset.parquet",
+      "bytes": 38337331,
+      "sha256": "44118bc534a81089e54a6638ba38e572fcd1cabda848e61bdd9dc0203224a776",
+      "status": "SUPERSEDED"
+    },
+    {
+      "path": "model\\artifacts\\datasets\\big5_v31_early1900_dataset.coverage.json",
+      "bytes": 537,
+      "sha256": "301ae8e63002c69783369b589ebc43088209f037f6a9d85a42332dbe76747782",
+      "status": "SUPERSEDED"
+    },
+    {
+      "path": "model\\artifacts\\datasets\\big5_v31_early1900_dataset.parquet",
+      "bytes": 36126654,
+      "sha256": "9a28c188858d8b3755ec459609b8f2347292fdd696b9b248b4b54202fc991742",
+      "status": "SUPERSEDED"
+    },
+    {
+      "path": "model\\artifacts\\datasets\\big5_v32_early1900_dataset.coverage.json",
+      "bytes": 576,
+      "sha256": "4982b17e938bc68b7bdc0e5bb7715dc22fcad292f3c19ece36e683100decf4d2",
+      "status": "SUPERSEDED"
+    },
+    {
+      "path": "model\\artifacts\\datasets\\big5_v32_early1900_dataset.parquet",
+      "bytes": 45378063,
+      "sha256": "1c7a4d2e68be943c74ee920cf367545917e4cdc38bdf233249e6f61cc0a744af",
+      "status": "SUPERSEDED"
+    },
+    {
+      "path": "artifacts\\m3_batch4_smoke_clean\\big5_early_B04_C_hist_freq_prior_resid_lgbm.parquet",
+      "bytes": 656434,
+      "sha256": "47897582ca05b5b211a7b97404acf17f0b4083bf17f7b964994b2795c17049ef",
+      "status": "HISTORICAL_DIAGNOSTIC_ONLY"
+    },
+    {
+      "path": "artifacts\\m3_batch4_smoke_clean\\big5_early_B04_C_hist_freq_prior_resid_lgbm.receipt.json",
+      "bytes": 2400,
+      "sha256": "4fc3fcae091ed85c80bdc575b7e3b864597870da461c9af880e2bea61e215206",
+      "status": "HISTORICAL_DIAGNOSTIC_ONLY"
+    },
+    {
+      "path": "artifacts\\m3_batch4_smoke_clean\\big5_early_B04_C_hist_freq_prior_resid_lgbm_perturb.json",
+      "bytes": 34636,
+      "sha256": "c9b58c0bb37e8790ef3d0794c406cb90f479ee1c3aae03ca171e9ee59d3d11b1",
+      "status": "HISTORICAL_DIAGNOSTIC_ONLY"
+    },
+    {
+      "path": "artifacts\\m3_batch4_smoke_clean2\\big5_early_B04_C_hist_freq_prior_resid_lgbm.parquet",
+      "bytes": 656434,
+      "sha256": "47897582ca05b5b211a7b97404acf17f0b4083bf17f7b964994b2795c17049ef",
+      "status": "HISTORICAL_DIAGNOSTIC_ONLY"
+    },
+    {
+      "path": "artifacts\\m3_batch4_smoke_clean2\\big5_early_B04_C_hist_freq_prior_resid_lgbm.receipt.json",
+      "bytes": 2400,
+      "sha256": "65aa5c0c9eebb458929ae90a6989f12a1d72ab60e46386ee6ab98ba436f322be",
+      "status": "HISTORICAL_DIAGNOSTIC_ONLY"
+    },
+    {
+      "path": "artifacts\\m3_batch4_smoke_clean2\\big5_early_B04_C_hist_freq_prior_resid_lgbm_perturb.json",
+      "bytes": 34636,
+      "sha256": "c9b58c0bb37e8790ef3d0794c406cb90f479ee1c3aae03ca171e9ee59d3d11b1",
+      "status": "HISTORICAL_DIAGNOSTIC_ONLY"
+    },
+    {
+      "path": "artifacts\\m3_batch4_smoke_clean3\\big5_early_B04_C_hist_freq_prior_resid_lgbm.parquet",
+      "bytes": 656434,
+      "sha256": "47897582ca05b5b211a7b97404acf17f0b4083bf17f7b964994b2795c17049ef",
+      "status": "HISTORICAL_DIAGNOSTIC_ONLY"
+    },
+    {
+      "path": "artifacts\\m3_batch4_smoke_clean3\\big5_early_B04_C_hist_freq_prior_resid_lgbm.receipt.json",
+      "bytes": 2400,
+      "sha256": "97c07e198af8d3b9452a04d456f4f76bfa12582e720b1de009a3bead0c8c19df",
+      "status": "HISTORICAL_DIAGNOSTIC_ONLY"
+    },
+    {
+      "path": "artifacts\\m3_batch4_smoke_clean3\\big5_early_B04_C_hist_freq_prior_resid_lgbm_perturb.json",
+      "bytes": 34636,
+      "sha256": "c9b58c0bb37e8790ef3d0794c406cb90f479ee1c3aae03ca171e9ee59d3d11b1",
+      "status": "HISTORICAL_DIAGNOSTIC_ONLY"
+    },
+    {
+      "path": "artifacts\\m3_batch4_v1\\colab_run\\b4_gpu_early\\big5_early_B04_C_hist_freq_prior_resid_xgb.parquet",
+      "bytes": 58269533,
+      "sha256": "7208390a964ac6b5c31c339fd981ee64ad5f17798f259d7051faf8bc8387fb5e",
+      "status": "HISTORICAL_DIAGNOSTIC_ONLY"
+    },
+    {
+      "path": "artifacts\\m3_batch4_v1\\colab_run\\b4_gpu_early\\big5_early_B04_C_hist_freq_prior_resid_xgb.receipt.json",
+      "bytes": 3443,
+      "sha256": "35e36161b4676fcde29ff3a7c7d8971bca08e68bf9d24093329082f6abac6634",
+      "status": "HISTORICAL_DIAGNOSTIC_ONLY"
+    },
+    {
+      "path": "artifacts\\m3_batch4_v1\\colab_run\\b4_gpu_early\\big5_early_B04_C_hist_freq_prior_resid_xgb_perturb.json",
+      "bytes": 1183119,
+      "sha256": "624a9c72d71f4668f6fc7568bd0883e2cbfd35179afe70fe6cd64783b809cc7f",
+      "status": "HISTORICAL_DIAGNOSTIC_ONLY"
+    },
+    {
+      "path": "artifacts\\m3_batch4_v1\\kaggle_run\\b4_cpu_early\\b4_cpu_early\\big5_early_B04_B_5state_init_score.parquet",
+      "bytes": 58279730,
+      "sha256": "bff03e3cc974566ad69708c894ed52edbf97c7f37483c4bd401f1af89f095301",
+      "status": "HISTORICAL_DIAGNOSTIC_ONLY"
+    },
+    {
+      "path": "artifacts\\m3_batch4_v1\\kaggle_run\\b4_cpu_early\\b4_cpu_early\\big5_early_B04_B_5state_init_score.receipt.json",
+      "bytes": 3420,
+      "sha256": "8b5b36944bb820edcf4c07b88ceac6c93e40cc01aae6342e247f423db987493a",
+      "status": "HISTORICAL_DIAGNOSTIC_ONLY"
+    },
+    {
+      "path": "artifacts\\m3_batch4_v1\\kaggle_run\\b4_cpu_early\\b4_cpu_early\\big5_early_B04_B_5state_init_score_perturb.json",
+      "bytes": 1181400,
+      "sha256": "2e9fc9a93e18bf1411e29dcb14e381d868894e64757f018ed64e60027cf9d349",
+      "status": "HISTORICAL_DIAGNOSTIC_ONLY"
+    },
+    {
+      "path": "artifacts\\m3_batch4_v1\\kaggle_run\\b4_cpu_early\\b4_cpu_early\\big5_early_B04_C_hist_freq_prior_resid_lgbm.parquet",
+      "bytes": 58279770,
+      "sha256": "5ed5f6470aa0a80c6c213b97394ed37d1b0f11dec9ef09381865a033283189ad",
+      "status": "HISTORICAL_DIAGNOSTIC_ONLY"
+    },
+    {
+      "path": "artifacts\\m3_batch4_v1\\kaggle_run\\b4_cpu_early\\b4_cpu_early\\big5_early_B04_C_hist_freq_prior_resid_lgbm.receipt.json",
+      "bytes": 3447,
+      "sha256": "d28ee6002959b019ab26d56c5521ff899b4a613338793f73430aa26ca20067fd",
+      "status": "HISTORICAL_DIAGNOSTIC_ONLY"
+    },
+    {
+      "path": "artifacts\\m3_batch4_v1\\kaggle_run\\b4_cpu_early\\b4_cpu_early\\big5_early_B04_C_hist_freq_prior_resid_lgbm_perturb.json",
+      "bytes": 1182802,
+      "sha256": "16d39147ccb92becd9923e87113f500f740df32013a757927a7b021d4dd7c334",
+      "status": "HISTORICAL_DIAGNOSTIC_ONLY"
+    },
+    {
+      "path": "artifacts\\m3_d0_clean\\rb_v1_clean\\big5_early_dev_clean.parquet",
+      "bytes": 30879940,
+      "sha256": "7dc2587f42ca08226d264321f484219a75b6d7815de35ebf4b5174fedb2a2f58",
+      "status": "SUPERSEDED"
+    },
+    {
+      "path": "artifacts\\m3_mic\\agent_d\\calibrated_best_oof_early.parquet",
+      "bytes": 6257521,
+      "sha256": "b72358866e18e750e826aa11e63b524c9a979ac08ec82409ecef9bbf150c6e8d",
+      "status": "SUPERSEDED"
+    },
+    {
+      "path": "artifacts\\m3_mic\\m3_h2h_14d\\models\\big5_early_B04_B_100.json",
+      "bytes": 2707,
+      "sha256": "1594f02456fb433efc29601d9ab316742ef22057a19cf3c941845a0986ca5c02",
+      "status": "HISTORICAL_DIAGNOSTIC_ONLY"
+    },
+    {
+      "path": "artifacts\\m3_mic\\m3_h2h_14d\\models\\big5_early_B04_B_2024.json",
+      "bytes": 2709,
+      "sha256": "4bc36526cbf1d5dcc756a735a15d284a57c21c913d148be83a70d58edd543eaf",
+      "status": "HISTORICAL_DIAGNOSTIC_ONLY"
+    },
+    {
+      "path": "artifacts\\m3_mic\\m3_h2h_14d\\models\\big5_early_B04_B_2025.json",
+      "bytes": 2709,
+      "sha256": "c058ab443d1217737ec487a51cfb3f1d4544b1ded663e21eb57073633d779486",
+      "status": "HISTORICAL_DIAGNOSTIC_ONLY"
+    },
+    {
+      "path": "artifacts\\m3_mic\\m3_h2h_14d\\models\\big5_early_B04_B_42.json",
+      "bytes": 2705,
+      "sha256": "377a3715ea5d986316f6af063804e432a21c4fda269a9cb69b30e8bcb88ed6f0",
+      "status": "HISTORICAL_DIAGNOSTIC_ONLY"
+    },
+    {
+      "path": "artifacts\\m3_mic\\m3_h2h_14d\\models\\big5_early_B04_B_7.json",
+      "bytes": 2703,
+      "sha256": "8928291a11c77ac53dc581de207b0e40e16f42beff549d46cb0368d14ec549d4",
+      "status": "HISTORICAL_DIAGNOSTIC_ONLY"
+    },
+    {
+      "path": "artifacts\\m3_mic\\m3_h2h_14d\\models\\big5_early_B04_C_xgb_100.json",
+      "bytes": 3400,
+      "sha256": "cab21092db366c3a28f615d55670f71be767d875dd0834bc44ea482935fca673",
+      "status": "HISTORICAL_DIAGNOSTIC_ONLY"
+    },
+    {
+      "path": "artifacts\\m3_mic\\m3_h2h_14d\\models\\big5_early_B04_C_xgb_2024.json",
+      "bytes": 3402,
+      "sha256": "66c686cc6a712f0d921d3c94a976bf724d11561fe24e7aa2a1ef3072ea2ff328",
+      "status": "HISTORICAL_DIAGNOSTIC_ONLY"
+    },
+    {
+      "path": "artifacts\\m3_mic\\m3_h2h_14d\\models\\big5_early_B04_C_xgb_2025.json",
+      "bytes": 3402,
+      "sha256": "5dddebe331c6010bbec3ce22c7da1aad61aa0d43a07dad883f221e509db0a75f",
+      "status": "HISTORICAL_DIAGNOSTIC_ONLY"
+    },
+    {
+      "path": "artifacts\\m3_mic\\m3_h2h_14d\\models\\big5_early_B04_C_xgb_42.json",
+      "bytes": 3398,
+      "sha256": "4906019b2aaf7d39e4f656d41c720050ce08a0ffeddf878a4441dfd0c4d903fc",
+      "status": "HISTORICAL_DIAGNOSTIC_ONLY"
+    },
+    {
+      "path": "artifacts\\m3_mic\\m3_h2h_14d\\models\\big5_early_B04_C_xgb_7.json",
+      "bytes": 3395,
+      "sha256": "55afa2f990784d17ac8e7002924229bfc2ebc4e1a27678710513779aa5e2bbfb",
+      "status": "HISTORICAL_DIAGNOSTIC_ONLY"
+    }
+  ],
+  "quantification_note": "features compare stored Early rows with deterministic 19:00 rebuild; opportunity keys compare opening lookup to terminal candidate base; only-1900 keys indicate survivor-bias risk."
+}

@@ -1,0 +1,103 @@
+﻿{
+  "protocol": "V4 decision contract A1/A2/A4 reproducibility manifest",
+  "commands": [
+    "PYTHONDONTWRITEBYTECODE=1 OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 NUMEXPR_NUM_THREADS=1 python -u artifacts/v4_decision_contract/run_a1_a2_contract_study.py",
+    "PYTHONDONTWRITEBYTECODE=1 OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 NUMEXPR_NUM_THREADS=1 python -u artifacts/v4_decision_contract/run_a4_three_layer_aa.py",
+    "PYTHONDONTWRITEBYTECODE=1 OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 NUMEXPR_NUM_THREADS=1 PYTEST_XDIST_AUTO_NUM_WORKERS=2 python -B -m pytest -p no:cacheprovider -q tests/test_v4_policy.py tests/test_decision_invariants.py tests/test_v4_candidate_bundle_versioning.py tests/test_v4_inference_bundle_and_aa.py tests/test_v4_m1_static_contracts.py tests/test_architecture_fitness.py"
+  ],
+  "bootstrap": {
+    "method": "7 日移动块 Bootstrap",
+    "confidence_interval": "95%",
+    "resamples": 2000,
+    "seed": 20261226
+  },
+  "scope": {
+    "dev_windows": 31,
+    "dev_seasons": [
+      "2023-24",
+      "2024-25",
+      "2025-26"
+    ],
+    "excluded_season": "2026-27",
+    "layer_b_cold_load": {
+      "sales_days": 30,
+      "rows": 11194,
+      "models": 10,
+      "elapsed_seconds_under": 30
+    }
+  },
+  "release_versions": {
+    "p19": "release_live_p19_g060_v3_contract.json",
+    "p11": "release_live_p11_g060_v3_contract.json"
+  },
+  "sha256_assets": {
+    "artifacts/m3_strategy_conv/track_s/run_track_s_all.py": {
+      "sha256": "f1aa05606a3832a9cff59e3006a5c6727ce61a2f0b2e499478a5068beff4ca36",
+      "bytes": 49335
+    },
+    "artifacts/m3_final_val/t20_pack/big5_live_dev_clean.parquet": {
+      "sha256": "223d317e728d4551851249e07a0e1328c95b62e7b371f3ddd8c32e26ad1c4b36",
+      "bytes": 35222116
+    },
+    "artifacts/m3_batch4_v1/kaggle_run/b4_cpu_early/b4_cpu_early/big5_early_B04_B_5state_init_score.parquet": {
+      "sha256": "bff03e3cc974566ad69708c894ed52edbf97c7f37483c4bd401f1af89f095301",
+      "bytes": 58279730
+    },
+    "artifacts/m3_batch4_v1/colab_run/b4_gpu_early/big5_early_B04_C_hist_freq_prior_resid_xgb.parquet": {
+      "sha256": "7208390a964ac6b5c31c339fd981ee64ad5f17798f259d7051faf8bc8387fb5e",
+      "bytes": 58269533
+    },
+    "artifacts/m3_d0_clean/rb_v1_clean/big5_early_dev_clean.parquet": {
+      "sha256": "7dc2587f42ca08226d264321f484219a75b6d7815de35ebf4b5174fedb2a2f58",
+      "bytes": 30879940
+    },
+    "artifacts/m3_final_val/local_t20_lgbm/big5_live_B04_B_5state_init_score.parquet": {
+      "sha256": "2c2e47a68b4fabae39e57aa53e958481eb1339cac526787ae070ea01a975a1fb",
+      "bytes": 59242513
+    },
+    "artifacts/m3_final_val/cloud_out/t20_xgb/big5_live_B04_C_hist_freq_prior_resid_xgb.parquet": {
+      "sha256": "a0c2879ba0e2b774acea89ea9028f72c9850dae7889cbbfa13f011ffa2425fb1",
+      "bytes": 58802285
+    },
+    "products/policy.py": {
+      "sha256": "d4fc170604568a4e7b4192a9fff6fcbfeb68d1002bb45b3dff0ba5a760ee9295",
+      "bytes": 70015
+    },
+    "products/settlement.py": {
+      "sha256": "77dad27b838cb9521dd90f5f591356ff717ce0e363e17784ad631f48f0af14e9",
+      "bytes": 25335
+    },
+    "verification/v4_inference_bundle.py": {
+      "sha256": "98657b53e4242d6fcd656d5a8f63d281a21eebc5a9d37bf417ef1d1dbcaa610c",
+      "bytes": 18902
+    },
+    "artifacts/v4_decision_contract/run_a1_a2_contract_study.py": {
+      "sha256": "598485e467d1e7a87e8814280692cf253c5697cf1b360bed3c260cba859bc3af",
+      "bytes": 26857
+    },
+    "artifacts/v4_decision_contract/run_a4_three_layer_aa.py": {
+      "sha256": "d9d64cbcaa38c6c28f10c0212b6cb2be2c132454f17dba5d18f861891a3488f8",
+      "bytes": 27362
+    },
+    "artifacts/m3_strategy_conv/track_f/candidate_live/model_manifest.json": {
+      "sha256": "ed9d32191043b758ff4095827ec6e4bae999a5fd1f71060aa7ec16f84d291040",
+      "bytes": 6243
+    },
+    "artifacts/m3_strategy_conv/track_f/candidate_live/recipe_live_p19_g060_v3_contract.json": {
+      "sha256": "f8bf9a22c7a89302fb04c7f526f430e9ec16fd8dbf268c54fec925af5329bf14",
+      "bytes": 1407
+    },
+    "artifacts/m3_strategy_conv/track_f/candidate_live/release_live_p19_g060_v3_contract.json": {
+      "sha256": "e89c65ea1d5656c2eff361673ddb74c48c01baf22fd178f24d9c9719545d4432",
+      "bytes": 307
+    },
+    "artifacts/m3_strategy_conv/track_f/candidate_live/recipe_live_p11_g060_v3_contract.json": {
+      "sha256": "325c106f303d15c52227b5d9acca1df083398b83b8376bf1df57547b9153e3d3",
+      "bytes": 1407
+    },
+    "artifacts/m3_strategy_conv/track_f/candidate_live/release_live_p11_g060_v3_contract.json": {
+      "sha256": "bf11b957b631cfb5e07a0c102340909f6fc74dd474639efd4c551073acb1e83c",
+      "bytes": 307
+    }
+  }
+}

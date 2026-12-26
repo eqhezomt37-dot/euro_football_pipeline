@@ -3,7 +3,17 @@
 这是 V4 当前进度的唯一入口。上半场工程收敛、M2 五线历史复刻、Research Base v1 冻结、M3 全系列科研（首轮 12 格、Batch 1–4、M3-T/T2、M3-MIC、M3-FINAL-CONVERGENCE/VALIDATION、M3-S）及 **V4 LAST-MILE 在线决策科学终局研究与生产工程闭环**均已完成；当前处于 **M4 生产实机验收前准备阶段（非发布切流）**。
 现役 V3.4、`main`（`6f711fa`）、`active.json` 和生产部署保持冻结；线上实际运行状态查[根交接](../../HANDOFF.md)。
 
-## 当前最新收官进展（2026-12-26 · V4 LAST-MILE）
+## 当前最新收官进展（2026-12-27 · V4 决策合同终态收敛与 Early As-Of 专项）
+
+- **V4-DECISION-CONTRACT-CLOSURE 决策合同终态收敛（已收官，远端轻量审查包 `research/experiments/EXP-V4-DECISION-CONTRACT/receipts/`，详见 [LAST-MILE 收官报告 §12](evidence/research/20261226_v4_last_mile_closure.md) 与 [Agent B 稳定研究接口](evidence/research/20261226_v4_agent_b_research_interface.md)）**：
+  - **A1/A2 正式主合同裁决与双水门解耦（0-fit，31 窗严格 `mature_only`）**：批准 `history_unit=wave_fixture_best`、`history_ev_floor=0.02`（与 `0` 在当前每场最佳总体下实测等价，不宣称 `0.02` 普遍最优）、`history_maturity=mature_only`、`history_scope=expanding`、`q_quantile=0.25`、`pool_rule_id=ALL20_LEGAL` 与显式拆分 `history_water_min` / `exec_water_min`（`opportunity_row` 仅保留作显式对照，绝不隐式回退）。严格 `mature_only` 复核证实 `g0.76` 相对 `g0.60` 跌 `-42.97w` 的头号主因是 `q25` 阈值下移（`-57.91w`）而非单纯容量挤出；但解耦臂 `g0.76 + locked_g060_q25 + Cap5` 相对 `g0.60` 基准（`+15.30w`，7 日块 Bootstrap 95% CI `[-45.14w, +79.69w]` 跨零）主要来自 `2024-25` 单季（`+22.42w` vs 另两季 `-4.66w / -2.46w`），因此 `q50 Cap5`、`q50 Cap8` 与 `g0.76 locked_q25` 均维持探索性候选，不自动晋级。
+  - **A3/A4 唯一权威算子、v2 Release Schema 与三层 31 窗逐行 A/A**：在 `products/policy.py:select_v4_online` 落地完整显式合同、真正解耦双水门、权威 5 步成熟/Top1 顺序、模型身份隔离与逐波收据；在 `verification/v4_inference_bundle.py` 新增 `schema_version="v2_decision_contract"` 严格 22 字段验签与 `strategy_recipe_to_online_kwargs`（旧 v1 可追溯但不兼容显式拒收，不覆盖旧 Release）。31 窗 **Layer A**（研究评估器 → `select_v4_online` → `load_candidate_lane` 新 `v3_contract` Release）全场景（Early `1,841` 单 / Live `1,849` 单 / Live 解耦 `1,659` 单）与 3,190 波双水门解耦均达 **`PASS_ZERO_DRIFT`**（确定性差 `0`、浮点最大差 `0.0`）；**Layer B** 复用既有 10-model Live 冻结权重（末 30 销售日 `11,194` 行 / `105` 单）冷加载 **`PASS_ZERO_DRIFT`**（显式声明 31 窗逐窗权重不齐，不冒充完整逐窗冷加载）。
+  - **A5/A6 稳定研究接口与历史结论纠偏**：交付 [Agent B 稳定研究接口](evidence/research/20261226_v4_agent_b_research_interface.md)（冻结 31 窗协议、OOF Schema、唯一算子调用与 `history_binding` 6 字段尺度隔离）；同步落实 Agent B（`9d9ca68`）历史结论降级：Early 不再称无条件强优效（全期累计占优但 `24-25 / 25-26` 近两季落后、6 列未知公告时点未闭环）；模型×策略交互项经 Holm 校正后降级（Live J1 不显著、Early `25-26` 归零）；`g0.76` 原始 Oracle 差值非完整因果归因；V3.4 特征列名一致不代表实际输入矩阵一致。
+- **EARLY-ASOF-CONTRACT-CLOSURE 专项（已收官，远端轻量回执 `research/experiments/EXP-V4-EARLY-ASOF/receipts/`，详见 [Early As-Of 专项报告](evidence/research/20261227_early_asof_contract_closure.md)）**：
+  - 量化并修复 `model/features/early1900_builder.py` 的 5 列 19:00 因果遗漏（`ev11_rate_edge` / `ev11_r5_edge` / `rest_days_dir` / `games_7d_dir` / `games_14d_dir`，4 季分别影响 `68,062–147,740` 行，赛程重算覆盖只读主库全赛事含杯赛/非五大 `kickoff+150m` 成熟截点）及终盘左连生存者偏差（补回 `128` 键 / `22` 场 19:00 真实有盘但终盘撤盘机会），补齐特征 as-of、未来追加与未来撤盘不变量测试。旧 Early 底表（`big5_v31/v32_early1900_dataset*`、`big5_early_dev_clean.parquet`）标为 **`SUPERSEDED`**，旧 Early OOF 仅保留为 **`HISTORICAL_DIAGNOSTIC_ONLY`**；0 新增预测训练，Live 基座零改动。
+  - **诚实分维状态**：科研与决策合同收敛 **`100%`**｜三层 31 窗 Layer A 逐行 A/A **`PASS_ZERO_DRIFT`**｜10-model Layer B 冷加载 **`PASS_ZERO_DRIFT`**（31 窗逐窗权重不齐）｜Early 晋级 **`HOLD`**（6 列待审批 + 旧底表已 `SUPERSEDED`）｜Live 晋级 **`HOLD`**｜隔离私库 **`BLOCKED`**｜2C2G 实机与 Shadow **`HOLD`**。
+
+## 当前最新收官进展（2026-12-26 · V4 LAST-MILE，历史基线）
 
 - **V4 LAST-MILE 终局研究与工程闭环（已收官，详见[V4 LAST-MILE 收官报告](evidence/research/20261226_v4_last_mile_closure.md)，机器产物 `artifacts/v4_last_mile/`）**：
   - **A0/A1/A3 科学闭环（0-fit）**：彻底闭环 Early `353.0u` vs `369.0u`（旧 `track_s` 单列 `groupby` 元组/标量键不匹配致 `q25` 退回 `0.02`）与 Live Oracle `363.5u` vs `364.5u`（单注 `1850312982` 前销售日 vs 前波次阈值差）；Early 六列（FIFA 4 列 + 教练/连续性 2 列）维持 `UNKNOWN_ANNOUNCEMENT_UTC` 且 Early 10 fits 继续 **`HOLD`**（提供整组删 6 列 60/310 fits 最小消融提案待批）；V3.4 31 窗 `T-20` 重推理维持 **`BLOCKED`**。
@@ -81,7 +91,7 @@
 | M2 双基座 | 五线 Champion Base 锁死；Big5 Early / Live 各 36 窗、合计 72 窗 P2 真重训，最大绝对差 `0.000e+00` | 对账读本机回执，不把历史 J1 当真 T−20 |
 | ARCH-2 架构 | Wave 0–3 全部收官 | 停止主动扩大重构，只为具体研究需求改工程 |
 | M3 研究 | **100% 闭环**：首轮 12 格、Batch 1–4、M3-T/T2、M3-MIC、M3-FINAL/M3-S 及 V4 LAST-MILE 全部收官 | 固定基线 `DUAL_eq + EV_unit + Cap3/5 + q25`；探索性候选 `q50_hard8` / `C3_sched` 待独立未见窗口验证；Early 待 6 列数据合同拍板 |
-| M4 发布 | 旧 M3.11 冻结卡 HOLD；M4 准备 `88%`，正式发布与 Shadow 均维持 **`HOLD`**；隔离私库 **`BLOCKED`** | `EMPTY` 回滚忠实性已修并达 `UNIT_PASS`；待决：Agent B 统计单位裁决与三层合同统一 A/A、Early 6 列训练矩阵审批、非生产私库授权与 2C2G 隔离压测；不切流、不把单测当实机验收 |
+| M4 发布 | 旧 M3.11 冻结卡 HOLD；M4 准备 `90%`，正式发布与 Shadow 均维持 **`HOLD`**；隔离私库 **`BLOCKED`** | 唯一决策合同、v2 Release Schema、`EMPTY` 回滚忠实性与 31 窗 Layer A 逐行 A/A 已闭环；待决：Agent B 预测机制训练审批、Early 6 列/新底表重训审批、非生产私库授权与 2C2G 隔离压测；不切流、不把单测当实机验收 |
 
 ## M2 回执：哪里看数字
 

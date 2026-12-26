@@ -3,6 +3,18 @@
 这里保留会改变下一次实验设计的判断。完整原始记录见[证据索引](evidence/README.md)，当前可执行的下一步见 [HANDOFF](HANDOFF.md)。
 每项结论只对原来的市场池、时钟、来源和分母有效。复现、预测提升、产品采用是三种不同结论。
 
+## V4 决策合同终态收敛、历史结论纠偏与 Early As-Of 闭环（2026-12-27）
+
+限 31 Dev 窗零重训离线复核（严格排除 `2026-27`）、Agent B `9d9ca68` / `3ead003` 独立审计与本机只读主库 19:00 重建；轻量化远端审查包位于 `research/experiments/EXP-V4-DECISION-CONTRACT/receipts/` 与 `research/experiments/EXP-V4-EARLY-ASOF/receipts/`。
+
+- **历史分位数统计总体正式裁决（`wave_fixture_best`）**：单场合法机会数在 `10–40` 行间浮动（`4.0×`），采用 `opportunity_row` 会把历史样本膨胀 `13.7×–17.5×` 并把 `q25` 压低至 `0.028–0.046` 使门槛退化；正式主合同锁定 **`wave_fixture_best` + `history_ev_floor=0.02` + `mature_only` + `expanding` + `q25` + `ALL20_LEGAL`**（`opportunity_row` 仅保留作显式研究对照）。在当前每场最佳总体下，`history_ev_floor=0.02` 与 `0` 实测完全等价，**不宣称 `0.02` 普遍最优**；权威筛选顺序固定为「合法性/历史水门 → 严格成熟过滤 → 历史 EV 底限 → 每波每场 Top1 → 分位数」。
+- **双水门解耦机制条件成立但不晋级（纠偏 `g0.76` 原始 Oracle 归因）**：严格 `mature_only` 2×2×2 正交分解证实 Live `g0.76` 相对 `g0.60` 跌 `-42.97w` 的头号主因是 **`q25` 阈值下移 `-57.91w`**（直筛效应 `+30.68w`、容量 DiD `-15.38w`、三阶耦合 `-0.36w`），原始 Oracle 差值并非完整因果归因；正式 Release 已强制显式拆分 `history_water_min` 与 `exec_water_min` 并通过 3,190 波零漂移不变量验证。但 `g0.76 + locked_g060_q25 + Cap5`（`+117.68w`）相对 `g0.60` 基准（`+102.37w`）全期净差 `+15.30w` 的 7 日块 Bootstrap 95% CI **`[-45.14w, +79.69w]` 跨零**，且正增益完全集中于 `2024-25` 单季（`+22.42w` vs `23-24 -4.66w`、`25-26 -2.46w`），纯 Unit 下降 `-53.5u`，**保持探索性诊断不晋级**。
+- **历史结论正式降级与纠偏（继承 Agent B `9d9ca68` 证据）**：
+  - **Early 不再称为无条件强优效**：Early V4 虽全期累计占优，但在 `2024-25` 与 `2025-26` 近两个 Dev 赛季于同单量、同市场、同风险预算下均跑输 V3.4，且 6 列未知公告时点元数据未闭环；
+  - **模型×策略交互项降级**：经 Holm 多重校正（`K=19`）后 Live J1 交互项不再显著（`p_holm=0.362/0.381`），Early 交互项在 `2025-26` 归零（`p_raw=0.845`），不可视为确认性统计证明；
+  - **V3.4 特征列名一致 ≠ 输入矩阵一致**：Early 43 / Live 54 仅配置声明列名集一致，两轨各有 35 列位置不同，且缺失填补、双边差分、C1 中心化与训练噪声截然不同。
+- **Early As-Of 合同闭环（`20261227_early_asof_contract_closure.md`）**：量化证实原 `early1900_builder.py` 遗漏 `ev11_rate_edge` / `ev11_r5_edge` / `rest_days_dir` / `games_7d_dir` / `games_14d_dir` 5 列 19:00 因果重算（影响 `68,062–147,740` 行）并因终盘左连漏掉 `128` 键（`22` 场）19:00 真实有盘机会；权威构建入口已完成因果重算与 19:00 候选池修复并通过不变量测试。旧 Early 底表标为 **`SUPERSEDED`**，旧 Early OOF 仅作 **`HISTORICAL_DIAGNOSTIC_ONLY`**（旧 Early `PASS_FOR_CANDIDATE_FREEZE` 结论随之降级待重训复验）。
+
 ## V4 LAST-MILE 在线决策科学、口径纠偏与 Early 六列因果裁决（2026-12-26）
 
 限 31 Dev 窗全样本零重训离线回放（新增策略配方 22 ≤ 24 组，严格排除 `2026-27`）与冻结 Live 10 模型冷加载验证；完整统计与审计见 [V4 LAST-MILE 收官报告](evidence/research/20261226_v4_last_mile_closure.md)。

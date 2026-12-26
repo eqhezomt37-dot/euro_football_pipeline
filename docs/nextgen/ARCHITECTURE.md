@@ -21,7 +21,7 @@
 | L5 视角与模型族 | [引擎](../../prediction/engine.py)、[适配器](../../prediction/model_adapters.py) | 同一配方、底表和种子才可比较重训输出 |
 | L6 记忆、衰减、重训 | [研究基座配置入口](../../bases/research_base.py)；[历史日历算子](../../legacy/m3_schedule_utils.py)只作对照 | 实际可用历史可能短于名义训练窗 |
 | L7 融合、标尺与校准 | [ScoreStages](../../prediction/engine.py)；[旧锁包 OOF](../../model/core/raw_oof_store.py)用于复刻 | 原始概率、融合值及策略分不是同一尺度 |
-| L8 资格、排序与组票 | [policy](../../products/policy.py)（含 V4 权威在线算子 `select_v4_online` / `prior_positive_ev_q25`，支持最小参数 `q_quantile`） | 保留完整打分批次；同场关联与逐波不可撤销因果由权威算子统一约束；历史统计单位与 Release Schema 对齐待 Agent B 裁决后显式签入，不依赖调用方隐式预聚合 |
+| L8 资格、排序与组票 | [policy](../../products/policy.py)（V4 唯一权威在线算子 `select_v4_online`）与 [v4_inference_bundle](../../verification/v4_inference_bundle.py)（`v2_decision_contract` 独立版本化验签与 `strategy_recipe_to_online_kwargs`） | 保留完整打分批次与逐波收据；`history_water_min` / `exec_water_min` 真正解耦、权威 5 步成熟与每波每场 Top1（`wave_fixture_best`）及 `history_binding` 模型尺度隔离由唯一算子与 v2 Schema 硬锁；旧 v1 Release 保留追溯但禁止静默升级 |
 | L9 结算与评价 | [结算](../../products/settlement.py)、[评价协议](../../infrastructure/eval_protocol.py) | 纯单位、港水盈亏、整票实赔、期级奖金独立核算 |
 
 L0–L9 表示业务职责，不是十轮实验；历史验证等级、变量编号见[归档总计划](archive/20261221_master_plan_v4.md)。

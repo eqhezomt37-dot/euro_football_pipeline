@@ -255,3 +255,21 @@ Early 19:00 批量决策下 `q50` 反而低于 `q25`，反向印证 `q50_cap8` �
 2. **用户审批项 1（Early 数据合同）**：Early 6 列保持 `HOLD`，等待在方案 A（删 4 个 FIFA 聚合列）与方案 B（删全 6 列）统一训练矩阵间审批（6 窗 `60 fits` / 31 窗 `310 fits`），或显式接受现行合同。
 3. **用户审批项 2（真实隔离验收授权）**：提供非生产 ModelScope 私库授权、五时间戳业务容忍窗口与 2C2G 隔离环境实测授权；正式 Shadow 与 Champion 晋级继续 **`HOLD`**。
 4. **保持既有研究与工程边界（A4）**：`q25 Cap5` 保留为研究基准；`q50 Cap5` 与 `q50 Cap8` 均保留为探索性候选，不自动晋级。
+
+---
+
+## 12. 决策合同终态收敛与 Early As-Of 闭环（2026-12-27）
+
+轻量化远端审查包已归档至 `research/experiments/EXP-V4-DECISION-CONTRACT/receipts/`（9 文件，`105,988 B`）与 `research/experiments/EXP-V4-EARLY-ASOF/receipts/`（3 文件，`18,209 B`）。
+
+### 12.1 A1/A2 正式主合同裁决与双水门解耦（严格 `mature_only`）
+
+- **A1 统计总体裁决**：单场合法机会数在 `10–40` 行间变化（`4.0×`）；`opportunity_row` 使历史样本膨胀 `13.7×–17.5×` 并把 `q25` 压低至 `0.028–0.046` 导致门槛退化。正式主合同批准 **`wave_fixture_best` + `history_ev_floor=0.02` + `mature_only` + `expanding` + `q_quantile=0.25` + `pool_rule_id=ALL20_LEGAL`**（`opportunity_row` 仅保留作显式研究对照，不隐式回退）。在 `wave_fixture_best` 下 `history_ev_floor=0.02` 与 `0` 在 31 窗双轨实测等价，不宣称 `0.02` 普遍最优。
+- **A2 双水门解耦复核**：Live 严格 `mature_only` 2×2×2 正交分解精确闭合 `-42.97w`（纯直筛 `+30.68w`、`q25` 阈值下移 `-57.91w`、容量 DiD `-15.38w`、三阶耦合 `-0.36w`），证实高水门下移 `q25` 门槛是 `g0.76` 崩塌头号主因（相对 `g0.76_self` 增厚 `+58.28w`，95% CI `[+23.27w, +96.06w]`）。但 `g0.76 + locked_g060_q25 + Cap5`（`1,659` 单 / `+273.0u / +117.68w`）相对 `g0.60` 基准（`1,849` 单 / `+326.5u / +102.37w`）全期净差 `+15.30w` 的 7 日块 Bootstrap 95% CI **`[-45.14w, +79.69w]` 跨零**，且正增益主要集中于 `2024-25` 单季（`+22.42w` vs `23-24 -4.66w`、`25-26 -2.46w`），维持探索性诊断不晋级。
+
+### 12.2 A3/A4 三层 31 窗逐行 A/A 与 A5 稳定接口
+
+- **唯一权威算子与 v2 Schema**：`products/policy.py:select_v4_online` 显式落地双水门独立池、权威 5 步顺序（合法性/历史水门 → 严格成熟与时钟冲突 fail-closed → 历史底限 → 每波每场 Top1 → 分位数）、模型身份隔离与逐波收据；`verification/v4_inference_bundle.py` 新增 `schema_version="v2_decision_contract"` 严格 22 字段验签与 `strategy_recipe_to_online_kwargs`（旧 v1 保留追溯，不覆盖旧 Release）。
+- **层次 A（冻结 31 窗 Dev OOF 三层逐行等价，`PASS_ZERO_DRIFT`）**：Early `g0.70`（`547` 波 / `1,841` 单）、Live `g0.60`（`3,190` 波 / `1,849` 单）、Live 解耦 `g0.76/hist=0.60`（`3,190` 波 / `1,659` 单）及新签发 `release_live_p19_g060_v3_contract.json`（`e89c65ea...`）经 `load_candidate_lane` → `strategy_recipe_to_online_kwargs` → `select_v4_online` 与研究评估器逐行零差异（选单键、拒绝原因、历史样本数与 SHA、阈值最大差 `0.0`、概率/EV/Unit/实水最大差 `0.0`）；3,190 波双水门解耦不变量历史样本数/SHA/阈值差严格 `0`。
+- **层次 B（10-model 冻结权重冷加载，`PASS_ZERO_DRIFT`）**：显式声明 31 窗历史逐窗权重不齐，不以层次 A 冒充完整层次 B；在末 30 销售日（`11,194` 行 / `153` 波 / `105` 单）对新 `v3_contract` Release 完成 10-model 冷加载 A/A，概率、EV、非法质量（`0.0`）与选单收据严格零漂移。
+- **A5 接口与 A6/Early As-Of 同步**：Agent B 接口合同独立归档于 `20261226_v4_agent_b_research_interface.md`；`EARLY-ASOF-CONTRACT-CLOSURE` 独立归档于 `20261227_early_asof_contract_closure.md`（修复 5 列 19:00 因果重算与 128 键/22 场生存者偏差，旧 Early 底表标 `SUPERSEDED`，旧 Early OOF 仅作 `HISTORICAL_DIAGNOSTIC_ONLY`）。
