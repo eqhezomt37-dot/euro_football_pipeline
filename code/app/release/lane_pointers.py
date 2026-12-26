@@ -8,10 +8,14 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
+from functools import wraps
 import json
 import os
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 from typing import Any, Mapping
+
+from app.cloud_scheduler import file_lock
 
 ALL_LANES: tuple[str, ...] = (
     "big5_live",
@@ -26,12 +30,23 @@ LANE_STATES: tuple[str, ...] = ("READY", "EMPTY", "MISSING", "FAILED", "STALE", 
 def _atomic_write_json(path: Path, payload: Mapping[str, Any]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
-    tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8-sig")
     os.replace(tmp, path)
 
 
 def _utc_now_iso() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def _locked(method):
+    """发布安装与人工回滚共享同一 CAS 锁，远端 IO 不占用此锁。"""
+    @wraps(method)
+    def write(self, *args, **kwargs):
+        with file_lock(self.root_dir / "targets.lock") as acquired:
+            if not acquired:
+                raise RuntimeError("五线指针忙，请重试")
+            return method(self, *args, **kwargs)
+    return write
 
 
 class LanePointerStore:
@@ -61,6 +76,47 @@ class LanePointerStore:
             }
         return json.loads(self.targets_path.read_text(encoding="utf-8-sig"))
 
+    def write_publication(self, txn: Mapping[str, Any]) -> None:
+        _atomic_write_json(self.root_dir / "publication.json", txn)
+
+    @_locked
+    def install_verified(self, txn: Mapping[str, Any]) -> None:
+        """先补齐不可变记录，最后一次替换五线指针；崩溃后相同记录可继续。"""
+        if (txn.get("status") != "verified_remote" or not txn.get("feed_sha256")
+                or txn.get("remote_sha256") != txn["feed_sha256"]):
+            raise ValueError("未取得匹配的远端字节读回")
+        current = self.load_targets()["lanes"]
+        if current == txn["targets"]["lanes"]:
+            return
+        if current != txn["base_lanes"]:
+            raise ValueError("准备期间指针代次冲突，拒绝覆盖")
+        for record in txn["records"]:
+            lane, release_id = record["lane"], record["release_id"]
+            if lane not in ALL_LANES or Path(release_id).name != release_id:
+                raise ValueError("非法发布身份")
+            dest = self.releases_dir / lane / (release_id + ".json")
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            # 先完整写临时文件再原子创建硬链，既不可覆盖，也不遗留半个 release。
+            with NamedTemporaryFile(dir=dest.parent, delete=False) as fh:
+                tmp = Path(fh.name)
+                try:
+                    fh.write((json.dumps(record, ensure_ascii=False, indent=2) + "\n").encode("utf-8-sig"))
+                    fh.flush()
+                    os.fsync(fh.fileno())
+                except BaseException:
+                    fh.close()
+                    tmp.unlink(missing_ok=True)
+                    raise
+            try:
+                os.link(tmp, dest)
+            except FileExistsError:
+                if json.loads(dest.read_text(encoding="utf-8-sig")) != record:
+                    raise ValueError("不可变记录与准备区不符")
+            finally:
+                tmp.unlink(missing_ok=True)
+        _atomic_write_json(self.targets_path, txn["targets"])
+
+    @_locked
     def commit_lane(
         self,
         lane: str,
@@ -97,7 +153,7 @@ class LanePointerStore:
         flags = os.O_CREAT | os.O_EXCL | os.O_WRONLY
         fd = os.open(str(rel_path), flags)
         try:
-            with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            with os.fdopen(fd, "w", encoding="utf-8-sig") as fh:
                 fh.write(json.dumps(record, ensure_ascii=False, indent=2) + "\n")
                 fh.flush()
                 os.fsync(fh.fileno())
@@ -122,6 +178,7 @@ class LanePointerStore:
         _atomic_write_json(self.targets_path, targets)
         return targets["lanes"][lane]
 
+    @_locked
     def mark_lane_failed(self, lane: str, *, error: str, expected_rev: int) -> dict[str, Any]:
         """标记单线故障：按 ADR-006 3A 保留最近一次有效产物并标 STALE，绝不连坐其余四条线。"""
         if lane not in ALL_LANES:
@@ -144,6 +201,7 @@ class LanePointerStore:
         _atomic_write_json(self.targets_path, targets)
         return targets["lanes"][lane]
 
+    @_locked
     def rollback_lane(self, lane: str, *, target_release_id: str, expected_rev: int) -> dict[str, Any]:
         """单线秒级回滚：仅将指定线指针切换回既有不可变 release，不动其他四线及历史产物。"""
         if lane not in ALL_LANES:

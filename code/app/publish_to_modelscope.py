@@ -12,6 +12,8 @@ from pathlib import Path
 import re
 import sqlite3
 import sys
+from tempfile import TemporaryDirectory
+from typing import Any
 from time import monotonic, sleep
 from urllib.request import Request, urlopen
 
@@ -601,7 +603,7 @@ def _track_reason(
 def build_feed(slot: str, *, now: datetime | None = None, picks_dir: Path | None = None,
                snapshots: Path | None = None, target_day: date | None = None,
                db_path: Path | None = None, _days_window: int = 3,
-               _include_addons: bool = True) -> dict:
+               _include_addons: bool = True, _release_identity: dict | None = None) -> dict:
     now = now or datetime.now(BJT)
     day = target_day or sales_date(now)
     custom_paths = picks_dir is not None or snapshots is not None
@@ -1362,6 +1364,24 @@ def build_feed(slot: str, *, now: datetime | None = None, picks_dir: Path | None
         current_picks=ordered,
         days_window=_days_window,
     )
+    if _release_identity is not None:
+        # 配置身份是发布时声明值，并非对历史推理实际加载权重的证明。
+        active_bytes = ACTIVE_PATH.read_bytes() if ACTIVE_PATH.is_file() else None
+        active = json.loads(active_bytes.decode("utf-8-sig")) if active_bytes else {}
+        for lane in ALL_LANES:
+            track = {"big5_early": "early", "big5_live": "live"}.get(lane)
+            model = ((active.get("packages") or {}).get("prod" if track == "early" else "prod_live")
+                     if track else (active.get("addons") or {}).get(lane)) or {}
+            identity = {"declared_package_sha256": model.get("package_sha256") or "UNKNOWN",
+                        "deployment_config_sha256": hashlib.sha256(active_bytes).hexdigest()
+                        if active_bytes else "UNKNOWN"}
+            if track:
+                # 对本轮构表实际消费的原始行签名，保留 snapshot_id、策略、盘口和行序。
+                for name, src in (("snapshot", source_files[track, day]),
+                                  ("scores", snapshots / f"{track}_{day}_scores.csv")):
+                    rows = rows_cache.get(src)
+                    identity[name + "_rows_sha256"] = _digest(rows) if rows is not None and src.is_file() else "UNKNOWN"
+            _release_identity[lane] = identity
     return {"schema_version": 1, "updated_at_bjt": now.astimezone(BJT).isoformat(timespec="seconds"),
             "slot": slot, "picks": ordered, "recent_summary": None,
             "current_sales_date": day.isoformat(), "next_refresh": next_refresh, "daily_status": daily_status,
@@ -1646,7 +1666,7 @@ def _load_addons_feed(snapshots: Path, day: date, lottery_db: Path | None = None
     }
 
 
-def upload_feed(path: Path, *, api=None) -> None:
+def upload_feed(path: Path, *, api=None, attempts: int = 3) -> None:
     token, repo = os.getenv("MODELSCOPE_TOKEN"), os.getenv("FEED_REPO_ID")
     if not token or not repo:
         raise ValueError("请配置 MODELSCOPE_TOKEN 与 FEED_REPO_ID")
@@ -1658,13 +1678,13 @@ def upload_feed(path: Path, *, api=None) -> None:
     repo_info = api.get_dataset(dataset_id=repo, token=token)
     if str(repo_info.get("Visibility")) != "1":
         raise ValueError("FEED_REPO_ID 必须指向私有数据集")
-    for attempt in range(3):
+    for attempt in range(attempts):
         try:
             api.upload_file(path_or_fileobj=str(path), path_in_repo="latest_picks.json", repo_id=repo,
                             repo_type="dataset", token=token)
             return
         except Exception:
-            if attempt == 2:
+            if attempt + 1 == attempts:
                 raise
             sleep(2 ** attempt)
 
@@ -1857,90 +1877,148 @@ def report_failure(message: str, *, alert: bool = True) -> None:
         print("无法写入本机刷新日志。", file=sys.stderr)
 
 
-def sync_lane_pointers_from_feed(
-    feed: dict[str, Any],
-    *,
-    store_dir: Path = LANE_STORE_DIR,
-    slot: str = "manual",
-    drift_alerts: dict[str, Any] | None = None,
-) -> dict[str, Any]:
-    """按 ADR-006 3A 同步五线独立指针与只读漂移报警（单线故障保留旧有效展示并标 STALE，绝不连坐）。"""
-    store = LanePointerStore(store_dir)
+def _digest(value: Any) -> str:
+    raw = json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False)
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+
+def _stage_lanes(feed, store, slot, identities, drift_alerts=None):
+    """只写隔离的准备区；真实 serving_targets 在远端验签以后一次替换。"""
     targets = store.load_targets()
-    sales_day_key = str(feed.get("current_sales_date") or "")
-    today_status = (feed.get("daily_status") or {}).get(sales_day_key) or {}
-    picks = feed.get("picks") or []
-    early_picks = [p for p in picks if p.get("slot") == "early" and not p.get("voided")]
-    live_picks = [p for p in picks if p.get("slot") == "live" and not p.get("voided")]
-    addons_today = feed.get("addons_today") or {}
-
-    # 按五条运行线分别提取当前载荷与错误状态，互不干扰。
-    lane_inputs: dict[str, tuple[dict[str, Any], str | None]] = {
-        "big5_early": (
-            {"sales_date": sales_day_key, "count": len(early_picks), "state": today_status.get("early_state")},
-            str(today_status.get("last_error")) if (slot == "early" and today_status.get("last_error")) else None,
-        ),
-        "big5_live": (
-            {"sales_date": sales_day_key, "count": len(live_picks), "state": today_status.get("live_review_state")},
-            str(today_status.get("last_error")) if (slot == "live" and today_status.get("last_error")) else None,
-        ),
-        "ww_win_dd": (
-            {"sales_date": sales_day_key, "payload": addons_today.get("ww_win_dd")},
-            str((addons_today.get("ww_win_dd") or {}).get("error"))
-            if isinstance(addons_today.get("ww_win_dd"), dict) and (addons_today.get("ww_win_dd") or {}).get("error")
-            else None,
-        ),
-        "jc_big5_2x1": (
-            {"sales_date": sales_day_key, "payload": addons_today.get("jc_big5_2x1")},
-            str((addons_today.get("jc_big5_2x1") or {}).get("error"))
-            if isinstance(addons_today.get("jc_big5_2x1"), dict) and (addons_today.get("jc_big5_2x1") or {}).get("error")
-            else None,
-        ),
-        "zc_leadgen": (
-            {"sales_date": sales_day_key, "payload": addons_today.get("zc_leadgen")},
-            str((addons_today.get("zc_leadgen") or {}).get("error"))
-            if isinstance(addons_today.get("zc_leadgen"), dict) and (addons_today.get("zc_leadgen") or {}).get("error")
-            else None,
-        ),
-    }
-
-    lane_snapshot: dict[str, Any] = {}
+    day = str(feed["current_sales_date"])
+    today = (feed.get("daily_status") or {}).get(day, {})
+    recap = feed.get("addons_recap") or {}
+    sections = {"ww_win_dd": ("ww_win_dd", "picks"), "jc_big5_2x1": ("jc_parlay", "parlays"),
+                "zc_leadgen": ("zc_lottery", "issues")}
+    snapshot = {}
     for lane in ALL_LANES:
         cur = targets["lanes"][lane]
-        payload, err_msg = lane_inputs[lane]
-        digest = hashlib.sha256(
-            json.dumps(payload, ensure_ascii=False, sort_keys=True, default=str).encode("utf-8")
-        ).hexdigest()
-        if err_msg:
-            updated = store.mark_lane_failed(lane, error=err_msg, expected_rev=int(cur["rev"]))
-        elif cur.get("artifact_sha256") == digest and cur.get("status") in ("READY", "EMPTY"):
-            # 内容指纹未变时幂等跳过重复落盘，保持原 release_id 不可变。
+        payload = {"sales_date": day, "identity": identities.get(lane, {})}
+        if lane not in sections:
+            track = "early" if lane == "big5_early" else "live"
+            rows = [p for p in feed.get("picks", []) if p.get("slot") == track]
+            # 已撤单、结算订正也是有效内容；不能只签未撤销单的条数。
+            pick_ids = {r.get("pick_id") for r in rows}
+            payload.update(picks=rows, state=today.get("early_state" if track == "early" else "live_review_state"),
+                           history=[p for p in recap.get("football_settled", [])
+                                    if p.get("pick_id") in pick_ids])
+            has_items = any(not p.get("voided") for p in rows)
+            error = today.get("last_error") if slot == track else None
+        else:
+            field, items = sections[lane]
+            section = feed.get(field)
+            # 兼容旧调用者的 addons_today；真实 feed 的权威键是 ww_win_dd/jc_parlay/zc_lottery。
+            current = ((section or {}).get("by_date", {}).get(day) if field != "zc_lottery" else section)
+            if section is None:
+                current = section = (feed.get("addons_today") or {}).get(lane)
+            current = current or {}
+            payload.update(payload=section, recap=recap.get(field))
+            has_items = bool(current.get(items))
+            error = current.get("error") or (current.get("status") if current.get("status") in ("failed", "running") else None)
+        digest = _digest(payload)
+        if error:
+            updated = (cur if cur.get("error") == str(error) and cur["status"] in ("STALE", "FAILED")
+                       else store.mark_lane_failed(lane, error=str(error), expected_rev=cur["rev"]))
+        elif cur.get("artifact_sha256") == digest and cur["status"] in ("READY", "EMPTY"):
             updated = cur
         else:
-            rel_id = f"{lane}_{sales_day_key.replace('-', '')}_{digest[:10]}_r{int(cur['rev']) + 1}"
-            has_items = bool(payload.get("count") or payload.get("payload"))
-            updated = store.commit_lane(
-                lane,
-                release_id=rel_id,
-                artifact_sha256=digest,
-                payload=payload,
-                expected_rev=int(cur["rev"]),
-                status="READY" if has_items else "EMPTY",
-            )
-        lane_snapshot[lane] = {
-            "rev": updated["rev"],
-            "status": updated["status"],
-            "active_release_id": updated.get("active_release_id"),
-            "last_good_at_utc": updated.get("last_good_at_utc"),
-            "error": updated.get("error"),
-            "drift_alert": (drift_alerts or {}).get(lane),
-        }
+            rel_id = f"{lane}_{day.replace('-', '')}_{digest}_r{cur['rev'] + 1}"
+            updated = store.commit_lane(lane, release_id=rel_id, artifact_sha256=digest, payload=payload,
+                                        expected_rev=cur["rev"], status="READY" if has_items else "EMPTY")
+        snapshot[lane] = {k: updated.get(k) for k in ("rev", "status", "active_release_id", "last_good_at_utc", "error")}
+        snapshot[lane]["drift_alert"] = (drift_alerts or {}).get(lane)
+    return {"schema_version": "1.0", "policy": "ADR-006-3A-ALERT-ONLY", "lanes": snapshot}
 
-    return {
-        "schema_version": "1.0",
-        "policy": "ADR-006-3A-ALERT-ONLY",
-        "lanes": lane_snapshot,
-    }
+
+def sync_lane_pointers_from_feed(feed, *, store_dir: Path, slot: str = "manual", drift_alerts=None):
+    """离线回放入口必须显式指定隔离目录；真实发布只能走远端读回事务。"""
+    if Path(store_dir).resolve() == LANE_STORE_DIR.resolve():
+        raise ValueError("生产指针必须经过远端读回校验")
+    return _stage_lanes(feed, LanePointerStore(store_dir), slot, {}, drift_alerts)
+
+
+def _remote_feed_sha() -> str:
+    from modelscope.hub.api import HubApi
+    from modelscope.hub.errors import NotExistError
+    from modelscope.hub.file_download import dataset_file_download
+    repo, token = os.environ["FEED_REPO_ID"], os.environ["MODELSCOPE_TOKEN"]
+    api = HubApi(max_retries=0)
+    if str(api.get_dataset(dataset_id=repo, token=token).get("Visibility")) != "1":
+        raise ValueError("FEED_REPO_ID 必须指向私有数据集")
+    # 与消费者取同一文件，但每次使用全新缓存；不信上传回执或历史缓存。
+    with TemporaryDirectory(prefix="feed_readback_") as tmp:
+        try:
+            path = dataset_file_download(dataset_id=repo, file_path="latest_picks.json", revision="master",
+                                         token=token, local_dir=tmp, local_files_only=False)
+        except NotExistError as exc:
+            # SDK 会把列目录异常包装成 NotExistError；只有成功列完根目录才认定缺文件。
+            page = 1
+            while True:
+                files = api.get_dataset_files(repo, revision="master", root_path="/", recursive=False,
+                                              token=token, page_number=page, page_size=100)
+                if any(item["Path"] == "latest_picks.json" for item in files):
+                    raise RuntimeError("远端载荷存在但读回失败，禁止盲重传") from exc
+                if len(files) < 100:
+                    raise FileNotFoundError("远端尚无 latest_picks.json") from exc
+                page += 1
+        return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+
+def _publish_verified(feed, out: Path, store: LanePointerStore, slot: str, identities: dict):
+    repo = os.environ["FEED_REPO_ID"]
+    # 仅排除生成时钟；真正的报价、状态、各线历史、结算、更正、顺序均参与身份。
+    key = _digest([repo, slot, {k: v for k, v in feed.items() if k != "updated_at_bjt"}, identities])
+    journal = store.root_dir / "publication.json"
+    last = json.loads(journal.read_text(encoding="utf-8-sig")) if journal.is_file() else {}
+    base = store.load_targets()
+    retry = last.get("key") == key
+    if retry:
+        txn = last
+        if base["lanes"] not in (txn["base_lanes"], txn["targets"]["lanes"]):
+            raise RuntimeError("准备期间指针发生变化，不覆盖回滚")
+    else:
+        # 复用既有五线发布/故障隔离逻辑，但绝不提前写生产指针。
+        with TemporaryDirectory(prefix="feed_prepare_") as directory:
+            staged = LanePointerStore(Path(directory))
+            state_write(staged.targets_path, base)
+            status = _stage_lanes(feed, staged, slot, identities)
+            prepared = {**feed, "lane_release_status": status}
+            targets = staged.load_targets()
+            records = [json.loads(p.read_text(encoding="utf-8-sig")) for p in sorted(staged.releases_dir.glob("*/*.json"))]
+        txn = {"key": key, "status": "prepared", "base_lanes": base["lanes"], "targets": targets,
+               "records": records, "feed": prepared}
+    plan_sha = _digest([txn["key"], txn["base_lanes"], txn["targets"], txn["records"]])
+    if retry and plan_sha != txn["plan_sha256"]:
+        raise ValueError("准备区指针计划指纹不符")
+    txn["plan_sha256"] = plan_sha
+    # 以持久化的原始字节重试；没有收到服务回执时也不会造出第二个 release。
+    with TemporaryDirectory(prefix="feed_upload_", dir=out.parent) as tmp:
+        artifact = Path(tmp) / "latest_picks.json"
+        state_write(artifact, txn["feed"])
+        expected = hashlib.sha256(artifact.read_bytes()).hexdigest()
+        if retry and expected != txn["feed_sha256"]:
+            raise ValueError("准备区 feed 指纹不符")
+        txn["feed_sha256"] = expected
+        if not retry:
+            store.write_publication(txn)
+        observed = None
+        if retry:
+            # 判断上次是否实际到达；网络失败不得被当作文件不存在或成功。
+            try:
+                observed = _remote_feed_sha()
+            except FileNotFoundError:
+                pass  # 首发此前未落到远端，仍须上传并再次读回。
+        if observed != expected:
+            upload_feed(artifact, attempts=1)
+            observed = _remote_feed_sha()
+        if observed != expected:
+            raise ValueError("远端读回 SHA-256 不匹配，本地指针未推进")
+        txn.update(status="verified_remote", remote_sha256=observed, remote_repo=repo)
+        store.write_publication(txn)
+        store.install_verified(txn)
+        # 保留本地看板原 UTF-8 wire 格式；同一份字节已由远端证明。
+        os.replace(artifact, out)
+    return txn["feed"]
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -1968,15 +2046,19 @@ def main(argv: list[str] | None = None) -> int:
         with file_lock(args.local_out.with_suffix(".publish.lock")) as acquired:
             if not acquired:
                 raise RuntimeError("已有打包任务正在执行")
-            feed = build_feed(args.slot, target_day=args.date)
-            if not args.dry_run:
-                feed["lane_release_status"] = sync_lane_pointers_from_feed(feed, slot=args.slot)
+            identities = {}
+            feed = build_feed(args.slot, target_day=args.date, _release_identity=identities)
             json.dumps(feed, allow_nan=False)
-            state_write(args.local_out, feed)
             _record_wave_timing(args.date or sales_date(datetime.now(BJT)), args.slot, "feed_built_at_utc")
-            if not args.dry_run and not args.local_only:
-                phase = "上传魔搭"
-                upload_feed(args.local_out)
+            if args.dry_run or args.local_only:
+                state_write(args.local_out, feed)
+            else:
+                phase = "上传与读回验签"
+                store = LanePointerStore(LANE_STORE_DIR)
+                with file_lock(store.root_dir / "publication.lock") as locked:
+                    if not locked:
+                        raise RuntimeError("已有发布事务")
+                    feed = _publish_verified(feed, args.local_out, store, args.slot, identities)
                 _record_wave_timing(args.date or sales_date(datetime.now(BJT)), args.slot, "published_at_utc")
         mode = "本地校验" if args.dry_run else "本地更新模式" if args.local_only else "魔搭数据上传"
         valid_count = sum(not pick.get("voided") for pick in feed["picks"])
