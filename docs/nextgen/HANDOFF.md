@@ -8,13 +8,13 @@
 - **V4 LAST-MILE 终局研究与工程闭环（已收官，详见[V4 LAST-MILE 收官报告](evidence/research/20261226_v4_last_mile_closure.md)，机器产物 `artifacts/v4_last_mile/`）**：
   - **A0/A1/A3 科学闭环（0-fit）**：彻底闭环 Early `353.0u` vs `369.0u`（旧 `track_s` 单列 `groupby` 元组/标量键不匹配致 `q25` 退回 `0.02`）与 Live Oracle `363.5u` vs `364.5u`（单注 `1850312982` 前销售日 vs 前波次阈值差）；Early 六列（FIFA 4 列 + 教练/连续性 2 列）维持 `UNKNOWN_ANNOUNCEMENT_UTC` 且 Early 10 fits 继续 **`HOLD`**（提供整组删 6 列 60/310 fits 最小消融提案待批）；V3.4 31 窗 `T-20` 重推理维持 **`BLOCKED`**。
   - **A2 权威在线策略收敛与永久门禁（合入 Dot `d7c202d..d16febe`）**：在 `products/policy.py` 收敛唯一的 V4 因果在线选单公共算子 `select_v4_online` 与 `prior_positive_ev_q25`（严格 BJT 12:00 切日、逐波不可撤销、成熟历史地板、显式 `is_hindsight_oracle`），在 `tests/test_decision_invariants.py` 与 `tests/test_v4_policy.py` 补齐 13 条跨波次因果永久门禁测试；四套核心测试 `118 passed`，全仓无缓存并行回归 **`2,672 passed`**。
-  - **Track D/S 在线机会决策科学（0-fit，新增 22 ≤ 24 组配方）**：精确复现 5 组 Live `g0.60` 逐波因果基线（`P19: 1,848 单 / +328.0u / +103.87w`）；证实 Expanding `prior_positive_ev_q25` 优于滚动窗与 `top1_75pct`；解释 Live `g0.76` 逐波骤降源于高密度日早波次实水偏低占满 `Cap 5`；发现质量门槛与风险硬上限解耦（探索性候选 `q50_hard8` 在同单量 `1,884` 下达 `+361.0u / +130.07w`、回撤 `10.0u`、第一波耗尽 `0.0%`，几乎追平 Oracle 上界，待独立前向窗口验证）；完成 `Zpen` / 机械排除派生角 / 机械波次预留 `RETIRE` 终裁与 Early/Live `61.90%` 同场暴露拆解（同市场反向 `0` 场，合并最大日损 `-8.0u`）。
+  - **Track D/S 在线机会决策科学（0-fit，新增 22 ≤ 24 组配方）**：精确复现 5 组 Live `g0.60` 逐波因果基线（正式 `mature_only` 基线 `q25_cap5: 1,849 单 / +326.5u / +102.37w`；`prior_waves` 对照 `P19: 1,848 单 / +328.0u / +103.87w`）；证实 Expanding `prior_positive_ev_q25` 优于滚动窗与 `top1_75pct`；解释 Live `g0.76` 逐波骤降源于高密度日早波次实水偏低占满 `Cap 5`；发现质量门槛与风险硬上限解耦（探索性候选 `q50_cap8` 在 `1,884` 单下达 `+361.0u / +130.07w`、回撤 `10.0u`、首波耗尽 `0.0%`，`q50_cap5` 与 `q50_cap8` 均保留探索性不晋级）；完成 `Zpen` / 机械排除派生角 / 机械波次预留 `RETIRE` 终裁与严格 `mature_only` 下 Early/Live 联合暴露复算（同场重叠 **`54.41%` / `1,006` 场**、同市场反向 `0` 场、合并最大回撤 `20.0u`、最大日损 `-8.0u`；旧 `61.90%` 系 Early `2,149` bug 样本已标 `SUPERSEDED`）。
   - **Track F/B 候选资产与五线工程闭环**：Live 10 fits（`ed9d32191043b758`）文件 SHA 全过，完成冻结权重 10,000 行真实双模联合扰动（`±0.005` Top25 Jaccard `0.9231`）；完成五线 M0.06 / ModelScope / 五时间戳 / Shadow 回滚源码级六层验收矩阵。
-  - **LAST-MILE 补充验收闭环（2026-12-26，合入 `7ab79f3..5c3f576` + 本机逐行 A/A）**：
-    - **权威算子参数化与统计单位逐行 A/A**：`products/policy.py` 新增最小参数 `q_quantile: float = 0.25`（fail-closed 校验，默认零漂移）；31 窗逐行 A/A 实测证实现行 `select_v4_online`（全机会行 `ev>0`，`q25=0.0281`）与研究脚本（每场最佳 `ev>0.02`，`q25=0.1430`）在统一统计单位后 **100% 逐行零误差重合**（`1,849/1,849` 与 `1,884/1,884`，`only_in_ref=0`），已将统计单位裁决正式移交 `V34-H2H Agent`，不静默改既有语义。
-    - **统一 `mature_only` 2×2 与 Early E0 血缘**：补齐严格成熟历史 `q25/q50 × Cap5/Cap8` 2×2（Live `q25_cap5 +326.5u/+102.37w` vs `q50_cap8 +361.0u/+130.07w`，`q50_cap8` 维持探索性不晋级）；Early 6 列拆分为类别 A（4 FIFA 聚合列 `UNKNOWN`）与类别 B（2 教练/连续性历史状态列 + 当场 `c_id` 公告时间 `UNKNOWN`），形成方案 A/B 最小删列重训提案（各 60/310 fits，未启动）。
-    - **工程收尾与 v2 Live release 冷加载 A/A**：合入 Big5 M0.06 同 `run_id` 结算观测追加与 `cloud_scheduler` 每 5 分钟 `replay_archive_spool`/`seal_archive_run` 维护接线（默认 OFF）；签发绑定最新 `products/policy.py`（`e8f053c1...`）的新候选 `release_live_{p11,p19}_g060_v2.json` 并通过 `load_candidate_lane` 验签，10 模型在 11,194 行真实 Dev 样本上达成冷加载全选单 **`PASS_ZERO_DRIFT`**；基线只读审计新发现 `lane_pointers.py:222` `EMPTY` 回滚硬编码 `READY` 缺口已登记待修。
-  - **诚实分维状态**：科研任务完成率 **`100%`**｜管理总进度 **`96%`**（M3 `100%` / M4 `86%`）｜Early 晋级 **`HOLD`**（待 6 列数据合同拍板）｜Live 晋级 **`HOLD`**（统计单位待 `V34-H2H` 裁决 + 实水待独立窗口验证）｜隔离私库 **`BLOCKED`**｜2C2G 实机与 Shadow **`HOLD`**。
+  - **LAST-MILE 补充与最终合同一致性验收（2026-12-26，合入 `7ab79f3..8e32e74` + 本机复算）**：
+    - **A1 三层合同核验与 Agent B 接口**：`products/policy.py` 新增最小参数 `q_quantile: float = 0.25`（fail-closed 校验，默认零漂移）；已核验研究脚本—`products/policy.py`—`v4_inference_bundle.py` 在历史范围（`expanding` vs `lookback=12`）、统计单位（全机会行 vs 每场最佳）、历史 EV 底限（`>0` vs `>0.02`）、成熟条件与水门/去重序的 5 维差异。115 单冷加载 A/A 仅证权重加载与单算子确定性，不代替 31 窗三层等价性；三者逐行 A/A 等待平行 `V34-H2H Agent`（Agent B）裁决统计单位后统一落地，不依赖调用方隐式预聚合、不新增第二套选择器、不覆盖旧 Release。
+    - **A2/A3 历史纠偏与 `EMPTY` 回滚忠实性**：纠偏报告 §5.4 联合暴露至统一 `mature_only` 正式基线（`54.41%` / `1,006` 场）并标清旧 `2,149`/`369.0u`/`61.90%`/Oracle/`prior_waves` 为 `SUPERSEDED` 或独立对照；合入 `8e32e74` 修复 `code/app/release/lane_pointers.py:rollback_lane` 硬编码 `READY` 缺口并补齐 17 项 `READY`/`EMPTY`/非法目标/CAS/跨线隔离/重复回滚测试（`UNIT_PASS`）。
+    - **A4 工程收尾与边界保持**：合入 Big5 M0.06 同 `run_id` 结算追加与每 5 分钟 spool 维护接线（默认 OFF）；签发绑定最新 `products/policy.py`（`e8f053c1...`）的新候选 `release_live_{p11,p19}_g060_v2.json` 并通过 `load_candidate_lane` 验签；Early 6 列（类别 A 4 FIFA + 类别 B 2 教练/连续性）均维持 `UNKNOWN` 且 Early 保持 `HOLD`。
+  - **诚实分维状态**：科研任务完成率 **`100%`**｜管理总进度 **`96%`**（M3 `100%` / M4 `88%`）｜三层合同统一 A/A **`BLOCKED`**（待 Agent B 统计单位裁决）｜Early 晋级 **`HOLD`**｜Live 晋级 **`HOLD`**｜隔离私库 **`BLOCKED`**｜2C2G 实机与 Shadow **`HOLD`**。
 
 ## 近期多线收官归档（2026-12-26）
 
@@ -81,7 +81,7 @@
 | M2 双基座 | 五线 Champion Base 锁死；Big5 Early / Live 各 36 窗、合计 72 窗 P2 真重训，最大绝对差 `0.000e+00` | 对账读本机回执，不把历史 J1 当真 T−20 |
 | ARCH-2 架构 | Wave 0–3 全部收官 | 停止主动扩大重构，只为具体研究需求改工程 |
 | M3 研究 | **100% 闭环**：首轮 12 格、Batch 1–4、M3-T/T2、M3-MIC、M3-FINAL/M3-S 及 V4 LAST-MILE 全部收官 | 固定基线 `DUAL_eq + EV_unit + Cap3/5 + q25`；探索性候选 `q50_hard8` / `C3_sched` 待独立未见窗口验证；Early 待 6 列数据合同拍板 |
-| M4 发布 | 旧 M3.11 冻结卡 HOLD；M4 准备 `86%`，正式发布与 Shadow 均维持 **`HOLD`**；隔离私库 **`BLOCKED`** | 待用户审批：Early 6 列方案 A/B、`V34-H2H` 统计单位裁决、`lane_pointers.py:222` EMPTY 回滚修复、非生产私库授权与 2C2G 隔离压测；不切流、不把单测当实机验收 |
+| M4 发布 | 旧 M3.11 冻结卡 HOLD；M4 准备 `88%`，正式发布与 Shadow 均维持 **`HOLD`**；隔离私库 **`BLOCKED`** | `EMPTY` 回滚忠实性已修并达 `UNIT_PASS`；待决：Agent B 统计单位裁决与三层合同统一 A/A、Early 6 列训练矩阵审批、非生产私库授权与 2C2G 隔离压测；不切流、不把单测当实机验收 |
 
 ## M2 回执：哪里看数字
 

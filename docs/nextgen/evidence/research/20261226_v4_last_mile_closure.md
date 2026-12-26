@@ -97,10 +97,17 @@
 - **`g0.76` Oracle 强但逐波因果骤降的根因（`d5_g076_oracle_vs_causal_rca.csv`）**：Live `P19 g0.76` 因果仅 `+221.0u / +59.40w`（vs Oracle `+316.0u / +144.44w`，差距 `+95.0u / +85.04w`），91 个正差距日里后波被截断代理达 6,517 条。根因是 `0.76` 高水门大幅压缩候选后，早波次放行了大量低质高水单占满 `Cap 5`，把后续主波次高 EV 机会挤出容量。
 - **质量门槛与风险硬上限解耦（D4 核心发现）**：`q50_hard8`（单量 `1,884`，与 `P19` 的 `1,848` 几乎一致）将第一波耗尽率降为 **`0.0%`**，后续错失高质机会从 `P19` 的 `3,521` 降至 `659`，逐波因果收益跃升至 **`+361.0u / +130.07w`**（每手 `+0.1916u / +0.0690w`，回撤 `10.0u`，连黑 `6`），几乎追平 `P19` 全天 Oracle（`+364.5u / +135.48w`），且比复杂的剩余赛程动态分位（`dyn_a075` 回撤 `15.0u`）更简洁、更稳健。**结论分类**：固定 `Cap3/5 + q25` 保留为**正式基线**；`q50_hard8` / `q40_hard8` 与 `C3_sched` 列为**探索性候选 / 待独立未见窗口验证**。
 
-### 5.4 D6 Early / Live 重复暴露与联合尾部风险（原始数据已复算）
+### 5.4 D6 Early / Live 重复暴露与联合尾部风险（统一 `mature_only` 纠偏复算，原始数据已复算）
 
-- Live `P19`（1,848 单）与 Early `P19`（2,149 单）同场重叠 **`1,144` 场（`61.90%`）**：其中同场同合约 `546` 场（`47.7%`）、同场同市场同向不同线 `20` 场、**同场同市场反向 `0` 场**（零自相矛盾）、跨市场 `578` 场（同向 `326` / 反向 `252`）。
-- 联合尾部风险：同日双线同时亏损率 `14.15%`，合并最大单日损失 **`-8.0u`**，合并 P95 / P99 单日亏损 `4.0u / 6.27u`，合并日暴露 P95 为 `10.0` 单。保持 Early / Live 独立产品语义，不用未来 Live 反向筛选 Early。
+> **A2 口径纠偏说明**：本节旧版曾误用含 Early `q25` key bug 的 `2,149` 单（`369.0u`）与 Live `prior_waves` `1,848` 单（`328.0u`），报出同场重叠 `1,144` 场（`61.90%`）、合并最大回撤 `26.5u`、P95/P99 日亏 `4.00u / 6.27u` —— 该组旧值已标记为 **`SUPERSEDED`**（留存备查，不再作为正式口径）。下表为基于统一严格成熟历史 `mature_only`（机器产物 `artifacts/v4_last_mile/contract_audit/a2_corrected_overlap_summary.json`）的零重训精确复算结果：
+
+| 对照组合 | Early / Live 单量 | 同场重叠（占 Live / 占 Early） | 同合约 / 同市同向不同线 / 同市反向 | 跨市场（同向 / 反向） | 同日双亏率（并集 / 双线均出单） | 合并回撤 / 最大日损 | 合并 P95 / P99 日亏 | 合并 P95 日暴露 |
+| --- | --- | --- | --- | --- | --- | --- | --- | ---: |
+| **正式 `mature_only` 基线**（Early `q25_cap5` × Live `q25_cap5`） | `1,841 / 1,849` | **`1,006` 场（`54.41%` / `54.64%`）** | `513 / 20 / 0` | `473`（`281 / 192`） | `13.60% / 14.31%` | **`20.0u / -8.0u`** | **`3.50u / 6.00u`** | `10.0` 单 |
+| 探索性对照（Early `q25_cap5` × Live `q50_cap8`） | `1,841 / 1,884` | `1,144` 场（`60.72%` / `62.14%`） | `654 / 28 / 0` | `462`（`301 / 161`） | `13.59% / 15.60%` | `14.0u / -9.0u` | `3.00u / 6.00u` | `13.0` 单 |
+| `SUPERSEDED` 旧版污染对照（Early bug `2,149` × Live `prior_waves 1,848`） | `2,149 / 1,848` | `1,144` 场（`61.90%` / `53.23%`） | `546 / 20 / 0` | `578`（`326 / 252`） | `13.71% / 14.15%` | `26.5u / -8.0u` | `4.00u / 6.27u` | `10.0` 单 |
+
+- 纠偏后双线同市场反向仍严格为 **`0` 场**（零自相矛盾），且正式 `mature_only` 基线的同场重合率较旧版下降 `7.49pp`（`61.90% → 54.41%`）、合并最大累计回撤下降 `6.5u`（`26.5u → 20.0u`）。保持 Early / Live 独立产品语义，不用未来 Live 反向筛选 Early。
 
 ---
 
@@ -217,8 +224,34 @@ Early 19:00 批量决策下 `q50` 反而低于 `q25`，反向印证 `q50_cap8` �
 
 ---
 
-## 11. 剩余阻断项、用户审批项与下一阶段唯一行动清单
+## 11. 最终合同一致性验收（A1–A5，2026-12-26，`8e32e74` + 本机复算）
 
-1. **用户审批项 1（Early 数据合同）**：在方案 A（仅删 4 个 FIFA 聚合列）与方案 B（删全部 6 列）间拍板（6 窗 `60 fits` / 31 窗 `310 fits`），或明确接受现行 6 列合同并放行 Early 10 fits 冻结打包。
-2. **用户审批项 2（统计单位裁决）**：待 `V34-H2H Agent` 完成「历史机会行分位数 vs 每场最佳机会分位数」专项比对后，统一裁决 `products/policy.py:_prior_positive_scores` 与研究脚本的权威分位数口径，并视需要同步升级 `verification/v4_inference_bundle.py` schema。
-3. **用户审批项 3（隔离工程实测与回滚修复）**：① 授权修复基线 `lane_pointers.py:222` `EMPTY` 回滚写 `READY` 缺口；② 提供非生产 ModelScope 私库授权与 2C2G 隔离实测环境及五时间戳业务容忍窗口；③ 实测通过后由用户逐线审批启动隔离 Shadow。
+机器产物位于 `artifacts/v4_last_mile/contract_audit/`（`a2_corrected_overlap_summary.json`、`a2_corrected_overlap_risk.csv`、`dot_final_reply.md`）。
+
+### 11.1 A1 研究—算子—Release 三层合同五维核验与 Agent B 接口契约
+
+> **边界声明**：§10.4 的 `115` 单冷加载 A/A 仅证明冻结权重加载与同次算子复现确定性，**绝不代替** 31 窗研究脚本、公共算子与正式 loader 三者逐行策略等价性；三层统一逐行 A/A 当前处于 **`BLOCKED_WAITING_AGENT_B_STAT_UNIT_RULING`**，等待平行 `V34-H2H Agent`（Agent B）完成统计单位裁决后，将获批口径显式写入唯一策略合同与新版 Release Schema（不依赖调用方隐式预聚合、不新增第二套选择器、不覆盖旧 Release）。
+
+| 合同维度 | 研究脚本（Track DS / §10） | 公共算子（`products/policy.py`） | 正式 Release Loader（`verification/v4_inference_bundle.py`） | 一致性状态 |
+| --- | --- | --- | --- | --- |
+| 1. 历史范围 | `expanding`（全前缀） | `history_days=None`（`expanding`）或自然天数，非 12 个成熟窗 | `:169-182` 仅认 `P11/P19` + `prior_mature_windows(lookback=12)` + `warmup` | **不一致**（待新版 Schema 显式签入 `history_scope`） |
+| 2. 历史统计单位 | 每波每场最佳（`match_id` Top1） | `:1007-1020,1059-1069` 默认全部合格历史机会行；仅当波选单才同场去重 | `:169-173` 无历史统计单位字段 | **核心分歧**（待 Agent B 裁决后显式签入 `history_unit`） |
+| 3. EV 门槛 | `ev_unit > 0.02` 入历史且 `> threshold` 选单 | `:1007` 历史 `ev_unit > 0`；`:1088` 选单 `ev_unit > ev_min(0.02)` 且 `>= threshold` | `:171-180` 只签选单 `ev_min=0.02`/`>` 与 `q25_comparison`，未签历史底限 | **不一致**（须分离 `history_ev_floor` 与 `ev_min`） |
+| 4. 成熟条件 | `mature_only`（`label_available_at < decision_at`，含 150m 地板）；`prior_waves` 仅对照 | `:1000-1019` 默认 `mature_only`（含 `label>=kickoff` 与 `kickoff+150m<at`）；`prior_waves` 仅对照 | `:178-182` 仅窗级命名，未绑定逐行成熟规则 | **待显式绑定**（正式合同锁定 `mature_only`） |
+| 5. 水门、合法池与去重序 | `ALL20`、`legal_mask>0`、Early `g0.70`/Live `g0.60`、每场 Top1 排序 | `:929-976,1083-1109` 校验时间/键/有限 EV，无内建水门/ALL20 硬验；选单按 `ev desc, match_id asc, opportunity_key asc` | `:171-192` 验 `water_min`、`tie_break` 格式与 `implementation_sha256`，不执行筛序 | **待显式绑定**（签入 `pool_rule_id` 与完整筛序） |
+
+- **与 Agent B（`V34-H2H Agent`）的显式交接接口草案**：
+  - 待 Agent B 输出「`opportunity_row` vs `wave_fixture_best`」及「`history_ev_floor`（`0` vs `0.02`）与 Top1/成熟先后顺序」的裁决结论后，在唯一公共算子 `select_v4_online` 与新版 `v4_inference_bundle.py` Release Schema 中显式新增最小受控字段：`history_scope`（`expanding` | `prior_mature_windows`）、`history_unit`（`opportunity_row` | `wave_fixture_best`）、`history_ev_floor`、`history_maturity`（正式仅 `mature_only`）、`q_quantile`、`pool_rule_id`；
+  - 严禁依赖调用方隐式预聚合，旧 Release 继续保留匹配旧 Schema/SHA（零覆盖），并随后执行「研究脚本—公共算子—正式 loader」三者 31 窗全池逐行 A/A。
+
+### 11.2 A3 `EMPTY` 回滚忠实性修复（`8e32e74`）
+
+- 在 `code/app/release/lane_pointers.py:207-240` 修复 `rollback_lane` 硬编码 `"READY"` 的缺口：新增防路径穿越校验，严格核对目标不可变 release 的 `lane`、`release_id`、`status in ("READY", "EMPTY")`、有效 UTC `committed_at_utc` 与 64 位十六进制 `artifact_sha256`，非法记录一律 fail-closed 抛 `ValueError` 且不写指针；合法目标忠实恢复 `rel_doc["status"]`。
+- 在 `tests/test_v4_shadow_and_rollback_contract.py` 新增 17 项参数化隔离测试，覆盖 `READY` / `EMPTY` 回滚、同目标连续重复回滚、CAS `expected_rev` 冲突、目标不存在、跨线隔离（其余四线含 `STALE` 线零改动）、不可变原件零修改及 15 类非法目标记录拒收（仅 V4 分支，未触碰生产指针，属 `UNIT_PASS` 而非远端实机回滚通过）。
+
+### 11.3 剩余阻断项、用户审批项与下一阶段唯一行动清单
+
+1. **与 Agent B 接口（阻塞 A1 三者逐行 A/A）**：等待平行 `V34-H2H Agent` 完成统计单位与历史 EV 底限裁决后，将获批口径显式写入 `products/policy.py` 与新版 `v4_inference_bundle.py` Schema，并执行研究脚本—公共算子—正式 loader 三者 31 窗逐行 A/A。
+2. **用户审批项 1（Early 数据合同）**：Early 6 列保持 `HOLD`，等待在方案 A（删 4 个 FIFA 聚合列）与方案 B（删全 6 列）统一训练矩阵间审批（6 窗 `60 fits` / 31 窗 `310 fits`），或显式接受现行合同。
+3. **用户审批项 2（真实隔离验收授权）**：提供非生产 ModelScope 私库授权、五时间戳业务容忍窗口与 2C2G 隔离环境实测授权；正式 Shadow 与 Champion 晋级继续 **`HOLD`**。
+4. **保持既有研究与工程边界（A4）**：`q25 Cap5` 保留为研究基准；`q50 Cap5` 与 `q50 Cap8` 均保留为探索性候选，不自动晋级。
