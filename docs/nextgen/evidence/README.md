@@ -4,7 +4,7 @@
 
 KEEP＝可继承此条事实或合同；CONDITIONAL＝仅在所列分母/时点/协议成立；REVOKED＝撤销指定结论，不删除其收据；DIAGNOSTIC_ONLY＝仅用于诊断或追溯。
 
-55 份日期证据分属 [data](data/)、[engineering](engineering/)、[baseline](baseline/) 和 [research](research/)；下表按原阶段保留各条证据的适用边界。
+58 份日期证据分属 [data](data/)、[engineering](engineering/)、[baseline](baseline/) 和 [research](research/)；下表按原阶段保留各条证据的适用边界。
 
 ## M0 · 冻结盘点与数据覆盖
 
@@ -59,6 +59,9 @@ KEEP＝可继承此条事实或合同；CONDITIONAL＝仅在所列分母/时点/
 | [20261226_m3_mic_integration_and_convergence.md](research/20261226_m3_mic_integration_and_convergence.md) | M3-MIC 机制集成与收敛 10 轨总报告（Agent B–F/J 本地零重训实证 + Dot G/H/I/K 审计、消融预注册、HPO 适用矩阵与算力规范） | CONDITIONAL | 历史机制 `KEEP`、严格时点复验 `CONDITIONAL_GO`、HPO/拆模/Champion/M4 维持 `HOLD`；Live OOF 仍为 J1 代理，`2026-27` 零参与；M3-T2 严格时点 6 窗重训 POC 收官后单独补充。 |
 | [20261226_m4_release_readiness_audit.md](engineering/20261226_m4_release_readiness_audit.md) | M4-PRE-L 产品发布准备专项只读审计（L2–L8 Readiness Matrix、14 项监控、关键路径、Shadow 候选方案与 7 要素回滚） | KEEP | 只读审计；M4 维持 `HOLD`，明确 `PRE_CHAMPION`（10–20 人日：CI/M0.06/严格输入/发布指纹幂等）与 `POST_CHAMPION`（5–10 人日+观察期）关键路径。 |
 | [20261226_prod_v34_performance_and_cards_rca.md](engineering/20261226_prod_v34_performance_and_cards_rca.md) | PROD-RCA-M 现役 V3.4 产品表现异常与牌盘全黑根因调查（深圳 ECS/魔搭/主库逐单对账、12,000 次块 Bootstrap、H0–H7 裁决与 V4 能力矩阵） | KEEP | 只读生产诊断，排除重大 A/B 故障；明确 12 月 20 日 Live 3 单小牌全黑由同向暴露集中×实出偏高×盘口下移叠加且未超历史波动，`2026-27` 严禁用于 V4 训练/选参/晋级。 |
+| [20261226_prod_resilience_audit.md](engineering/20261226_prod_resilience_audit.md) | PROD-RESILIENCE 现役生产健壮性与容错独立审计（20.8 天 ECS 8 项实测补证终版、五线容错矩阵、PRE_CHAMPION 防阻塞审查与 V4 推理冻结资产清单） | KEEP | 只读审计（`AUDIT_ONLY`）；明确 20.8 天观测边界与 9 项必继承能力，不冒充完整 30 天或实机发布验收，M4 维持 `HOLD`。 |
+| [20261226_m3_mic_supplement_and_h2h_14d.md](research/20261226_m3_mic_supplement_and_h2h_14d.md) | M3-MIC 补充专项（N1–N3 / E-P19 2×2）、全历史 M3-H2H 对决与近期 14 日反事实补证（含 Track C-F14 纯 Dev 冻结参数恢复） | CONDITIONAL | 历史专项为 Dev OOF 探索性证据，全历史 H2H 维持 `HOLD`；14 日反事实严格隔离于 `2026-27` 且 Live 完整 40 候选池仍为 `BLOCKED`，不用于科研选型或晋级。 |
+| [20261226_m3_t2_strict_t20_6win_poc.md](research/20261226_m3_t2_strict_t20_6win_poc.md) | M3-T2 跨季 6 代表窗严格 `T-20` 重训 POC（180 fits、`Q1/Q2/Q3 × P0-A..P3` 共同池/完整池对照与严格 `T-20` 扰动剂量响应） | CONDITIONAL | 限 6 跨季代表窗有限样本 POC；坐实 `P2 (B04_B)` 在严格 `T-20` 下反超且抗扰动优势保留，不直接冒充 31 窗最终验收或晋级依据。 |
 
 ## 历史 M3 · 候选与失效裁决
 
