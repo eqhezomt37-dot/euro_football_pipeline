@@ -172,6 +172,85 @@ class AddonPolicyTests(unittest.TestCase):
         self.assertEqual(validate_no_open_season_leak(["2024-25"], ["2023-24", "2024-25", "2025-26"]), ("2024-25",))
 
 
+# 基准时刻是 2025-02-01 20:00 北京时间；偏移均以分钟表示。
+ONLINE_AT = pd.Timestamp("2025-02-01T12:00:00Z")
+
+
+def online_row(match_id, minute, score, key=None, **updates):
+    return {"match_id": np.int64(match_id), "opportunity_key": key or f"pick-{match_id}",
+            "ev_unit": score, "kickoff_utc": ONLINE_AT + pd.Timedelta(minutes=minute + 20),
+            "eligible": True, "label_available_at": pd.NaT, **updates}
+
+
+def online(rows, mode="live_wave", **opts):
+    from products.policy import select_v4_online
+
+    # 空波次也携带相同的输入 Schema。
+    frame = pd.DataFrame(rows) if rows else pd.DataFrame([online_row(1, 0, 0)]).iloc[:0]
+    return select_v4_online(frame, mode=mode, **opts)
+
+
+class OnlinePolicyTests(unittest.TestCase):
+    def test_fixed_cap_stable_ties_and_int64(self):
+        # 相邻的大整数连 float64 都无法逐个精确表示，排序不能用浮点 ID。
+        lo = 2**53
+        rows = [online_row(lo + 1, 0, .5, "c"), online_row(lo, 0, .5, "b"),
+                online_row(lo, 0, .5, "a"), online_row(lo + 2, 0, .5, "d")]
+        for ordered in (rows, rows[::-1], rows[2:] + rows[:2]):
+            picks, _ = online(ordered, cap=2, hard_cap=3)
+            self.assertEqual(picks["opportunity_key"].tolist(), ["a", "c"])
+            self.assertEqual(picks["match_id"].tolist(), [lo, lo + 1])
+            self.assertEqual(picks["match_id"].dtype, np.dtype("int64"))
+
+    def test_density_uses_known_fixtures_not_candidate_count_and_respects_hard_cap(self):
+        rows = [online_row(i, 0, 1 - i / 100) for i in range(1, 5)]
+        for n, expected in ((4, 1), (8, 2), (16, 3)):
+            # 所有分支候选评分完全相同；新增的是已知赛程空位，而不是未来高分。
+            plan = {"2025-02-01": [ONLINE_AT] * 4 + [ONLINE_AT + pd.Timedelta(hours=1)] * (n - 4)}
+            picks, meta = online(rows, cap=3, hard_cap=3, density_per_slot=4, schedule=plan)
+            self.assertEqual(picks["match_id"].tolist(), list(range(1, expected + 1)))
+            self.assertEqual(meta["waves"][0]["cap"], expected)
+
+    def test_dynamic_quality_can_wait_then_accept_without_filling_quota(self):
+        mature = ONLINE_AT - pd.Timedelta(minutes=1)
+        hist = pd.DataFrame([online_row(90 + i, -1440, x, label_available_at=mature)
+                             for i, x in enumerate((.1, .3, .5, .9))])
+        times = [ONLINE_AT + pd.Timedelta(hours=i) for i in range(4)]
+        opts = dict(cap=1, hard_cap=1, dynamic_quality=True, history=hist,
+                    schedule={"2025-02-01": times})
+        # 4 个机会抢 1 个名额时，成熟样本的 q75=.6；剩最后一场，q25=.25 仍是下限。
+        rows = [online_row(1, 0, .4), online_row(4, 180, .4)]
+        got, meta = online(rows, **opts)
+        self.assertEqual(got["match_id"].tolist(), [4])
+        self.assertAlmostEqual(meta["waves"][0]["threshold"], .6)
+        self.assertAlmostEqual(meta["waves"][-1]["threshold"], .25)
+        weak, _ = online([rows[0], dict(rows[1], ev_unit=.24)], **opts)
+        self.assertTrue(weak.empty)
+        # 最后一场尚未到达时，也不能从可见候选行数推断剩余赛程。
+        prefix, before = online(rows[:1], **opts)
+        self.assertTrue(prefix.empty)
+        self.assertEqual(meta["waves"][0]["threshold"], before["waves"][0]["threshold"])
+
+    def test_q25_expanding_and_finite_history_are_not_the_same_recipe(self):
+        rows = [online_row(1, 0, .4)]
+        history = pd.DataFrame([online_row(2, -3 * 1440, .1, label_available_at=ONLINE_AT - pd.Timedelta(days=2)),
+                                online_row(3, -600, .7, label_available_at=ONLINE_AT - pd.Timedelta(hours=2))])
+        expanding, all_waves = online(rows, history=history)
+        recent, one_day = online(rows, history=history, history_days=1)
+        self.assertAlmostEqual(all_waves["waves"][0]["q25"], .25)
+        self.assertAlmostEqual(one_day["waves"][0]["q25"], .7)
+        self.assertEqual(expanding["match_id"].tolist(), [1])
+        self.assertTrue(recent.empty)
+
+    def test_early_batch_uses_one_1900_anchor_instead_of_live_arrival_order(self):
+        rows = [online_row(1, 0, .20), online_row(2, 60, .90)]
+        early, em = online(rows, mode="early_batch", cap=1)
+        live, lm = online(rows, cap=1)
+        self.assertEqual((early["match_id"].tolist(), live["match_id"].tolist()), ([2], [1]))
+        self.assertEqual(pd.Timestamp(early.iloc[0]["decision_at"]), pd.Timestamp("2025-02-01T11:00:00Z"))
+        self.assertFalse(em["is_hindsight_oracle"] or lm["is_hindsight_oracle"])
+
+
 if __name__ == "__main__":
     unittest.main()
 

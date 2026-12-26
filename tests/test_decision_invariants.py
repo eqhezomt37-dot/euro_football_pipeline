@@ -350,3 +350,117 @@ def test_late_execution_cannot_relabel_historical_t20(e1_live):
     context, _, _ = e1_live
     with pytest.raises(ValueError, match="exceeds frozen schedule's true T-20"):
         replace(context, decision_at=_E1_AT + timedelta(seconds=1))
+
+
+# 同一个事前已知赛程，检验候选到达前缀，而不把全日排序当成因果算法。
+@pytest.mark.parametrize("density", [False, True], ids=["fixed_cap", "frozen_schedule"])
+def test_live_published_prefix_survives_future_scores_and_added_fixtures(density):
+    from test_v4_policy import ONLINE_AT, online, online_row
+
+    early = [online_row(20, 0, .25), online_row(21, 0, .1)]
+    middle = [online_row(30, 60, .30)]
+    later = [online_row(40, 150, .40), online_row(41, 150, .50)]
+    opts = {"cap": 2, "hard_cap": 2}
+    if density:
+        plan = [ONLINE_AT + pd.Timedelta(minutes=m) for m in (0, 0, 60, 150, 150)]
+        opts.update(schedule={"2025-02-01": plan}, density_per_slot=2, dynamic_quality=True)
+    reference, ref_meta = online(early, **opts)
+    assert reference["opportunity_key"].tolist() == ["pick-20", "pick-21"]
+    for future in (middle, middle + later, [dict(r, ev_unit=99999.) for r in middle + later]):
+        actual, meta = online(early + future, **opts)
+        assert actual["opportunity_key"].tolist() == reference["opportunity_key"].tolist()
+        pd.testing.assert_frame_equal(actual.reset_index(drop=True), reference.reset_index(drop=True))
+        assert not meta["is_hindsight_oracle"]
+        assert meta["waves"][0]["threshold"] == ref_meta["waves"][0]["threshold"]
+
+
+def test_live_one_per_fixture_irrevocable_across_waves_and_bjt_noon():
+    from test_v4_policy import online, online_row
+
+    # UTC 03:58/03:59/04:00 是北京 11:58/11:59/12:00。
+    # 同一冻结开球时点的候选，先到波次胜出后不可被后到的同场高分顶替。
+    rows = [online_row(5, -481, .5, "best", decision_at=pd.Timestamp("2025-02-01T03:58Z")),
+            online_row(5, -481, .4, "peer", decision_at=pd.Timestamp("2025-02-01T03:58Z")),
+            online_row(5, -481, .9, "late", decision_at=pd.Timestamp("2025-02-01T03:59Z")),
+            online_row(6, -481, .7, "other", decision_at=pd.Timestamp("2025-02-01T03:59Z")),
+            online_row(7, -480, .3, "new-day", decision_at=pd.Timestamp("2025-02-01T04:00Z"))]
+    picks, _ = online(rows, cap=2)
+    assert picks["opportunity_key"].tolist() == ["best", "other", "new-day"]
+    assert [str(x)[:10] for x in picks["sales_day"]] == ["2025-01-31", "2025-01-31", "2025-02-01"]
+    one, _ = online(rows, cap=1)
+    assert one["opportunity_key"].tolist() == ["best", "new-day"]
+
+
+def test_prior_positive_q25_uses_strict_maturity_cutoff_not_future_or_ineligible_ev():
+    from test_v4_policy import ONLINE_AT, online, online_row
+
+    past = ONLINE_AT - pd.Timedelta(minutes=1)
+    hist = [online_row(1, -1440, .2, label_available_at=past),
+            online_row(2, -1440, .6, label_available_at=past),
+            online_row(3, -1440, .99, label_available_at=ONLINE_AT),
+            online_row(4, -1440, .98, label_available_at=ONLINE_AT + pd.Timedelta(hours=1)),
+            online_row(5, -1440, .01, eligible=False, label_available_at=past),
+            online_row(6, -1440, -.1, label_available_at=past)]
+    current = [online_row(7, 0, .35)]
+    for high in (.98, 10000.):
+        hist[3]["ev_unit"] = high
+        picked, info = online(current, history=pd.DataFrame(hist))
+        assert picked["match_id"].tolist() == [7]
+        assert info["waves"][0]["q25"] == pytest.approx(.30)  # [.2,.6]
+    diagnostics, info = online(current, history=pd.DataFrame(hist), history_maturity="prior_waves")
+    assert info["waves"][0]["q25"] == pytest.approx(.50)  # [.2,.6,.99,10000]
+    assert diagnostics.empty
+
+
+def test_empty_cold_start_and_schedule_statuses_never_fabricate_a_pick():
+    from test_v4_policy import ONLINE_AT, online, online_row
+
+    assert online([])[0].empty
+    cols = [online_row(1, 0, .99, status="cancelled"), online_row(2, 0, .99, status="postponed"),
+            online_row(3, 60, .01, status="rescheduled"), online_row(4, 60, .02, status="scheduled")]
+    got, _ = online(cols, cap=4, ev_min=.02)
+    assert got.empty  # 即使容量充足，也不填满空位
+    rows = [online_row(3, 60, .4, status="rescheduled", decision_at=ONLINE_AT + pd.Timedelta(minutes=60)),
+            online_row(4, 60, .9, status="scheduled", decision_at=ONLINE_AT + pd.Timedelta(minutes=61))]
+    selected, meta = online(rows, ev_min=.02)
+    assert selected["match_id"].tolist() == [3]  # 原赛程迟到不能伪装成严格 T-20
+    assert meta["waves"][0]["q25"] is None and meta["waves"][0]["threshold"] == pytest.approx(.02)
+
+
+def test_hindsight_oracle_requires_explicit_opt_in_and_can_replace_first_wave():
+    from test_v4_policy import online, online_row
+
+    rows = [online_row(1, 0, .12), online_row(2, 60, .99)]
+    live, ordinary = online(rows, cap=1)
+    oracle, diagnostic = online(rows, cap=1, oracle_hindsight=True)
+    assert (live["match_id"].tolist(), oracle["match_id"].tolist()) == ([1], [2])
+    assert ordinary["is_hindsight_oracle"] is False and diagnostic["is_hindsight_oracle"] is True
+
+
+def test_live_only_released_snapshot_and_strictly_earlier_mature_wave_can_contribute():
+    from test_v4_policy import ONLINE_AT, online, online_row
+
+    # 同一候选重复投递不占额、不改变历史分位。修订行晚到 1 秒，不能回写本波。
+    first = online_row(1, 0, .6, available_at=ONLINE_AT,
+                       label_available_at=ONLINE_AT + pd.Timedelta(hours=3))
+    pending = online_row(3, 180, .99, status="rescheduled",
+                         available_at=ONLINE_AT + pd.Timedelta(hours=3, seconds=1))
+    rows = [first, first.copy(), pending,
+            online_row(2, 180, .35, available_at=ONLINE_AT + pd.Timedelta(hours=3)),
+            online_row(4, 240, .4, available_at=ONLINE_AT + pd.Timedelta(hours=4))]
+    picks, meta = online(rows, cap=4)
+    assert picks["match_id"].tolist() == [1, 2]
+    assert [w["q25"] for w in meta["waves"]] == [None, None, .6]
+
+
+def test_live_q25_label_arrival_cannot_bypass_150_minute_maturity_floor():
+    from test_v4_policy import ONLINE_AT, online, online_row
+
+    # 历史赛程 T+20 开球、T+120 比分可得，但业务成熟地板仍为 T+170。
+    hist = pd.DataFrame([online_row(1, 0, .6, label_available_at=ONLINE_AT + pd.Timedelta(minutes=120)),
+                         online_row(2, 0, 100., label_available_at=ONLINE_AT)])
+    for minute in (169, 170, 171):
+        picks, meta = online([online_row(3, minute, .4)], history=hist)
+        expected = None if minute <= 170 else .6
+        assert meta["waves"][0]["q25"] == expected
+        assert picks.empty == (minute > 170)
