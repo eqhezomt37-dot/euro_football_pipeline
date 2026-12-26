@@ -4,7 +4,7 @@
 
 KEEP＝可继承此条事实或合同；CONDITIONAL＝仅在所列分母/时点/协议成立；REVOKED＝撤销指定结论，不删除其收据；DIAGNOSTIC_ONLY＝仅用于诊断或追溯。
 
-61 份日期证据分属 [data](data/)、[engineering](engineering/)、[baseline](baseline/) 和 [research](research/)；下表按原阶段保留各条证据的适用边界。
+62 份日期证据分属 [data](data/)、[engineering](engineering/)、[baseline](baseline/) 和 [research](research/)；下表按原阶段保留各条证据的适用边界。
 
 ## M0 · 冻结盘点与数据覆盖
 
@@ -65,6 +65,7 @@ KEEP＝可继承此条事实或合同；CONDITIONAL＝仅在所列分母/时点/
 | [20261226_m3_final_convergence.md](research/20261226_m3_final_convergence.md) | M3-FINAL-CONVERGENCE 终局机制收敛（166 配置继承总表、Track A 54-fit、Track B H2H 归因与严格 `T-20` P19 复盘、Track C 五层状态、最终候选配方与 31 窗验证预算） | CONDITIONAL | 6 窗严格 `T-20` 淘汰 `G2/P5` 锁定最简 `B04_B`；Track C 达隔离 `INTEGRATION_PASS` 未实机验收；31 窗终局验证待审批，Champion/HPO/M4 维持 `HOLD`。 |
 | [20261226_m3_final_validation.md](research/20261226_m3_final_validation.md) | M3-FINAL-VALIDATION 终局验证（310-fit 31 窗严格 `T-20`、Early 19:00 A2 因果审计、双轨策略网与五级 H2H、Track B 生产调用链六层状态与全局进度看板） | CONDITIONAL | Early `DUAL_eq` 获 `PASS_FOR_CANDIDATE_FREEZE`，Live 严格 `T-20` 判 `CONDITIONAL`（注：该报告 Live P11/P19 为全天排序 hindsight oracle，已由下表 M3-S 报告逐波因果纠偏）；Champion/HPO/Shadow/M4 维持 `HOLD`。 |
 | [20261226_m3_strategy_convergence_and_m4_candidate_readiness.md](research/20261226_m3_strategy_convergence_and_m4_candidate_readiness.md) | M3-S 策略终局收敛、Track R 科学闭环、CAP4 逐波因果纠偏、五线 M0.06 接线与 Live 10 fits 候选部署权重冷加载 A/A 报告 | CONDITIONAL | 0-fit 科研收官 + Live 10 fits 冷加载 `0.0` 误差 A/A（Early 10 fits 因 A2 六列 `UNKNOWN` 暂 `HOLD`）；`Zpen`/停推算角/机械波次预留 `RETIRE`，固定 `Cap3/5+q25` 保留，隔离私库 `BLOCKED`，Shadow/Champion/M4 `HOLD`。 |
+| [20261226_v4_last_mile_closure.md](research/20261226_v4_last_mile_closure.md) | V4 LAST-MILE 在线决策科学终局研究与生产工程闭环（A0–A4/D0–D6/S1–S4/F/B 十二项交付、权威在线算子与 13 条逐波因果门禁） | CONDITIONAL | 0-fit 31 窗离线回放（新增 22 ≤ 24 配方，严禁 2026-27）；质量与风险硬上限解耦（`q50_hard8`）为探索性候选待独立前向验证；Early 6 列 `UNKNOWN` 暂 `HOLD`，Live 晋级/隔离私库/Shadow/M4 维持 `HOLD / BLOCKED`。 |
 
 ## 历史 M3 · 候选与失效裁决
 

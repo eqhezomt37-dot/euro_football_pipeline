@@ -21,7 +21,7 @@
 | L5 视角与模型族 | [引擎](../../prediction/engine.py)、[适配器](../../prediction/model_adapters.py) | 同一配方、底表和种子才可比较重训输出 |
 | L6 记忆、衰减、重训 | [研究基座配置入口](../../bases/research_base.py)；[历史日历算子](../../legacy/m3_schedule_utils.py)只作对照 | 实际可用历史可能短于名义训练窗 |
 | L7 融合、标尺与校准 | [ScoreStages](../../prediction/engine.py)；[旧锁包 OOF](../../model/core/raw_oof_store.py)用于复刻 | 原始概率、融合值及策略分不是同一尺度 |
-| L8 资格、排序与组票 | [policy](../../products/policy.py) | 保留完整打分批次；同场关联由各线产品规则处理 |
+| L8 资格、排序与组票 | [policy](../../products/policy.py)（含 V4 权威在线算子 `select_v4_online` / `prior_positive_ev_q25`） | 保留完整打分批次；同场关联与逐波不可撤销因果由权威算子统一约束 |
 | L9 结算与评价 | [结算](../../products/settlement.py)、[评价协议](../../infrastructure/eval_protocol.py) | 纯单位、港水盈亏、整票实赔、期级奖金独立核算 |
 
 L0–L9 表示业务职责，不是十轮实验；历史验证等级、变量编号见[归档总计划](archive/20261221_master_plan_v4.md)。

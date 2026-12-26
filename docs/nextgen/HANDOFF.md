@@ -1,11 +1,18 @@
-# 下一代工程交接：M3 Batch 3 目标对齐、市场专业化与纯 Unit 产品研究收官
+# 下一代工程交接：V4 LAST-MILE 在线决策科学收官与生产工程闭环
 
-这是当前进度的唯一入口。上半场工程收敛、M2 五线历史复刻、Research Base v1 冻结、M3 首轮 12 格能力地图、Batch 1 夜间 58 项单变量实验、Batch 2 历史记忆专项（30 项）及 **Batch 3 目标对齐/异构多种子/市场专业化/权重与纯 Unit 产品研究（32 项 Kaggle 4 核并行 + A01–A05/C2–C4 零重训全量审计）** 已全部完成；当前处于 M3 科学研究阶段（非发布切流）。
-现役 V3.4、`main`、`active.json` 和生产部署保持冻结；线上实际运行状态查[根交接](../../HANDOFF.md)。
+这是 V4 当前进度的唯一入口。上半场工程收敛、M2 五线历史复刻、Research Base v1 冻结、M3 全系列科研（首轮 12 格、Batch 1–4、M3-T/T2、M3-MIC、M3-FINAL-CONVERGENCE/VALIDATION、M3-S）及 **V4 LAST-MILE 在线决策科学终局研究与生产工程闭环**均已完成；当前处于 **M4 生产实机验收前准备阶段（非发布切流）**。
+现役 V3.4、`main`（`6f711fa`）、`active.json` 和生产部署保持冻结；线上实际运行状态查[根交接](../../HANDOFF.md)。
 
-M3-D0 本机回执在 `artifacts/m3_d0_clean/`，包括 D01–D08 全局质量矩阵、独立 RB v1 清洗包、隔离账本和既有 OOF 候选池对照。复跑入口为 `python -B -u -m scripts.audit_m3_d0`。盘口规则与 Live 历史代理限制见 [M3-D0 研究发现](FINDINGS.md#m3-d0-原始质量与-rb-v1-候选清洗)。
+## 当前最新收官进展（2026-12-26 · V4 LAST-MILE）
 
-## 当前多线收官进展（2026-12-26 21:30）
+- **V4 LAST-MILE 终局研究与工程闭环（已收官，详见[V4 LAST-MILE 收官报告](evidence/research/20261226_v4_last_mile_closure.md)，机器产物 `artifacts/v4_last_mile/`）**：
+  - **A0/A1/A3 科学闭环（0-fit）**：彻底闭环 Early `353.0u` vs `369.0u`（旧 `track_s` 单列 `groupby` 元组/标量键不匹配致 `q25` 退回 `0.02`）与 Live Oracle `363.5u` vs `364.5u`（单注 `1850312982` 前销售日 vs 前波次阈值差）；Early 六列（FIFA 4 列 + 教练/连续性 2 列）维持 `UNKNOWN_ANNOUNCEMENT_UTC` 且 Early 10 fits 继续 **`HOLD`**（提供整组删 6 列 60/310 fits 最小消融提案待批）；V3.4 31 窗 `T-20` 重推理维持 **`BLOCKED`**。
+  - **A2 权威在线策略收敛与永久门禁（合入 Dot `d7c202d..d16febe`）**：在 `products/policy.py` 收敛唯一的 V4 因果在线选单公共算子 `select_v4_online` 与 `prior_positive_ev_q25`（严格 BJT 12:00 切日、逐波不可撤销、成熟历史地板、显式 `is_hindsight_oracle`），在 `tests/test_decision_invariants.py` 与 `tests/test_v4_policy.py` 补齐 13 条跨波次因果永久门禁测试；四套核心测试 `118 passed`，全仓无缓存并行回归 **`2,672 passed`**。
+  - **Track D/S 在线机会决策科学（0-fit，新增 22 ≤ 24 组配方）**：精确复现 5 组 Live `g0.60` 逐波因果基线（`P19: 1,848 单 / +328.0u / +103.87w`）；证实 Expanding `prior_positive_ev_q25` 优于滚动窗与 `top1_75pct`；解释 Live `g0.76` 逐波骤降源于高密度日早波次实水偏低占满 `Cap 5`；发现质量门槛与风险硬上限解耦（探索性候选 `q50_hard8` 在同单量 `1,884` 下达 `+361.0u / +130.07w`、回撤 `10.0u`、第一波耗尽 `0.0%`，几乎追平 Oracle 上界，待独立前向窗口验证）；完成 `Zpen` / 机械排除派生角 / 机械波次预留 `RETIRE` 终裁与 Early/Live `61.90%` 同场暴露拆解（同市场反向 `0` 场，合并最大日损 `-8.0u`）。
+  - **Track F/B 候选资产与五线工程闭环**：Live 10 fits（`ed9d32191043b758`）文件 SHA 全过，完成冻结权重 10,000 行真实双模联合扰动（`±0.005` Top25 Jaccard `0.9231`），同时实测验证 `products/policy.py` 升级后旧 release 自动 fail-closed 拒收；完成五线 M0.06 / ModelScope / 五时间戳 / Shadow 回滚源码级六层验收矩阵。
+  - **诚实分维状态**：科研任务完成率 **`100%`**｜管理总进度 **`95%`**（M3 `100%` / M4 `82%`）｜Early 晋级 **`HOLD`**（待 6 列数据合同拍板）｜Live 晋级 **`HOLD`**（实水待独立窗口验证）｜隔离私库 **`BLOCKED`**｜2C2G 实机与 Shadow **`HOLD`**。
+
+## 近期多线收官归档（2026-12-26）
 
 - **M3-S-STRATEGY-CONVERGENCE & M4-CANDIDATE-READINESS 策略终局收敛、Track R 科学闭环与候选资产就绪（已收官，详见[策略收敛与候选就绪主报告](evidence/research/20261226_m3_strategy_convergence_and_m4_candidate_readiness.md)）**：
   - **Track A & Track R（0-fit 科学闭环）**：A1 证实 Early 57 场早开球在 31 窗 OOF 及 V3.4/P11/P19 评价中出现 `0` 场（排除前后差值 `0.00`）；A2 六列元数据维持 `UNKNOWN_ANNOUNCEMENT_UTC`；A3 完整 V3.4 `T-20` 重推理标 `BLOCKED`（缺逐窗历史权重）；A5 证实 `DUAL_eq` 概率融合与标量 EV 线性等价（误差 `≤1.67e-16`，非法质量 `0.0000`）。R1 锁定 `50:50` 等权 `DUAL_eq`；R2 证实 `EV_unit` 在纯 Unit 与实水双维均显著碾压 `EV_water`；R4 证实因果温度校准降 LogLoss 但降产品实水。
@@ -69,8 +76,8 @@ M3-D0 本机回执在 `artifacts/m3_d0_clean/`，包括 D01–D08 全局质量�
 | M1 公共合同 | 时钟、数据、独立配方、结算与评估受合同保护；38 条 [Decision 不变量测试](../../tests/test_decision_invariants.py)覆盖关键反例 | 改实现先跑相应合同 |
 | M2 双基座 | 五线 Champion Base 锁死；Big5 Early / Live 各 36 窗、合计 72 窗 P2 真重训，最大绝对差 `0.000e+00` | 对账读本机回执，不把历史 J1 当真 T−20 |
 | ARCH-2 架构 | Wave 0–3 全部收官 | 停止主动扩大重构，只为具体研究需求改工程 |
-| M3 研究 | 首轮 12 格、Batch 1（58 项）、Batch 2（30 项历史记忆）与 Batch 3（32 项多种子/异构/分市场/权重 + A01–A05/C2–C4 审计）全部归档 | 围绕 Pareto 候选池 `R1–R5`（核心为 5 种子 `LGBM/XGB 5STATE` 异构融合 + `0.60–0.65` 水门 + 因果分位/Cap 3–5）推进 Batch 4 特征工程（连续盘口/五态先验、本机 4 族 `17/18–21/22` 预热消融）及真 T−20 队列验证；不全面拆市场、不补采更早盘口 |
-| M4 发布 | 旧 M3.11 冻结卡 HOLD，发布暂停 | 不切流；不把单测当作影子期验收 |
+| M3 研究 | **100% 闭环**：首轮 12 格、Batch 1–4、M3-T/T2、M3-MIC、M3-FINAL/M3-S 及 V4 LAST-MILE 全部收官 | 固定基线 `DUAL_eq + EV_unit + Cap3/5 + q25`；探索性候选 `q50_hard8` / `C3_sched` 待独立未见窗口验证；Early 待 6 列数据合同拍板 |
+| M4 发布 | 旧 M3.11 冻结卡 HOLD；M4 准备 `82%`，正式发布与 Shadow 均维持 **`HOLD`**；隔离私库 **`BLOCKED`** | 待用户审批：Early 6 列处置、非生产私库授权、五时间戳业务容忍窗口与 2C2G 隔离压测；不切流、不把单测当实机验收 |
 
 ## M2 回执：哪里看数字
 

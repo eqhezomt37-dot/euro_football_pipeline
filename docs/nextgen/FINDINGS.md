@@ -3,6 +3,14 @@
 这里保留会改变下一次实验设计的判断。完整原始记录见[证据索引](evidence/README.md)，当前可执行的下一步见 [HANDOFF](HANDOFF.md)。
 每项结论只对原来的市场池、时钟、来源和分母有效。复现、预测提升、产品采用是三种不同结论。
 
+## V4 LAST-MILE 在线决策科学、口径纠偏与 Early 六列因果裁决（2026-12-26）
+
+限 31 Dev 窗全样本零重训离线回放（新增策略配方 22 ≤ 24 组，严格排除 `2026-27`）与冻结 Live 10 模型冷加载验证；完整统计与审计见 [V4 LAST-MILE 收官报告](evidence/research/20261226_v4_last_mile_closure.md)。
+
+- **历史口径差异源码级闭环**：Early `369.0u` vs `353.0u` 确认为旧 `run_track_s_all.py` 单列 `groupby(["sales_day"])` 元组/标量键不匹配致 `q25` 退回 `0.02`（多选 308 单 `+16.0u`）；Live Oracle `363.5u` vs `364.5u` 源自单注 `1850312982` 在前销售日 vs 前波次 `q25` 阈值差。已在 `products/policy.py` 收敛唯一权威在线算子 `select_v4_online` / `prior_positive_ev_q25` 并锁定 13 条因果不变量测试。
+- **质量门槛与风险硬上限解耦（在线跨波次核心机制）**：Live 高密度日真实逐波顺位中，第 1–2 顺位（最早波次）每手实水为负（`-0.0582w` / `-0.0042w`），第 3–4 顺位高达 `+0.0999w` / `+0.1903w`；这直接解释了 Live `g0.76` 在 Oracle 下强（`+316.0u/+144.44w`）但逐波因果骤降（`+221.0u/+59.40w`）的根因。将质量筛选提高至 `q50` 并将风险硬上限放宽至 `hard_cap=8`（探索性候选 `q50_hard8`），在与 `P19` 同单量（`1,884` vs `1,848`）下将第一波耗尽率降至 `0.0%`，Live 逐波因果收益由 `+328.0u / +103.87w` 跃升至 **`+361.0u / +130.07w`**（回撤 `10.0u`，连黑 `6`），几乎追平 Oracle 上界；因 31 窗 Dev 已反复暴露，标为探索性候选，正式基线保留固定 `Cap3/5 + expanding prior_positive_ev_q25`。
+- **`q25` 口径、Early/Live 暴露与 Early 六列裁决**：双轨一致证实 Expanding `prior_positive_ev_q25` 优于 30d/90d/180d 滚动窗与 `top1_75pct`；`mature_only` 与 `prior_waves` 仅差 1 单；Live/Early `P19` 同场重叠 `61.90%`（1,144 场）中同市场反向 `0` 场、合并最大日损 `-8.0u`。Early 6 列（FIFA 4 列 + 教练/连续性 2 列）维持 `UNKNOWN_ANNOUNCEMENT_UTC`，Early 10 fits 与双轨 Champion 晋级均维持 **`HOLD`**。
+
 ## V4 M3-S 策略终局收敛、CAP4 逐波因果纠偏与 Track R 科学闭环（2026-12-26）
 
 限 31 Dev 窗全样本（0-fit 零重训复用 Early 182,644 行与 Live 严格 `T-20` 184,534 行 OOF，严格排除 `2026-27`）；完整数据见 [策略收敛与候选就绪主报告](evidence/research/20261226_m3_strategy_convergence_and_m4_candidate_readiness.md)。
