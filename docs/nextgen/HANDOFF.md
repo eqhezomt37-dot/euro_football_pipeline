@@ -5,8 +5,12 @@
 
 M3-D0 本机回执在 `artifacts/m3_d0_clean/`，包括 D01–D08 全局质量矩阵、独立 RB v1 清洗包、隔离账本和既有 OOF 候选池对照。复跑入口为 `python -B -u -m scripts.audit_m3_d0`。盘口规则与 Live 历史代理限制见 [M3-D0 研究发现](FINDINGS.md#m3-d0-原始质量与-rb-v1-候选清洗)。
 
-## 当前多线并行进展（2026-12-26 04:15）
+## 当前多线并行进展（2026-12-26 12:05）
 
+0. **科研审计 — M3-T 时点因果性、盘口真实性与抗扰动专项审计已收官（详见[M3-T 专项审计主报告](evidence/research/20261226_m3_t_timing_causality_and_robustness_audit.md)，本机回执 `artifacts/m3_t_audit/`）**：
+   - **独立裁决**：历史机制研究 **`GO`**｜严格时点候选复验 **`CONDITIONAL_GO`**｜Champion 晋级与 M4 发布维持 **`HOLD`**。
+   - **核心硬事实**：Early 原生 19:00 零泄露（100% 覆盖、正确沿用 51,936 行 `≥48h` 有效 tick），但候选分母由收盘左连且 14 列直接继承 `kickoff` 状态；Live `closing_proxy` 100.00% 精确匹配 `fixture_odds.bet365_json.closing`（33.7% 晚于 `T-20`，非真 `T-20`）；Live `J1 → T-20` 仅 `3.56%` 变盘、全场结算态改变仅 `1.002%`，固定选单下纯 Unit 高度免疫（T3-A 差值 `0.0`，T3-B 全场 `-0.5u ~ +1.0u`），真正大波动来自派生盘覆盖率与 `0.76` 水门跨界（`g0.60` 仅 0.002% 跨界 vs `g0.76` 1.41%）。
+   - **关键纠偏与下一步**：纠偏 `C08` vs `B04` 跨目标 `prob_mad` 维度不可直比（`B04_B` 在排序/决策层确为全场最稳）及 `eval_m3_batch4.py` 跨代融合实为标量 EV 融合（概率层直融会带回 `5.51%–6.50%` 非法质量）；因 Batch 3/4 未保存模型权重，下一步优先做 **L0 + T3-C 最小代表窗严格时点 POC**（仅跑直接合法五态 / `B04_B` / `B04_C` 3 臂）。
 1. **科研主线 — M3 Batch 4（34/34 臂全部收官，六层评估已完成，详见[Batch 4 34 臂主报告](evidence/research/20261226_m3_batch4_34arm_evaluation.md)）**：
    - 全部 34 臂（Early 17 + Live 17，含 34 份水位扰动回执）已 100% 收齐并通过统一六层科学评估（`artifacts/m3_batch4_v1/eval_full_34arms/batch4_eval_summary.{json,md}`），所有云端算力已释放、本地临时缓存已清理。
    - **核心胜出机制**：五态先验残差族（`B04_B_5state_init_score`、`B04_C_hist_freq_prior_resid_{lgbm,xgb}`）在零新增复杂度下实现 `0.0000` 非法质量、全池 LogLoss 再降 `-0.0062 ~ -0.0080`、扰动 `prob_mad` 减半，Live 单臂达 **`+258.5u / +111.51 实水`**（日回撤 `8.0u`）；零重训异构诊断组合在 Live `≥0.76`（`+247.5u, p=0.010`）与 Early `≥0.60`（`+257.5u, p=0.027`）显著领先 Batch 3 基线。淘汰 `B02_C / B02_D` 高复杂度拆模与 `UNB` 单特征分支。

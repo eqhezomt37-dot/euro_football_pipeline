@@ -4,7 +4,7 @@
 
 KEEP＝可继承此条事实或合同；CONDITIONAL＝仅在所列分母/时点/协议成立；REVOKED＝撤销指定结论，不删除其收据；DIAGNOSTIC_ONLY＝仅用于诊断或追溯。
 
-51 份日期证据分属 [data](data/)、[engineering](engineering/)、[baseline](baseline/) 和 [research](research/)；下表按原阶段保留各条证据的适用边界。
+52 份日期证据分属 [data](data/)、[engineering](engineering/)、[baseline](baseline/) 和 [research](research/)；下表按原阶段保留各条证据的适用边界。
 
 ## M0 · 冻结盘点与数据覆盖
 
@@ -55,6 +55,7 @@ KEEP＝可继承此条事实或合同；CONDITIONAL＝仅在所列分母/时点/
 | [20261225_jepa_lejepa_poc_j0_to_j2.md](research/20261225_jepa_lejepa_poc_j0_to_j2.md) | M3 特征表示学习研究：JEPA / LeJEPA（Phase J0–J2）防塌缩消融、三目标适配、跨三季双 Seed 验证与 9 问收敛报告 | CONDITIONAL | 限 Research Base v1 隔离验证（`m008_floor_proxy` 与 Live J1 代理）；H3 `CONDITIONAL_GO`，H1/H2/H4/H5 `MORE_EVIDENCE`，H6 与 31 窗 J3 判 `HOLD`；不建独立 J3 Pipeline。 |
 | [20261225_decision_api_poc_phase2.md](research/20261225_decision_api_poc_phase2.md) | Decision Model API（`gemini-decision-2`）Phase 2 独立 83 例压力验证、零 API B5 评价口径修正与阶段收官报告 | CONDITIONAL | 只读隔离边界、压力分布不直接外推生产；`B2` 判别力显著优于 `B1`，修正后 `B5_080_fixed` 覆盖 27.7% / 0/23 高代价错（Wilson 上限 14.3%）；Phase 2C 标 `HOLD / UNMEASURED`，暂不启动 Phase 3。 |
 | [20261226_m3_batch4_34arm_evaluation.md](research/20261226_m3_batch4_34arm_evaluation.md) | M3 Batch 4 合法五态、连续盘口特征、先验残差与水位鲁棒性 34 臂六层科学评估及 Batch 3 同键配对检验主报告 | CONDITIONAL | 限 M3-D0 干净独立包 31 Dev 窗（5 种子、`m008_floor_proxy_150m`、Live 为 `closing_J1_proxy`）；`B04_B / B04_C` 五态先验残差族晋级候选池，淘汰 `B02_C / B02_D` 与 `UNB` 单特征分支；不自动晋升 Champion。 |
+| [20261226_m3_t_timing_causality_and_robustness_audit.md](research/20261226_m3_t_timing_causality_and_robustness_audit.md) | M3-T 时点因果性、盘口真实性与抗扰动专项审计（T0–T6 源码因果 + 9 份严格快照 + T3 四阶段拆解 + 34 臂剂量响应 + 机制裁决与六层成熟度） | KEEP | 历史机制研究 `GO`、严格时点候选复验 `CONDITIONAL_GO`、Champion/M4 `HOLD`；纠偏跨目标 `prob_mad` 与标量 EV 融合口径，明确 T3-C 需代表窗严格时点重训实测。 |
 
 ## 历史 M3 · 候选与失效裁决
 
