@@ -43,6 +43,15 @@ def _verified(path, expected):
     return data
 
 
+def _asset_path(manifest, name):
+    if not isinstance(name, str) or Path(name).is_absolute():
+        raise ValueError("asset path must be relative")
+    file = (manifest.parent / name).resolve()
+    if not file.is_relative_to(manifest.parent.resolve()) or not file.is_file():
+        raise ValueError("missing or external bundle asset")
+    return file
+
+
 def _freeze(obj):
     if isinstance(obj, dict):
         return MappingProxyType({k: _freeze(v) for k, v in obj.items()})
@@ -73,6 +82,20 @@ def load_frozen_assets(manifest_path, *, expected_sha256, code_commit, source_da
     _keys(manifest, {"frozen_learned_assets"})
     a = manifest["frozen_learned_assets"]
     _keys(a, _ASSETS)
+    _validate_strategy(a["strategy"])
+    return _verified_model_assets(path, a, code_commit, source_data_sha256, features)
+
+
+def _validate_strategy(strategy):
+    _keys(strategy, {"water_min", "ev_min", "q25_history_pool", "cap"})
+    if (any(type(strategy[k]) not in (int, float) or not math.isfinite(strategy[k]) for k in ("water_min", "ev_min"))
+            or strategy["water_min"] < 0 or not -1 <= strategy["ev_min"] <= 1
+            or strategy["q25_history_pool"] not in ("prior_mature_sales_days", "disabled")
+            or type(strategy["cap"]) is not int or strategy["cap"] < 1):
+        raise ValueError("invalid frozen strategy")
+
+
+def _verified_model_assets(path, a, code_commit, source_data_sha256, features):
     origin = a["provenance"]
     _keys(origin, {"code_commit", "source_data_sha256"})
     if (origin["code_commit"], origin["source_data_sha256"]) != (_hex(code_commit, 40), _hex(source_data_sha256, 64)):
@@ -87,13 +110,6 @@ def load_frozen_assets(manifest_path, *, expected_sha256, code_commit, source_da
         raise ValueError("exposed-season fitting forbidden")
     validate_feature_schema(a["feature_schema"], features)
 
-    strategy = a["strategy"]
-    _keys(strategy, {"water_min", "ev_min", "q25_history_pool", "cap"})
-    if (any(type(strategy[k]) not in (int, float) or not math.isfinite(strategy[k]) for k in ("water_min", "ev_min"))
-            or strategy["water_min"] < 0 or not -1 <= strategy["ev_min"] <= 1
-            or strategy["q25_history_pool"] not in ("prior_mature_sales_days", "disabled")
-            or type(strategy["cap"]) is not int or strategy["cap"] < 1):
-        raise ValueError("invalid frozen strategy")
     rules = a["missing_and_cold_start"]
     _keys(rules, {"missing", "cold_start"})
     if not all(isinstance(v, str) and v.strip() for v in rules.values()):
@@ -103,12 +119,7 @@ def load_frozen_assets(manifest_path, *, expected_sha256, code_commit, source_da
         _keys(ref, {"path", "sha256", "fit_cutoff_utc"} if fitted else {"path", "sha256"})
         if fitted and _time(ref["fit_cutoff_utc"]) > cutoff:
             raise ValueError("asset fitted after model cutoff")
-        if not isinstance(ref["path"], str) or Path(ref["path"]).is_absolute():
-            raise ValueError("asset path must be relative")
-        file = (path.parent / ref["path"]).resolve()
-        if not file.is_relative_to(path.parent.resolve()) or not file.is_file():
-            raise ValueError("missing or external bundle asset")
-        return _verified(file, ref["sha256"])
+        return _verified(_asset_path(path, ref["path"]), ref["sha256"])
 
     weights, generators = a["model_weights"], a["feature_generators"]
     if not isinstance(weights, dict) or not weights or not isinstance(generators, dict) or "F14" not in generators:
@@ -146,3 +157,87 @@ def validate_decision_snapshots(frozen_learned_assets, *, decision_at_utc, dynam
         _hex(snapshot["snapshot_sha256"], 64)
         if not _time(snapshot["asof_utc"]) <= _time(snapshot["available_at_utc"]) <= at:
             raise ValueError("snapshot unavailable at decision")
+
+
+def load_strategy_recipe(path, *, strategy_recipe_id, lane, model_asset_id, selector_bytes):
+    """独立验证配方。回滚重选旧 SHA；不复制模型、不改部署指针。"""
+    recipe = _parse_json(_verified(Path(path), strategy_recipe_id))
+    _keys(recipe, {"lane", "model_asset_id", "strategy"})
+    if (lane not in ("early", "live") or recipe["lane"] != lane
+            or recipe["model_asset_id"] != _hex(model_asset_id, 64)):
+        raise ValueError("strategy lane/model mismatch")
+    # 只认证本轮 P11/P19 候选合同，不把旧四字段或 D02 的分位阈值当作同一策略。
+    s = recipe["strategy"]
+    _keys(s, {"policy", "water_min", "ev_min", "ev_comparison", "q25_comparison",
+              "q25_history_pool", "q25_lookback_windows", "warmup_min_windows", "warmup_action",
+              "cap", "score_semantics", "budget_clock", "tie_break", "implementation_sha256"})
+    if (s["policy"] not in ("P11", "P19") or type(s["cap"]) is not int
+            or s["cap"] != (3 if s["policy"] == "P11" else 5)
+            or type(s["water_min"]) not in (int, float) or not math.isfinite(s["water_min"]) or s["water_min"] < 0
+            or s["ev_min"] != .02 or s["ev_comparison"] != ">" or s["q25_comparison"] not in (">", ">=")
+            or s["q25_history_pool"] != "prior_mature_windows" or type(s["q25_lookback_windows"]) is not int
+            or s["q25_lookback_windows"] != 12 or type(s["warmup_min_windows"]) is not int
+            or not 1 <= s["warmup_min_windows"] <= 12 or s["warmup_action"] not in ("no_action", "ev_only")
+            or s["score_semantics"] not in ("ev_unit", "equal_weight_ev_unit")
+            or s["budget_clock"] != {"early":"early_1900", "live":"live_t_minus_20"}[lane]):
+        raise ValueError("invalid versioned strategy")
+    order = s["tie_break"]
+    if (not isinstance(order, list) or not order
+            or any(not isinstance(t, list) or len(t) != 2 or not isinstance(t[0], str)
+                   or not t[0].strip() or t[1] not in ("asc", "desc") for t in order)
+            or len({t[0] for t in order}) != len(order)):
+        raise ValueError("invalid strategy tie-break")
+    # 消费者所持选择器与配方必须是同一字节版本；这里不执行策略代码。
+    if not isinstance(selector_bytes, bytes) or not selector_bytes or sha256(selector_bytes).hexdigest() != _hex(s["implementation_sha256"], 64):
+        raise ValueError("strategy implementation mismatch")
+    return _freeze(s)
+
+
+def load_candidate_lane(release_path, *, release_id, lane, expected_members, selector_bytes, code_commit,
+                        source_data_sha256, features, decision_at_utc, dynamic_causal_state,
+                        realtime_decision_input):
+    """隔离消费入口：Early、Live 各传自己的可信 release SHA 与独立批准的有序 (成员名, 权重 SHA) 清单。
+
+    release 的 model/recipe 引用均为 {path, sha256}。model 包含 lane 及去掉
+    strategy 的 frozen_learned_assets；recipe 只含 lane、model_asset_id、strategy。
+    上游按“头/先验/种子”分配唯一成员名，另行冻结成员、权重字节和顺序；此处不解释不可信模型字节。
+    两个运行态快照由上游验原字节。这里既不读写 active.json，也不推进任何产品线。
+    """
+    path = Path(release_path)
+    release = _parse_json(_verified(path, release_id))
+    _keys(release, {"lane", "model", "recipe"})
+    if lane not in ("early", "live") or release["lane"] != lane:
+        raise ValueError("release lane mismatch")
+    for ref in (release["model"], release["recipe"]):
+        _keys(ref, {"path", "sha256"})
+    model_id, recipe_id = release["model"]["sha256"], release["recipe"]["sha256"]
+    model_path = _asset_path(path, release["model"]["path"])
+    model = _parse_json(_verified(model_path, model_id))
+    _keys(model, {"lane", "frozen_learned_assets"})
+    if model["lane"] != lane:
+        raise ValueError("model lane mismatch")
+    a = model["frozen_learned_assets"]
+    _keys(a, _ASSETS - {"strategy"})
+    weights = a["model_weights"]
+    if (not isinstance(weights, dict) or not weights
+            or not isinstance(expected_members, (list, tuple))
+            or any(not isinstance(k, str) or not k.strip() or not isinstance(v, dict)
+                   for k, v in weights.items())
+            or list(expected_members) != [(k, v.get("sha256")) for k, v in weights.items()]):
+        raise ValueError("unexpected model member roster/order")
+    strategy = load_strategy_recipe(_asset_path(path, release["recipe"]["path"]),
+                                    strategy_recipe_id=recipe_id, lane=lane, model_asset_id=model_id,
+                                    selector_bytes=selector_bytes)
+    spec, blobs = _verified_model_assets(model_path, a, code_commit, source_data_sha256, features)
+    # 新入口校验两条快照的消费轨，再复用旧入口的截止与可用时点合约。
+    snapshots = []
+    for snapshot in (dynamic_causal_state, realtime_decision_input):
+        if not isinstance(snapshot, dict) or snapshot.get("lane") != lane:
+            raise ValueError("snapshot lane mismatch")
+        snapshots.append({k: v for k, v in snapshot.items() if k != "lane"})
+    validate_decision_snapshots(spec, decision_at_utc=decision_at_utc,
+                                dynamic_causal_state=snapshots[0], realtime_decision_input=snapshots[1])
+    return _freeze(dict(lane=lane, model_asset_id=model_id, strategy_recipe_id=recipe_id,
+                        release_id=release_id, dynamic_state_id=dynamic_causal_state["snapshot_sha256"],
+                        data_snapshot_id=realtime_decision_input["snapshot_sha256"],
+                        model=spec, verified_bytes=blobs, strategy=strategy))
