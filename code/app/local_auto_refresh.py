@@ -158,8 +158,8 @@ def _alert_live_anomalies(
             + "\n".join(missing_early)
         )
         send_alert_email(f"[足球临场告警] {target_day} {len(missing_early)} 场到期早盘缺临场打分", body)
-    elif not fresh_scores and any(as_of < wave_at and due_for_live(target_day, wave_at, as_of, mid, wave_times)
-                                  for mid, wave_at in wave_times.items()):
+    elif not fresh_scores and any(trigger <= as_of < trigger + timedelta(minutes=20)
+                                  for trigger in wave_times.values()):
         body = (
             f"销售日 {target_day} 在 {as_of.strftime('%Y-%m-%d %H:%M:%S')} 存在已到波次的未开赛场次，"
             f"但本轮临场推理产出 0 条打分（可能全量被门禁拦截或数据缺失），请及时核查 ECS 日志。"
@@ -593,17 +593,17 @@ def run_refresh(slot: str, target_day: date, *, draw_num: str | None = None) -> 
         addons_marker = SNAPSHOTS / f"addons_status_{target_day}.json"
         if (slot == "early" and isinstance(saved_status.get("early"), dict)
                 and saved_status["early"].get("status") == "success"
-                and state_read(addons_marker).get("status") in ("failed", "computed", "pending_publish")):
+                and state_read(addons_marker).get("status") in ("failed", "partial", "computed", "pending_publish")):
             # 已成功的主早盘只恢复扩展计算/发布；发布失败时复用算好的扩展文件，不再重算。
             addon_recovery = True
         # 先识别独立恢复任务，再做权限预检，避免预检失败覆盖已成功的主早盘状态。
         _check_write_access((SNAPSHOTS, PICKS_DIR, DEFAULT_DB))
         if addon_recovery:
             addon_state = state_read(addons_marker)
-            if addon_state.get("status") == "failed":
+            if addon_state.get("status") in ("failed", "partial"):
                 if not _run_early_addons_best_effort(target_day):
                     addon_state = state_read(addons_marker)
-                    if addon_state.get("status") == "failed":
+                    if addon_state.get("status") in ("failed", "partial"):
                         raise RuntimeError("扩展恢复计算失败，等待独立调度重试")
                     return
                 addon_state = state_read(addons_marker)
@@ -850,8 +850,8 @@ def run_refresh(slot: str, target_day: date, *, draw_num: str | None = None) -> 
                 if row.get("kickoff_utc")
             ]
             scored_waves = distinct_wave_count(live_kos)
-            next_wave = int(prev_slot.get("waves_done", 0)) + 1
-            success_status["waves_done"] = max(next_wave, scored_waves) if scored_waves else next_wave
+            previous_count = int(prev_slot.get("waves_done", 0))
+            success_status["waves_done"] = max(previous_count, scored_waves)
             success_status["waves_scanned_matches"] = len({_snapshot_key(row)[0] for row in fresh_scores})
             scanned_wave_times = [
                 parse_utc(row["kickoff_utc"]) - timedelta(minutes=20)

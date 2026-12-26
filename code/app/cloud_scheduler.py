@@ -88,8 +88,6 @@ def load_fixtures(db_path: Path, target_day: date, *, start_at: time = time(19))
             "SELECT league, fixture_id, kickoff_utc, home_team, away_team "
             "FROM upcoming_fixtures"
         ).fetchall()
-    except sqlite3.OperationalError:
-        return []
     finally:
         conn.close()
     fixtures = []
@@ -190,16 +188,11 @@ def _load_zc_onsale_for_sales_day(lottery_db: Path, target_day: date) -> list[di
         return []
     start = datetime.combine(target_day, time(12), BJT)
     end = datetime.combine(target_day + timedelta(days=1), time(12), BJT)
-    try:
-        conn = open_readonly_db(lottery_db)
-    except Exception:
-        return []
+    conn = open_readonly_db(lottery_db)
     try:
         rows = conn.execute(
             "SELECT draw_num, sale_end_time FROM zc_onsale_issues WHERE sale_end_time IS NOT NULL"
         ).fetchall()
-    except sqlite3.OperationalError:
-        return []
     finally:
         conn.close()
     out = []
@@ -219,10 +212,7 @@ def _has_pending_zc_draws(lottery_db: Path, target_day: date) -> bool:
         return False
     lookback = (target_day - timedelta(days=4)).isoformat()
     cutoff = datetime.combine(target_day + timedelta(days=1), time(10), BJT).strftime("%Y-%m-%d %H:%M:%S")
-    try:
-        conn = open_readonly_db(lottery_db)
-    except Exception:
-        return False
+    conn = open_readonly_db(lottery_db)
     try:
         onsale_nums = {
             str(r[0])
@@ -243,20 +233,15 @@ def _has_pending_zc_draws(lottery_db: Path, target_day: date) -> bool:
             ).fetchall()
         }
         return bool(onsale_nums - settled_nums)
-    except sqlite3.OperationalError:
-        return False
     finally:
         conn.close()
 
 
 def _wave_has_unfinished_fixtures(db_path: Path, fixture_ids: list[str]) -> bool:
     """只读检查指定波次是否仍有未拿到终场比分（90 分钟）的场次。"""
-    if not fixture_ids or not db_path.is_file():
+    if not fixture_ids:
         return False
-    try:
-        conn = open_readonly_db(db_path)
-    except Exception:
-        return False
+    conn = open_readonly_db(db_path)
     try:
         ph = ",".join("?" for _ in fixture_ids)
         done = {
@@ -268,8 +253,6 @@ def _wave_has_unfinished_fixtures(db_path: Path, fixture_ids: list[str]) -> bool
             ).fetchall()
         }
         return len(done) < len(set(fixture_ids))
-    except sqlite3.OperationalError:
-        return False
     finally:
         conn.close()
 
@@ -281,23 +264,45 @@ def build_plan(
     *,
     start_at: time = time(19),
     lottery_db: Path | None = None,
+    query_errors: list[str] | None = None,
 ) -> list[dict]:
     """按开球间隔聚合临场波次，加入早盘、波次动态结算、传足排程和 08:00 绝对低峰维护。"""
-    fixtures = load_fixtures(db_path, target_day, start_at=start_at)
+    def note_error(source, exc):
+        text = f"[排程 UNKNOWN] {source}: {type(exc).__name__}: {exc}"
+        print(text, file=sys.stderr)
+        if query_errors is not None:
+            query_errors.append(text)
+
+    try:
+        fixtures = load_fixtures(db_path, target_day, start_at=start_at)
+    except (sqlite3.Error, OSError) as exc:
+        if query_errors is None:
+            raise
+        note_error("upcoming_fixtures", exc)
+        fixtures = None  # 缺赛程不启动新的主线预测；独立的体彩和维护排程仍可继续。
     lot_db = lottery_db if lottery_db is not None else Path(os.getenv("CLOUD_LOTTERY_DB_PATH", str(DEFAULT_LOTTERY_DB)))
     # 每日 12:05 全量巡检，14:05 与 18:05 做轻量补扫。
     zc_scan_times = (time(12, 5), time(14, 5), time(18, 5))
     # 早盘提前 5 分钟于 18:55 启动，保障 19:00 整点前出单；赛程窗口与对外文案仍锚定 19:00。
     early = datetime.combine(target_day, time(18, 55), BJT)
-    plan = [
-        *[{
-            "job_key": (f"zc_scan:{target_day}" if index == 0 else f"zc_scan:{target_day}:{at:%H%M}"),
-            "kind": "zc_scan", "at": datetime.combine(target_day, at, BJT), "fixtures": [],
-        } for index, at in enumerate(zc_scan_times)],
-        {"job_key": f"early:{target_day}", "kind": "early", "at": early, "fixtures": []},
-    ]
+    plan = [{
+        "job_key": (f"zc_scan:{target_day}" if index == 0 else f"zc_scan:{target_day}:{at:%H%M}"),
+        "kind": "zc_scan", "at": datetime.combine(target_day, at, BJT), "fixtures": [],
+    } for index, at in enumerate(zc_scan_times)]
+    pending_early = False
+    if fixtures is None:
+        snapshots = ROOT / "output" / "studio_feed" / "snapshots"
+        marker = state_read(snapshots / f"run_status_{target_day}.json").get("early") or {}
+        pending_early = marker.get("pending_publish") is True and (snapshots / f"early_{target_day}.csv").is_file()
+    if fixtures is not None or pending_early:
+        plan.append({"job_key": f"early:{target_day}", "kind": "early", "at": early, "fixtures": []})
     # 同时到期先跑耗时较短的传足，随后早盘复用同一销售日。
-    for zc_iss in _load_zc_onsale_for_sales_day(lot_db, target_day):
+    try:
+        onsale = _load_zc_onsale_for_sales_day(lot_db, target_day)
+    except (sqlite3.Error, OSError) as exc:
+        note_error("zc_onsale_issues", exc)
+        onsale = []
+    for zc_iss in onsale:
         trigger_at = zc_deadline(zc_iss["sale_end_bjt"]) - timedelta(minutes=5)
         plan.append({
             "job_key": f"zc_predict:{target_day}:{zc_iss['draw_num']}",
@@ -308,7 +313,7 @@ def build_plan(
             "fixtures": [],
         })
     waves: list[list[dict]] = []
-    for fixture in fixtures:
+    for fixture in fixtures or ():
         if not waves or fixture["kickoff"] - waves[-1][-1]["kickoff"] > timedelta(minutes=wave_minutes):
             waves.append([fixture])
         else:
@@ -336,7 +341,12 @@ def build_plan(
     backup_at = datetime.combine(target_day + timedelta(days=1), time(8), BJT)
     plan.append({"job_key": f"backup:{target_day}", "kind": "backup", "at": backup_at, "fixtures": []})
     # 若有已截售但未出官方奖金的传足期次，次日 10:00 / 11:00 轮询官方开奖公告回填奖级与金额。
-    if _has_pending_zc_draws(lot_db, target_day):
+    try:
+        pending = _has_pending_zc_draws(lot_db, target_day)
+    except (sqlite3.Error, OSError) as exc:
+        note_error("zc_prize", exc)
+        pending = None
+    if pending:
         for hh in (10, 11):
             poll_at = datetime.combine(target_day + timedelta(days=1), time(hh, 0), BJT)
             plan.append({
@@ -350,7 +360,7 @@ def build_plan(
 
 def schedule_overview(db_path: Path, target_day: date, now: datetime | None = None,
                       *, start_at: time = time(12)) -> dict:
-    """只读汇总销售日早盘和临场波次，数据库不可用时返回空排程。"""
+    """只读汇总销售日早盘和临场波次，不存在的可选库沿用旧展示；已存在但查询失败不能报告合法空日。"""
     now = now or datetime.now(BJT)
     overview = {
         "sales_date": target_day.isoformat(),
@@ -364,8 +374,9 @@ def schedule_overview(db_path: Path, target_day: date, now: datetime | None = No
         return overview
     try:
         waves = [job for job in build_plan(db_path, target_day, start_at=start_at) if job["kind"] == "live"]
-    except Exception:
-        return overview
+    except (OSError, sqlite3.Error, ValueError) as exc:
+        return {**overview, "fixture_count": None, "live_waves_total": None, "live_waves_past": None,
+                "status": "UNKNOWN", "error": str(exc)}
     overview["live_waves_total"] = len(waves)
     overview["live_waves_past"] = sum(job["at"] <= now for job in waves)
     overview["fixture_count"] = sum(len(job["fixtures"]) for job in waves)
@@ -405,6 +416,14 @@ def early_addons_job(snapshots: Path, target_day: date, now: datetime) -> dict |
     if run_status.get("early", {}).get("status") != "success":
         return None
     status = addons_status.get("status")
+    if status == "partial":
+        # 汇总 attempts 是两线最大值；只有失败侧自己的剩余额度才决定能否恢复。
+        for lane in ("ww", "jc"):
+            mark = state_read(snapshots / f"addons_{lane}_status_{target_day}.json")
+            if mark.get("status") in ("failed", "running") and int(mark.get("attempts", 0)) < 3:
+                return {"job_key": f"early_addons:{target_day}:compute:{lane}", "kind": "early_addons",
+                        "at": now, "fixtures": []}
+        return None
     retry_count = (int(addons_status.get("publish_attempts", 0)) if status == "pending_publish"
                    else int(addons_status.get("attempts", 0)))
     if status not in ("failed", "pending_publish") or retry_count >= 3:
@@ -835,7 +854,8 @@ def main(argv: list[str] | None = None) -> int:
         backup_path = backup_database(db_path, backup_dir, int(os.getenv("CLOUD_BACKUP_KEEP_DAYS", "7")))
         print(f"SQLite 备份完成：{backup_path}")
         return 0
-    plan = build_plan(db_path, target_day, start_at=time(12))
+    query_errors = []
+    plan = build_plan(db_path, target_day, start_at=time(12), query_errors=query_errors)
     # 主早盘已成功时，将扩展重试独立排队；local_auto_refresh 会复用主快照，不再运行 predict_daily。
     if target_day == sales_date(now):
         snapshots = ROOT / "output" / "studio_feed" / "snapshots"
@@ -876,7 +896,7 @@ def main(argv: list[str] | None = None) -> int:
     plan.sort(key=lambda job: (job["at"], priority.get(job["kind"], 5), job["kind"]))
     if args.dry_run:
         print_plan(plan)
-        return 0
+        return int(bool(query_errors))
     lock_path = state_path.with_name("cloud_scheduler.lock")
     for job in plan:
         may_resend_live = job["kind"] == "live" and _has_pending_live_publish(target_day, job)
@@ -884,11 +904,15 @@ def main(argv: list[str] | None = None) -> int:
                                  or job["kind"] == "zc_predict" or may_resend_live):
             try:
                 status = run_job(job, target_day, db_path, backup_dir, state_path, lock_path)
+            except sqlite3.Error as exc:
+                # 仍执行其他已到期任务，但不把 SQL 异常报成正常空仓。
+                status = f"failed ({type(exc).__name__})"
+                query_errors.append(str(exc))
             except Exception as exc:
                 # 单项失败留在状态文件并告警，继续处理同一排程中的其他任务。
                 status = f"failed ({type(exc).__name__})"
             print(f"{job['job_key']}：{status}")
-    return 0
+    return int(bool(query_errors))
 
 
 if __name__ == "__main__":
