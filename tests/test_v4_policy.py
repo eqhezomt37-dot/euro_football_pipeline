@@ -264,7 +264,7 @@ class OnlinePolicyTests(unittest.TestCase):
         from products.policy import prior_positive_ev_q25
 
         for q in (0., 1., -.1, True, np.bool_(False), float("nan"), float("inf"), "0.4"):
-            with self.subTest(q=q):
+            with self.subTest(q=repr(q)):
                 with self.assertRaisesRegex(ValueError, "q_quantile"):
                     online([], q25_mode="disabled", q_quantile=q)
                 with self.assertRaisesRegex(ValueError, "q_quantile"):

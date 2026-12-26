@@ -166,8 +166,59 @@
 
 ---
 
-## 10. 剩余阻断项、用户审批项与下一阶段唯一行动清单
+## 10. LAST-MILE 补充验收闭环（2026-12-26，零重训 / `7ab79f3..5c3f576` + 本机逐行 A/A）
 
-1. **用户审批项 1（Early 数据合同）**：批准「整组删除 6 列做最小消融（6 窗 60 fits 或 31 窗 310 fits）」或明确接受现行 6 列合同并放行 Early 10 fits 候选冻结打包。
-2. **用户审批项 2（工程实测授权）**：提供非生产 ModelScope 私库授权以解除 B4 `BLOCKED`，并确认五时间戳的业务容忍窗口与 2C2G 隔离环境跨波实测时机。
-3. **下阶段唯一行动**：在保持生产冻结的前提下，按用户对上述 2 项的拍板，优先补齐 M0.06 Big5 结算追加与 `replay_archive_spool` 定时接线，随后签发绑定 `d7c202d` 权威算子的新候选 release 进入隔离私库与 2C2G 实机验证，最终由用户逐线审批启动隔离 Shadow。
+本地机器产物位于 `artifacts/v4_last_mile/supplement/`（`supplement_summary.json`、`q25_q50_cap5_cap8_mature_2x2.csv`、`e0_early_6cols_lineage.csv`、`policy_aa_and_release_summary.json`、`dot_supp_reply.md`）。
+
+### 10.1 权威策略算子最小参数化与逐行选单 A/A（重大统计单位发现）
+
+- **代码收敛（`7ab79f3`，不新增第二套选择器）**：`products/policy.py` 的 `select_v4_online` 与 `prior_positive_ev_q25` 最小参数化新增 `q_quantile: float = 0.25`（有限浮点 `0 < q < 1` 强校验，`bool`/`np.bool_`/边界/`NaN`/`inf` 均 fail-closed），默认 `0.25` 与旧回执逐字段一致，不自动启用探索性候选。
+- **31 窗 OOF 逐行选单 A/A 实测（原始数据已复算）**：
+  - **直接传入全量 `ALL20` 机会行时存在系统性分歧**：`products/policy.py:_prior_positive_scores` 当前取**全部历史正 EV 机会行（`ev_unit > 0`）**（末波 `n=91,970`，其中 `17.94%` 行 `ev <= 0.02`，`q25=0.0281`、`q50=0.0597`），使 Live `q25_cap5` 选出 `2,150` 单 / `+290.0u / +42.97w`（实质退化为无 `q25` 的 `P14`），`q50_cap8` 选出 `2,856` 单 / `+360.0u / +37.43w`。
+  - **统一统计单位后 100% 逐行零误差重合**：研究脚本 `run_track_ds_study.py:q_history` 取**每波每场最佳机会且 `ev_unit > 0.02`**（末波 `n=5,241`，`q25=0.1430`、`q50=0.1748`）。当对传入 `select_v4_online` 的候选池预聚合为同一统计单位（每场最佳且 `ev > 0.02`）后，Live `q25_cap5`（`1,849/1,849`、`+326.5u/+102.37w`）与 Live `q50_cap8`（`1,884/1,884`、`+361.0u/+130.07w`）均达成 **`exact_key_set_match=True`、`only_in_ref=0`、`only_in_auth=0`、Unit/实水误差 `0.0`**。
+  - **移交裁决（不静默改既有语义）**：已证波次切分、成熟过滤、容量扣减与同场互斥逻辑完全等价，唯一差异是历史分位数统计单位；按指令将「历史机会行分位数 vs 每场最佳机会分位数」正式移交平行 **`V34-H2H Agent`** 专项裁决，本轮不静默修改既有 `q25` 语义，也不将两者混为同一策略。
+
+### 10.2 统一严格成熟历史（`mature_only`）2×2 最小核验
+
+严格按 `label_available_at < decision_at`（含 `kickoff_utc + 150m` 成熟地板，`0` 条违规）复核 `q25/q50 × Cap5/Cap8`，明确将 `prior_waves`（Live `q25_cap5`: `1,848` 单 / `+328.0u / +103.87w`）与 `mature_only` 分列（Early 旧 `369.0u` 源自 `track_s` key bug 回落 `0.02`，非合法 `prior_waves`）：
+
+| 轨道 | 成熟口径 | 配方 | 单量 | 纯 Unit | 每手 Unit | 实水 (w) | 每手实水 | 不败率 | 最大回撤 | 最长连黑 | 首波耗尽率 |
+| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Live `g0.60` | `mature_only` | `q25_cap5`（正式基线） | 1,849 | +326.5u | +0.1766 | +102.37w | +0.0554 | 60.30% | 11.5u | 9 | 0.57% |
+| Live `g0.60` | `mature_only` | `q25_cap8` | 2,484 | +417.5u | +0.1681 | +120.00w | +0.0483 | 60.06% | 13.5u | 9 | 0.00% |
+| Live `g0.60` | `mature_only` | `q50_cap5` | 1,498 | +304.0u | +0.2029 | +116.46w | +0.0777 | 61.15% | 12.5u | 8 | 0.00% |
+| Live `g0.60` | `mature_only` | `q50_cap8`（探索性） | 1,884 | +361.0u | +0.1916 | +130.07w | +0.0690 | 60.88% | 10.0u | 6 | 0.00% |
+| Early `g0.70` | `mature_only` | `q25_cap5`（正式基线） | 1,841 | +353.0u | +0.1917 | +139.96w | +0.0760 | 61.71% | 12.5u | 8 | 0.19% |
+| Early `g0.70` | `mature_only` | `q25_cap8` | 2,482 | +411.5u | +0.1658 | +131.66w | +0.0530 | 60.52% | 14.0u | 9 | 0.00% |
+| Early `g0.70` | `mature_only` | `q50_cap5` | 1,493 | +284.5u | +0.1906 | +110.92w | +0.0743 | 61.62% | 9.5u | 7 | 0.00% |
+| Early `g0.70` | `mature_only` | `q50_cap8` | 1,880 | +316.5u | +0.1684 | +102.32w | +0.0544 | 60.48% | 12.5u | 9 | 0.00% |
+
+Early 19:00 批量决策下 `q50` 反而低于 `q25`，反向印证 `q50_cap8` 解决的是 Live 逐波在线占坑问题；`q50_cap8` 继续标为探索性候选（31 窗 Dev 已暴露），**不得晋级**。
+
+### 10.3 Early 六列 E0 零重训逐列血缘与最小删列提案
+
+源码生成点在 `model/features/build_big5_v2.py:683-698,860,966-990,1044-1060,1547-1566`，`early1900_builder.py:948-1044` 仅按早盘报价覆盖率屏蔽，不重算此 6 列；只读核查主库 `tm_coach_tenures`（3,160 行）与 `lineup_snapshots`（4,174 行）均仅含本地采集时钟 `fetched_at`/`collected_at`，无首次公开公告时间：
+
+- **类别 A（4 个 FIFA 聚合列：`fifa_callups_dir` / `fifa_starters_dir` / `fifa_longhaul_dir` / `fifa_mins_dir`）**：读取 `output/分析基础/球队FIFA国脚损耗.csv`，虽限定窗口结束于开球前 `0.5–14` 天，但字段为窗口内实际主力/跨洲出场与累计分钟汇总且无逐场 19:00 截断 → 裁决 **`UNKNOWN`**（存在赛后汇总/回填风险，不直接等同已证泄漏，也不无证据改 `PASS`）。
+- **类别 B（2 个教练/连续性列：`new_coach_w5_dir` / `continuity_w_dir`）**：`coach_games_cnt`、近期首发与上季核心 XI 均由 `HistoryEventBuffer` 按已完成历史比赛推进（未读当场首发，有历史因果依据）；但当场 `c_id` 按比赛日期查 `tm_coach_tenures`，无首次公告时间证明 19:00 可得 → 裁决 **`UNKNOWN`**（coach-ID 可得性待证）。
+- **待 Owner 审批的最小删列提案（本轮未启动训练）**：① **方案 A**：仅删 4 个 FIFA 聚合列（保留 2 个历史状态列并显式接受 coach-ID 公告时间 `UNKNOWN`）；② **方案 B**：删全部 6 列。两方案均仅重训 `B04_B + B04_C_xgb`（6 窗冒烟 `60 fits` / 31 窗主确认 `310 fits`，获批后须先单窗冒烟实测耗时）。
+
+### 10.4 工程收尾、新 v2 Live Release 签发与冷加载全选单 A/A
+
+- **M0.06 工程尾项补齐（`5c3f576`，严格受 `V4_M06_ARCHIVE_ROOT` 默认 OFF 门控）**：
+  - `code/app/local_auto_refresh.py` 补齐 Big5 同 `run_id` 成熟结算观测追加（精确按 `sales_date/slot/pick_id/line/hk_odds/stake_units` 匹配，不拿刷新时钟或 150m 冒充首次成熟，缺首次成熟时间诚实标 `ready_at="UNKNOWN", mature=False, complete=False`；内容 SHA 签名幂等、改分保留旧版追加新版、主盘失败自动降级 spool）。
+  - `code/app/cloud_scheduler.py` 补齐每 5 分钟到期任务后的 `_m06_sidecar("maintenance")`（10s 子进程超时、无内存队列依赖、调用 `replay_archive_spool` 与 `seal_archive_run`、dry-run 绝不触发）。
+  - `tests/test_v4_m06_hotpath_wiring.py` 补齐幂等、spool 降级与独立 `python -I -B` 进程重启恢复、部分失败隔离与默认 OFF 零副作用测试。
+- **新候选 Live release 签发与 10 模型冷加载全选单 A/A（零重训，不覆盖旧冻结包）**：
+  - 共享原冻结 `model_asset_id = ed9d32191043b758...`，绑定最新 `products/policy.py`（`SHA256: e8f053c151c29046...`），新签发 `release_live_p11_g060_v2.json`（`id: f011372c0bd13e5c...`）与 `release_live_p19_g060_v2.json`（`id: e53f6c88e3ffa1b3...`），均通过官方 `verification.v4_inference_bundle.load_candidate_lane` 验签。
+  - 真实 Live Dev 末 30 销售日（`11,194` 行 / `280` 场，零 `2026-27`）独立二次冷加载 10 模型 + `select_v4_online` 选单（`115` 单）：非法概率质量 `0.0`、最大概率差 `0.0`、最大 `ev_unit` 差 `0.0`、逐行选单键与波次收据完全一致（**`PASS_ZERO_DRIFT`**）。
+  - **Schema 边界与基线新发现（Dot Track 3 只读核验）**：① `verification/v4_inference_bundle.py:169-192` 当前仅认证 `P11/P19 + prior_mature_windows(lookback=12)`，未来若要将 `expanding` 或探索性 `q50_hard8` 纳入正式 release schema 须经审批更新加载器合同；② `code/app/release/lane_pointers.py:205-230`（尤其 `:222`）在回滚合法 `EMPTY` 版本时硬编码写入 `READY`，后续隔离回滚签收前须先修复该状态忠实性缺口。
+- **非生产私库与 2C2G 隔离验收准备**：完整只读前置检查命令、防误写生产私库保护点（`publish_to_modelscope.py:1710-1726,2007-2031` 仅校 `Visibility=1`，须独立测试账号/IAM + 显式 `APPROVED_SHADOW_ID != DENIED_SERVING_ID`）、独立消费者 `/api/feed?force=1` 强刷验签与 `MemoryHigh=1400M / CPUQuota=170% / Nice=10` 等价 2C2G 跨波压测方案已固化至 `artifacts/v4_last_mile/supplement/dot_supp_reply.md`。
+
+---
+
+## 11. 剩余阻断项、用户审批项与下一阶段唯一行动清单
+
+1. **用户审批项 1（Early 数据合同）**：在方案 A（仅删 4 个 FIFA 聚合列）与方案 B（删全部 6 列）间拍板（6 窗 `60 fits` / 31 窗 `310 fits`），或明确接受现行 6 列合同并放行 Early 10 fits 冻结打包。
+2. **用户审批项 2（统计单位裁决）**：待 `V34-H2H Agent` 完成「历史机会行分位数 vs 每场最佳机会分位数」专项比对后，统一裁决 `products/policy.py:_prior_positive_scores` 与研究脚本的权威分位数口径，并视需要同步升级 `verification/v4_inference_bundle.py` schema。
+3. **用户审批项 3（隔离工程实测与回滚修复）**：① 授权修复基线 `lane_pointers.py:222` `EMPTY` 回滚写 `READY` 缺口；② 提供非生产 ModelScope 私库授权与 2C2G 隔离实测环境及五时间戳业务容忍窗口；③ 实测通过后由用户逐线审批启动隔离 Shadow。
