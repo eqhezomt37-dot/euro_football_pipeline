@@ -15,7 +15,7 @@ import re
 from tempfile import NamedTemporaryFile
 
 from dataprep.clock import fixture_int64
-from verification.production_aa_verifier import STAGES, _candidate_id, _index, _timestamp, _value
+from verification.production_aa_verifier import STAGES, _candidate_id, _index, _scope, _timestamp, _value
 
 UNKNOWN = "UNKNOWN"
 _FIELDS = ("raw_probability", "raw_score", "market", "direction", "is_card", "referee_id",
@@ -45,7 +45,7 @@ def market_direction_concentration(rows):
     rows = None if rows is None else list(rows)
     result = {"status": UNKNOWN, "count": None if rows is None else len(rows),
               "market_share": None, "market_direction_share": None, "market_hhi": None, "market_direction_hhi": None}
-    if not rows or not all(_known(r.get("market")) for r in rows):
+    if not rows or not all(isinstance(r, dict) and _known(r.get("market")) for r in rows):
         return result
     n = len(rows)
     markets = {k: c / n for k, c in sorted(Counter(r["market"] for r in rows).items())}
@@ -124,8 +124,7 @@ def _observations(evidence, indexed):
             "wave_alternatives": {"best_card": best(other, True), "best_noncard": best(other, False)}}
 
 
-def capture_stage(path, *, stage, input_snapshot, source_ref, rows, decisions=None):
-    """在真实阶段完成时增量留证（结算可以晚到）；返回可直接组装 A/A 的阶段与字节签名。"""
+def _stage_record(*, stage, input_snapshot, source_ref, rows, decisions=None):
     if stage not in STAGES or not all(_known(v) for v in (input_snapshot, source_ref)) or not isinstance(rows, (list, tuple)):
         raise ValueError("explicit stage/source/rows required")
     record = _value({"stage": stage, "complete": True, "input_snapshot": input_snapshot,
@@ -145,6 +144,13 @@ def capture_stage(path, *, stage, input_snapshot, source_ref, rows, decisions=No
                     row["payload"][name] = UNKNOWN
         elif stage == "ranking" and row.get("zpen") is None:
             row["zpen"] = UNKNOWN
+    return record
+
+
+def capture_stage(path, *, stage, input_snapshot, source_ref, rows, decisions=None):
+    """在真实阶段完成时增量留证（结算可以晚到）；返回可直接组装 A/A 的阶段与字节签名。"""
+    record = _stage_record(stage=stage, input_snapshot=input_snapshot, source_ref=source_ref, rows=rows,
+                           decisions=decisions)
     return _write_once(path, record)
 
 
@@ -215,7 +221,7 @@ def archive_wave(path, source, *, previous=None, revision_reason=None):
     if previous is not None:
         raw = Path(previous).read_bytes()
         old = json.loads(raw.decode("utf-8-sig"))
-        protected = ("scope", "input_snapshot", "source_ref", "candidate_receipt", "identities", "publication")
+        protected = ("run_id", "scope", "input_snapshot", "source_ref", "candidate_receipt", "identities", "publication")
         if (not _known(revision_reason) or any(old.get(k) != evidence.get(k) for k in protected)
                 or any(old["stage_receipts"][s] != evidence["stage_receipts"][s] for s in STAGES[:-1])
                 or _timestamp(evidence["checked_at"]) <= _timestamp(old["checked_at"])):
@@ -229,6 +235,11 @@ def archive_wave(path, source, *, previous=None, revision_reason=None):
 def _write_once(path, evidence):
     dest = Path(path)
     payload = _bytes(evidence)
+    created_dirs = []
+    folder = dest.parent
+    while not folder.exists() and folder != folder.parent:
+        created_dirs.append(folder)
+        folder = folder.parent
     dest.parent.mkdir(parents=True, exist_ok=True)
     # 同盘临时文件 + 原子不覆盖的硬链接。读者不会看到半个文件或被替换的历史。
     with NamedTemporaryFile(dir=dest.parent, delete=False) as tmp:
@@ -247,6 +258,167 @@ def _write_once(path, evidence):
         except FileExistsError:
             if dest.read_bytes() != payload:
                 raise FileExistsError("immutable archive already contains different evidence") from None
+        # Linux 断电语义：落盘文件内容还不够，还要持久化新链接及新建目录的目录项。
+        if os.name == "posix":
+            for folder in (dest.parent, *(d.parent for d in created_dirs)):
+                fd = os.open(folder, os.O_RDONLY | os.O_DIRECTORY)
+                try:
+                    os.fsync(fd)
+                finally:
+                    os.close(fd)
     finally:
         name.unlink(missing_ok=True)
     return sha256(payload).hexdigest()
+
+
+_EVENTS = ("header", *STAGES, "publication")
+
+
+def _run_dir(root, run_id):
+    if not _known(run_id):
+        raise ValueError("explicit authoritative run_id required")
+    # 调度器 ID 可含冒号和斜杠，只用于身份，不直接作为文件路径。
+    return Path(root) / sha256(run_id.encode("utf-8")).hexdigest()
+
+
+def _persist_event(root, record):
+    folder = _run_dir(root, record["run_id"])
+    identity = {k: record[k] for k in ("run_id", "input_snapshot")}
+    _write_once(folder / "identity.json", identity)
+    digest = sha256(_bytes(record)).hexdigest()
+    event, data = record["event"], record["payload"]
+    provisional = (event == "publication" and data.get("status") in ("prepared", "UNKNOWN", "NOT_YET_PUBLISHED")
+                   or event in STAGES and data.get("complete") is False)
+    path = folder/"observations"/(event + "." + digest + ".json") if provisional else folder/(event+".json")
+    _write_once(path, {"sha256": digest, "record": record})
+    return digest
+
+
+def append_archive_event(root, spool, *, run_id, input_snapshot, event, payload):
+    """旁路采集；调用者必须记录失败回执。缺发布或成熟结果时，不占用对应的完成槽。"""
+    base = {"run_id": run_id, "event": event, "status": "ARCHIVE_FAILED", "storage": "REJECTED"}
+    try:
+        _run_dir(root, run_id)
+        if event not in _EVENTS or not _known(input_snapshot) or not isinstance(payload, dict):
+            raise ValueError("invalid archive event identity")
+        data = _value(payload)
+        if event in STAGES:
+            complete = data.get("complete")
+            if (type(complete) is not bool or data.get("input_snapshot") != input_snapshot
+                    or data.get("stage", event) != event):
+                raise ValueError("require explicit stage completeness and matching input snapshot")
+            data = _stage_record(stage=event, input_snapshot=input_snapshot, source_ref=data["source_ref"],
+                                 rows=data["rows"], decisions=data.get("decisions"))
+            if event == "settlement" and any(r.get("mature") is False for r in data["rows"]):
+                complete = False
+            data["complete"] = complete
+        elif event == "header":
+            required = {"scope", "source_ref", "identities", "candidate_receipt"}
+            if not required <= data.keys() <= required | {"no_action_reason"}:
+                raise ValueError("incomplete or unexpected frozen header")
+            _scope(data)
+            if not (_known(data["source_ref"]) and isinstance(data["identities"], dict)
+                    and all(_sha(data["identities"].get(k + "_sha256")) for k in ("model", "feature", "config", "strategy"))):
+                raise ValueError("invalid frozen identities")
+            if not isinstance(data["candidate_receipt"], dict) or data["candidate_receipt"].get("input_snapshot") != input_snapshot:
+                raise ValueError("candidate receipt snapshot mismatch")
+        elif data.get("status") not in ("NOT_PUBLISHED", "prepared", "UNKNOWN", "NOT_YET_PUBLISHED") and not (
+                data.get("status") == "verified_remote" and _sha(data.get("remote_sha256"))
+                and data["remote_sha256"] == data.get("payload_sha256") and _known(data.get("release_id"))
+                and _known(data.get("remote_ref")) and isinstance(data.get("remote_selected_keys"), list)):
+            raise ValueError("pending or invalid publication is not remote evidence")
+        _explicit_ids(data)
+        record = {"run_id": run_id, "input_snapshot": input_snapshot, "event": event, "payload": data}
+        digest = sha256(_bytes(record)).hexdigest()
+    except (ValueError, TypeError, KeyError, AttributeError, OverflowError) as exc:
+        return {**base, "reason": str(exc)}
+    receipt = {**base, "sha256": digest, "status": "ARCHIVE_PENDING", "observation_status": UNKNOWN}
+    try:
+        _persist_event(root, record)
+        return {**receipt, "storage": "ARCHIVED"}
+    except FileExistsError as exc:
+        return {**receipt, "status": "ARCHIVE_FAILED", "storage": "REJECTED", "reason": str(exc)}
+    except OSError as exc:
+        failure = str(exc)
+    # spool 应由运维放在独立可写卷；主盘失败不阻断正常发布，也不假冒已落正式档。
+    try:
+        _write_once(Path(spool)/"pending"/(digest + ".json"),
+                    {"reason": "ARCHIVE_WRITE_FAILED", "record": record})
+    except OSError as exc:
+        return {**receipt, "status": "ARCHIVE_FAILED", "storage": "UNSTORED",
+                "reason": failure, "spool_error": str(exc), "recovery_event": record}
+    return {**receipt, "storage": "SPOOLED", "reason": failure}
+
+
+def replay_archive_spool(root, spool):
+    """逐条校验待补录原件。主档已存在且同字节也算补录成功；异字节或损坏保留待人工核对。"""
+    results = []
+    pending = Path(spool) / "pending"
+    try:
+        files = sorted(p for p in pending.iterdir() if p.suffix == ".json")
+    except FileNotFoundError:
+        return []
+    except OSError as exc:
+        return [{"status": "ARCHIVE_FAILED", "storage": "UNKNOWN", "reason": str(exc)}]
+    for path in files:
+        result = {"sha256": path.stem, "status": "ARCHIVE_FAILED", "storage": "REJECTED"}
+        try:
+            raw = path.read_bytes()
+            pack = json.loads(raw.decode("utf-8-sig"))
+            record = pack["record"]
+            if (_bytes(pack) != raw or pack.get("reason") != "ARCHIVE_WRITE_FAILED"
+                    or sha256(_bytes(record)).hexdigest() != path.stem
+                    or record["event"] not in _EVENTS or not _known(record["input_snapshot"])):
+                raise ValueError("pending event identity/bytes mismatch")
+            result.update(run_id=record["run_id"], event=record["event"])
+            _persist_event(root, record)
+            path.unlink(missing_ok=True)
+            result.update(status="ARCHIVE_PENDING", storage="ARCHIVED")
+        except (ValueError, KeyError, TypeError, FileExistsError) as exc:
+            result["reason"] = str(exc)
+        except OSError as exc:
+            result.update(status="ARCHIVE_PENDING", storage="SPOOLED", reason=str(exc))
+        results.append(result)
+    return results
+
+
+def seal_archive_run(root, *, run_id, checked_at):
+    """独立补录/封账任务；不得在核心发布前等待本函数成功。历史结果修订沿用 archive_wave(previous=...)。"""
+    folder = _run_dir(root, run_id)
+    missing, observed, snapshots = [], {}, set()
+    try:
+        for event in _EVENTS:
+            try:
+                raw = (folder/(event+".json")).read_bytes()
+                pack = json.loads(raw.decode("utf-8-sig"))
+            except FileNotFoundError:
+                missing.append(event)
+                continue
+            record = pack["record"]
+            if (_bytes(pack) != raw or record["run_id"] != run_id or record["event"] != event
+                    or sha256(_bytes(record)).hexdigest() != pack["sha256"]):
+                raise ValueError("archive event identity/bytes mismatch")
+            snapshots.add(record["input_snapshot"])
+            observed[event] = record["payload"]
+        if len(snapshots) > 1:
+            raise ValueError("cross-snapshot archive")
+        if missing:
+            return {"run_id": run_id, "status": "ARCHIVE_PENDING", "observation_status": UNKNOWN, "missing": missing}
+        snap, = snapshots
+        binding = json.loads((folder/"identity.json").read_bytes().decode("utf-8-sig"))
+        if binding != {"run_id": run_id, "input_snapshot": snap}:
+            raise ValueError("archive run identity mismatch")
+        # 稍后的幂等重试不能仅因调用时间推进而产生第二个封账版本。
+        path = folder/"sealed.json"
+        try:
+            checked_at = json.loads(path.read_bytes().decode("utf-8-sig"))["checked_at"]
+        except FileNotFoundError:
+            pass
+        stages = {s: {**observed[s], "capture_sha256": sha256(_bytes(observed[s])).hexdigest()} for s in STAGES}
+        source = {**observed["header"], "run_id": run_id, "checked_at": checked_at, "input_snapshot": snap,
+                  "stages": stages, "publication": observed["publication"]}
+        digest = archive_wave(path, source)
+        return {"run_id": run_id, "status": "CAPTURED" if stages["selected"]["rows"] else "NO_ACTION",
+                "path": str(path), "sha256": digest}
+    except (OSError, KeyError, TypeError, ValueError, OverflowError) as exc:
+        return {"run_id": run_id, "status": "ARCHIVE_FAILED", "observation_status": UNKNOWN, "reason": str(exc)}

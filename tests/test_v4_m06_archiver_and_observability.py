@@ -231,3 +231,135 @@ def test_aa_detects_changed_rejection_without_altering_raw_candidates(tmp_path):
     diff = verify_production_aa(a, b)
     assert diff["status"] == "DIFF"
     assert [(x["stage"], x["field"]) for x in diff["differences"]] == [("candidates", "archived_eligibility")]
+
+
+def _stream_wave(tmp_path, *, run_id="scheduler/early:14", stages=STAGES):
+    from verification import m06_candidate_archiver as arch
+    src = wave()
+    root, spool = tmp_path / "archive", tmp_path / "recovery"
+    def append(event, payload):
+        return arch.append_archive_event(root, spool, run_id=run_id, input_snapshot=SNAP,
+                                         event=event, payload=payload)
+    header = {k: src[k] for k in ("scope", "identities", "candidate_receipt", "source_ref")}
+    assert append("header", header)["storage"] == "ARCHIVED"
+    for name in stages:
+        assert append(name, src["stages"][name])["storage"] == "ARCHIVED"
+    return src, root, spool, append
+
+
+def test_pending_before_publication_or_maturity_then_seal_same_run(tmp_path):
+    from verification import m06_candidate_archiver as arch
+    src, root, _, append = _stream_wave(tmp_path, stages=STAGES[:-1])
+    seal = lambda: arch.seal_archive_run(root, run_id="scheduler/early:14", checked_at=src["checked_at"])
+    result = seal()
+    assert result["status"] == "ARCHIVE_PENDING" and set(result["missing"]) == {"publication", "settlement"}
+    assert result["observation_status"] == "UNKNOWN" and not list(root.rglob("sealed.json"))
+    first = append("candidates", src["stages"]["candidates"])
+    assert first == append("candidates", src["stages"]["candidates"])
+    assert append("publication", src["publication"])["storage"] == "ARCHIVED"
+    assert seal()["missing"] == ["settlement"]
+    assert append("settlement", src["stages"]["settlement"])["storage"] == "ARCHIVED"
+    sealed = seal()
+    assert sealed["status"] == "CAPTURED" and sealed == seal()
+    actual = read(Path(sealed["path"]))
+    assert actual["run_id"] == "scheduler/early:14"
+    assert actual["stages"]["candidates"]["rows"][0]["fixture_id"] == 2**53 + 1
+    src["source_ref"] = "independent/replay"
+    archive_wave(tmp_path/"replay.json", src)
+    assert verify_production_aa(actual, read(tmp_path/"replay.json"))["status"] == "PASS"
+
+
+@pytest.mark.parametrize("err", [PermissionError(13, "read only"), OSError(28, "no space")])
+def test_sidecar_spool_prepared_bytes_replay_once(tmp_path, monkeypatch, err):
+    from verification import m06_candidate_archiver as arch
+    src, root, spool, append = _stream_wave(tmp_path, stages=())
+    writer = arch._write_once
+    def refuse(path, evidence):
+        if Path(path).is_relative_to(root):
+            raise err
+        return writer(path, evidence)
+    with monkeypatch.context() as m:
+        m.setattr(arch, "_write_once", refuse)
+        a = append("candidates", src["stages"]["candidates"])
+        assert a["status"] == "ARCHIVE_PENDING" and a["storage"] == "SPOOLED"
+        assert append("candidates", src["stages"]["candidates"])["sha256"] == a["sha256"]
+        pending, = (spool/"pending").glob("*.json")
+        assert read(pending)["reason"] == "ARCHIVE_WRITE_FAILED"
+        still, = arch.replay_archive_spool(root, spool)
+        assert still["storage"] == "SPOOLED" and pending.is_file()
+    # 进程重启后无需旧内存；先写成、来不及删暂存也能安全重放。
+    assert append("candidates", src["stages"]["candidates"])["storage"] == "ARCHIVED"
+    done, = arch.replay_archive_spool(root, spool)
+    assert done["storage"] == "ARCHIVED" and done["sha256"] == a["sha256"]
+    assert not pending.exists() and arch.replay_archive_spool(root, spool) == []
+
+
+def test_spool_tampering_and_total_storage_failure_never_pass(tmp_path, monkeypatch):
+    from verification import m06_candidate_archiver as arch
+    src, root, spool, append = _stream_wave(tmp_path, stages=())
+    writer = arch._write_once
+    with monkeypatch.context() as m:
+        def no_primary(path, evidence):
+            if Path(path).is_relative_to(root):
+                raise OSError(28, "disk full")
+            return writer(path, evidence)
+        m.setattr(arch, "_write_once", no_primary)
+        append("candidates", src["stages"]["candidates"])
+        m.setattr(arch, "_write_once", lambda *args: (_ for _ in ()).throw(OSError(28, "full")))
+        fail = append("ranking", src["stages"]["ranking"])
+        assert fail["status"] == "ARCHIVE_FAILED" and fail["storage"] == "UNSTORED"
+        assert fail["recovery_event"]["event"] == "ranking"
+    pending, = (spool/"pending").glob("*.json")
+    pack = read(pending)
+    pack["record"]["run_id"] = "substitution"
+    pending.write_bytes(arch._bytes(pack))
+    bad, = arch.replay_archive_spool(root, spool)
+    assert bad["status"] == "ARCHIVE_FAILED" and pending.exists()
+
+
+def test_conflicting_stage_or_snapshot_never_overwrites(tmp_path):
+    from verification import m06_candidate_archiver as arch
+    src, root, spool, append = _stream_wave(tmp_path, stages=("candidates",))
+    before = {p: p.read_bytes() for p in root.rglob("*.json")}
+    changed = deepcopy(src["stages"]["candidates"])
+    changed["rows"][0]["payload"]["raw_probability"] = .99
+    rejected = append("candidates", changed)
+    assert rejected["storage"] == "REJECTED" and rejected["status"] == "ARCHIVE_FAILED"
+    mismatched = arch.append_archive_event(root, spool, run_id="scheduler/early:14", input_snapshot="other",
+                 event="publication", payload=src["publication"])
+    assert mismatched["storage"] == "REJECTED"
+    assert {p: p.read_bytes() for p in root.rglob("*.json")} == before
+
+
+def test_pending_or_invalid_proof_cannot_reserve_completed_slot(tmp_path):
+    from verification import m06_candidate_archiver as arch
+    src, root, _, append = _stream_wave(tmp_path, stages=STAGES[:-1])
+    pending = append("publication", {"status": "prepared"})
+    assert pending["status"] == "ARCHIVE_PENDING" and pending["storage"] == "ARCHIVED"
+    assert append("publication", {**src["publication"], "remote_sha256": "b"*64})["storage"] == "REJECTED"
+    immature = deepcopy(src["stages"]["settlement"])
+    immature["rows"][0]["mature"] = False
+    assert append("settlement", immature)["status"] == "ARCHIVE_PENDING"
+    unsealed = arch.seal_archive_run(root, run_id="scheduler/early:14", checked_at=src["checked_at"])
+    assert set(unsealed["missing"]) == {"publication", "settlement"}
+    assert len(list(root.glob("*/observations/*.json"))) == 2
+    assert append("settlement", src["stages"]["settlement"])["storage"] == "ARCHIVED"
+    assert append("publication", src["publication"])["storage"] == "ARCHIVED"
+    first = arch.seal_archive_run(root, run_id="scheduler/early:14", checked_at=src["checked_at"])
+    assert first["status"] == "CAPTURED"
+    assert arch.seal_archive_run(root, run_id="scheduler/early:14", checked_at="2026-05-13T21:00:00Z") == first
+
+
+def test_malformed_observations_rejected_without_crashing_core(tmp_path):
+    from verification import m06_candidate_archiver as arch
+    src, _, _, append = _stream_wave(tmp_path, stages=())
+    h = {k: src[k] for k in ("scope", "identities", "candidate_receipt", "source_ref")}
+    for bad in ({**h, "scope": None}, {**h, "candidate_receipt": "bad"}, {**h, "identities": []}):
+        assert append("header", bad)["status"] == "ARCHIVE_FAILED"
+
+
+def test_incomplete_pool_is_unknown_not_normal_or_subset_hhi():
+    rows = [{"market": "cards", "direction": "under"}, None]
+    report = market_direction_concentration(rows)
+    assert report["status"] == "UNKNOWN" and report["market_hhi"] is None
+    assert rows == [{"market": "cards", "direction": "under"}, None]
