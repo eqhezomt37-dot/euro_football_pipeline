@@ -2,7 +2,7 @@
 import ast
 from copy import deepcopy
 from dataclasses import replace
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 import json
 import os
@@ -18,7 +18,8 @@ import pytest
 from bases.addons_parity import JC, compare_p2, replay_p2
 from bases.zc_parity import reconcile
 from dataprep.all20_pool import ALL_20_MARKETS, build_all20_pool, water_ledgers
-from dataprep.clock import guard_research_season
+from dataprep.clock import DecisionContext, DecisionRun, ScheduleVersion, guard_research_season
+from dataprep.odds import V31_WATER_KAPPAS, effective_line
 from dataprep.features import unified_feature_builder as builder
 from dataprep.features.features_asof import build_asof_features, truncate_history
 from dataprep.features.features_asof_batch import build_asof_features_batch
@@ -239,3 +240,113 @@ def test_history_means_keep_source_order_and_last_five():
     for actual,rows in zip(got,(home,away,home[-5:],away[-5:]),strict=True):
         np.testing.assert_array_equal(actual,np.mean(rows,axis=0))
     assert builder._history_means([],away) is None
+
+# E1：冻结学习参数，而不是把新赛季的已知世界冻结在 Dev 结束日。
+_E1_AT = datetime(2026, 9, 15, 12, tzinfo=timezone.utc)
+_E1_ID = np.int64(4_267_814_230)
+
+
+def _e1_history(kickoff, end):
+    # 历史比赛与被预测比赛隔日；大 ID 明确走有符号 int64。
+    return pl.DataFrame({
+        "fixture_id": [_E1_ID - 1, _E1_ID], "status": ["finished", "scheduled"],
+        "kickoff_utc": [kickoff, _E1_AT + timedelta(days=3)], "actual_end_at": [end, None],
+        "home_team": ["A", "A"], "away_team": ["B", "B"],
+    }, schema_overrides={"fixture_id": pl.Int64})
+
+
+@pytest.fixture
+def e1_live():
+    kickoff = _E1_AT + timedelta(minutes=20)
+    previous = _E1_AT - timedelta(days=1)
+    schedule = ScheduleVersion(_E1_ID, "frozen", kickoff, previous, previous)
+    context = DecisionContext("big5_live", "live_t20", _E1_ID, _E1_AT, "tick", schedule)
+    matches = pd.DataFrame([dict(match_id=_E1_ID, league_id=np.int64(8), league="英超", domain="big5",
+                                 season="2026-27", is_stress_2627=True, raw_json="{}",
+                                 label_ready_at=(kickoff + timedelta(minutes=150)).isoformat(),
+                                 hg=2, ag=1, hc=4, ac=2, hy=0, ay=0, hr=0, ar=0)])
+    record = dict(match_id=int(_E1_ID), market_raw="goalline", direction="over", line=2.5, hk_odds=.9,
+                  bookmaker="book", quote_id="tick", price_source="real_quote",
+                  recorded_at=_E1_AT.isoformat(), available_at=_E1_AT.isoformat(),
+                  schedule=dict(schedule_id=schedule.schedule_id, kickoff_at=kickoff.isoformat(),
+                                source_at=previous.isoformat(), available_at=previous.isoformat()),
+                  features={key: dict(source_id=key, value=None, available_at=previous.isoformat())
+                            for key in builder.FEATURES["live"]})
+    return context, matches, record
+
+
+def test_stress_mature_state_updates_rolling_features():
+    kickoff = _E1_AT - timedelta(days=2)
+    rows = _e1_history(kickoff, kickoff + timedelta(hours=2))
+    guard_research_season(role="read_only_stress", season="2026-27", fixture_at=_E1_AT)
+    events = pl.DataFrame({"fixture_id": [_E1_ID - 1], "home_team": ["A"], "away_team": ["B"],
+                           "h_g90": [3.], "a_g90": [1.]}, schema_overrides={"fixture_id": pl.Int64})
+    before, after = [build_asof_features(rows, target_fixture_id=_E1_ID, decision_at=t, event_metrics=events)
+                     for t in (kickoff - timedelta(minutes=1), _E1_AT)]
+    assert before["history_fixture_ids"] == [] and before["has_ev11_mask"] == 0.
+    assert after["history_fixture_ids"] == [_E1_ID - 1] and after["has_ev11_mask"] == 1.
+    assert after["ev11_rate_edge"] == after["ev11_r5_edge"] == 2.
+    assert after["label_ready_source"] == "explicit_end_ts"
+
+
+def test_stress_future_result_never_enters_features():
+    # 事后表已有完赛记录；预测时等价于根本没有这一场。
+    kickoff = _E1_AT + timedelta(days=1)
+    rows = _e1_history(kickoff, kickoff + timedelta(hours=2))
+    with_future = build_asof_features(rows, target_fixture_id=_E1_ID, decision_at=_E1_AT)
+    target_only = rows.filter(pl.col("fixture_id") == _E1_ID)
+    assert with_future["history_fixture_ids"] == []
+    assert with_future == build_asof_features(target_only, target_fixture_id=_E1_ID, decision_at=_E1_AT)
+
+
+def test_stress_finished_but_unavailable_rejected(e1_live):
+    # 完赛状态不代替显式结束时钟或 150 分钟地板。
+    for kick_minutes, end_minutes in ((-300, 1), (-149, -35)):
+        rows = _e1_history(_E1_AT + timedelta(minutes=kick_minutes), _E1_AT + timedelta(minutes=end_minutes))
+        history, _ = truncate_history(rows, _E1_AT)
+        assert history.is_empty()
+        assert build_asof_features(rows, target_fixture_id=_E1_ID, decision_at=_E1_AT)["history_fixture_ids"] == []
+    # 实际到达时间由逐特征快照核验，不能用早已完赛代替已收到。
+    _, matches, record = e1_live
+    record["features"]["ev11_rate_edge"].update(value=1., available_at=(_E1_AT + timedelta(seconds=1)).isoformat())
+    with pytest.raises(ValueError, match="future feature evidence: ev11_rate_edge"):
+        builder._strict_live_table(matches, [record])
+
+
+def test_stress_frozen_dev_parameters_allow_forward_features():
+    guard_research_season(role="read_only_stress", fixture_at=_E1_AT, season="2026-27")
+    # 22/23–25/26 冻结的大小球系数 2.42 不随当前赛季报价重估。
+    params = V31_WATER_KAPPAS.copy()
+    for over, under, expected in ((1.8, 2.2, 2.621), (2.2, 1.8, 2.379)):
+        assert effective_line(2.5, over, under, "goal_line", kappas=V31_WATER_KAPPAS) == pytest.approx(expected)
+    assert V31_WATER_KAPPAS == params
+
+
+@pytest.mark.parametrize("role", ["fit", "train", "calibrate"])
+def test_stress_learning_forbidden(role):
+    with pytest.raises(ValueError, match="stress-only"):
+        guard_research_season(role=role, season="2026-27", fixture_at=_E1_AT)
+
+
+@pytest.mark.parametrize("role", ["tune", "select_params", "promote"])
+def test_stress_performance_feedback_forbidden(role):
+    with pytest.raises(ValueError, match="stress-only"):
+        guard_research_season(role=role, season="2026-27", fixture_at=_E1_AT)
+
+
+def test_late_execution_keeps_planned_inputs(e1_live):
+    context, matches, record = e1_live
+    run = DecisionRun(context, executed_at=_E1_AT + timedelta(minutes=5))
+    got = builder._strict_live_table(matches, [record])
+    assert pd.Timestamp(got["cutoff_utc"].item()) == run.context.decision_at == context.kickoff_at - timedelta(minutes=20)
+    assert run.context.decision_at < run.executed_at < context.kickoff_at
+    assert got["quote_source"].item() == "real_t20" and got["is_stress_2627"].item()
+    record["available_at"] = run.executed_at.isoformat()
+    with pytest.raises(ValueError, match="quote identity, price or availability"):
+        builder._strict_live_table(matches, [record])
+
+
+def test_late_execution_cannot_relabel_historical_t20(e1_live):
+    context, _, _ = e1_live
+    with pytest.raises(ValueError, match="exceeds frozen schedule's true T-20"):
+        replace(context, decision_at=_E1_AT + timedelta(seconds=1))
