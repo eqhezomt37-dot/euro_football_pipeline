@@ -278,6 +278,77 @@ class OnlinePolicyTests(unittest.TestCase):
         self.assertEqual(pd.Timestamp(early.iloc[0]["decision_at"]), pd.Timestamp("2025-02-01T11:00:00Z"))
         self.assertFalse(em["is_hindsight_oracle"] or lm["is_hindsight_oracle"])
 
+    def test_history_unit_changes_population_and_reports_unique_matches(self):
+        ready = ONLINE_AT - pd.Timedelta(minutes=1)
+        hist = pd.DataFrame([
+            online_row(90, -500, .10, "a", label_available_at=ready),
+            online_row(90, -500, .90, "b", label_available_at=ready),
+            online_row(90, -400, .70, "d", label_available_at=ready),
+            online_row(91, -300, .50, "c", label_available_at=ready),
+        ])
+        row = online_row(1, 0, .8)
+        _, best = online([row], history=hist, history_unit="wave_fixture_best")
+        _, rows = online([row], history=hist, history_unit="opportunity_row")
+        self.assertEqual(best["waves"][0]["history_n"], 3)
+        self.assertEqual(best["waves"][0]["history_unique_matches"], 2)
+        self.assertEqual(rows["waves"][0]["history_n"], 4)
+        self.assertNotEqual(best["waves"][0]["q_threshold"], rows["waves"][0]["q_threshold"])
+
+    def test_execution_water_does_not_change_history_reference_pool(self):
+        ready = ONLINE_AT - pd.Timedelta(minutes=1)
+        hist = pd.DataFrame([online_row(90 + i, -500, x, label_available_at=ready, hk_odds=.7)
+                             for i, x in enumerate((.2, .4, .6, .8))])
+        rows = [online_row(1, 0, .7, hk_odds=.8), online_row(2, 60, .9, hk_odds=.5)]
+        _, loose = online(rows, history=hist, history_water_min=.65, exec_water_min=.4)
+        _, strict = online(rows, history=hist, history_water_min=.65, exec_water_min=.75)
+        for a, b in zip(loose["waves"], strict["waves"]):
+            for key in ("history_n", "history_unique_matches", "history_keys_sha256", "q_threshold"):
+                self.assertEqual(a[key], b[key])
+
+    def test_history_clock_conflict_missing_label_and_model_scale_fail_closed(self):
+        ready = ONLINE_AT - pd.Timedelta(minutes=1)
+        hist = [online_row(90, -500, .4, "a", label_available_at=ready),
+                online_row(90, -500, .5, "b", label_available_at=ready + pd.Timedelta(seconds=1))]
+        with self.assertRaisesRegex(ValueError, "conflicting history clocks"):
+            online([online_row(1, 0, .8)], history=pd.DataFrame(hist))
+        hist = pd.DataFrame([online_row(91, -500, .4, label_available_at=pd.NaT)])
+        _, info = online([online_row(1, 0, .8)], history=hist)
+        self.assertEqual(info["waves"][0]["history_n"], 0)
+        with self.assertRaisesRegex(ValueError, "model_id"):
+            online([online_row(1, 0, .8)], history=hist, model_id="new", history_model_id="old")
+
+    def test_warmup_no_action_and_prior_mature_window_limit(self):
+        ready = ONLINE_AT - pd.Timedelta(minutes=1)
+        history = pd.DataFrame([
+            online_row(91, -500, .8, label_available_at=ready, window_id=1),
+            online_row(92, -400, .4, label_available_at=ready, window_id=2),
+        ])
+        row = [online_row(1, 0, .6, window_id=3)]
+        cold, meta = online(row, history=history.iloc[:0], warmup_action="no_action")
+        self.assertTrue(cold.empty)
+        _, recent = online(row, history=history, history_scope="prior_mature_windows",
+                           history_lookback_windows=1)
+        self.assertEqual(recent["waves"][0]["history_n"], 1)
+        self.assertAlmostEqual(recent["waves"][0]["q_threshold"], .4)
+
+    def test_overlapping_history_is_deduplicated_and_conflicts_are_rejected(self):
+        first = online_row(10, 0, .4, "same", label_available_at=ONLINE_AT + pd.Timedelta(minutes=180))
+        later = online_row(11, 300, .8, "later")
+        _, info = online([first, later], history=pd.DataFrame([first]))
+        self.assertEqual(info["waves"][1]["history_n"], 1)
+        conflict = dict(first, ev_unit=.9)
+        with self.assertRaisesRegex(ValueError, "conflicting opportunity history"):
+            online([first, later], history=pd.DataFrame([conflict]))
+
+    def test_same_match_competition_is_separate_from_capacity_rejection(self):
+        rows = [online_row(1, 0, .9, "a"), online_row(1, 0, .8, "b"),
+                online_row(2, 0, .7, "c"), online_row(3, 0, .6, "d")]
+        picks, info = online(rows, cap=1, hard_cap=1, q25_mode="disabled")
+        self.assertEqual(picks["opportunity_key"].tolist(), ["a"])
+        rejected = info["waves"][0]["rejected_counts"]
+        self.assertEqual(rejected["same_match"], 1)
+        self.assertEqual(rejected["cap"], 2)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -5,7 +5,9 @@ import json
 import pandas as pd
 import pytest
 
-from verification.v4_inference_bundle import load_candidate_lane, load_strategy_recipe
+from verification.v4_inference_bundle import (
+    load_candidate_lane, load_strategy_recipe, strategy_recipe_to_online_kwargs,
+)
 
 
 CODE, SOURCE = "a"*40, "b"*64
@@ -60,6 +62,36 @@ def load(root, ref, lane, **overrides):
                 source_data_sha256=SOURCE, features=pd.DataFrame({"F14": [.5]}), decision_at_utc=DECISION,
                 dynamic_causal_state=snap, realtime_decision_input=dict(snap, snapshot_sha256="d"*64))
     return load_candidate_lane(root / ref["path"], **{**args, **overrides})
+
+
+def v2_strategy(lane, selector_bytes, **overrides):
+    strategy = {
+        "schema_version": "v2_decision_contract", "policy_id": "A3-main",
+        "pool_rule_id": "ALL20_LEGAL", "history_scope": "expanding",
+        "history_lookback_windows": None, "history_unit": "wave_fixture_best",
+        "history_ev_floor": .02, "history_maturity": "mature_only",
+        "history_water_min": .65, "exec_water_min": .65, "ev_min": .02,
+        "ev_comparison": ">", "q_quantile": .25, "q_comparison": ">=",
+        "cap": 5, "hard_cap": 5, "warmup_action": "ev_only",
+        "score_semantics": "EV_unit", "budget_clock": "early_1900" if lane == "early" else "live_t_minus_20",
+        "tie_break": [["ev_unit", "desc"], ["fixture_id", "asc"], ["market_key", "asc"]],
+        "history_binding": {"model_recipe_id": "model-r1", "feature_contract_id": "feature-v1",
+                            "prior_contract_id": "prior-v1", "score_semantics": "EV_unit",
+                            "oof_source_id": "oof-v1", "clock_and_pool_id": "clock-pool-v1"},
+        "implementation_sha256": sha256(selector_bytes).hexdigest(),
+    }
+    strategy.update(overrides)
+    return strategy
+
+
+def attach_v2(root, release, lane, **overrides):
+    selector = b"synthetic candidate selector"
+    spec = json.loads((root / release["path"]).read_bytes())
+    ref = write(root / f"{lane}-v2-recipe.json",
+                {"lane": lane, "model_asset_id": spec["model"]["sha256"],
+                 "strategy": v2_strategy(lane, selector, **overrides)})
+    spec["recipe"] = ref
+    return write(root / f"{lane}-v2-release.json", spec)
 
 
 def test_independent_strategy_switch_and_rollback_with_mixed_live(tmp_path, monkeypatch):
@@ -155,6 +187,66 @@ def test_snapshot_advance_preserves_release_without_accepting_late_data(tmp_path
             load(tmp_path, e, "early", **{key: dict(snap, lane="live")})
     with pytest.raises(ValueError, match="unavailable"):
         load(tmp_path, e, "early", realtime_decision_input=dict(snap, available_at_utc="2026-12-01T11:00:01Z"))
+
+
+def test_v2_recipe_verifies_and_maps_independent_water_gates_and_loads_lane(tmp_path):
+    early, _ = build(tmp_path, "early")
+    ref = attach_v2(tmp_path, early, "early", history_water_min=.7, exec_water_min=.4)
+    loaded = load(tmp_path, ref, "early")
+    assert loaded["strategy"]["schema_version"] == "v2_decision_contract"
+    kwargs = strategy_recipe_to_online_kwargs(loaded["strategy"])
+    assert kwargs["history_water_min"] == .7 and kwargs["exec_water_min"] == .4
+    assert kwargs["history_scope"] == "expanding" and kwargs["mode"] == "early_batch"
+
+
+def test_v2_recipe_accepts_equal_explicit_water_gates(tmp_path):
+    early, _ = build(tmp_path, "early")
+    ref = attach_v2(tmp_path, early, "early", history_water_min=.65, exec_water_min=.65)
+    loaded = load(tmp_path, ref, "early")
+    kwargs = strategy_recipe_to_online_kwargs(loaded["strategy"])
+    assert kwargs["history_water_min"] == kwargs["exec_water_min"] == .65
+
+
+@pytest.mark.parametrize("field", ["history_water_min", "exec_water_min"])
+def test_v2_requires_each_water_gate(tmp_path, field):
+    early, _ = build(tmp_path, "early")
+    ref = attach_v2(tmp_path, early, "early")
+    spec = json.loads((tmp_path / ref["path"]).read_bytes())
+    recipe_path = tmp_path / spec["recipe"]["path"]
+    recipe = json.loads(recipe_path.read_bytes())
+    del recipe["strategy"][field]
+    spec["recipe"] = write(tmp_path / "missing-water.json", recipe)
+    with pytest.raises(ValueError):
+        load(tmp_path, write(tmp_path / "missing-water-release.json", spec), "early")
+
+
+@pytest.mark.parametrize("change", ["unknown", "prior_waves", "binding", "score", "missing_binding"])
+def test_v2_rejects_unknown_or_unbound_history_contract(tmp_path, change):
+    early, _ = build(tmp_path, "early")
+    ref = attach_v2(tmp_path, early, "early")
+    spec = json.loads((tmp_path / ref["path"]).read_bytes())
+    recipe = json.loads((tmp_path / spec["recipe"]["path"]).read_bytes())
+    if change == "unknown":
+        recipe["strategy"]["extra_policy_knob"] = True
+    elif change == "prior_waves":
+        recipe["strategy"]["history_maturity"] = "prior_waves"
+    elif change == "binding":
+        del recipe["strategy"]["history_binding"]
+    elif change == "score":
+        recipe["strategy"]["history_binding"]["score_semantics"] = "other"
+    elif change == "missing_binding":
+        del recipe["strategy"]["history_binding"]["oof_source_id"]
+    spec["recipe"] = write(tmp_path / "bad-v2.json", recipe)
+    with pytest.raises(ValueError):
+        load(tmp_path, write(tmp_path / "bad-v2-release.json", spec), "early")
+
+
+def test_v1_remains_verifiable_but_online_mapper_refuses_it(tmp_path):
+    early, _ = build(tmp_path, "early")
+    loaded = load(tmp_path, early, "early")
+    assert loaded["strategy"]["policy"] == "P11"
+    with pytest.raises(ValueError, match="only verified v2"):
+        strategy_recipe_to_online_kwargs(loaded["strategy"])
 
 
 @pytest.mark.parametrize("field,bad", [

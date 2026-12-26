@@ -407,9 +407,31 @@ def test_prior_positive_q25_uses_strict_maturity_cutoff_not_future_or_ineligible
         picked, info = online(current, history=pd.DataFrame(hist))
         assert picked["match_id"].tolist() == [7]
         assert info["waves"][0]["q25"] == pytest.approx(.30)  # [.2,.6]
-    diagnostics, info = online(current, history=pd.DataFrame(hist), history_maturity="prior_waves")
+    diagnostics, info = online(current, history=pd.DataFrame(hist), history_maturity="prior_waves",
+                               history_ev_floor=0.0)
     assert info["waves"][0]["q25"] == pytest.approx(.50)  # [.2,.6,.99,10000]
     assert diagnostics.empty
+
+
+def test_history_reference_is_invariant_to_future_labels_results_and_input_order():
+    from test_v4_policy import ONLINE_AT, online, online_row
+
+    ready = ONLINE_AT - pd.Timedelta(minutes=1)
+    prior = [online_row(80 + i, -500, score, label_available_at=ready, opportunity_key=f"h{i}")
+             for i, score in enumerate((.2, .4, .6, .8))]
+    current = [online_row(1, 0, .7), online_row(2, 60, .9)]
+    future = [online_row(90, 180, .99, label_available_at=ONLINE_AT + pd.Timedelta(days=10),
+                         actual_result="home")]
+    base, base_meta = online(current, history=pd.DataFrame(prior))
+    expanded, expanded_meta = online(current, history=pd.DataFrame(prior + future))
+    shuffled, shuffled_meta = online(current[::-1], history=pd.DataFrame(prior[::-1]))
+    assert base["opportunity_key"].tolist() == expanded["opportunity_key"].tolist()
+    assert base["opportunity_key"].tolist() == shuffled["opportunity_key"].tolist()
+    for other in (expanded_meta, shuffled_meta):
+        assert [w["history_keys_sha256"] for w in other["waves"]] == [
+            w["history_keys_sha256"] for w in base_meta["waves"]]
+        assert [w["q_threshold"] for w in other["waves"]] == [
+            w["q_threshold"] for w in base_meta["waves"]]
 
 
 def test_empty_cold_start_and_schedule_statuses_never_fabricate_a_pick():

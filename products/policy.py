@@ -941,19 +941,34 @@ def _online_pool(frame, mode):
         return out.assign(match_id=pd.Series(dtype="int64"), decision_at=pd.Series(dtype="datetime64[ns, UTC]"),
                           sales_day=pd.Series(dtype=str))
     out = out.copy()
-    out["match_id"] = out.match_id.map(fixture_int64).astype("int64")
+    if pd.api.types.is_integer_dtype(out.match_id.dtype):
+        if (out.match_id.le(0).any() or (pd.api.types.is_unsigned_integer_dtype(out.match_id.dtype)
+                                        and out.match_id.gt(np.iinfo(np.int64).max).any())):
+            raise ValueError("fixture_id must be a positive Int64")
+        out["match_id"] = out.match_id.astype("int64")
+    else:
+        out["match_id"] = out.match_id.map(fixture_int64).astype("int64")
     if not out.opportunity_key.map(lambda k: isinstance(k, str) and bool(k.strip())).all():
         raise ValueError("opportunity_key must be a non-empty string")
-    out["kickoff_utc"] = out.kickoff_utc.map(_wave_utc)
+    def utc_column(values):
+        # 已规范 UTC 的列走矢量路径；混合/对象输入仍逐项验证时区，不接受 naive 时间。
+        if isinstance(values.dtype, pd.DatetimeTZDtype):
+            return values.dt.tz_convert("UTC")
+        if values.isna().all():
+            return pd.Series(pd.NaT, index=values.index, dtype="datetime64[ns, UTC]")
+        parsed = values.map(lambda t: pd.NaT if pd.isna(t) else _wave_utc(t))
+        return pd.to_datetime(parsed, utc=True)
+
+    out["kickoff_utc"] = utc_column(out.kickoff_utc)
     if mode == "early_batch":
-        days = out.kickoff_utc.map(_sales_day)
+        days = (out.kickoff_utc - pd.Timedelta(hours=4)).dt.strftime("%Y-%m-%d")
         if "sales_day" in out and not out.sales_day.map(str).eq(days).all():
             raise ValueError("Early sales_day must match frozen kickoff")
-        planned = days.map(lambda d: planned_cutoff("early_1900", sales_day=date.fromisoformat(d)))
+        planned = pd.to_datetime(days + "T19:00:00", utc=True) - pd.Timedelta(hours=8)
     else:
-        planned = out.kickoff_utc.map(lambda t: planned_cutoff("live_t20", kickoff_at=t))
+        planned = out.kickoff_utc - pd.Timedelta(minutes=20)
     if "decision_at" in out:
-        explicit = out.decision_at.map(lambda t: pd.NaT if pd.isna(t) else _wave_utc(t))
+        explicit = utc_column(out.decision_at)
         out["decision_at"] = explicit.where(explicit.notna(), planned)
     else:
         out["decision_at"] = planned
@@ -961,14 +976,14 @@ def _online_pool(frame, mode):
     legal = out.decision_at.lt(out.kickoff_utc) & (
         out.decision_at.eq(planned) if mode == "early_batch" else out.decision_at.le(planned))
     if "available_at" in out:
-        available = pd.to_datetime(out.available_at.map(lambda t: pd.NaT if pd.isna(t) else _wave_utc(t)), utc=True)
+        available = utc_column(out.available_at)
         legal &= available.le(out.decision_at)
     out = out.loc[legal].copy()
-    out["sales_day"] = out.decision_at.map(_sales_day)
+    out["sales_day"] = (out.decision_at - pd.Timedelta(hours=4)).dt.strftime("%Y-%m-%d")
     out["ev_unit"] = pd.to_numeric(out.ev_unit, errors="raise").astype("float64")
     out = out.loc[np.isfinite(out.ev_unit)].copy()
     ready = out.get("label_available_at", pd.Series(pd.NaT, index=out.index))
-    out["label_available_at"] = pd.to_datetime(ready.map(lambda t: pd.NaT if pd.isna(t) else _wave_utc(t)), utc=True)
+    out["label_available_at"] = utc_column(ready)
     keys = ["decision_at", "match_id", "opportunity_key"]
     # 重复投递不占两手、也不重复进入历史分布；同身份的矛盾证据不能按输入行序裁决。
     out = out.drop_duplicates(keys + ["ev_unit", "label_available_at", "kickoff_utc"])
@@ -983,18 +998,80 @@ def _validate_q_quantile(q_quantile):
 
 
 def prior_positive_ev_q25(history, decision_at, *, q_quantile: float = 0.25,
-                          history_maturity="mature_only", history_days=None):
-    """单产品合格机会历史（时点已标准化为 UTC），严格过去、正 EV；冷启动返回 None。"""
+                          history_maturity="mature_only", history_days=None,
+                          history_unit="opportunity_row", history_ev_floor=0.0,
+                          history_water_min=None):
+    """历史 EV 分位；旧调用逐机会行，新合同可显式使用逐波逐场 Top1。"""
     _validate_q_quantile(q_quantile)
-    return _prior_ev_quantiles(history, _wave_utc(decision_at), history_maturity, history_days, q_quantile)[1]
+    return _prior_ev_quantiles(history, _wave_utc(decision_at), history_maturity, history_days,
+                               q_quantile, history_unit=history_unit,
+                               history_ev_floor=history_ev_floor,
+                               history_water_min=history_water_min)[1]
 
 
-def _prior_ev_quantiles(history, at, maturity, days, quantile):
-    values = _prior_positive_scores(history, at, maturity, days)
-    if values.empty:
+def _prior_ev_quantiles(history, at, maturity, days, quantile, *,
+                        history_unit="opportunity_row", history_ev_floor=0.0,
+                        history_water_min=None):
+    values = _history_rows(history, at, maturity, days, history_ev_floor, history_water_min)
+    if history_unit == "wave_fixture_best" and not values.empty:
+        values = values.sort_values(["ev_unit", "match_id", "opportunity_key"],
+                                    ascending=[False, True, True]).drop_duplicates(["decision_at", "match_id"])
+    elif history_unit != "opportunity_row":
+        raise ValueError("unknown history_unit")
+    scores = values.ev_unit if not values.empty else pd.Series(dtype="float64")
+    if scores.empty:
         return None, None
-    q25 = float(values.quantile(.25))
-    return q25, q25 if quantile == .25 else float(values.quantile(quantile))
+    q25 = float(scores.quantile(.25))
+    return q25, q25 if quantile == .25 else float(scores.quantile(quantile))
+
+
+def _history_rows(history, at, maturity, days, ev_floor, water_min):
+    """按历史合同筛选；执行水门由在线算子在独立候选副本上处理。"""
+    if (isinstance(ev_floor, bool) or not isinstance(ev_floor, (int, float, np.number))
+            or not isfinite(float(ev_floor))):
+        raise ValueError("history_ev_floor must be finite")
+    if water_min is not None and (isinstance(water_min, bool)
+                                  or not isinstance(water_min, (int, float, np.number))
+                                  or not isfinite(float(water_min)) or water_min < 0):
+        raise ValueError("history_water_min must be finite and non-negative")
+    if history.empty:
+        return history.copy()
+    out = history.copy()
+    keep = out.ev_unit.map(lambda x: isinstance(x, (int, float, np.number)) and isfinite(float(x)))
+    if "eligible" in out:
+        keep &= out.eligible.eq(True)
+    if "status" in out:
+        keep &= out.status.fillna("scheduled").isin(("scheduled", "confirmed", "active", "rescheduled"))
+    for column in ("legal_mask", "legal_mask_b", "legal_mask_c"):
+        if column in out:
+            keep &= pd.to_numeric(out[column], errors="coerce").gt(0)
+    if water_min is not None:
+        if "hk_odds" not in out or out.empty:
+            raise ValueError("history_water_min requires finite non-empty hk_odds")
+        water = pd.to_numeric(out.hk_odds, errors="coerce")
+        if water.isna().any() or not np.isfinite(water).all():
+            raise ValueError("hk_odds must be finite")
+        keep &= water.ge(water_min)
+    out = out.loc[keep].copy()
+    if out.empty:
+        return out
+    for column in ("kickoff_utc", "label_available_at"):
+        if column in out:
+            counts = out.groupby(["decision_at", "match_id"], dropna=False)[column].nunique(dropna=False)
+            if counts.gt(1).any():
+                raise ValueError("conflicting history clocks")
+    keep = out.decision_at.lt(at)
+    if days is not None:
+        keep &= out.decision_at.ge(at - pd.Timedelta(days=int(days)))
+    if maturity == "mature_only":
+        if "label_available_at" not in out or "kickoff_utc" not in out:
+            return out.iloc[:0]
+        keep &= (out.label_available_at.notna() & out.label_available_at.lt(at)
+                 & out.label_available_at.ge(out.kickoff_utc)
+                 & out.kickoff_utc.add(pd.Timedelta(minutes=150)).lt(at))
+    elif maturity != "prior_waves":
+        raise ValueError("unknown history_maturity")
+    return out.loc[keep & out.ev_unit.gt(ev_floor)].copy()
 
 
 def _prior_positive_scores(history, at, maturity, days):
@@ -1023,52 +1100,138 @@ def _prior_positive_scores(history, at, maturity, days):
 def select_v4_online(candidates, *, mode, cap=5, hard_cap=5, ev_min=.02,
                      q25_mode="prior_positive_ev_q25", q_quantile: float = 0.25, history_maturity="mature_only",
                      history_days=None, history=None, schedule=None, density_per_slot=None,
-                     dynamic_quality=False, oracle_hindsight=False):
-    """单产品纯算子。输入完整不可变决策前缀；跨调用续接须重放已发前缀，不能只传末波。
-
-    match_id / opportunity_key / kickoff_utc / ev_unit 为必需字段；可选 eligible、status、
-    decision_at、available_at、label_available_at。调用方保证报价/评分及赛程版本均当时可见。
-    与 DecisionContext 一致：显式已冻结的早于 T−20 的实际决策波可单独记录，不能把预取
-    时间当作发布波；复刻统一 T−20 的历史实验时应只传计划锚点（缺省行为）。
-    schedule 是日前冻结的 {销售日 ISO: 每场一次的计划决策时间序列}，不能用完赛场次倒算。
-    动态容量=ceil(D0/density_per_slot)，质量分位=1-剩余名额/剩余赛程；均非已批准生产参数。
-    q_threshold 是该波历史分位值（顶层摘要取末波）；threshold 才是叠加各下限后的执行门槛。
-    旧回执 q25 始终表示同一组历史样本的 25% 分位，不会代指其他分位。
-    prior_waves 与 oracle_hindsight 分别是赛前分数研究对照、事后诊断；默认不开启。
-    """
-    _validate_q_quantile(q_quantile)  # 禁用门槛、空候选也不能静默接受非法配置。
+                     dynamic_quality=False, oracle_hindsight=False,
+                     history_scope="expanding", history_lookback_windows=None,
+                     history_unit="wave_fixture_best", history_ev_floor=0.02,
+                     q_comparison=">=", pool_rule_id="ALL20_LEGAL",
+                     history_water_min=None, exec_water_min=None, model_id=None,
+                     history_model_id=None, warmup_action="ev_only"):
+    """V4 唯一在线选择器；历史池与当前执行池始终从独立输入副本构造。"""
+    _validate_q_quantile(q_quantile)
     if mode not in {"early_batch", "live_wave"} or q25_mode not in {"disabled", "prior_positive_ev_q25"}:
         raise ValueError("unknown mode or q25_mode")
+    if history_scope not in {"expanding", "prior_mature_windows"}:
+        raise ValueError("unknown history_scope")
+    if ((history_scope == "expanding" and history_lookback_windows is not None)
+            or (history_scope == "prior_mature_windows" and
+                (isinstance(history_lookback_windows, bool) or not isinstance(history_lookback_windows, (int, np.integer))
+                 or history_lookback_windows < 1))):
+        raise ValueError("invalid history_lookback_windows")
+    if history_unit not in {"wave_fixture_best", "opportunity_row"} or q_comparison not in {">=", ">"}:
+        raise ValueError("unknown history_unit or q_comparison")
+    if pool_rule_id != "ALL20_LEGAL" or warmup_action not in {"ev_only", "no_action"}:
+        raise ValueError("unknown pool_rule_id or warmup_action")
+    for name, value in (("history_water_min", history_water_min), ("exec_water_min", exec_water_min)):
+        if value is not None and (isinstance(value, bool) or not isinstance(value, (int, float, np.number))
+                                  or not isfinite(float(value)) or value < 0):
+            raise ValueError(f"invalid {name}")
+        source = candidates if name == "exec_water_min" else (history if history is not None else candidates)
+        if value is not None:
+            if "hk_odds" not in source or source.empty:
+                raise ValueError(f"{name} requires finite non-empty hk_odds")
+            water_values = pd.to_numeric(source.hk_odds, errors="coerce")
+            if water_values.isna().any() or not np.isfinite(water_values).all():
+                raise ValueError(f"{name} requires finite non-empty hk_odds")
+    if history is not None and not history.empty and model_id is not None and history_model_id is not None and model_id != history_model_id:
+        raise ValueError("model_id and history_model_id differ")
+    if history_scope == "prior_mature_windows" and not ({"window_id", "window_idx"} & set(candidates.columns)):
+        raise ValueError("prior_mature_windows requires window_id or window_idx")
     for name, x, minimum in (("cap", cap, 0), ("hard_cap", hard_cap, 0), ("density_per_slot", density_per_slot, 1)):
         if (x is not None or name != "density_per_slot") and (
                 isinstance(x, bool) or not isinstance(x, (int, np.integer)) or x < minimum):
             raise ValueError(f"invalid {name}")
-    if not isfinite(ev_min) or not isinstance(oracle_hindsight, bool) or not isinstance(dynamic_quality, bool):
+    if (isinstance(ev_min, bool) or not isinstance(ev_min, (int, float, np.number)) or not isfinite(float(ev_min))
+            or not isinstance(oracle_hindsight, bool) or not isinstance(dynamic_quality, bool)):
         raise ValueError("invalid threshold or diagnostic flag")
     if (density_per_slot is not None or dynamic_quality) and schedule is None:
         raise ValueError("dynamic policy requires a frozen schedule")
     if oracle_hindsight and dynamic_quality:
         raise ValueError("oracle must not claim an online remaining-capacity quality threshold")
-    _prior_positive_scores(pd.DataFrame(), None, history_maturity, history_days)  # 空输入也检验配置。
-    pool = _online_pool(candidates, mode)
+    _history_rows(pd.DataFrame(), None, history_maturity, history_days, history_ev_floor, history_water_min)
+    order = ["ev_unit", "match_id", "opportunity_key"]
+    raw_pool = _online_pool(candidates, mode)
+    eligible_pool = raw_pool.copy()
+    for column in ("legal_mask", "legal_mask_b", "legal_mask_c"):
+        if column in eligible_pool:
+            eligible_pool = eligible_pool.loc[pd.to_numeric(eligible_pool[column], errors="coerce").gt(0)].copy()
+    pool = eligible_pool.copy()
+    if exec_water_min is not None:
+        pool = pool.loc[pd.to_numeric(pool.hk_odds, errors="coerce").ge(exec_water_min)].copy()
+    order = ["ev_unit", "match_id", "opportunity_key"]
+    if not pool.empty:
+        pool = pool.sort_values(["decision_at", *order], ascending=[True, False, True, True]).reset_index(drop=True)
+    history_input = _online_pool(history, mode) if history is not None else raw_pool.iloc[:0].copy()
+    history_source = pd.concat([history_input, raw_pool], ignore_index=True)
+    history_keys = ["decision_at", "match_id", "opportunity_key"]
+    history_fields = [*history_keys, "ev_unit", "label_available_at", "kickoff_utc"]
+    history_source = history_source.drop_duplicates(history_fields)
+    if history_source.duplicated(history_keys).any():
+        raise ValueError("conflicting opportunity history")
+    if not history_source.empty:
+        history_rows = _history_rows(history_source, pd.Timestamp.max.tz_localize("UTC"), history_maturity,
+                                     None, history_ev_floor, history_water_min)
+        if history_unit == "wave_fixture_best" and not history_rows.empty:
+            # 同一决策波/比赛时钟冲突已在上方拒收，故成熟后 Top1 可安全预先确定。
+            history_rows = history_rows.sort_values(order, ascending=[False, True, True]).drop_duplicates(
+                ["decision_at", "match_id"])
+        if not history_rows.empty:
+            if history_maturity == "mature_only":
+                history_rows["_history_ready_at"] = np.maximum(
+                    history_rows.label_available_at.astype("int64").to_numpy(),
+                    (history_rows.kickoff_utc + pd.Timedelta(minutes=150)).astype("int64").to_numpy())
+                history_rows["_history_ready_at"] = pd.to_datetime(
+                    history_rows["_history_ready_at"], utc=True
+                ).astype("datetime64[ns, UTC]")
+            else:
+                history_rows["_history_ready_at"] = pd.to_datetime(
+                    history_rows.decision_at, utc=True
+                ).astype("datetime64[ns, UTC]")
+            history_rows = history_rows.sort_values("_history_ready_at").reset_index(drop=True)
+            ready_ns = history_rows["_history_ready_at"].astype("datetime64[ns, UTC]").array.asi8
+        else:
+            ready_ns = np.array([], dtype="int64")
+    else:
+        history_rows = history_source.copy()
+        ready_ns = np.array([], dtype="int64")
+    window_ready = {}
+    if history_scope == "prior_mature_windows" and not history_source.empty:
+        window_col = "window_id" if "window_id" in history_source else "window_idx"
+        window_base = history_source.copy()
+        window_keep = window_base.ev_unit.map(lambda x: isinstance(x, (int, float, np.number)) and isfinite(float(x)))
+        if "eligible" in window_base:
+            window_keep &= window_base.eligible.eq(True)
+        if "status" in window_base:
+            window_keep &= window_base.status.fillna("scheduled").isin(("scheduled", "confirmed", "active", "rescheduled"))
+        for column in ("legal_mask", "legal_mask_b", "legal_mask_c"):
+            if column in window_base:
+                window_keep &= pd.to_numeric(window_base[column], errors="coerce").gt(0)
+        if history_water_min is not None:
+            window_keep &= pd.to_numeric(window_base.hk_odds, errors="coerce").ge(history_water_min)
+        window_base = window_base.loc[window_keep].copy()
+        if not window_base.empty:
+            ready = window_base.label_available_at.notna() & window_base.label_available_at.ge(window_base.kickoff_utc)
+            window_base["_ready_valid"] = ready
+            window_base["_ready_at"] = pd.concat(
+                [window_base.label_available_at,
+                 window_base.kickoff_utc + pd.Timedelta(minutes=150)], axis=1).max(axis=1).where(ready)
+            grouped = window_base.groupby(window_col, dropna=True).agg(
+                complete=("_ready_valid", "all"), ready_at=("_ready_at", "max"))
+            window_ready = {key: value for key, (complete, value) in grouped.iterrows()
+                            if bool(complete) and pd.notna(value)}
     meta = {"mode": mode, "is_hindsight_oracle": oracle_hindsight, "history_maturity": history_maturity,
-            "q25_mode": q25_mode, "ev_min": ev_min, "hard_cap": hard_cap, "history_days": history_days,
+            "history_scope": history_scope, "history_unit": history_unit, "q25_mode": q25_mode,
+            "ev_min": ev_min, "hard_cap": hard_cap, "history_days": history_days,
             "q_quantile": float(q_quantile), "q_threshold": None,
             "density_per_slot": density_per_slot, "dynamic_quality": dynamic_quality, "waves": []}
     if pool.empty:
         return pool.reset_index(drop=True), meta
-    history = _online_pool(history, mode) if history is not None else pd.DataFrame()
-    fields = ["decision_at", "match_id", "opportunity_key", "ev_unit", "label_available_at", "kickoff_utc"]
-    records = pd.concat([f[fields] for f in (history, pool) if not f.empty], ignore_index=True).drop_duplicates()
-    if records.duplicated(fields[:3]).any():
-        raise ValueError("conflicting opportunity history")
-    records = records.sort_values("decision_at").reset_index(drop=True)
-    order = ["ev_unit", "match_id", "opportunity_key"]
-
     def best(frame):
         return frame.sort_values(order, ascending=[False, True, True]).drop_duplicates("match_id")
 
     issued, parts = set(), []
+    history_receipts = {}
+    raw_counts = raw_pool.groupby(["sales_day", "decision_at"], sort=False).size().to_dict()
+    eligible_counts = eligible_pool.groupby(["sales_day", "decision_at"], sort=False).size().to_dict()
     for day, day_pool in pool.groupby("sales_day", sort=True):
         times = []
         if density_per_slot is not None or dynamic_quality:
@@ -1081,37 +1244,103 @@ def select_v4_online(candidates, *, mode, cap=5, hard_cap=5, ev_min=.02,
         remaining, hindsight = capacity, []
         by_at = {}
         for at, wave in day_pool.groupby("decision_at", sort=True):
-            # 即使一次传入全日，也只把严格过去的机会传给门槛算子。
-            past = records.iloc[:records.decision_at.searchsorted(at)]
-            q25, q_threshold = (_prior_ev_quantiles(past, at, history_maturity, history_days, q_quantile)
-                                if q25_mode != "disabled" else (None, None))
+            history_end = int(np.searchsorted(ready_ns, at.value, side="left"))
+            past = history_rows.iloc[:history_end]
+            day_floor = None
+            if history_days is not None and not past.empty:
+                day_floor = at - pd.Timedelta(days=int(history_days))
+                past = past.loc[past.decision_at.ge(day_floor)]
+            window_key = None
+            if history_scope == "prior_mature_windows" and not past.empty:
+                window_col = "window_id" if "window_id" in past else "window_idx"
+                current = wave[window_col].min()
+                prior_windows = sorted(key for key, ready_at in window_ready.items()
+                                       if key < current and ready_at < at)[-history_lookback_windows:]
+                window_key = tuple(prior_windows)
+                past = past.loc[past[window_col].isin(prior_windows)]
+            cache_key = (history_end, window_key, None if day_floor is None else day_floor.value)
+            cached = history_receipts.get(cache_key)
+            if cached is None:
+                if q25_mode != "disabled" and not past.empty:
+                    cached_q25 = float(past.ev_unit.quantile(.25))
+                    cached_q = cached_q25 if q_quantile == .25 else float(past.ev_unit.quantile(q_quantile))
+                else:
+                    cached_q25 = cached_q = None
+                ordered_past = past.sort_values(["decision_at", "match_id", "opportunity_key"])
+                decision_ns = ordered_past.decision_at.array.asi8
+                decision_iso = {int(value): pd.Timestamp(int(value), tz="UTC").isoformat()
+                                for value in np.unique(decision_ns)}
+                match_values = ordered_past.match_id.to_numpy(dtype="int64", copy=False)
+                opportunity_values = ordered_past.opportunity_key.to_numpy(dtype=object, copy=False)
+                keys_text = "\n".join(f"{decision_iso[int(decision)]}|{int(match_id)}|{opportunity_key}"
+                                       for decision, match_id, opportunity_key
+                                       in zip(decision_ns, match_values, opportunity_values))
+                cached = (len(past), int(past.match_id.nunique()) if not past.empty else 0,
+                          __import__("hashlib").sha256(keys_text.encode("utf-8")).hexdigest(),
+                          cached_q25, cached_q)
+                history_receipts[cache_key] = cached
+            history_n, history_unique, history_sha, q25, q_threshold = cached
+            if q_threshold is None and q25_mode != "disabled" and warmup_action == "no_action":
+                threshold = float("inf")
+            else:
+                threshold = max(ev_min, q_threshold) if q_threshold is not None else ev_min
             meta["q_threshold"] = q_threshold
-            threshold = max(ev_min, q_threshold) if q_threshold is not None else ev_min
             if dynamic_quality:
-                mature = _prior_positive_scores(past, at, "mature_only", history_days)
                 opportunities = sum(t >= at for t in times)
-                if not mature.empty and opportunities:
-                    threshold = max(threshold, float(mature.quantile(max(0., 1 - remaining / opportunities))))
-            receipt = {"sales_day": day, "decision_at": at, "q_quantile": float(q_quantile), "q_threshold": q_threshold,
-                       "q25": q25, "threshold": threshold, "cap": capacity,
-                       "remaining_before": None if oracle_hindsight else remaining, "selected_keys": []}
+                if not past.empty and opportunities:
+                    threshold = max(threshold, float(past.ev_unit.quantile(max(0., 1 - remaining / opportunities))))
+            raw_n = int(raw_counts.get((day, at), 0))
+            eligible_n = int(eligible_counts.get((day, at), 0))
+            receipt = {"sales_day": day, "decision_at": at, "raw_candidates_n": raw_n,
+                       "eligible_candidates_n": eligible_n, "rejected_counts": {},
+                       "history_n": history_n, "history_unique_matches": history_unique,
+                       "history_keys_sha256": history_sha,
+                       "q_quantile": float(q_quantile), "q_threshold": q_threshold, "q25": q25,
+                       "threshold": threshold, "cap": capacity, "remaining_before": None if oracle_hindsight else remaining,
+                       "remaining_after": None, "selected_keys": []}
             if mode == "live_wave":
-                receipt["contains_pre_t20"] = bool(wave.kickoff_utc.gt(at + pd.Timedelta(minutes=20)).any())
+                receipt["contains_pre_t20"] = bool((wave.kickoff_utc.array.asi8 >
+                                                      at.value + pd.Timedelta(minutes=20).value).any())
             meta["waves"].append(receipt)
             by_at[at] = receipt
-            options = wave.loc[wave.ev_unit.gt(ev_min) & wave.ev_unit.ge(threshold) & ~wave.match_id.isin(issued)]
+            wave_ev = wave.ev_unit.to_numpy(dtype="float64", copy=False)
+            wave_ids = wave.match_id.to_numpy(dtype="int64", copy=False)
+            pass_q = wave_ev >= threshold if q_comparison == ">=" else wave_ev > threshold
+            above_ev = wave_ev > ev_min
+            passing = pass_q & above_ev
+            already = np.fromiter((int(match_id) in issued for match_id in wave_ids), dtype=bool, count=len(wave_ids))
+            option_positions = np.flatnonzero(passing & ~already)
+            chosen_positions, seen_matches = [], set()
+            same_match_rejected = cap_rejected = 0
+            for position in option_positions:
+                match_id = int(wave_ids[position])
+                if match_id in seen_matches:
+                    same_match_rejected += 1
+                elif len(chosen_positions) < remaining:
+                    chosen_positions.append(position)
+                    seen_matches.add(match_id)
+                else:
+                    cap_rejected += 1
+            selected = wave.iloc[chosen_positions]
+            receipt["rejected_counts"] = {"illegal": raw_n - eligible_n,
+                                           "water": eligible_n - len(wave),
+                                           "ev_min": int((~above_ev).sum()),
+                                           "q_threshold": int((above_ev & ~pass_q).sum()),
+                                           "already_issued": int((passing & already).sum()),
+                                           "same_match": same_match_rejected, "cap": cap_rejected}
             if oracle_hindsight:
-                hindsight.append(options)
+                hindsight.append(wave.loc[passing & ~already])
                 continue
-            selected = best(options).head(remaining)
             issued.update(selected.match_id)
             remaining -= len(selected)
             receipt["selected_keys"] = list(zip(selected.match_id, selected.opportunity_key))
+            receipt["remaining_after"] = remaining
             parts.append(selected)
         if oracle_hindsight:
-            selected = best(pd.concat(hindsight)).head(capacity)
+            candidates_for_oracle = pd.concat(hindsight) if hindsight else pool.iloc[:0]
+            selected = best(candidates_for_oracle).head(capacity)
             for at, group in selected.groupby("decision_at"):
                 by_at[at]["selected_keys"] = list(zip(group.match_id, group.opportunity_key))
             issued.update(selected.match_id)
             parts.append(selected)
-    return pd.concat(parts, ignore_index=True), meta
+    return (pd.concat(parts, ignore_index=True) if parts else pool.iloc[:0].copy()), meta

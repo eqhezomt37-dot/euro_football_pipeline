@@ -166,8 +166,11 @@ def load_strategy_recipe(path, *, strategy_recipe_id, lane, model_asset_id, sele
     if (lane not in ("early", "live") or recipe["lane"] != lane
             or recipe["model_asset_id"] != _hex(model_asset_id, 64)):
         raise ValueError("strategy lane/model mismatch")
-    # 只认证本轮 P11/P19 候选合同，不把旧四字段或 D02 的分位阈值当作同一策略。
     s = recipe["strategy"]
+    if isinstance(s, dict) and "schema_version" in s:
+        _validate_v2_strategy(s, lane, selector_bytes)
+        return _freeze(s)
+    # v1 P11/P19 配方保持原样验签，不向 v2 静默升级。
     _keys(s, {"policy", "water_min", "ev_min", "ev_comparison", "q25_comparison",
               "q25_history_pool", "q25_lookback_windows", "warmup_min_windows", "warmup_action",
               "cap", "score_semantics", "budget_clock", "tie_break", "implementation_sha256"})
@@ -191,6 +194,86 @@ def load_strategy_recipe(path, *, strategy_recipe_id, lane, model_asset_id, sele
     if not isinstance(selector_bytes, bytes) or not selector_bytes or sha256(selector_bytes).hexdigest() != _hex(s["implementation_sha256"], 64):
         raise ValueError("strategy implementation mismatch")
     return _freeze(s)
+
+
+_V2_STRATEGY_KEYS = {
+    "schema_version", "policy_id", "pool_rule_id", "history_scope", "history_lookback_windows",
+    "history_unit", "history_ev_floor", "history_maturity", "history_water_min", "exec_water_min",
+    "ev_min", "ev_comparison", "q_quantile", "q_comparison", "cap", "hard_cap", "warmup_action",
+    "score_semantics", "budget_clock", "tie_break", "history_binding", "implementation_sha256",
+}
+_HISTORY_BINDING_KEYS = {"model_recipe_id", "feature_contract_id", "prior_contract_id",
+                         "score_semantics", "oof_source_id", "clock_and_pool_id"}
+
+
+def _validate_v2_strategy(s, lane, selector_bytes):
+    """只验证 v2 决策合同；键集合精确，水门必须由配方分别声明。"""
+    _keys(s, _V2_STRATEGY_KEYS)
+    if s["schema_version"] != "v2_decision_contract":
+        raise ValueError("unknown strategy schema_version")
+    if (s["history_scope"] not in ("expanding", "prior_mature_windows")
+            or (s["history_scope"] == "expanding" and s["history_lookback_windows"] is not None)
+            or (s["history_scope"] == "prior_mature_windows"
+                and (type(s["history_lookback_windows"]) is not int or s["history_lookback_windows"] < 1))
+            or s["history_unit"] not in ("wave_fixture_best", "opportunity_row")
+            or s["history_maturity"] != "mature_only"
+            or s["pool_rule_id"] != "ALL20_LEGAL"
+            or s["ev_comparison"] != ">" or s["q_comparison"] not in (">", ">=")
+            or s["warmup_action"] not in ("ev_only", "no_action")):
+        raise ValueError("invalid v2 decision contract")
+    for key in ("history_water_min", "exec_water_min"):
+        value = s[key]
+        if type(value) not in (int, float) or not math.isfinite(value) or value < 0:
+            raise ValueError(f"invalid explicit {key}")
+    for key in ("history_ev_floor", "ev_min", "q_quantile"):
+        value = s[key]
+        if type(value) not in (int, float) or not math.isfinite(value):
+            raise ValueError(f"invalid {key}")
+    if not 0 < s["q_quantile"] < 1 or type(s["cap"]) is not int or type(s["hard_cap"]) is not int:
+        raise ValueError("invalid v2 quantile or capacity")
+    if s["cap"] < 1 or s["hard_cap"] < 1 or s["cap"] > s["hard_cap"]:
+        raise ValueError("invalid v2 capacity")
+    expected_clock = {"early": "early_1900", "live": "live_t_minus_20"}
+    if lane not in expected_clock or s["budget_clock"] != expected_clock[lane]:
+        raise ValueError("v2 budget clock mismatch")
+    for key in ("policy_id", "score_semantics"):
+        if not isinstance(s[key], str) or not s[key].strip():
+            raise ValueError(f"invalid {key}")
+    binding = s["history_binding"]
+    _keys(binding, _HISTORY_BINDING_KEYS)
+    if (any(not isinstance(v, str) or not v.strip() for v in binding.values())
+            or binding["score_semantics"] != s["score_semantics"]):
+        raise ValueError("invalid history_binding")
+    order = s["tie_break"]
+    if (not isinstance(order, list) or not order
+            or any(not isinstance(t, list) or len(t) != 2 or not isinstance(t[0], str)
+                   or not t[0].strip() or t[1] not in ("asc", "desc") for t in order)
+            or len({t[0] for t in order}) != len(order)):
+        raise ValueError("invalid v2 tie-break")
+    if not isinstance(selector_bytes, bytes) or not selector_bytes or sha256(selector_bytes).hexdigest() != _hex(s["implementation_sha256"], 64):
+        raise ValueError("strategy implementation mismatch")
+
+
+def strategy_recipe_to_online_kwargs(strategy):
+    """将已验签的 v2 配方映射为唯一在线算子的显式参数。"""
+    if not isinstance(strategy, MappingProxyType) or strategy.get("schema_version") != "v2_decision_contract":
+        raise ValueError("only verified v2_decision_contract strategies are accepted")
+    _keys(dict(strategy), _V2_STRATEGY_KEYS)
+    lane = "early" if strategy["budget_clock"] == "early_1900" else "live" if strategy["budget_clock"] == "live_t_minus_20" else None
+    if lane is None:
+        raise ValueError("invalid verified strategy budget_clock")
+    return {
+        "mode": "early_batch" if lane == "early" else "live_wave",
+        "cap": strategy["cap"], "hard_cap": strategy["hard_cap"], "ev_min": strategy["ev_min"],
+        "q25_mode": "prior_positive_ev_q25", "history_scope": strategy["history_scope"],
+        "history_lookback_windows": strategy["history_lookback_windows"],
+        "history_unit": strategy["history_unit"], "history_ev_floor": strategy["history_ev_floor"],
+        "history_maturity": strategy["history_maturity"], "history_water_min": strategy["history_water_min"],
+        "exec_water_min": strategy["exec_water_min"], "q_quantile": strategy["q_quantile"],
+        "q_comparison": strategy["q_comparison"], "pool_rule_id": strategy["pool_rule_id"],
+        "warmup_action": strategy["warmup_action"], "model_id": strategy["history_binding"]["model_recipe_id"],
+        "history_model_id": strategy["history_binding"]["model_recipe_id"],
+    }
 
 
 def load_candidate_lane(release_path, *, release_id, lane, expected_members, selector_bytes, code_commit,
