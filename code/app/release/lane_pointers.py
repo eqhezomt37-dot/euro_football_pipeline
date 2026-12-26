@@ -7,10 +7,11 @@
 """
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from functools import wraps
 import json
 import os
+import re
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 from typing import Any, Mapping
@@ -206,10 +207,23 @@ class LanePointerStore:
         """单线秒级回滚：仅将指定线指针切换回既有不可变 release，不动其他四线及历史产物。"""
         if lane not in ALL_LANES:
             raise ValueError(f"非法产品线：{lane}")
+        if not isinstance(target_release_id, str) or not target_release_id or Path(target_release_id).name != target_release_id:
+            raise ValueError("非法回滚目标身份")
         rel_path = self.releases_dir / lane / f"{target_release_id}.json"
         if not rel_path.is_file():
             raise FileNotFoundError(f"回滚目标不存在：{rel_path}")
         rel_doc = json.loads(rel_path.read_text(encoding="utf-8-sig"))
+        # 回滚只接受原线已发行的完整记录，不能将空仓或故障补写成 READY。
+        if not isinstance(rel_doc, dict) or rel_doc.get("lane") != lane or rel_doc.get("release_id") != target_release_id:
+            raise ValueError("回滚目标产品线或 release_id 不匹配")
+        if rel_doc.get("status") not in ("READY", "EMPTY"):
+            raise ValueError("回滚目标状态仅允许 READY / EMPTY")
+        stamp = rel_doc.get("committed_at_utc")
+        if not isinstance(stamp, str) or datetime.fromisoformat(stamp).utcoffset() != timedelta(0):
+            raise ValueError("回滚目标缺少有效 UTC 发行时刻")
+        digest = rel_doc.get("artifact_sha256")
+        if not isinstance(digest, str) or not re.fullmatch(r"[0-9a-fA-F]{64}", digest):
+            raise ValueError("回滚目标缺少有效 artifact_sha256")
 
         targets = self.load_targets()
         cur = targets["lanes"][lane]
@@ -219,7 +233,7 @@ class LanePointerStore:
         targets["updated_at_utc"] = _utc_now_iso()
         targets["lanes"][lane] = {
             "rev": int(expected_rev) + 1,
-            "status": "READY",
+            "status": rel_doc["status"],
             "active_release_id": target_release_id,
             "last_good_release_id": target_release_id,
             "last_good_at_utc": rel_doc["committed_at_utc"],

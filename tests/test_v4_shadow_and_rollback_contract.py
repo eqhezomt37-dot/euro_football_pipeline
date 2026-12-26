@@ -143,6 +143,64 @@ def test_shadow_pause_restart_five_lanes_and_historical_rollback(tmp_path, monke
     assert serving_before == (_files(roots["serving"]), tuple(remotes[endpoints["serving"]]))
 
 
+@pytest.mark.parametrize("target_status", ["READY", "EMPTY"])
+def test_rollback_restores_published_state_and_isolates_lanes(tmp_path, target_status):
+    store = pub.LanePointerStore(tmp_path)
+    lane = "big5_early"
+    for name in store.load_targets()["lanes"]:
+        status = target_status if name == lane else "READY"
+        payload = {"picks": [] if status == "EMPTY" else [name]}
+        store.commit_lane(name, release_id="first", status=status, expected_rev=0,
+                          artifact_sha256=sha256(json.dumps(payload).encode()).hexdigest(), payload=payload)
+    store.mark_lane_failed("ww_win_dd", expected_rev=1, error="offline")
+    old = store.load_targets()["lanes"][lane]
+    store.commit_lane(lane, release_id="second", status="READY", expected_rev=1,
+                      artifact_sha256="b" * 64, payload={"picks": ["second"]})
+    before = store.load_targets()["lanes"]
+    other_lanes = {k: v for k, v in before.items() if k != lane}
+    originals = _files(store.releases_dir)
+
+    # 两次回到同一目标：代次递增，但发行内容、原发行时刻与其余四线均不变。
+    for rev, previous in [(2, "second"), (3, "first")]:
+        restored = store.rollback_lane(lane, target_release_id="first", expected_rev=rev)
+        assert restored == {**old, "rev": rev + 1, "rolled_back_from": previous}
+        assert store.load_targets()["lanes"] == {**other_lanes, lane: restored}
+        assert _files(store.releases_dir) == originals
+    pointer = store.targets_path.read_bytes()
+    with pytest.raises(ValueError, match="代次冲突"):
+        store.rollback_lane(lane, target_release_id="first", expected_rev=3)
+    with pytest.raises(FileNotFoundError):
+        store.rollback_lane(lane, target_release_id="absent", expected_rev=4)
+    assert store.targets_path.read_bytes() == pointer
+
+
+@pytest.mark.parametrize(("field", "bad"), [
+    ("lane", "big5_live"), ("release_id", "other"),
+    ("status", None), ("status", 1), ("status", "FAILED"), ("status", "STALE"),
+    ("committed_at_utc", None), ("committed_at_utc", 123),
+    ("committed_at_utc", "2026-02-30T12:00:00Z"), ("committed_at_utc", "2026-04-01T12:00:00"),
+    ("committed_at_utc", "2026-04-01T12:00:00+08:00"),
+    ("artifact_sha256", None), ("artifact_sha256", 1), ("artifact_sha256", "a" * 63),
+    ("artifact_sha256", "z" * 64),
+])
+def test_rollback_rejects_invalid_record_without_pointer_write(tmp_path, field, bad):
+    store = pub.LanePointerStore(tmp_path)
+    lane = "big5_early"
+    for rev, rid in enumerate(("old", "current")):
+        store.commit_lane(lane, release_id=rid, expected_rev=rev, artifact_sha256="a" * 64, payload={})
+    record_path = store.releases_dir / lane / "old.json"
+    doc = json.loads(record_path.read_bytes())
+    if bad is None:
+        del doc[field]  # 不提供必填字段。
+    else:
+        doc[field] = bad
+    record_path.write_text(json.dumps(doc), encoding="utf-8-sig")
+    before = store.targets_path.read_bytes(), record_path.read_bytes()
+    with pytest.raises(ValueError):
+        store.rollback_lane(lane, target_release_id="old", expected_rev=2)
+    assert (store.targets_path.read_bytes(), record_path.read_bytes()) == before
+
+
 def _isolated_wave(root):
     """分别在新解释器中跑相同的候选→正式选单→模拟远端；统计边界不含训练与网络。"""
     import pandas as pd
