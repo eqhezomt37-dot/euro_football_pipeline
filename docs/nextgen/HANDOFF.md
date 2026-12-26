@@ -5,8 +5,11 @@
 
 M3-D0 本机回执在 `artifacts/m3_d0_clean/`，包括 D01–D08 全局质量矩阵、独立 RB v1 清洗包、隔离账本和既有 OOF 候选池对照。复跑入口为 `python -B -u -m scripts.audit_m3_d0`。盘口规则与 Live 历史代理限制见 [M3-D0 研究发现](FINDINGS.md#m3-d0-原始质量与-rb-v1-候选清洗)。
 
-## 当前多线收官进展（2026-12-26 17:15）
+## 当前多线收官进展（2026-12-26 20:20）
 
+- **M3-FINAL-VALIDATION 31 窗严格 `T-20` 终局验证与生产调用链就绪（已收官，详见[终局验证主报告](evidence/research/20261226_m3_final_validation.md)）**：
+  - **Track A（310-fit 31 窗严格 `T-20` + Early 19:00 因果核验与五级 H2H）**：Colab T4 GPU 完成 `B04_C_xgb`（`155 fits`）并自动停机，本机 12 核完成 `B04_B`（`155 fits`）并通过官方 `--resume` 全 31 窗验签（`0.0000` 非法质量）。双轨 31 窗下等权双模 `DUAL_eq`（`B04_B + B04_C_xgb`）全面超越单模：Early `DUAL_eq + g0.70 + P19` 达 `+353.0u / +139.96w`（vs V3.4 `+187.0u`，95% CI `[+98.49, +278.00]` 严格 `>0`，获 **`PASS_FOR_CANDIDATE_FREEZE`**）；Live 严格 `T-20` `DUAL_eq + g0.60 + P19` 达 `+363.5u / +134.48w`、`g0.76 + P19` 达 `+316.0u / +144.44w`（同场改选双正、牌盘占比降至 `36%–42%`，但实水略低于 J1 代理 V3.4 且 CI 跨零，判 **`CONDITIONAL`**）。Early A2 确认 8 列滚动/赛程 `0` 跨 `19:00→kickoff` 赛果泄露并披露 57 场夏令时早开球与 6 列元数据 `UNKNOWN_ANNOUNCEMENT_UTC`。
+  - **Track B（Dot `dot/m3-final-prod-wiring-20261226 @ 95cc97c` 已合入 `refactor/v4-clean-architecture`）**：落地 Big5 M0.06 五阶段旁路热路径（默认关闭，含 B7 五时间戳观测）、`verification/v4_inference_bundle.py` 九项冻结资产与三类生命周期合同、隔离 Shadow/回滚/五线回归与资源基准（热段 `+13.10ms`、RSS `+1.05 MiB`）；专项 9 套测试 `184 passed`。隔离真实私库、真实 Champion 打包、Shadow 启动与 M4 发布继续 **`HOLD`**（全局进度 `86% → 91%`）。
 - **M3-FINAL-CONVERGENCE 终局机制收敛、产品归因与生产防阻塞闭环（已收官，详见[终局收敛主报告](evidence/research/20261226_m3_final_convergence.md)）**：
   - **Track A（54-fit 严格 `T-20` 6 窗机制复验）**：`A0_B04_B`（纯理论先验残差，0.0 非法质量）在核心水门（`g0.60 +77.5u/+43.33w`）、抗扰动（`±0.005` 仅 `0.0717pp / Jaccard 91.50%`）及因果策略（`g0.60 P19 +84.0u/+42.00w`，`g0.76 P19 +66.5u/+36.94w`）全面领先 `A1_B04_B_G2` 与 `A2_P5_w025`；淘汰 `G2` 与 `P5` 增量复杂度。
   - **Track B（全历史 H2H 差距归因 + Early A5 + 严格 `T-20` B4 复盘）**：坐实 Live 共同池 `-63.5u` 源自 `Cap 5` 截断与 `0.60` 低水门稀释（同场直接改选 B 类 V4 赢 `+32.5u/+31.51w`）；Early 完整池等量 `714` 单 V4 双模 `R3/R4`（`+0.249 u/单`）已超越 V3.4 `R0`（`+0.232 u/单`）；严格 `T-20` 下 `P11 (Cap3+q25)` 与 `P19 (Cap5+q25)` 均证实 `q25` 稳定提纯增实水。
