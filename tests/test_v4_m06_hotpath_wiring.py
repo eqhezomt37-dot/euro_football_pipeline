@@ -170,3 +170,126 @@ def test_rank_capture_matches_actual_selector_sorted_view_not_threshold_position
     rid_by_key = {r["key"]:i for r,i in zip(read("candidates"),scored["_score_row_id"])}
     assert [rid_by_key[r["key"]] for r in read("ranking")] == captured[0]
     assert "selected" in ctx["archive_receipts"]
+
+
+def test_big5_settlements_preserve_exact_run_contract_and_revisions(tmp_path, monkeypatch):
+    from app import cloud_scheduler as cloud
+    from verification import m06_candidate_archiver as archive
+
+    root, spool, snapshots = (tmp_path / n for n in ("primary", "spool", "snapshots"))
+    monkeypatch.setenv("V4_M06_ARCHIVE_ROOT", str(root))
+    monkeypatch.setenv("V4_M06_ARCHIVE_SPOOL", str(spool))
+    monkeypatch.setattr(refresh, "SNAPSHOTS", snapshots)
+    monkeypatch.setattr(pub, "LOCAL_OUT", tmp_path / "latest.json")
+    ctx = capture()
+    staged = tmp_path / "wave.csv"
+    handoffs = snapshots / "audit" / "m06_handoff" / "big5"
+    item = pub.project_pick(frames()[2].to_dict("records")[0], DAY, "early", "big5")[0]
+    for run in (ctx, {**ctx, "run_id": "other-wave", "input_snapshot": "other-snapshot",
+                      "expected_picks": [[item["pick_id"], item["line"], 0.99, item["stake_units"]]]}):
+        refresh.state_write(staged.with_suffix(".m06.json"), run)
+        refresh._m06_attach_prediction({}, staged, ASOF, "early", DAY, handoffs=handoffs)
+    # 较晚同日状态不覆盖早先波次。一条坏回执、一条不同水位均不能污染匹配或中断其他线。
+    (handoffs / str(DAY) / "000-invalid.json").write_text("broken", encoding="utf8")
+    item.update(outcome="win", actual_text="⚽ 3:1")
+    feed = {"current_sales_date": str(DAY), "picks": [{"section": "big5", "slot": "early",
+            "sales_date": str(DAY), "pick_id": "bad", "line": []}, item]}
+    refresh.state_write(pub.LOCAL_OUT, feed)
+    with monkeypatch.context() as hooks:
+        hooks.setattr(archive, "_persist_event", lambda *_: (_ for _ in ()).throw(OSError("disk full")))
+        refresh._m06_collect_settlements()
+        refresh._m06_collect_settlements()
+    assert len(list((spool/"pending").glob("*.json"))) == 1
+    cloud._m06_maintain()
+    assert not list((spool/"pending").glob("*.json"))
+    folder = root / sha256(ctx["run_id"].encode()).hexdigest()
+    obs, = (folder/"observations").glob("settlement.*.json")
+    original = obs.read_bytes()
+    event = json.loads(original)["record"]
+    row, = event["payload"]["rows"]
+    assert (event["run_id"], event["input_snapshot"]) == (ctx["run_id"], ctx["input_snapshot"])
+    assert row["result"]["outcome"] == "win" and row["key"] == item["pick_id"]
+    assert row["ready_at"] == "UNKNOWN" and row["revision_reason"] == "UNKNOWN"
+    assert row["result_version_sha256"] and not event["payload"]["complete"]
+    assert not (root/sha256(b"other-wave").hexdigest()).exists()
+    refresh._m06_collect_settlements()
+    assert list((folder/"observations").glob("settlement.*.json")) == [obs]
+    item.update(outcome="push", actual_text="⚽ 2:0", revision_reason="official correction")
+    refresh.state_write(pub.LOCAL_OUT, feed)
+    refresh._m06_collect_settlements()
+    versions = [json.loads(p.read_bytes())["record"]["payload"]["rows"][0]
+                for p in (folder/"observations").glob("settlement.*.json")]
+    assert len({r["result_version_sha256"] for r in versions}) == 2 and obs.read_bytes() == original
+    assert any(r["revision_reason"] == "official correction" for r in versions)
+    assert not (folder/"settlement.json").exists() and not (folder/"sealed.json").exists()
+
+
+def test_periodic_restart_replays_and_seals_only_with_real_maturity(tmp_path, monkeypatch):
+    import subprocess
+    import sys
+    from app import cloud_scheduler as cloud
+    from verification import m06_candidate_archiver as archive
+
+    root = tmp_path / "primary"
+    spool = tmp_path / "spool"
+    monkeypatch.setenv("V4_M06_ARCHIVE_ROOT", str(root))
+    monkeypatch.setenv("V4_M06_ARCHIVE_SPOOL", str(spool))
+    ctx = capture()
+    key = ctx["expected_picks"][0][0]
+    digest = "b"*64
+    pub._m06_emit(ctx, "publication", {"status": "verified_remote", "remote_selected_keys": [key],
+                  "release_id": "mock", "remote_ref": "mock://isolated", "payload_sha256": digest, "remote_sha256": digest})
+    # 单独提供合成的权威首次可用时间。旧看板本身不具备这个字段，不能从刷新时间猜测。
+    with monkeypatch.context() as hooks:
+        hooks.setattr(archive, "_persist_event", lambda *_: (_ for _ in ()).throw(OSError("disk full")))
+        res = pub._m06_emit(ctx, "settlement", {"input_snapshot": ctx["input_snapshot"], "complete": True,
+                  "source_ref": "synthetic:mature_result", "rows": [{"key": key, "period": "regulation_90",
+                  "last_kickoff_at": "2026-12-24T15:00:00+00:00", "ready_at": "2026-12-24T18:00:00+00:00",
+                  "mature": True, "result": {"unit": 1}}]})
+        assert res["storage"] == "SPOOLED"
+    # 运行与 direct scheduler 相同的入口；无 pytest 的 sys.path，也不访问 SQLite/SDK/生产。
+    cmd = [sys.executable, "-I", "-B", "-c", "import runpy; d=runpy.run_path('code/app/cloud_scheduler.py'); d['_m06_sidecar']('maintenance')"]
+    subprocess.run(cmd, cwd=cloud.ROOT, check=True)
+    seal = root/sha256(ctx["run_id"].encode()).hexdigest()/"sealed.json"
+    before = seal.read_bytes()
+    assert json.loads(before)["capture_status"] == "CAPTURED"
+    cloud._m06_maintain()
+    assert seal.read_bytes() == before
+
+
+def test_sidecars_off_and_after_normal_settle_publish(tmp_path, monkeypatch):
+    from app import cloud_scheduler as cloud
+    monkeypatch.delenv("V4_M06_ARCHIVE_ROOT", raising=False)
+    monkeypatch.setattr(pub, "LOCAL_OUT", tmp_path/"does-not-exist")
+    with monkeypatch.context() as hooks:
+        hooks.setattr(cloud.subprocess, "run", lambda *a, **kw: (_ for _ in ()).throw(AssertionError("OFF spawned")))
+        cloud._m06_sidecar("maintenance")
+        cloud._m06_maintain()
+        refresh._m06_collect_settlements()
+    seen = []
+    monkeypatch.setattr(refresh, "SNAPSHOTS", tmp_path)
+    monkeypatch.setattr(refresh, "_run_light_settle", lambda: seen.append("settled"))
+    monkeypatch.setattr(refresh, "run_command", lambda cmd, timeout: seen.append("published"))
+    monkeypatch.setattr(refresh, "_m06_sidecar", seen.append)
+    refresh.run_refresh("settle", DAY)
+    assert seen == ["settled", "published", "settlement"]
+
+
+def test_scheduler_only_maintains_after_due_jobs_never_on_dry_run(tmp_path, monkeypatch):
+    from app import cloud_scheduler as cloud
+
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime(2026, 12, 25, 14, 5, tzinfo=cloud.BJT).astimezone(tz)
+
+    due = {"kind": "settle", "job_key": "settle:prior", "at": Clock.now(cloud.BJT), "fixtures": []}
+    monkeypatch.setattr(cloud, "datetime", Clock)
+    monkeypatch.setattr(cloud, "load_env", lambda: None)
+    monkeypatch.setattr(cloud, "build_plan", lambda *a, **kw: [due])
+    seen = []
+    monkeypatch.setattr(cloud, "run_job", lambda *a: seen.append("normal"))
+    monkeypatch.setattr(cloud, "_m06_sidecar", seen.append)
+    assert cloud.main(["--dry-run", "--date", "2026-12-24"]) == 0 and not seen
+    assert cloud.main(["--once", "--date", "2026-12-24"]) == 0
+    assert seen == ["normal", "maintenance"]

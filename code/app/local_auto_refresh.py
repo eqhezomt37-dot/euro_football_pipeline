@@ -16,7 +16,7 @@ if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from app.cloud_scheduler import (
-    BJT, DEFAULT_DB, ROOT, _sync_sporttery_onsale_snapshot,
+    BJT, DEFAULT_DB, ROOT, _m06_sidecar, _sync_sporttery_onsale_snapshot,
     build_plan as cloud_plan, file_lock, parse_utc, sales_date,
     send_alert_email, state_read, state_write,
 )
@@ -117,7 +117,7 @@ def run_command(command: list[str], timeout: int) -> None:
     subprocess.run(command, cwd=ROOT, env=env, check=True, timeout=timeout, creationflags=priority)
 
 
-def _m06_attach_prediction(receipt, staged, as_of, slot, day):
+def _m06_attach_prediction(receipt, staged, as_of, slot, day, *, handoffs=None):
     if not os.getenv("V4_M06_ARCHIVE_ROOT"):
         return
     receipt.pop("m06",None)
@@ -127,8 +127,70 @@ def _m06_attach_prediction(receipt, staged, as_of, slot, day):
                 or not ctx.get("input_snapshot") or datetime.fromisoformat(ctx["data_asof"]) != as_of):
             raise ValueError("prediction receipt does not match this slot/date/as-of")
         receipt["m06"] = ctx
+        if handoffs is not None and isinstance(ctx.get("expected_picks"), list):
+            # 同日 Live 波次会覆盖 run_status；保留预测端给出的原 run / 盘口 / 水位 / 仓位。
+            from app.publish_to_modelscope import _digest
+            binding = {k: ctx[k] for k in ("slot", "day", "run_id", "input_snapshot", "expected_picks")}
+            path = handoffs / ctx["day"] / (_digest(binding) + ".json")
+            if not path.exists():
+                state_write(path, binding)
     except Exception as exc:
         print(f"[M0.06] prediction handoff UNKNOWN: {exc}",file=sys.stderr,flush=True)
+
+
+def _m06_collect_settlements():
+    """只追加真实看板已结算的同合同结果；不拿出单日、写表时刻或 150min 冒充首次成熟。"""
+    if not os.getenv("V4_M06_ARCHIVE_ROOT"):
+        return
+    from app.publish_to_modelscope import BOARD_OUTCOMES, LOCAL_OUT, _digest, _m06_emit
+
+    feed = json.loads(LOCAL_OUT.read_bytes())
+    picks = {}
+    # 用完整当前看板，不用删掉水位、仓位和波次的旧 recap。相同合同有歧义时拒配。
+    for p in feed["picks"]:
+        if (isinstance(p, dict) and p.get("section") == "big5" and p.get("slot") in ("early", "live")
+                and isinstance(p.get("sales_date"), str) and isinstance(p.get("pick_id"), str)):
+            contract = (p.get("line"), p.get("hk_odds"), p.get("stake_units"))
+            if not all(type(v) in (int, float) for v in contract) or not isinstance(p.get("kickoff_bjt"), str):
+                print(f"[M0.06] incomplete settlement contract: {p['pick_id']}", file=sys.stderr, flush=True)
+                continue
+            key = (p["sales_date"], p["slot"], p["pick_id"], *contract)
+            picks[key] = p if key not in picks else None
+    days = {key[0] for key in picks} | {feed["current_sales_date"]}
+    for day in sorted(days):
+        # 日期来自输出，不能当任意相对路径使用。
+        try:
+            day = date.fromisoformat(day).isoformat()
+        except (TypeError, ValueError):
+            print("[M0.06] invalid settlement sales day", file=sys.stderr, flush=True)
+            continue
+        for path in sorted((SNAPSHOTS/"audit"/"m06_handoff"/"big5"/day).glob("*.json")):
+            try:
+                ctx = json.loads(path.read_bytes())
+                if _digest(ctx) != path.stem or ctx["day"] != day or ctx["slot"] not in ("early", "live"):
+                    raise ValueError("settlement handoff identity mismatch")
+                rows = []
+                for pid, line, hk, stake in ctx["expected_picks"]:
+                    p = picks.get((day, ctx["slot"], pid, line, hk, stake))
+                    if (not p or p.get("voided") or p.get("track_status") in ("cancelled", "reversed", "attenuated")
+                            or p.get("outcome") not in BOARD_OUTCOMES.values()):
+                        continue
+                    result = {"outcome": p["outcome"], "actual_text": p.get("actual_text") or "UNKNOWN"}
+                    # 以结算证据内容签版本，不用每次刷新变化的时钟制造修订；上游没给修订理由就明说。
+                    rows.append({"key": pid, "period": "regulation_90", "last_kickoff_at": p["kickoff_bjt"],
+                                 "ready_at": "UNKNOWN", "mature": False, "result": result,
+                                 "maturity_source": "Big5 board settled outcome; first availability UNKNOWN",
+                                 "result_version_sha256": _digest(result), "revision_reason": p.get("revision_reason") or "UNKNOWN",
+                                 "line": line, "hk_odds": hk, "stake_units": stake})
+                if rows or not ctx["expected_picks"]:
+                    out = _m06_emit(ctx, "settlement", {"complete": not ctx["expected_picks"],
+                              "input_snapshot": ctx["input_snapshot"], "source_ref": "studio_feed/latest_picks.json:picks",
+                              "rows": rows})
+                    # 最新看板构建时刻是观测出处，不是首次成熟时刻；刷新时钟不能制造新证据版本。
+                    print(f"[M0.06] settlement run={ctx['run_id']} sha={out.get('sha256')} "
+                          f"board_at={feed.get('updated_at_bjt', 'UNKNOWN')} storage={out['storage']}", flush=True)
+            except Exception as exc:
+                print(f"[M0.06] settlement {path.name}: UNKNOWN: {exc}", file=sys.stderr, flush=True)
 
 
 def _check_write_access(paths: tuple[Path, ...]) -> None:
@@ -585,6 +647,7 @@ def run_refresh(slot: str, target_day: date, *, draw_num: str | None = None) -> 
         if os.getenv("SKIP_MODELSCOPE_UPLOAD", "").lower() in ("1", "true", "yes"):
             publish_command.append("--local-only")
         run_command(publish_command, timeout=300)
+        _m06_sidecar("settlement")
         print(f"{target_day} settle 看板刷新完成。", flush=True)
         return
     snapshot = SNAPSHOTS / f"{slot}_{target_day}.csv"
@@ -597,6 +660,7 @@ def run_refresh(slot: str, target_day: date, *, draw_num: str | None = None) -> 
     started_utc = _utc_stamp()
     scheduled_utc = os.getenv("CLOUD_SCHEDULED_AT_UTC") or started_utc
     addon_recovery = False
+    refreshed_settlements = False
     presnap_warnings: tuple[str, ...] = ()
     try:
         saved_status = state_read(status_path)
@@ -703,7 +767,8 @@ def run_refresh(slot: str, target_day: date, *, draw_num: str | None = None) -> 
             run_command(command, timeout=timeout)
             receipt.pop("m06", None)  # 新计算不能沿用上一波的私有归档身份。
             if os.getenv("V4_M06_ARCHIVE_ROOT"):
-                _m06_attach_prediction(receipt,staged,as_of,slot,target_day)
+                _m06_attach_prediction(receipt, staged, as_of, slot, target_day,
+                                       handoffs=SNAPSHOTS/"audit"/"m06_handoff"/"big5")
             receipt["predict_done_at_utc"] = _utc_stamp()
             receipt["predict_seconds"] = _wave_duration(receipt, "presnap_done_at_utc", "predict_done_at_utc")
             if early and datetime.now(BJT) > recovery_deadline:
@@ -831,6 +896,7 @@ def run_refresh(slot: str, target_day: date, *, draw_num: str | None = None) -> 
         if slot in ("early", "live") and _has_finished_picks(target_day, as_of):
             try:
                 _run_light_settle()
+                refreshed_settlements = True
             except Exception as exc:
                 print(f"赛后顺带结算失败（{type(exc).__name__}），继续发布推单。", file=sys.stderr, flush=True)
         # 先落运行台账，让紧接着启动的发布脚本立即读到本次完成状态。
@@ -909,6 +975,8 @@ def run_refresh(slot: str, target_day: date, *, draw_num: str | None = None) -> 
             success_status.pop("pending_publish_wave", None)
             status_doc[slot] = success_status
             state_write(status_path, status_doc)
+        if refreshed_settlements:
+            _m06_sidecar("settlement")
     except Exception as exc:
         # 保留原始异常细节，云调度器会将子任务 stderr 带入失败邮件。
         print(f"{target_day} {slot} {phase}失败（{type(exc).__name__}: {exc}）", file=sys.stderr, flush=True)

@@ -814,6 +814,57 @@ def run_job(job: dict, target_day: date, db_path: Path, backup_dir: Path,
             raise
 
 
+def _m06_sidecar(task):
+    """直接脚本入口不加 sys.path；仅启用时为限时旁路子进程提供真实包路径。"""
+    root = os.getenv("V4_M06_ARCHIVE_ROOT")
+    if not root:
+        return
+    try:
+        env = build_subprocess_env()
+        env["PYTHONPATH"] = os.pathsep.join(filter(None, (str(ROOT/"code"), str(ROOT), env.get("PYTHONPATH"))))
+        entry = {"settlement": "from app.local_auto_refresh import _m06_collect_settlements as run",
+                 "maintenance": "from app.cloud_scheduler import _m06_maintain as run"}[task]
+        subprocess.run([sys.executable, "-B", "-c", entry + "; run()"], cwd=ROOT, env=env, timeout=10, check=True)
+    except Exception as exc:
+        print(f"[M0.06] {task} pending: {exc}", file=sys.stderr, flush=True)
+
+
+def _m06_maintain():
+    """补录所有可恢复事件；仅封齐备的 run。重启不需要内存队列或前一波状态。"""
+    if not os.getenv("V4_M06_ARCHIVE_ROOT"):
+        return
+    from hashlib import sha256
+    from verification.m06_candidate_archiver import replay_archive_spool, seal_archive_run
+
+    root = Path(os.environ["V4_M06_ARCHIVE_ROOT"])
+    spool = os.getenv("V4_M06_ARCHIVE_SPOOL") or root.with_name(root.name + ".spool")
+    replayed = set()
+    try:
+        for receipt in replay_archive_spool(root, spool):
+            if receipt["storage"] == "ARCHIVED":
+                replayed.add(sha256(receipt["run_id"].encode()).hexdigest())
+            else:
+                print(f"[M0.06] replay {receipt}", file=sys.stderr, flush=True)
+    except Exception as exc:
+        print(f"[M0.06] replay pending: {exc}", file=sys.stderr, flush=True)
+    # 每五分钟轮转一桶，优先补录本次刚恢复的 run；无需每分钟全仓读每个阶段。
+    now = datetime.now(timezone.utc)
+    prefix = format(int(now.timestamp() // 300) % 16, "x")
+    folders = {root/d for d in replayed} | set(root.glob(prefix + "*"))
+    for folder in sorted(folders):
+        try:
+            if not (folder/"settlement.json").is_file() or (folder/"sealed.json").exists():
+                continue
+            run_id = json.loads((folder/"identity.json").read_bytes())["run_id"]
+            if sha256(run_id.encode()).hexdigest() != folder.name:
+                raise ValueError("archive run directory identity mismatch")
+            receipt = seal_archive_run(root, run_id=run_id, checked_at=now.isoformat())
+            if receipt["status"] == "ARCHIVE_FAILED":
+                raise ValueError(receipt["reason"])
+        except Exception as exc:
+            print(f"[M0.06] seal {folder.name}: {exc}", file=sys.stderr, flush=True)
+
+
 def print_plan(plan: list[dict]) -> None:
     print("任务      触发时间（北京时间）       说明")
     for job in plan:
@@ -912,6 +963,8 @@ def main(argv: list[str] | None = None) -> int:
                 # 单项失败留在状态文件并告警，继续处理同一排程中的其他任务。
                 status = f"failed ({type(exc).__name__})"
             print(f"{job['job_key']}：{status}")
+    if now.minute % 5 == 0:
+        _m06_sidecar("maintenance")  # 正常到期任务跑完再维护；dry-run 已提前退出。
     return int(bool(query_errors))
 
 
