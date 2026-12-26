@@ -25,10 +25,14 @@ jobs:
         with:
           python-version: '3.11'
       - name: Install contract test dependencies
-        run: python -m pip install -r requirements.lock.txt polars==1.44.2 PyYAML==6.0.3
-      - name: Run architectural and decision contracts
+        run: python -m pip install -r requirements.lock.txt polars==1.44.2 PyYAML==6.0.3 pytest-xdist==3.8.0
+      - name: Run architectural, decision and release contracts (serial)
         run: >-
-          python -B -m pytest tests/test_architecture_fitness.py tests/test_architecture_health.py
-          tests/test_v4_m1_static_contracts.py tests/test_decision_invariants.py -p no:cacheprovider -q
+          python -B -m pytest -o addopts="" -p no:cacheprovider -q
+          tests/test_architecture_fitness.py tests/test_architecture_health.py
+          tests/test_v4_m1_static_contracts.py tests/test_decision_invariants.py
+          tests/test_v4_production_aa_verifier.py tests/test_v4_publish_idempotency.py
+          tests/test_v4_m06_archiver_and_observability.py
       - name: Check generated documentation
+        if: ${{ !cancelled() }}
         run: python -B code/app/sync_docs.py --root . --check
