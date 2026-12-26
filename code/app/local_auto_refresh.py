@@ -110,8 +110,25 @@ def print_plan(plan: list[dict]) -> None:
 
 def run_command(command: list[str], timeout: int) -> None:
     env = build_subprocess_env()
+    if os.getenv("V4_M06_ARCHIVE_ROOT") and "code/app/publish_to_modelscope.py" in command:
+        # direct script 的 sys.path[0] 是 code/app；只为已启用的旁路提供仓库根包。
+        env["PYTHONPATH"] = os.pathsep.join(filter(None,(str(ROOT),env.get("PYTHONPATH"))))
     priority = subprocess.BELOW_NORMAL_PRIORITY_CLASS if os.name == "nt" else 0
     subprocess.run(command, cwd=ROOT, env=env, check=True, timeout=timeout, creationflags=priority)
+
+
+def _m06_attach_prediction(receipt, staged, as_of, slot, day):
+    if not os.getenv("V4_M06_ARCHIVE_ROOT"):
+        return
+    receipt.pop("m06",None)
+    try:
+        ctx = json.loads(staged.with_suffix(".m06.json").read_bytes())
+        if (ctx.get("slot") != slot or ctx.get("day") != str(day) or not ctx.get("run_id")
+                or not ctx.get("input_snapshot") or datetime.fromisoformat(ctx["data_asof"]) != as_of):
+            raise ValueError("prediction receipt does not match this slot/date/as-of")
+        receipt["m06"] = ctx
+    except Exception as exc:
+        print(f"[M0.06] prediction handoff UNKNOWN: {exc}",file=sys.stderr,flush=True)
 
 
 def _check_write_access(paths: tuple[Path, ...]) -> None:
@@ -684,6 +701,9 @@ def run_refresh(slot: str, target_day: date, *, draw_num: str | None = None) -> 
             if early:
                 timeout = min(timeout, max(1, int((recovery_deadline - datetime.now(BJT)).total_seconds())))
             run_command(command, timeout=timeout)
+            receipt.pop("m06", None)  # 新计算不能沿用上一波的私有归档身份。
+            if os.getenv("V4_M06_ARCHIVE_ROOT"):
+                _m06_attach_prediction(receipt,staged,as_of,slot,target_day)
             receipt["predict_done_at_utc"] = _utc_stamp()
             receipt["predict_seconds"] = _wave_duration(receipt, "presnap_done_at_utc", "predict_done_at_utc")
             if early and datetime.now(BJT) > recovery_deadline:

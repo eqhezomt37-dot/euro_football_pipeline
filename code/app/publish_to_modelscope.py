@@ -2085,6 +2085,72 @@ def _wave_identity(slot, day):
     return (receipt.get("scheduled_at_utc") if state.get("pending_publish") else None) or os.getenv("CLOUD_SCHEDULED_AT_UTC")
 
 
+def _m06_timing(ctx, *, published_at="UNKNOWN", kickoff_at=None):
+    times = {k:ctx.get(k) or "UNKNOWN" for k in ("scheduled_at","data_asof","executed_at")}
+    times.update(published_at=published_at, kickoff_at=kickoff_at or ctx.get("kickoff_at") or "UNKNOWN")
+    try:
+        scheduled, actual = (datetime.fromisoformat(times[k]) for k in ("scheduled_at","executed_at"))
+        if scheduled.utcoffset() is None or actual.utcoffset() is None:
+            raise ValueError("unknown timezone")
+        delay = (actual-scheduled).total_seconds()
+        bucket = ("EARLY" if delay < 0 else "0-1m" if delay <= 60 else "1-2m" if delay <= 120
+                  else "2-5m" if delay <= 300 else ">5m")
+    except (ValueError,TypeError):
+        bucket = "UNKNOWN"
+    return {**times,"delay_bucket":bucket}
+
+
+def _m06_emit(ctx, event, payload):
+    # 旁路失败只记录回执；双盘均失败不能伪报已恢复或阻断产品。
+    try:
+        from verification.m06_candidate_archiver import append_archive_event
+        root = Path(os.environ["V4_M06_ARCHIVE_ROOT"])
+        result = append_archive_event(root, os.getenv("V4_M06_ARCHIVE_SPOOL") or root.with_name(root.name+".spool"),
+                   run_id=ctx["run_id"],input_snapshot=ctx["input_snapshot"],event=event,payload=payload)
+    except Exception as exc:
+        result = {"status":"ARCHIVE_FAILED","storage":"UNSTORED","reason":str(exc)}
+    if result["storage"] != "ARCHIVED":
+        # 不输出完整私有载荷（双盘不可写时，原始可重建输入/事务须另外保留）。
+        print(json.dumps({k:result[k] for k in ("run_id","status","storage","event","reason","sha256","spool_error")
+                          if k in result}, ensure_ascii=False),file=sys.stderr,flush=True)
+    return result
+
+
+def _m06_pending_context(slot, day):
+    if os.getenv("V4_M06_ARCHIVE_ROOT") and slot in ("early","live"):
+        try:
+            state = state_read(SNAPSHOTS/f"run_status_{day}.json").get(slot) or {}
+            ctx = (state.get("wave_receipt") or {}).get("m06")
+            if state.get("pending_publish") and ctx and ctx["slot"] == slot and ctx["day"] == str(day):
+                return ctx
+        except Exception as exc:
+            print(f"[M0.06] publication UNKNOWN: {exc}",file=sys.stderr)
+    return None
+
+
+def _m06_publication(txn, status):
+    ctx = txn.get("m06")
+    if not ctx or not os.getenv("V4_M06_ARCHIVE_ROOT"):
+        return
+    try:
+        data = {"status":status,"timing":_m06_timing(ctx, published_at=txn.get("m06_published_at","UNKNOWN")),
+                "transaction_key":txn["key"],"payload_sha256":txn["feed_sha256"]}
+        if status == "verified_remote":
+            # 只认冻结远端字节中的当前产品行；旧日选单或另一波次不能替本次验签。
+            picks = [p for p in txn["feed"].get("picks",[]) if p.get("slot")==ctx["slot"]
+                     and p.get("sales_date")==ctx["day"] and p.get("section")=="big5" and not p.get("voided")]
+            observed = [[p.get(k) for k in ("pick_id","line","hk_odds","stake_units")] for p in picks]
+            lane = txn["targets"]["lanes"]["big5_"+ctx["slot"]]
+            data.update(verified_remote_at=txn.get("m06_verified_at","UNKNOWN"),remote_sha256=txn["remote_sha256"],remote_ref=txn["repo"]+"/latest_picks.json",
+                        release_id=lane.get("active_release_id"),remote_selected_keys=[p[0] for p in observed])
+            if (lane["status"] not in ("READY","EMPTY") or not data["release_id"] or "expected_picks" not in ctx
+                    or sorted(ctx["expected_picks"]) != sorted(observed)):
+                data.update(status="UNKNOWN",reason="no exact match between prediction and published lane roster")
+        _m06_emit(ctx,"publication",data)
+    except Exception as exc:
+        print(f"[M0.06] publication ARCHIVE_FAILED: {exc}",file=sys.stderr,flush=True)
+
+
 def _publish_verified(feed, out: Path, store: LanePointerStore, slot: str, identities: dict):
     repo = os.environ["FEED_REPO_ID"]
     last = _journal(store)
@@ -2125,6 +2191,12 @@ def _publish_verified(feed, out: Path, store: LanePointerStore, slot: str, ident
     plan = [txn["key"], txn["base_lanes"], txn["targets"], txn["records"]]
     if "repo" in txn:
         plan += [txn["repo"], txn["slot"], txn["wave"], txn["previous_remote_sha"]]
+    if not retry and os.getenv("V4_M06_ARCHIVE_ROOT"):
+        ctx = _m06_pending_context(slot,feed["current_sales_date"])
+        if ctx:
+            txn["m06"] = ctx
+    if "m06" in txn:
+        plan.append(txn["m06"])  # 纳入原 prepared 事务指纹，不写入公开 feed。
     plan_sha = _digest(plan)
     if retry and plan_sha != txn["plan_sha256"]:
         raise ValueError("准备区指针计划指纹不符")
@@ -2138,6 +2210,8 @@ def _publish_verified(feed, out: Path, store: LanePointerStore, slot: str, ident
         txn["feed_sha256"] = expected
         if not retry:
             store.write_publication(txn)
+        if txn.get("m06") and txn["status"] != "verified_remote":
+            _m06_publication(txn,"prepared")
         previous = txn.get("previous_remote_sha")
         attempted = txn.get("upload_attempted", retry and "repo" not in txn)
         observed = _probe_remote(expected, previous, wait_for_write=attempted or txn["status"] == "verified_remote")
@@ -2152,10 +2226,14 @@ def _publish_verified(feed, out: Path, store: LanePointerStore, slot: str, ident
             store.write_publication(txn)
             upload_feed(artifact, attempts=1)
             txn["upload_ack"] = True
+            if txn.get("m06"):
+                txn["m06_published_at"] = datetime.now(timezone.utc).isoformat()  # 上传返回时刻，非服务端提交时刻。
             store.write_publication(txn)
             observed = _probe_remote(expected, previous, wait_for_write=True)
         if observed != expected:
             raise ValueError("远端读回 SHA-256 不匹配，本地指针未推进")
+        if txn.get("m06") and txn.get("status") != "verified_remote":
+            txn["m06_verified_at"] = datetime.now(timezone.utc).isoformat()
         txn.update(status="verified_remote", remote_sha256=observed, remote_repo=repo)
         store.write_publication(txn)
         store.install_verified(txn)
@@ -2163,6 +2241,7 @@ def _publish_verified(feed, out: Path, store: LanePointerStore, slot: str, ident
         if not txn.get("installed"):
             txn["installed"] = True
             store.write_publication(txn)
+    _m06_publication(txn,"verified_remote")
     return txn["feed"]
 
 
@@ -2201,6 +2280,10 @@ def main(argv: list[str] | None = None) -> int:
             if args.dry_run or args.local_only:
                 feed = build()
                 state_write(args.local_out, feed)
+                ctx = _m06_pending_context(args.slot,day)
+                if ctx:
+                    # dry-run/local-only 不是最终不发布；保留以后正式读回的完成槽。
+                    _m06_emit(ctx,"publication",{"status":"NOT_YET_PUBLISHED","timing":_m06_timing(ctx)})
             else:
                 phase = "上传与读回验签"
                 store = LanePointerStore(LANE_STORE_DIR)

@@ -1417,6 +1417,118 @@ def _fill_scores_quote_origin(scores_export: pd.DataFrame, scored: pd.DataFrame)
     return scores_export
 
 
+def _m06_capture_prediction(context, *, scored, formal, selected, feature_cols, active, package_sha,
+                            track, day, as_of, rejects=None, gate_skips=()):
+    """抓取评分母集及真实资格/选单视图。不从日报补造未入池行或成熟结算。"""
+    if not os.getenv("V4_M06_ARCHIVE_ROOT"):
+        return None
+    from app.publish_to_modelscope import _digest, _m06_emit, _m06_timing, project_pick
+    from verification.m06_candidate_archiver import candidate_roster_sha256
+    from dataprep.clock import fixture_int64, planned_cutoff
+
+    def clean(v):
+        if pd.isna(v) or v == "":
+            return "UNKNOWN"
+        return v.isoformat() if isinstance(v, datetime) else v
+    def ident(v):
+        # 拒收浮点、符号串与越界值，不能把已经损失精度的 ID 再转回整数。
+        return int(fixture_int64(int(v) if isinstance(v, str) and v.isdecimal() else v))
+
+    ctx = dict(context, slot=track, day=day.isoformat())
+    try:
+        candidates, by_id = [], {}
+        for r in scored.to_dict("records"):
+            line = clean(r.get("cur_line"))
+            if line == "UNKNOWN":
+                line = clean(r.get("line"))
+            q = _v2_quote_fields(r)
+            p = {"market":clean(r.get("market_key")), "direction":clean(r.get("side_tag")),
+                 "pair_id":clean(r.get("pair_id")), "line":line, "water":clean(r.get("hk_odds",r.get("hk"))),
+                 "raw_score":clean(r.get("score_raw_odd")), "raw_probability":clean(r.get("raw_probability")),
+                 "line_source":clean(r.get("odds_source")), "price_source":clean(r.get("price_origin")),
+                 "bookmaker":clean(q["bookmaker"]), "line_at":clean(q["quote_time_utc"]), "price_at":clean(q["quote_time_utc"]),
+                 "pool_tag":q["pool_tag"], "is_card":("card" in str(r["market_key"])) if r.get("market_key") else "UNKNOWN",
+                 "snapshot_id":clean(r.get("snapshot_id")), "referee_id":clean(r.get("referee_id")),
+                 "referee_version":clean(r.get("referee_version")), "referee_role":clean(r.get("referee_role")),
+                 "timing":_m06_timing(ctx, kickoff_at=clean(r.get("kickoff_utc")))}
+            key = json.dumps([p[k] for k in ("pair_id","market","direction","line","line_source","price_source","bookmaker")],
+                             ensure_ascii=False, separators=(",",":"), allow_nan=False)
+            member = {"key":key, "fixture_id":ident(r["fixture_id"])}
+            by_id[r["_score_row_id"]] = member
+            candidates.append({**member, "payload":p})
+        if len({(m["fixture_id"],m["key"]) for m in by_id.values()}) != len(candidates):
+            raise ValueError("duplicate frozen opportunity identity")
+        # 快照只绑定真实读取的数据和已解析的包；绝不从文件时间戳或末级选单生成身份。
+        assets = dict(model_sha256=package_sha, feature_sha256=_digest(list(feature_cols)),
+                      config_sha256=_digest({k:v for k,v in active.items() if not k.startswith("_")}),
+                      strategy_sha256=_digest({k:v for k,v in active.items() if not k.startswith("_") and k != "packages"}))
+        if not ctx.get("input_snapshot"):
+            source = [{**m, "payload":{k:v for k,v in m["payload"].items() if k != "timing"}} for m in candidates]
+            feature_rows = [[clean(v) for v in row] for row in scored[list(feature_cols)].itertuples(index=False,name=None)]
+            ctx["input_snapshot"] = _digest([ctx["data_asof"],assets,source,feature_rows])
+        src = "predict_daily.run_daily_v2:scored_before_filters"
+        src_eligible = "predict_daily.run_daily_v2:formal_candidates"
+        ctx["archive_receipts"] = {}
+        def emit(name, data):
+            out = _m06_emit(ctx,name,data)
+            ctx["archive_receipts"][name] = {k:out[k] for k in ("status","storage","reason") if k in out}
+        def stage(name, ref, rows, *, complete=True, **extra):
+            emit(name, dict(input_snapshot=ctx["input_snapshot"],source_ref=ref,rows=rows,complete=bool(complete and not gate_skips),**extra))
+
+        ctx["kickoff_at"] = next(iter(kos)) if len(kos := {r["payload"]["timing"]["kickoff_at"] for r in candidates}) == 1 else "UNKNOWN"
+        stage("candidates",src,candidates)
+        mids = set(formal["_score_row_id"])
+        decisions = [{**m,"eligible":i in mids, **({} if i in mids else
+                      {"reject_reason":(rejects or {}).get(i,"outside_formal_candidates")})} for i,m in by_id.items()]
+        stage("eligible", src_eligible, [by_id[i] for i in formal["_score_row_id"]], decisions=decisions)
+        # 父选择器不导出截断前的名次；按其已冻结的稳定全序对真实入口逐键投影，不从胜出者反推。
+        tie = [k for k in ("match_id","market_key","market","side_tag","line") if k in formal]
+        rankable = formal.assign(score=pd.to_numeric(formal["score"],errors="coerce")).dropna(subset=["score"])
+        ranking = rankable.sort_values(["score",*tie],ascending=[False,*[True]*len(tie)],kind="mergesort")
+        if len(ranking) != len(formal):
+            ctx["unranked_non_numeric"] = len(formal)-len(ranking)
+        stage("ranking","model.core.selector.split_tiers_by_policy:input_order_projection",[
+            {**by_id[r["_score_row_id"]],"rank":n,"score":clean(r["score"]),
+             "zpen":clean(r.get("peer_conflict_penalty"))} for n,r in enumerate(ranking.to_dict("records"),1)],complete=len(ranking)==len(formal))
+        picks, public = [], []
+        for r in selected.to_dict("records"):
+            item = project_pick(r,day,track,"big5")
+            if item is None:
+                raise ValueError("selected opportunity has no public identity")
+            pick = item[0]
+            public.append([pick[k] for k in ("pick_id","line","hk_odds","stake_units")])
+            picks.append({"key":pick["pick_id"],"members":[by_id[r["_score_row_id"]]],
+                          "payload":{"score":clean(r.get("score")),"decision_type":clean(r.get("decision_type")),
+                                     "stake_units":clean(r.get("stake_units")), "signal_track":pick["signal_track"]}})
+        if len({p["key"] for p in picks}) != len(picks):
+            raise ValueError("duplicate selected public key")
+        stage("selected","predict_daily.run_daily_v2:formal_decisions",picks)
+        ctx["expected_picks"] = public
+        if gate_skips:
+            ctx["unscored_fixtures"] = len(gate_skips)
+        scope = {"product":"big5_"+track, "clock":"early_1900" if track=="early" else "live_t20",
+                 "sales_day":day.isoformat()}
+        if track == "early":
+            anchor = planned_cutoff("early_1900",sales_day=day)
+        else:
+            unique = {r["fixture_id"] for r in candidates}
+            if len(unique) != 1 or ctx["kickoff_at"] == "UNKNOWN":
+                raise ValueError("strict live A/A needs one fixture and its scheduled kickoff")
+            kickoff = datetime.fromisoformat(ctx["kickoff_at"])
+            anchor = planned_cutoff("live_t20",kickoff_at=kickoff)
+            scope.update(fixture_id=next(iter(unique)),kickoff_at=ctx["kickoff_at"])
+        if as_of > anchor or gate_skips:
+            raise ValueError("strict A/A unavailable: late data cutoff or incomplete preflight roster")
+        emit("header",{"scope":dict(scope,decision_at=anchor.isoformat()),"source_ref":"V3.4/predict_daily",
+                       "identities":assets,"candidate_receipt":{"source_ref":src,"input_snapshot":ctx["input_snapshot"],
+                       "keys_sha256":candidate_roster_sha256(candidates),"count":len(candidates)},
+                       **({} if picks else {"no_action_reason":"no formal selections after policy"})})
+    except Exception as exc:
+        ctx["archive_error"] = str(exc)
+        print(f"[M0.06] ARCHIVE_PENDING/UNKNOWN: {exc}",file=sys.stderr,flush=True)
+    return ctx
+
+
 def run_daily_v2(
     target_day: date,
     *,
@@ -1433,6 +1545,13 @@ def run_daily_v2(
     """按 active.json 生产轨及可选影子轨打分并导出赛前日报。"""
     t_run = _time.perf_counter()
     as_of = as_of_utc or datetime.now(timezone.utc)
+    capture = bool(os.getenv("V4_M06_ARCHIVE_ROOT"))
+    executed_at = datetime.now(timezone.utc).isoformat() if capture else None
+    def archive_context():
+        pred_id = uuid.uuid5(uuid.NAMESPACE_URL, f"v2_prediction:{as_of.isoformat()}").hex
+        return {"run_id":f"big5_{track_name}:{pred_id}", "input_snapshot":None,
+                "scheduled_at":os.getenv("CLOUD_SCHEDULED_AT_UTC") or "UNKNOWN",
+                "data_asof":as_of.isoformat(), "executed_at":executed_at}
     raw_active = load_active_deployment(PROJECT_ROOT)
     active, track_name, shadow_id = _select_track_deployment(raw_active, track)
     feature_version = str(active.get("feature_version", "v2"))
@@ -1447,6 +1566,20 @@ def run_daily_v2(
     )
     if not matches:
         print(f"{target_day} 未发现本地目标赛程。请先同步赛程与赛前盘口快照。")
+        if capture:
+            # 空赛程读取不是完整的空候选证明；先记不完整观测，不占正式槽。
+            try:
+                from app.publish_to_modelscope import _m06_emit
+                ctx = dict(archive_context(),slot=track_name,day=target_day.isoformat())
+                ctx["input_snapshot"] = "schedule_scan:" + ctx["run_id"]
+                ctx["archive_error"] = "no observed fixtures; unknown candidate roster"
+                _m06_emit(ctx,"candidates",dict(complete=False,input_snapshot=ctx["input_snapshot"],
+                          source_ref="predict_daily:schedule_scan",rows=[]))
+                if csv_out and no_report:
+                    csv_out.parent.mkdir(parents=True,exist_ok=True)
+                    csv_out.with_suffix(".m06.json").write_text(json.dumps(ctx),encoding="utf-8-sig")
+            except Exception as exc:
+                print(f"[M0.06] ARCHIVE_FAILED: {exc}",file=sys.stderr,flush=True)
         # 调度的临时输出为空时仍写明赛程为空，调用方可与异常缺产物区分。
         if csv_out is not None and not csv_out.exists():
             csv_out.parent.mkdir(parents=True, exist_ok=True)
@@ -1461,6 +1594,7 @@ def run_daily_v2(
     )
     if early_window_skipped:
         skipped_matches = early_window_skipped + list(skipped_matches)
+    preflight_skips = tuple(skipped_matches) if capture else ()
     t_discover = _time.perf_counter()
     if not playable:
         detail = "；".join(
@@ -1549,11 +1683,22 @@ def run_daily_v2(
         scored["card_drift_breaker_reason"] = ""
     thresholds = active["thresholds"]
     eligible = scored
+    rejected = {}
+    def observe_filter(before, after, reason):
+        if capture:
+            for rid in set(before["_score_row_id"]) - set(after["_score_row_id"]):
+                rejected[rid] = reason
     # 保留全量打分明细供 scores.csv 和早临场对照使用，只在正式推荐候选中
     # 执行赛季前四轮停推，避免影响模型诊断与原有 CSV 导出逻辑。
     eligible = _apply_min_season_round(eligible, active.get("min_season_round"))
     # 无有效赛前主裁时整场牌盘不进入正式/观察候选；全量评分行仍保留拦截标记。
+    if capture:
+        observe_filter(scored, eligible, "min_season_round")
+        before_ref = eligible
     eligible = _exclude_blocked_card_candidates(eligible)
+    if capture:
+        observe_filter(before_ref, eligible, "referee_card_block")
+        before_pool = eligible
     if active.get("pool"):
         from model.core.pools import POOL_ALIASES, filter_pool
         resolved_pool = POOL_ALIASES.get(str(active["pool"]), str(active["pool"]))
@@ -1576,9 +1721,14 @@ def run_daily_v2(
                 eligible = eligible[pool_tags == resolved_pool]
         else:
             eligible = eligible.iloc[0:0]
+    if capture:
+        observe_filter(before_pool, eligible, "outside_configured_pool")
+        before_water = eligible
     min_hk = float(active.get("min_hk", 0.76))
     original_hk = pd.to_numeric(eligible.get("hk_odds", eligible.get("hk")), errors="coerce")
     eligible = eligible[original_hk >= min_hk]
+    if capture:
+        observe_filter(before_water, eligible, "water_missing_or_below_floor")
     # 观察玩法不参与同场正式单竞争；只保留分数较高的单项供日报观察。
     watch_markets = set(active.get("watchlist_only_markets") or [])
     observed = _select_watch_observed(eligible, watch_markets, thresholds)
@@ -1601,6 +1751,8 @@ def run_daily_v2(
     formal_candidates = _formal_daily_candidates(
         eligible, observed, active, watch_markets, track_name=track_name,
     )
+    if capture:
+        observe_filter(eligible, formal_candidates, "watchlist_or_derived_not_formal")
     # 仅临场轨道启用指定玩法降档空场补漏（如客队角球* >= 1.60），早盘保持统一门槛不变。
     live_market_floors = active.get("live_market_regular_thresholds") if track_name == "live" else None
     actionable, reference, watchlist = split_daily_tiers(
@@ -1744,6 +1896,18 @@ def run_daily_v2(
             json.dumps(build_match_explanation_card({**row, "shift_hint": hint}), ensure_ascii=False)
             for row, hint in zip(records, frame["shift_hint"].tolist())
         ]
+    if capture:
+        # CSV 只承载公开展示；私有交接写调度器的本次临时目录，不进入 feed。
+        try:
+            m06 = _m06_capture_prediction(archive_context(),
+                scored=scored, formal=formal_candidates, selected=pd.concat([actionable,reference],ignore_index=True),
+                feature_cols=feature_cols, active=active, package_sha=prod_package.get("package_sha256"),
+                track=track_name, day=target_day, as_of=as_of, rejects=rejected, gate_skips=preflight_skips)
+            if csv_out and no_report:
+                csv_out.with_suffix(".m06.json").write_text(json.dumps(m06,ensure_ascii=False),encoding="utf-8-sig")
+        except Exception as exc:
+            print(f"[M0.06] ARCHIVE_FAILED: {exc}",file=sys.stderr,flush=True)
+    for frame in (actionable, reference, watchlist):
         frame.drop(columns=["_score_row_id"], errors="ignore", inplace=True)
     shown = pd.concat([actionable, reference, watchlist], ignore_index=True)
     best_prod = scored.sort_values("score", ascending=False, kind="mergesort").drop_duplicates("match_id")
