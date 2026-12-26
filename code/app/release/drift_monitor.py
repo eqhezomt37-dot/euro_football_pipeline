@@ -20,8 +20,8 @@ class DriftMonitorResult:
     lane: str
     factor_flags: tuple[str, ...]
     action: str
-    cusum_pos_max: float
-    cusum_neg_max: float
+    cusum_pos_max: float | None
+    cusum_neg_max: float | None
     shadow_scale_lambda: float
     diagnostics: dict[str, Any]
 
@@ -38,6 +38,8 @@ def compute_two_sided_cusum(
     """截断双侧 CUSUM：自动跳过不合法/数据故障波次（valid_mask=False 不累计）。"""
     arr = np.asarray(residuals, dtype=float)
     mask = np.ones(len(arr), dtype=bool) if valid_mask is None else np.asarray(valid_mask, dtype=bool)
+    if mask.shape != arr.shape:
+        raise ValueError("CUSUM mask and residual lengths must match")
     sd = max(float(scale), 1e-6)
     c_pos = 0.0
     c_neg = 0.0
@@ -56,6 +58,7 @@ def compute_two_sided_cusum(
         neg_hist.append(c_neg)
         used += 1
     return {
+        "status": "OBSERVED" if used else "UNKNOWN",
         "n_valid": used,
         "c_pos_max": round(float(max(pos_hist)) if pos_hist else 0.0, 4),
         "c_neg_max": round(float(max(neg_hist)) if neg_hist else 0.0, 4),
@@ -77,9 +80,26 @@ def evaluate_three_ledgers(
     cusum_residuals: Sequence[float] = (),
     cusum_valid_mask: Sequence[bool] | None = None,
     cusum_threshold: float = 4.5,
+    market_pools: dict[str, Sequence[dict]] | None = None,
 ) -> DriftMonitorResult:
     """综合 O/Q/R 三账指标执行四因子分流，仅产出只读报警与单参数影子锚（绝不自动停单）。"""
     flags: list[str] = []
+
+    # 集中度只随回执展示，既不生成因子标记，也不参与阈值、排序或选单。
+    concentration = {"status": "UNKNOWN"}
+    if market_pools is not None:
+        from verification.m06_candidate_archiver import market_direction_concentration
+        concentration = {stage: market_direction_concentration(market_pools.get(stage))
+                         for stage in ("candidates", "eligible", "selected")}
+    inputs = {"supply_ratio": supply_ratio, "missing_key_rate_delta": missing_key_rate_delta,
+              "raw_mad_ratio": raw_mad_ratio, "pass_rate_ratio": pass_rate_ratio,
+              "delta_tail_uplift": delta_tail_uplift, "delta_rank_ic": delta_rank_ic,
+              "market_skew_ratio": market_skew_ratio}
+    missing = [key for key, value in inputs.items() if not isinstance(value, (float, int, np.number))
+               or isinstance(value, (bool, np.bool_)) or not np.isfinite(value)]
+    if missing:
+        return DriftMonitorResult(lane, ("UNKNOWN",), "UNKNOWN（缺少三账观测，不判正常或重标）",
+                                  None, None, 1.0, {"missing": missing, "market_concentration": concentration})
 
     # 1) D 数据/供给故障优先隔离，绝不进市场 CUSUM 或尺度重标
     data_broken = (float(supply_ratio) <= 0.80) or (float(missing_key_rate_delta) >= 0.10)
@@ -92,7 +112,8 @@ def evaluate_three_ledgers(
             cusum_pos_max=0.0,
             cusum_neg_max=0.0,
             shadow_scale_lambda=1.0,
-            diagnostics={"supply_ratio": supply_ratio, "missing_key_rate_delta": missing_key_rate_delta},
+            diagnostics={"supply_ratio": supply_ratio, "missing_key_rate_delta": missing_key_rate_delta,
+                         "cusum_status": "NOT_UPDATED_DATA_BREAK", "market_concentration": concentration},
         )
 
     cusum = compute_two_sided_cusum(cusum_residuals, valid_mask=cusum_valid_mask)
@@ -124,6 +145,9 @@ def evaluate_three_ledgers(
         action = "ALLOW_NATURAL_SHRINK（市场空间压缩，按 ADR-006 2A 坦然减量不凑单）"
     elif cusum_triggered:
         action = "ALERT_CUSUM_WATCH（双侧 CUSUM 越警报线，进入只读观察不自动停单）"
+    elif not cusum["n_valid"]:
+        flags.append("UNKNOWN")
+        action = "UNKNOWN（无有效 CUSUM 观测，不判三账全正常）"
     else:
         action = "HEALTHY（三账正常，保持现役）"
 
@@ -131,8 +155,8 @@ def evaluate_three_ledgers(
         lane=lane,
         factor_flags=tuple(flags) if flags else ("HEALTHY",),
         action=action,
-        cusum_pos_max=cusum["c_pos_max"],
-        cusum_neg_max=cusum["c_neg_max"],
+        cusum_pos_max=cusum["c_pos_max"] if cusum["n_valid"] else None,
+        cusum_neg_max=cusum["c_neg_max"] if cusum["n_valid"] else None,
         shadow_scale_lambda=shadow_lambda,
         diagnostics={
             "supply_ratio": supply_ratio,
@@ -141,6 +165,7 @@ def evaluate_three_ledgers(
             "delta_tail_uplift": delta_tail_uplift,
             "delta_rank_ic": delta_rank_ic,
             "market_skew_ratio": market_skew_ratio,
-            "cusum": cusum,
+            "cusum": cusum if cusum["n_valid"] else {"status": "UNKNOWN", "n_valid": 0},
+            "market_concentration": concentration,
         },
     )
