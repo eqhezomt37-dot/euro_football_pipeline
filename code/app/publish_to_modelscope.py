@@ -1512,9 +1512,9 @@ def _load_addons_feed(snapshots: Path, day: date, lottery_db: Path | None = None
                             st = "computed"
                         elif marker.get(lane + "_ok") is False:
                             st = "failed"
-                        elif dk in table:
-                            continue  # 无归属的历史总错，不推翻实际的独立产物
-                        elif st in ("failed", "partial", "exhausted"):
+                        elif st == "partial":
+                            if dk in table:
+                                continue  # 部分成功但无归属字段时，保留已有独立产物
                             st = "missing_data"
                     if lane == "jc" and marker.get("data_status") == "missing_data":
                         st = "missing_data"
