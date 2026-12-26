@@ -1,0 +1,9 @@
+﻿scope,left,right,feature,n_overlap,difference_rate,max_abs_diff
+cache_contract_parity,v34_early,v4_early,hk_odds,182644,0.0,0.0
+cache_contract_parity,v34_early,v4_early,kickoff_utc,182644,0.0,0.0
+cache_contract_parity,v34_early,v4_early,unit,182644,0.0,0.0
+cache_contract_parity,v34_early,v4_early,water,182644,0.0,0.0
+cache_contract_parity,v34_live_j1,v4_live_j1,hk_odds,206334,0.0,0.0
+cache_contract_parity,v34_live_j1,v4_live_j1,kickoff_utc,206334,0.0,0.0
+cache_contract_parity,v34_live_j1,v4_live_j1,unit,206334,0.0,0.0
+cache_contract_parity,v34_live_j1,v4_live_j1,water,206334,0.0,0.0

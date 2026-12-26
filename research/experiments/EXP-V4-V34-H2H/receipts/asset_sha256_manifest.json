@@ -1,0 +1,144 @@
+[
+  {
+    "path": "D:\\euro_football_pipeline_v34_h2h\\artifacts\\m3_v34_h2h\\cache\\v34_early_full_oof.parquet",
+    "bytes": 40026619,
+    "sha256": "10ceab8682514d763c2e4e6a548096544de67931d70c7c4b319c5125bc37675a",
+    "rows": 182688
+  },
+  {
+    "path": "D:\\euro_football_pipeline_v34_h2h\\artifacts\\m3_v34_h2h\\cache\\v34_live_j1_full_oof.parquet",
+    "bytes": 44460643,
+    "sha256": "bc645fc85dd8edbee1e8501dbae3804e6ac7a357750d5e578743ef9631eed3f0",
+    "rows": 206412
+  },
+  {
+    "path": "D:\\euro_football_pipeline_v34_h2h\\artifacts\\m3_v34_h2h\\cache\\v4_early_dual_oof.parquet",
+    "bytes": 26279272,
+    "sha256": "aef98d1ada4ff610d15a3c7b8c5b666624211e9a6444f5fe9d69d2b111e88212",
+    "rows": 182644
+  },
+  {
+    "path": "D:\\euro_football_pipeline_v34_h2h\\artifacts\\m3_v34_h2h\\cache\\v4_live_j1_dual_oof.parquet",
+    "bytes": 29526563,
+    "sha256": "8f35434bfdf028e6235a07cf82db402a1bf0df1a06c85c6d461b06f8b520feb0",
+    "rows": 207972
+  },
+  {
+    "path": "D:\\euro_football_pipeline_v34_h2h\\artifacts\\m3_v34_h2h\\cache\\v4_live_t20_dual_oof.parquet",
+    "bytes": 26549289,
+    "sha256": "e036a3d499d2d77133b0d332ecb9c7dd8e99bde55a53a56ee05571e0fff8daf5",
+    "rows": 184534
+  },
+  {
+    "path": "D:\\euro_football_pipeline\\artifacts\\m3_mic\\agent_m\\dev_early_picks.csv",
+    "bytes": 139493,
+    "sha256": "bcc6dfbd24105e580bf66ca3b8503b3687bbe41edcd5818cdb86ad56c13c857c",
+    "rows": 714
+  },
+  {
+    "path": "D:\\euro_football_pipeline\\artifacts\\m3_mic\\agent_m\\dev_live_picks.csv",
+    "bytes": 262667,
+    "sha256": "b3aa1f7dd7d70be1e1ce18e6dcf7c335c06e7138860dc01e3abb4fa235abf89a",
+    "rows": 1382
+  },
+  {
+    "path": "D:\\euro_football_pipeline_v34_h2h\\artifacts\\m3_v34_h2h\\charts\\01_quality_quantity_frontier.png",
+    "bytes": 264386,
+    "sha256": "f76d11ce57d4a11e3e8255e5f95a4cc0c5026d4d06e7ef0009e28da3603f84ff"
+  },
+  {
+    "path": "D:\\euro_football_pipeline_v34_h2h\\artifacts\\m3_v34_h2h\\charts\\02_return_risk_pareto.png",
+    "bytes": 215995,
+    "sha256": "4ce6b5bb1627a55bb89d5cf51ec67b6631191d939cd514cf88b815a81b1b51c2"
+  },
+  {
+    "path": "D:\\euro_football_pipeline_v34_h2h\\artifacts\\m3_v34_h2h\\charts\\03_cum_pnl_and_drawdown.png",
+    "bytes": 739290,
+    "sha256": "ae1342d377f909517222162732ce3c7b90d65ec3b576d44b762d6dda99faa11b"
+  },
+  {
+    "path": "D:\\euro_football_pipeline_v34_h2h\\artifacts\\m3_v34_h2h\\charts\\04_marginal_bucket_value.png",
+    "bytes": 175800,
+    "sha256": "706a3f428c2ce2b848dc8309dc768a2cb5ce16cd5ccb8933c2c6017de72ac495"
+  },
+  {
+    "path": "D:\\euro_football_pipeline_v34_h2h\\artifacts\\m3_v34_h2h\\charts\\05_h2h_attribution_waterfall.png",
+    "bytes": 180777,
+    "sha256": "8b15b82a5cb59e3082e4792a33a9e10b851de4725c2414ee208e1f56182f2031"
+  },
+  {
+    "path": "D:\\euro_football_pipeline_v34_h2h\\artifacts\\m3_v34_h2h\\charts\\06_cross_market_ev_reliability.png",
+    "bytes": 362331,
+    "sha256": "4fa4494da3f8fbe17cd0b0b9ec6f1781e81892ccd00e17469fb182b91a1e2c20"
+  },
+  {
+    "path": "D:\\euro_football_pipeline_v34_h2h\\artifacts\\m3_v34_h2h\\charts\\07_water_quality_and_g076_gap.png",
+    "bytes": 266055,
+    "sha256": "0f941b901f510cb101d017b67f1e71b48952fcd88f4c100e0c92a1ace38c36f0"
+  },
+  {
+    "path": "D:\\euro_football_pipeline_v34_h2h\\artifacts\\m3_v34_h2h\\charts\\08_dual_disagreement_risk.png",
+    "bytes": 123733,
+    "sha256": "f85f24be8925d8268e56c23b7a8bf2bbeff6c8419d240dc0b83aea1c609580f3"
+  },
+  {
+    "path": "D:\\euro_football_pipeline_v34_h2h\\artifacts\\m3_v34_h2h\\charts\\09_density_weekday_heatmap.png",
+    "bytes": 262086,
+    "sha256": "0fc47039c19d2a73b4c46537a1d488cc42dd49608dff7e6fcd6eaecf8d094623"
+  },
+  {
+    "path": "D:\\euro_football_pipeline_v34_h2h\\artifacts\\m3_v34_h2h\\charts\\10_five_dim_product_comparison.png",
+    "bytes": 203329,
+    "sha256": "c8a7649044db3307f5304460e7ac92bceba8a42e7ec16a1bcbb995c6b4cf3964"
+  },
+  {
+    "path": "D:\\euro_football_pipeline_v34_h2h\\artifacts\\m3_v34_h2h\\charts\\11_early_seasonal_decay_decomp.png",
+    "bytes": 263712,
+    "sha256": "95901256d6ff93c3944ac0ea49c2c248c9becc87f7960b0282544e30d772fef2"
+  },
+  {
+    "path": "D:\\euro_football_pipeline_v34_h2h\\artifacts\\m3_v34_h2h\\charts\\12_cross_market_seasonal_reliability.png",
+    "bytes": 258524,
+    "sha256": "d66220a5a05ce3d1c6fb448ec680e2941b93f5fe2553814c4d6d1d67bc6bfd1f"
+  },
+  {
+    "path": "D:\\euro_football_pipeline_v34_h2h\\artifacts\\m3_v34_h2h\\charts\\13_cross_market_causal_calib_compare.png",
+    "bytes": 250288,
+    "sha256": "1798c29718a6dc311d55019610448df1c3e27581a08c229182bda710ddf57821"
+  },
+  {
+    "path": "D:\\euro_football_pipeline_v34_h2h\\artifacts\\m3_v34_h2h\\charts\\14_market_ev_scatter_and_tail_ci.png",
+    "bytes": 937999,
+    "sha256": "32ef9c880af832fadda7898cacc60a8678fb348a491604b835320474687859e6"
+  },
+  {
+    "path": "D:\\euro_football_pipeline_v34_h2h\\artifacts\\m3_v34_h2h\\charts\\15_g076_counterfactual_2x2x2.png",
+    "bytes": 226020,
+    "sha256": "64b5ca0929baea1114f3227f6c7c32911bccbac9683c2b57d9e7ab3eb303ac59"
+  },
+  {
+    "path": "D:\\euro_football_pipeline_v34_h2h\\artifacts\\m3_v34_h2h\\charts\\11_early_seasonal_decay_decomp.png",
+    "bytes": 263712,
+    "sha256": "95901256d6ff93c3944ac0ea49c2c248c9becc87f7960b0282544e30d772fef2"
+  },
+  {
+    "path": "D:\\euro_football_pipeline_v34_h2h\\artifacts\\m3_v34_h2h\\charts\\12_cross_market_seasonal_reliability.png",
+    "bytes": 258524,
+    "sha256": "d66220a5a05ce3d1c6fb448ec680e2941b93f5fe2553814c4d6d1d67bc6bfd1f"
+  },
+  {
+    "path": "D:\\euro_football_pipeline_v34_h2h\\artifacts\\m3_v34_h2h\\charts\\13_cross_market_causal_calib_compare.png",
+    "bytes": 250288,
+    "sha256": "1798c29718a6dc311d55019610448df1c3e27581a08c229182bda710ddf57821"
+  },
+  {
+    "path": "D:\\euro_football_pipeline_v34_h2h\\artifacts\\m3_v34_h2h\\charts\\14_market_ev_scatter_and_tail_ci.png",
+    "bytes": 937999,
+    "sha256": "32ef9c880af832fadda7898cacc60a8678fb348a491604b835320474687859e6"
+  },
+  {
+    "path": "D:\\euro_football_pipeline_v34_h2h\\artifacts\\m3_v34_h2h\\charts\\15_g076_counterfactual_2x2x2.png",
+    "bytes": 226020,
+    "sha256": "64b5ca0929baea1114f3227f6c7c32911bccbac9683c2b57d9e7ab3eb303ac59"
+  }
+]

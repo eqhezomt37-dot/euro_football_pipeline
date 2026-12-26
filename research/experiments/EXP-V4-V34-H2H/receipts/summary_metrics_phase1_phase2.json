@@ -1,0 +1,714 @@
+{
+  "scope": "V34-H2H Phase 2B; Dev 31 windows only; no 2026-27",
+  "prediction_model_fits": 0,
+  "anchors": {
+    "early": {
+      "n": 1841,
+      "unit": 353.0,
+      "water": 139.95850000000002,
+      "status": "PASS"
+    },
+    "live_t20": {
+      "n": 1848,
+      "unit": 328.0,
+      "water": 103.87449999999998,
+      "status": "PASS"
+    }
+  },
+  "b1": {
+    "scope": "V4 Early/Live J1/Live T-20 Dev 31-window OOF; V3.4 market reference rows have no EV-scale score",
+    "high_ev_goal_vs_corner_card": {
+      "v4_early": {
+        "seasons": [
+          {
+            "season": "2023-24",
+            "goal_bias": -0.12580413398869858,
+            "corner_card_mean_bias": -0.09641950610160963,
+            "goal_minus_others": -0.029384627887088927,
+            "diff_ci95_low": -0.09520951564370157,
+            "diff_ci95_high": 0.031293730756676436,
+            "significant_negative": false
+          },
+          {
+            "season": "2024-25",
+            "goal_bias": -0.03533605383023432,
+            "corner_card_mean_bias": -0.06368074601863546,
+            "goal_minus_others": 0.028344692188401154,
+            "diff_ci95_low": -0.04679254756400243,
+            "diff_ci95_high": 0.10701252765743818,
+            "significant_negative": false
+          },
+          {
+            "season": "2025-26",
+            "goal_bias": -0.07505628689592347,
+            "corner_card_mean_bias": -0.09796154203615375,
+            "goal_minus_others": 0.02290525514023027,
+            "diff_ci95_low": -0.0665564094142984,
+            "diff_ci95_high": 0.11581097353627787,
+            "significant_negative": false
+          }
+        ],
+        "direction_consistent_3_of_3": false,
+        "significant_3_of_3": false,
+        "note": "goal 与 corner/card 合并组在同一销售日序列上做配对 7 日移动块 bootstrap；CI 直接覆盖 bias 均值差。"
+      },
+      "v4_live_t20": {
+        "seasons": [
+          {
+            "season": "2023-24",
+            "goal_bias": -0.15722725011448538,
+            "corner_card_mean_bias": -0.08689098655027232,
+            "goal_minus_others": -0.07033626356421303,
+            "diff_ci95_low": -0.14207883056922832,
+            "diff_ci95_high": -0.005377514505492767,
+            "significant_negative": true
+          },
+          {
+            "season": "2024-25",
+            "goal_bias": -0.05965853329843176,
+            "corner_card_mean_bias": -0.06475297073455721,
+            "goal_minus_others": 0.0050944374361254555,
+            "diff_ci95_low": -0.06233799369498636,
+            "diff_ci95_high": 0.06752831847575429,
+            "significant_negative": false
+          },
+          {
+            "season": "2025-26",
+            "goal_bias": -0.14773940227221363,
+            "corner_card_mean_bias": -0.10319377355785271,
+            "goal_minus_others": -0.04454562871436095,
+            "diff_ci95_low": -0.12213069673493278,
+            "diff_ci95_high": 0.029305738322493814,
+            "significant_negative": false
+          }
+        ],
+        "direction_consistent_3_of_3": false,
+        "significant_3_of_3": false,
+        "note": "goal 与 corner/card 合并组在同一销售日序列上做配对 7 日移动块 bootstrap；CI 直接覆盖 bias 均值差。"
+      }
+    },
+    "hk_odds_column": "hk_odds",
+    "bootstrap": {
+      "method": "moving 7-sales-day block bootstrap",
+      "B": 400,
+      "seed": 20261226
+    }
+  },
+  "b2": {
+    "budgets": [
+      {
+        "track": "v4_early",
+        "windows": 31,
+        "window_mapping": "season + decision_at calendar month, chronological; window 0 unfit",
+        "arms": {
+          "Arm0_Raw": {
+            "fits": 0,
+            "scalar_parameters_fitted": 0,
+            "expected_fits": 0
+          },
+          "Arm1_GlobalTemp": {
+            "fits": 30,
+            "scalar_parameters_fitted": 30,
+            "expected_fits": 30
+          },
+          "Arm2_MarketTemp": {
+            "fits": 90,
+            "scalar_parameters_fitted": 90,
+            "expected_fits": 90
+          },
+          "Arm3_MarketShrinkageEV": {
+            "fits": 90,
+            "scalar_parameters_fitted": 90,
+            "expected_fits": 90
+          }
+        },
+        "elapsed_seconds": 10.495714900000053,
+        "p5_temperature_bounds": [
+          0.7,
+          2.0
+        ],
+        "market_shrinkage_bounds": [
+          0.3,
+          1.2
+        ],
+        "ridge_lambda": 0.05
+      },
+      {
+        "track": "v4_live_t20",
+        "windows": 31,
+        "window_mapping": "season + decision_at calendar month, chronological; window 0 unfit",
+        "arms": {
+          "Arm0_Raw": {
+            "fits": 0,
+            "scalar_parameters_fitted": 0,
+            "expected_fits": 0
+          },
+          "Arm1_GlobalTemp": {
+            "fits": 30,
+            "scalar_parameters_fitted": 30,
+            "expected_fits": 30
+          },
+          "Arm2_MarketTemp": {
+            "fits": 90,
+            "scalar_parameters_fitted": 90,
+            "expected_fits": 90
+          },
+          "Arm3_MarketShrinkageEV": {
+            "fits": 90,
+            "scalar_parameters_fitted": 90,
+            "expected_fits": 90
+          }
+        },
+        "elapsed_seconds": 21.375674900000035,
+        "p5_temperature_bounds": [
+          0.7,
+          2.0
+        ],
+        "market_shrinkage_bounds": [
+          0.3,
+          1.2
+        ],
+        "ridge_lambda": 0.05
+      }
+    ],
+    "headline": [
+      {
+        "track": "v4_early",
+        "arm": "Arm0_Raw",
+        "season": "all",
+        "n": 1841,
+        "unbeaten_rate": 0.617055947854427,
+        "unit_total": 353.0,
+        "water_total": 139.95850000000002,
+        "unit_drawdown": 12.5,
+        "water_drawdown": 19.490499999999912,
+        "goal_ev15_bias": -0.08844150606867857,
+        "logloss": 0.9204204427093468,
+        "rps": 0.23565541510410604,
+        "ece": 0.012243106166804506,
+        "fit_count_total": 0,
+        "parameter_count_total": 0,
+        "elapsed_seconds": 10.495714900000053
+      },
+      {
+        "track": "v4_early",
+        "arm": "Arm1_GlobalTemp",
+        "season": "all",
+        "n": 1855,
+        "unbeaten_rate": 0.6210242587601078,
+        "unit_total": 345.0,
+        "water_total": 127.57499999999999,
+        "unit_drawdown": 10.5,
+        "water_drawdown": 15.427000000000007,
+        "goal_ev15_bias": -0.08410693926759082,
+        "logloss": 0.9203551481773666,
+        "rps": 0.23554792212671094,
+        "ece": 0.006054475105403157,
+        "fit_count_total": 30,
+        "parameter_count_total": 30,
+        "elapsed_seconds": 10.495714900000053
+      },
+      {
+        "track": "v4_early",
+        "arm": "Arm2_MarketTemp",
+        "season": "all",
+        "n": 1856,
+        "unbeaten_rate": 0.6136853448275862,
+        "unit_total": 336.5,
+        "water_total": 123.84700000000001,
+        "unit_drawdown": 11.5,
+        "water_drawdown": 21.77799999999999,
+        "goal_ev15_bias": -0.08551425295444522,
+        "logloss": 0.9202938897926276,
+        "rps": 0.23561652588905987,
+        "ece": 0.006968349405033907,
+        "fit_count_total": 90,
+        "parameter_count_total": 90,
+        "elapsed_seconds": 10.495714900000053
+      },
+      {
+        "track": "v4_early",
+        "arm": "Arm3_MarketShrinkageEV",
+        "season": "all",
+        "n": 1787,
+        "unbeaten_rate": 0.5769445998880806,
+        "unit_total": 162.0,
+        "water_total": 66.96249999999999,
+        "unit_drawdown": 9.0,
+        "water_drawdown": 15.457499999999989,
+        "goal_ev15_bias": -0.10682871794702056,
+        "logloss": NaN,
+        "rps": NaN,
+        "ece": NaN,
+        "fit_count_total": 90,
+        "parameter_count_total": 90,
+        "elapsed_seconds": 10.495714900000053
+      },
+      {
+        "track": "v4_live_t20",
+        "arm": "Arm0_Raw",
+        "season": "all",
+        "n": 1848,
+        "unbeaten_rate": 0.6033549783549783,
+        "unit_total": 328.0,
+        "water_total": 103.87449999999998,
+        "unit_drawdown": 11.5,
+        "water_drawdown": 18.369500000000023,
+        "goal_ev15_bias": -0.1247946983085863,
+        "logloss": 0.9199092460401707,
+        "rps": 0.2353974546527534,
+        "ece": 0.013420461605782232,
+        "fit_count_total": 0,
+        "parameter_count_total": 0,
+        "elapsed_seconds": 21.375674900000035
+      },
+      {
+        "track": "v4_live_t20",
+        "arm": "Arm1_GlobalTemp",
+        "season": "all",
+        "n": 1861,
+        "unbeaten_rate": 0.6082751209027405,
+        "unit_total": 341.5,
+        "water_total": 108.866,
+        "unit_drawdown": 12.0,
+        "water_drawdown": 21.055499999999995,
+        "goal_ev15_bias": -0.11460304984761496,
+        "logloss": 0.9197916924512526,
+        "rps": 0.2352745409336727,
+        "ece": 0.007451631250759831,
+        "fit_count_total": 30,
+        "parameter_count_total": 30,
+        "elapsed_seconds": 21.375674900000035
+      },
+      {
+        "track": "v4_live_t20",
+        "arm": "Arm2_MarketTemp",
+        "season": "all",
+        "n": 1839,
+        "unbeaten_rate": 0.5959760739532355,
+        "unit_total": 314.5,
+        "water_total": 89.01100000000002,
+        "unit_drawdown": 11.5,
+        "water_drawdown": 18.90899999999995,
+        "goal_ev15_bias": -0.11119613904958701,
+        "logloss": 0.9197787975198548,
+        "rps": 0.23533635525582908,
+        "ece": 0.007883196357311027,
+        "fit_count_total": 90,
+        "parameter_count_total": 90,
+        "elapsed_seconds": 21.375674900000035
+      },
+      {
+        "track": "v4_live_t20",
+        "arm": "Arm3_MarketShrinkageEV",
+        "season": "all",
+        "n": 1789,
+        "unbeaten_rate": 0.5852431525992174,
+        "unit_total": 178.5,
+        "water_total": 68.26899999999998,
+        "unit_drawdown": 14.5,
+        "water_drawdown": 22.34099999999998,
+        "goal_ev15_bias": -0.2243280967007127,
+        "logloss": NaN,
+        "rps": NaN,
+        "ece": NaN,
+        "fit_count_total": 90,
+        "parameter_count_total": 90,
+        "elapsed_seconds": 21.375674900000035
+      }
+    ]
+  },
+  "early_decomposition": {
+    "early_seasonal": [
+      {
+        "season": "2023-24",
+        "n": 641,
+        "unit_total": 170.0,
+        "water_total": 92.87800000000001,
+        "equal_n": 583,
+        "equal_n_unit_total": 155.0,
+        "equal_n_water_total": 84.1785,
+        "mean_hk_odds": 0.801603744149766,
+        "mean_ic": 0.06851790439395732
+      },
+      {
+        "season": "2024-25",
+        "n": 617,
+        "unit_total": 103.5,
+        "water_total": 34.397000000000006,
+        "equal_n": 583,
+        "equal_n_unit_total": 99.5,
+        "equal_n_water_total": 33.943,
+        "mean_hk_odds": 0.7964116693679092,
+        "mean_ic": 0.05291323431680495
+      },
+      {
+        "season": "2025-26",
+        "n": 583,
+        "unit_total": 79.5,
+        "water_total": 12.683499999999999,
+        "equal_n": 583,
+        "equal_n_unit_total": 79.5,
+        "equal_n_water_total": 12.6835,
+        "mean_hk_odds": 0.7911217838765009,
+        "mean_ic": 0.047006129894769405
+      }
+    ],
+    "g076_counterfactual": {
+      "n": 1811,
+      "unit_total": 221.0,
+      "water_total": 59.4035
+    }
+  },
+  "chart_files": [
+    "artifacts\\m3_v34_h2h\\charts\\11_early_seasonal_decay_decomp.png",
+    "artifacts\\m3_v34_h2h\\charts\\12_cross_market_seasonal_reliability.png",
+    "artifacts\\m3_v34_h2h\\charts\\13_cross_market_causal_calib_compare.png",
+    "artifacts\\m3_v34_h2h\\charts\\14_market_ev_scatter_and_tail_ci.png",
+    "artifacts\\m3_v34_h2h\\charts\\15_g076_counterfactual_2x2x2.png"
+  ],
+  "elapsed_seconds": 60.42115660000002,
+  "phase1_p0": {
+    "status": "PARTIAL_WITH_BLOCKED_ITEMS",
+    "new_model_fits": 0,
+    "seasons_used": [
+      "2023-24",
+      "2024-25",
+      "2025-26"
+    ],
+    "bootstrap": {
+      "B": 2000,
+      "seed": 20261226,
+      "block_sales_days": 7
+    },
+    "q25_definition": "Track S: prior matured decisions only; same-wave candidates score within the wave, accepted picks irrevocable; EV uses max(0.02, prior EV q25), V3.4 score uses same-scale historical q25 without EV floor.",
+    "blocks": {
+      "H01": {
+        "status": "COMPUTED",
+        "rows": 496,
+        "note": "Includes overall and goal/corner/card Rank IC plus pair score correlation and top-decile match overlap."
+      },
+      "H02": {
+        "status": "BLOCKED_FACTORIAL",
+        "rows": 8,
+        "computed_cells": [
+          "A: V3.4 + V3.4 official",
+          "D: V4 DUAL_eq + causal P19 Cap5"
+        ],
+        "blocked_cells": [
+          "B requires V3.4 same-scale causal q25 with a positive-expectancy/coverage mapping",
+          "C requires forward-only V4 threshold calibration to V3.4 selection rate"
+        ],
+        "strict_t20": "BLOCKED: 缺 V3.4 逐窗冻结权重",
+        "factor_effects_and_bootstrap": "BLOCKED until B/C are reproducible; no differences are imputed."
+      },
+      "H03": {
+        "status": "PARTIAL",
+        "equal_n_rows": 168,
+        "realizable_rows": 96,
+        "marginal_rows": 89,
+        "computed": [
+          "pre-registered K values with gates",
+          "global and sales-day matched selection",
+          "causal cap/q25 frontiers",
+          "fixed rank bands",
+          "weekday/weekend",
+          "legal schedule density",
+          "live wave count",
+          "season phase"
+        ],
+        "blocked": [
+          "Paired V3.4-relative bootstrap CIs and explicit Pareto-frontier flags are not emitted."
+        ]
+      },
+      "H04": {
+        "status": "PARTIAL",
+        "rows": 35,
+        "blocked": [
+          "C/D exact rejection-gate attribution (candidate absent vs water gate vs q25 vs same-day cap vs earlier-wave capacity) is not logged by Stage 0 and is not inferred from selected-only records.",
+          "Strict T-20 has no V3.4 same-clock predictions; these comparisons are explicitly cross-clock diagnostics."
+        ]
+      },
+      "H11": {
+        "status": "PARTIAL",
+        "rows": 7,
+        "computed": [
+          "accuracy settlement distribution",
+          "unit/water drawdown and losing streaks",
+          "earnings totals and per-pick values",
+          "daily recommendation activity",
+          "calendar no-pick streaks",
+          "season and month profitability"
+        ],
+        "blocked": [
+          "Full-pool probability mass / high-tail accuracy, legal opportunity utilization, co-loss lift, early/live repeat-contract overlap, and detailed weekday/density adaptation are not available in the current scorecard implementation."
+        ]
+      }
+    },
+    "rows": {
+      "early_v34": 182688,
+      "live_j1_v34": 206412,
+      "early_v4": 182644,
+      "live_j1_v4": 207972,
+      "live_t20_v4": 184534
+    },
+    "hindsight_oracle_diagnostic": {
+      "label": "HINDSIGHT_ORACLE_DIAGNOSTIC",
+      "metrics": {
+        "n": 1848,
+        "unbeaten_rate": 0.6136363636363636,
+        "black_rate": 0.3555194805194805,
+        "states": {
+          "-1.0": 657,
+          "-0.5": 57,
+          "0.0": 48,
+          "0.5": 72,
+          "1.0": 1014
+        },
+        "unit_total": 364.5,
+        "unit_per_pick": 0.19724025974025974,
+        "water_total": 135.4845,
+        "water_per_pick": 0.07331412337662338,
+        "max_daily_loss_unit": 5.0,
+        "max_daily_loss_water": 5.0,
+        "max_dd_unit": 14.5,
+        "max_dd_water": 23.936500000000024,
+        "longest_black_streak": 10,
+        "longest_losing_sales_days": 4,
+        "p95_daily_loss_unit": 2.0,
+        "market_goal_share": 0.20238095238095238,
+        "market_corner_share": 0.38203463203463206,
+        "market_card_share": 0.4155844155844156,
+        "matches": 1848,
+        "sales_days": 530,
+        "waves": 1571,
+        "p50_picks_per_day": 4.0,
+        "p90_picks_per_day": 5.0,
+        "max_picks_per_day": 5,
+        "mean_hk_odds": 0.7811347402597404,
+        "mean_line": 3.412202380952381
+      },
+      "warning": "Not a realizable product; selection uses future same-day candidate ranks after causal q25 eligibility."
+    },
+    "anchor_checks": [
+      {
+        "track": "live_t20",
+        "policy": "Cap3+q25",
+        "status": "PASS",
+        "n": 1335,
+        "unit": 229.0,
+        "water": 67.034
+      },
+      {
+        "track": "live_t20",
+        "policy": "Cap5+q25",
+        "status": "PASS",
+        "n": 1848,
+        "unit": 328.0,
+        "water": 103.87450000000001
+      },
+      {
+        "track": "early",
+        "policy": "Cap3+q25",
+        "status": "PASS_STRICT_Q25_REPLACES_STALE_RECEIPT",
+        "n": 1331,
+        "unit": 249.5,
+        "water": 95.68,
+        "stale_receipt": {
+          "n": 1487,
+          "unit": 248.5,
+          "water": 80.3215,
+          "unb_rate": 0.605245460659045,
+          "unit_per_bet": 0.16711499663752521,
+          "water_per_bet": 0.054015803631472764,
+          "max_daily_loss": 3.0,
+          "max_drawdown": 2.0,
+          "longest_losing_streak": 9,
+          "p95_daily_loss": 2.0,
+          "card_share": 0.4425016812373907
+        }
+      },
+      {
+        "track": "early",
+        "policy": "Cap5+q25",
+        "status": "PASS_STRICT_Q25_REPLACES_STALE_RECEIPT",
+        "n": 1841,
+        "unit": 353.0,
+        "water": 139.95850000000002,
+        "stale_receipt": {
+          "n": 2149,
+          "unit": 369.0,
+          "water": 126.0035,
+          "unb_rate": 0.6091205211726385,
+          "unit_per_bet": 0.17170777105630525,
+          "water_per_bet": 0.05863355048859935,
+          "max_daily_loss": 5.0,
+          "max_drawdown": 1.0,
+          "longest_losing_streak": 10,
+          "p95_daily_loss": 2.5,
+          "card_share": 0.4201954397394137
+        }
+      },
+      {
+        "track": "early",
+        "policy": "Cap5+EV>0.02",
+        "status": "PASS_P14_BASELINE",
+        "n": 2149,
+        "unit": 369.0,
+        "water": 126.0035
+      },
+      {
+        "track": "live_t20",
+        "policy": "P19_CAP5_HINDSIGHT_ORACLE_DIAGNOSTIC",
+        "status": "PASS_ORACLE_DIAGNOSTIC_ONLY",
+        "n": 1848,
+        "unit": 364.5,
+        "water": 135.4845
+      }
+    ],
+    "known_receipt_issue": "旧 Track S Early g0.70_P11/P19 回执受 q25_causal 单键 groupby 的 tuple/string lookup 影响，q25 没有有效应用，结果退化为 EV>0.02 + cap；本脚本按 (sales_day, kickoff_utc) 双键构造波表并在每个完整波次后更新历史。两个旧 Early 回执均不作为预期值。",
+    "cache_integrity": {
+      "v34_early_picks": {
+        "n": 714,
+        "unit": 166.0,
+        "water": 91.531,
+        "exact_key_diff": 0
+      },
+      "v34_live_j1_picks": {
+        "n": 1382,
+        "unit": 287.5,
+        "water": 153.145,
+        "exact_key_diff": 0
+      }
+    },
+    "elapsed_seconds": 457.87
+  },
+  "phase1_p1": {
+    "scope": "V3.4/V4 2023-24..2025-26 Dev OOF; no model training",
+    "cache_rows": {
+      "v34_early": 182688,
+      "v34_live": 206412,
+      "v4_early": 182644,
+      "v4_live": 207972,
+      "v4_t20": 184534
+    },
+    "calibration_temperature_fit_count_total": 30,
+    "calibration_temperature_fit_scope": "30 个共同 Dev 窗温度优化；每窗合并 Early 与 T-20 已成熟历史 OOF，仅拟合一个标量 T 并应用到两轨道。",
+    "h12": {
+      "tests": [
+        {
+          "contrast": "Early",
+          "v34_n": 714,
+          "v4_n": 1841,
+          "unit_diff_total": 187.0,
+          "pnl_diff_total": 48.42750000000001,
+          "mean_daily_unit_diff_v4_minus_v34": 0.350187265917603,
+          "mean_daily_pnl_diff_v4_minus_v34": 0.09068820224719104,
+          "n_sales_days": 534,
+          "bootstrap_B": 2000,
+          "block_sales_days": 7,
+          "unit_ci95_low": 0.1853932584269663,
+          "unit_ci95_high": 0.5252808988764045,
+          "unit_p_two_sided_exploratory": 0.0,
+          "pnl_ci95_low": -0.06172038857677901,
+          "pnl_ci95_high": 0.2458909176029962,
+          "pnl_p_two_sided_exploratory": 0.256,
+          "unit_bh_q_exploratory": 0.0,
+          "pnl_bh_q_exploratory": 0.47850000000000004
+        },
+        {
+          "contrast": "Live_J1",
+          "v34_n": 1382,
+          "v4_n": 1860,
+          "unit_diff_total": 19.5,
+          "pnl_diff_total": -53.8575,
+          "mean_daily_unit_diff_v4_minus_v34": 0.03651685393258427,
+          "mean_daily_pnl_diff_v4_minus_v34": -0.10085674157303372,
+          "n_sales_days": 534,
+          "bootstrap_B": 2000,
+          "block_sales_days": 7,
+          "unit_ci95_low": -0.14796348314606741,
+          "unit_ci95_high": 0.23504213483146053,
+          "unit_p_two_sided_exploratory": 0.699,
+          "pnl_ci95_low": -0.26037588951310864,
+          "pnl_ci95_high": 0.07199852528089885,
+          "pnl_p_two_sided_exploratory": 0.258,
+          "unit_bh_q_exploratory": 0.699,
+          "pnl_bh_q_exploratory": 0.47850000000000004
+        },
+        {
+          "contrast": "Live_T20",
+          "v34_n": 1382,
+          "v4_n": 1848,
+          "unit_diff_total": 40.5,
+          "pnl_diff_total": -49.27050000000003,
+          "mean_daily_unit_diff_v4_minus_v34": 0.07555970149253731,
+          "mean_daily_pnl_diff_v4_minus_v34": -0.09192257462686566,
+          "n_sales_days": 536,
+          "bootstrap_B": 2000,
+          "block_sales_days": 7,
+          "unit_ci95_low": -0.13432835820895522,
+          "unit_ci95_high": 0.2770755597014924,
+          "unit_p_two_sided_exploratory": 0.484,
+          "pnl_ci95_low": -0.27800501399253735,
+          "pnl_ci95_high": 0.08283838619402965,
+          "pnl_p_two_sided_exploratory": 0.319,
+          "unit_bh_q_exploratory": 0.5808,
+          "pnl_bh_q_exploratory": 0.47850000000000004
+        }
+      ],
+      "fit_count": 0,
+      "bootstrap_seed": 20261226,
+      "bootstrap_block_sales_days": 7,
+      "bootstrap_B": 2000,
+      "q_sensitivity_levels": [
+        "q0_no_q",
+        "q10",
+        "q15",
+        "q20",
+        "q25",
+        "q30",
+        "q35",
+        "q40"
+      ],
+      "fdr_note": "探索性多重比较披露；对 3 个轨道的 Unit 与实水主对照共 6 个双侧检验做 BH-FDR。"
+    },
+    "high_level": {
+      "v4_early_n": 182644,
+      "v4_t20_n": 184534,
+      "g060": {
+        "n": 1848,
+        "unit_total": 328.0,
+        "pnl_total": 103.87449999999998,
+        "unit_per_bet": 0.1774891774891775,
+        "pnl_per_bet": 0.056209145021645014,
+        "unbeaten_rate": 0.6033549783549783,
+        "market_mix": {
+          "card": 0.3804112554112554,
+          "corner": 0.36634199134199136,
+          "goal": 0.2532467532467532
+        }
+      },
+      "g076": {
+        "n": 1811,
+        "unit_total": 221.0,
+        "pnl_total": 59.4035,
+        "unit_per_bet": 0.12203202650469354,
+        "pnl_per_bet": 0.032801490889011596,
+        "unbeaten_rate": 0.5742683600220873,
+        "market_mix": {
+          "corner": 0.4958586416344561,
+          "card": 0.34787410270568747,
+          "goal": 0.15626725565985644
+        }
+      },
+      "g060_oracle_to_causal_loss": 30.610000000000014,
+      "g076_oracle_to_causal_loss": 85.0375
+    },
+    "limitations": [
+      "S0 缓存 water 字段为结算实水 PnL；盘口水位分桶已改用 hk_odds。",
+      "P0 CSV 已生成；P1 从指定 OOF 缓存复算，图表阶段直接复用 P0 已落盘结果。",
+      "H07 使用共同窗口温度：Early 与 T-20 的历史成熟 OOF 合并拟合每窗单一 T，严格 30 次标量优化。"
+    ]
+  }
+}

@@ -1,0 +1,102 @@
+{
+  "script": "research/experiments/EXP-V4-V34-H2H/s6_phase2_cross_market_and_charts.py",
+  "command": "$env:PYTHONPATH='D:\\euro_football_pipeline_v34_h2h;D:\\euro_football_pipeline_v34_h2h\\code'; python -B -u research/experiments/EXP-V4-V34-H2H/s6_phase2_cross_market_and_charts.py",
+  "phase1_commands": [
+    "$env:PYTHONPATH='D:\\euro_football_pipeline_v34_h2h;D:\\euro_football_pipeline_v34_h2h\\code'; python -B -u research/experiments/EXP-V4-V34-H2H/s0_build_unified_cache.py",
+    "$env:PYTHONPATH='D:\\euro_football_pipeline_v34_h2h;D:\\euro_football_pipeline_v34_h2h\\code'; python -B -u research/experiments/EXP-V4-V34-H2H/s1_p0_core_h2h.py",
+    "$env:PYTHONPATH='D:\\euro_football_pipeline_v34_h2h;D:\\euro_football_pipeline_v34_h2h\\code'; python -B -u research/experiments/EXP-V4-V34-H2H/s2_p1_mechanisms.py",
+    "$env:PYTHONPATH='D:\\euro_football_pipeline_v34_h2h;D:\\euro_football_pipeline_v34_h2h\\code'; python -B -u research/experiments/EXP-V4-V34-H2H/s3_plot_charts.py",
+    "$env:PYTHONPATH='D:\\euro_football_pipeline_v34_h2h;D:\\euro_football_pipeline_v34_h2h\\code'; python -B -u research/experiments/EXP-V4-V34-H2H/s4_gap_closure_and_verify.py"
+  ],
+  "phase2_commands": [
+    "$env:PYTHONPATH='D:\\euro_football_pipeline_v34_h2h;D:\\euro_football_pipeline_v34_h2h\\code'; python -B -u research/experiments/EXP-V4-V34-H2H/s5_phase2_audit_and_early_decay.py",
+    "$env:PYTHONPATH='D:\\euro_football_pipeline_v34_h2h;D:\\euro_football_pipeline_v34_h2h\\code'; python -B -u research/experiments/EXP-V4-V34-H2H/s6_phase2_cross_market_and_charts.py"
+  ],
+  "seed": 20261226,
+  "scope": "Dev 31 windows; 2023-24 through 2025-26 only",
+  "new_prediction_model_training": 0,
+  "causal_calibration": [
+    {
+      "track": "v4_early",
+      "windows": 31,
+      "window_mapping": "season + decision_at calendar month, chronological; window 0 unfit",
+      "arms": {
+        "Arm0_Raw": {
+          "fits": 0,
+          "scalar_parameters_fitted": 0,
+          "expected_fits": 0
+        },
+        "Arm1_GlobalTemp": {
+          "fits": 30,
+          "scalar_parameters_fitted": 30,
+          "expected_fits": 30
+        },
+        "Arm2_MarketTemp": {
+          "fits": 90,
+          "scalar_parameters_fitted": 90,
+          "expected_fits": 90
+        },
+        "Arm3_MarketShrinkageEV": {
+          "fits": 90,
+          "scalar_parameters_fitted": 90,
+          "expected_fits": 90
+        }
+      },
+      "elapsed_seconds": 10.495714900000053,
+      "p5_temperature_bounds": [
+        0.7,
+        2.0
+      ],
+      "market_shrinkage_bounds": [
+        0.3,
+        1.2
+      ],
+      "ridge_lambda": 0.05
+    },
+    {
+      "track": "v4_live_t20",
+      "windows": 31,
+      "window_mapping": "season + decision_at calendar month, chronological; window 0 unfit",
+      "arms": {
+        "Arm0_Raw": {
+          "fits": 0,
+          "scalar_parameters_fitted": 0,
+          "expected_fits": 0
+        },
+        "Arm1_GlobalTemp": {
+          "fits": 30,
+          "scalar_parameters_fitted": 30,
+          "expected_fits": 30
+        },
+        "Arm2_MarketTemp": {
+          "fits": 90,
+          "scalar_parameters_fitted": 90,
+          "expected_fits": 90
+        },
+        "Arm3_MarketShrinkageEV": {
+          "fits": 90,
+          "scalar_parameters_fitted": 90,
+          "expected_fits": 90
+        }
+      },
+      "elapsed_seconds": 21.375674900000035,
+      "p5_temperature_bounds": [
+        0.7,
+        2.0
+      ],
+      "market_shrinkage_bounds": [
+        0.3,
+        1.2
+      ],
+      "ridge_lambda": 0.05
+    }
+  ],
+  "anchor_definitions": {
+    "early": "P19 g0.70 Cap5+q25 strict batch; n=1841, unit=353.0, water=139.96",
+    "live_t20": "P19 g0.60 Cap5+q25 strict wave; n=1848, unit=328.0, water=103.87",
+    "water_filter": "hk_odds",
+    "settlement": "products.settlement.settlement_pnl"
+  },
+  "window_mapping": "V4 caches lack window_idx; season + decision_at YYYY-MM sorted chronologically (31 windows).",
+  "phase1_summary": "artifacts/m3_v34_h2h/p0/p0_summary.json and p1/p1_summary.json"
+}
