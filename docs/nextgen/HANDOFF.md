@@ -5,7 +5,16 @@
 
 M3-D0 本机回执在 `artifacts/m3_d0_clean/`，包括 D01–D08 全局质量矩阵、独立 RB v1 清洗包、隔离账本和既有 OOF 候选池对照。复跑入口为 `python -B -u -m scripts.audit_m3_d0`。盘口规则与 Live 历史代理限制见 [M3-D0 研究发现](FINDINGS.md#m3-d0-原始质量与-rb-v1-候选清洗)。
 
-## 当前多线并行进展（2026-12-26 12:05）
+## 当前多线并行进展（2026-12-26 14:30）
+
+- **M3-MIC 机制收敛（10/10 轨收官，详见[M3-MIC 总报告](evidence/research/20261226_m3_mic_integration_and_convergence.md)，本机回执 `artifacts/m3_mic/`）**：
+  - 本地零重训实证（Agent B–F/J，严格排除 `2026-27`）与云端 Dot 只读审计设计（Agent G/H/I/K）全量完成并通过主会话交叉核验（`0.0000` 非法概率质量、`int64` 全对齐、零 `__pycache__`）。
+  - 核心实证：双轨最小合法融合为 `B04_B + B04_C_xgb`（互补强于 B3，但相对 `B1_06` 增益未过 Holm）；`D2` 校准使 UNB ECE 减半但未稳定转成 Top25 产品收益；`G2` 按市场/半场偏移显著改善 MultiLL/RPS（完全拆模维持 `HOLD`）；`Agent E` 证实 Live 逐场到达时叠加 12 窗成熟滚动分位 `q25`（`P19`）可将 `B04_B` 实水显著反转（Early `+32.47`、Live `+59.39`）；`Agent J` 证实同盘 Tick 路径特征无稳定增量（LogLoss `-0.00349`）。HPO / 独立拆模 / Champion / M4 维持 **`HOLD`**。
+- **M4-PRE-L 发布准备审计（已收官，详见[M4 发布准备报告](evidence/engineering/20261226_m4_release_readiness_audit.md)）**：
+  - M4 维持 **`HOLD`**；识别 P0 工程缺口为严格时点同源输入、**M0.06 五阶段全候选归档**、`publish_to_modelscope.py` 全内容指纹与幂等、及 CI 缺 `xdist`；估算 `PRE_CHAMPION` 约 10–20 净人日（可先行）、`POST_CHAMPION` 约 5–10 净人日 + 观察期（待批建议 28 天）。
+- **PROD-RCA-M 现役 V3.4 异常与牌盘全黑根因（已收官，详见[现役异常根因报告](evidence/engineering/20261226_prod_v34_performance_and_cards_rca.md)）**：
+  - 直连深圳 ECS + 魔搭 + 主库只读核验：**无须停机的重大 A/B 生产故障**（模型包与 `active.json` SHA 与 `main 6f711fa` 一致，39/40 可比结算 0 差错，塞尔塔角球抑制为用户授权取消）。「牌盘全黑」对应 12 月 20 日 Live 3 单全输（均压小牌），由牌盘占比升至 `76.9%` 且 `10/10` 同向压小、盘口均线下移约 `0.4` 与短期不利尾部叠加导致，经 12,000 次块 Bootstrap 未拒绝 H0（历史同出 3 单全黑频率 `12.1%`）。严禁禁用牌盘、反向荐单或用 `2026-27` 选参；优先补齐 M0.06 全候选与裁判消费归档。
+- **M3-T2 严格时点代表窗 POC（进行中）**：L0 核验与 4 季严格 `T-20` 重建已完成，Stage 2 跨季 6 代表窗真实拟合正在后台推进（已完成 `2/6` 窗），完工后补充归档。
 
 0. **科研审计 — M3-T 时点因果性、盘口真实性与抗扰动专项审计已收官（详见[M3-T 专项审计主报告](evidence/research/20261226_m3_t_timing_causality_and_robustness_audit.md)，本机回执 `artifacts/m3_t_audit/`）**：
    - **独立裁决**：历史机制研究 **`GO`**｜严格时点候选复验 **`CONDITIONAL_GO`**｜Champion 晋级与 M4 发布维持 **`HOLD`**。

@@ -4,7 +4,7 @@
 
 KEEP＝可继承此条事实或合同；CONDITIONAL＝仅在所列分母/时点/协议成立；REVOKED＝撤销指定结论，不删除其收据；DIAGNOSTIC_ONLY＝仅用于诊断或追溯。
 
-52 份日期证据分属 [data](data/)、[engineering](engineering/)、[baseline](baseline/) 和 [research](research/)；下表按原阶段保留各条证据的适用边界。
+55 份日期证据分属 [data](data/)、[engineering](engineering/)、[baseline](baseline/) 和 [research](research/)；下表按原阶段保留各条证据的适用边界。
 
 ## M0 · 冻结盘点与数据覆盖
 
@@ -56,6 +56,9 @@ KEEP＝可继承此条事实或合同；CONDITIONAL＝仅在所列分母/时点/
 | [20261225_decision_api_poc_phase2.md](research/20261225_decision_api_poc_phase2.md) | Decision Model API（`gemini-decision-2`）Phase 2 独立 83 例压力验证、零 API B5 评价口径修正与阶段收官报告 | CONDITIONAL | 只读隔离边界、压力分布不直接外推生产；`B2` 判别力显著优于 `B1`，修正后 `B5_080_fixed` 覆盖 27.7% / 0/23 高代价错（Wilson 上限 14.3%）；Phase 2C 标 `HOLD / UNMEASURED`，暂不启动 Phase 3。 |
 | [20261226_m3_batch4_34arm_evaluation.md](research/20261226_m3_batch4_34arm_evaluation.md) | M3 Batch 4 合法五态、连续盘口特征、先验残差与水位鲁棒性 34 臂六层科学评估及 Batch 3 同键配对检验主报告 | CONDITIONAL | 限 M3-D0 干净独立包 31 Dev 窗（5 种子、`m008_floor_proxy_150m`、Live 为 `closing_J1_proxy`）；`B04_B / B04_C` 五态先验残差族晋级候选池，淘汰 `B02_C / B02_D` 与 `UNB` 单特征分支；不自动晋升 Champion。 |
 | [20261226_m3_t_timing_causality_and_robustness_audit.md](research/20261226_m3_t_timing_causality_and_robustness_audit.md) | M3-T 时点因果性、盘口真实性与抗扰动专项审计（T0–T6 源码因果 + 9 份严格快照 + T3 四阶段拆解 + 34 臂剂量响应 + 机制裁决与六层成熟度） | KEEP | 历史机制研究 `GO`、严格时点候选复验 `CONDITIONAL_GO`、Champion/M4 `HOLD`；纠偏跨目标 `prob_mad` 与标量 EV 融合口径，明确 T3-C 需代表窗严格时点重训实测。 |
+| [20261226_m3_mic_integration_and_convergence.md](research/20261226_m3_mic_integration_and_convergence.md) | M3-MIC 机制集成与收敛 10 轨总报告（Agent B–F/J 本地零重训实证 + Dot G/H/I/K 审计、消融预注册、HPO 适用矩阵与算力规范） | CONDITIONAL | 历史机制 `KEEP`、严格时点复验 `CONDITIONAL_GO`、HPO/拆模/Champion/M4 维持 `HOLD`；Live OOF 仍为 J1 代理，`2026-27` 零参与；M3-T2 严格时点 6 窗重训 POC 收官后单独补充。 |
+| [20261226_m4_release_readiness_audit.md](engineering/20261226_m4_release_readiness_audit.md) | M4-PRE-L 产品发布准备专项只读审计（L2–L8 Readiness Matrix、14 项监控、关键路径、Shadow 候选方案与 7 要素回滚） | KEEP | 只读审计；M4 维持 `HOLD`，明确 `PRE_CHAMPION`（10–20 人日：CI/M0.06/严格输入/发布指纹幂等）与 `POST_CHAMPION`（5–10 人日+观察期）关键路径。 |
+| [20261226_prod_v34_performance_and_cards_rca.md](engineering/20261226_prod_v34_performance_and_cards_rca.md) | PROD-RCA-M 现役 V3.4 产品表现异常与牌盘全黑根因调查（深圳 ECS/魔搭/主库逐单对账、12,000 次块 Bootstrap、H0–H7 裁决与 V4 能力矩阵） | KEEP | 只读生产诊断，排除重大 A/B 故障；明确 12 月 20 日 Live 3 单小牌全黑由同向暴露集中×实出偏高×盘口下移叠加且未超历史波动，`2026-27` 严禁用于 V4 训练/选参/晋级。 |
 
 ## 历史 M3 · 候选与失效裁决
 
