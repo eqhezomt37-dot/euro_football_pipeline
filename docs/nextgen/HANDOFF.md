@@ -5,8 +5,12 @@
 
 M3-D0 本机回执在 `artifacts/m3_d0_clean/`，包括 D01–D08 全局质量矩阵、独立 RB v1 清洗包、隔离账本和既有 OOF 候选池对照。复跑入口为 `python -B -u -m scripts.audit_m3_d0`。盘口规则与 Live 历史代理限制见 [M3-D0 研究发现](FINDINGS.md#m3-d0-原始质量与-rb-v1-候选清洗)。
 
-## 当前多线收官进展（2026-12-26 16:25）
+## 当前多线收官进展（2026-12-26 17:15）
 
+- **M3-FINAL-CONVERGENCE 终局机制收敛、产品归因与生产防阻塞闭环（已收官，详见[终局收敛主报告](evidence/research/20261226_m3_final_convergence.md)）**：
+  - **Track A（54-fit 严格 `T-20` 6 窗机制复验）**：`A0_B04_B`（纯理论先验残差，0.0 非法质量）在核心水门（`g0.60 +77.5u/+43.33w`）、抗扰动（`±0.005` 仅 `0.0717pp / Jaccard 91.50%`）及因果策略（`g0.60 P19 +84.0u/+42.00w`，`g0.76 P19 +66.5u/+36.94w`）全面领先 `A1_B04_B_G2` 与 `A2_P5_w025`；淘汰 `G2` 与 `P5` 增量复杂度。
+  - **Track B（全历史 H2H 差距归因 + Early A5 + 严格 `T-20` B4 复盘）**：坐实 Live 共同池 `-63.5u` 源自 `Cap 5` 截断与 `0.60` 低水门稀释（同场直接改选 B 类 V4 赢 `+32.5u/+31.51w`）；Early 完整池等量 `714` 单 V4 双模 `R3/R4`（`+0.249 u/单`）已超越 V3.4 `R0`（`+0.232 u/单`）；严格 `T-20` 下 `P11 (Cap3+q25)` 与 `P19 (Cap5+q25)` 均证实 `q25` 稳定提纯增实水。
+  - **Track C（Dot 生产防阻塞包合入 + 跨平台修复）**：合入 `dot/prod-resilience-hardening-20261226`（`f13ec5d`：C1 `prepared` 续接、C2 `12s/3次` 限时读回、C3 五线隔离、C4 M0.06 旁路 spool 补录、C5 WW/JC `partial` / Live 零分告警 / SQL 假空修复、C8 19 项隔离故障注入），并修复 Windows `m06_candidate_archiver` `FileExistsError` 跨平台边界（`2436b52`）；专项测试 `204 passed`。31 窗严格 `T-20` 终局验证预算（`310 fits`）待用户审批，Champion / HPO / M4 继续 **`HOLD`**。
 - **PRE_CHAMPION 工程包 + 26/27 因果合同（已合入 `refactor/v4-clean-architecture`）**：
   - 合入 Dot 三轨 `PRE_CHAMPION`（`c5fcc96`：CI 串行门禁、两阶段全载荷指纹+远端读回+CAS 发布幂等、`verification/m06_candidate_archiver.py` 五阶段归档与 `drift_monitor.py` `UNKNOWN`/诊断 HHI——注：M0.06 已实现并接入监控但尚未接入现役发布热路径）及 Track E1（`0691f2a`：「冻结学习参数、不冻结现实状态」合同澄清 + 8 条自动化正反例测试）。
 - **M3-T2 跨季 6 代表窗严格 `T-20` 重训 POC（6/6 窗收官，详见[M3-T2 六窗报告](evidence/research/20261226_m3_t2_strict_t20_6win_poc.md)）**：

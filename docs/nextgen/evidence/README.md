@@ -4,7 +4,7 @@
 
 KEEP＝可继承此条事实或合同；CONDITIONAL＝仅在所列分母/时点/协议成立；REVOKED＝撤销指定结论，不删除其收据；DIAGNOSTIC_ONLY＝仅用于诊断或追溯。
 
-58 份日期证据分属 [data](data/)、[engineering](engineering/)、[baseline](baseline/) 和 [research](research/)；下表按原阶段保留各条证据的适用边界。
+59 份日期证据分属 [data](data/)、[engineering](engineering/)、[baseline](baseline/) 和 [research](research/)；下表按原阶段保留各条证据的适用边界。
 
 ## M0 · 冻结盘点与数据覆盖
 
@@ -62,6 +62,7 @@ KEEP＝可继承此条事实或合同；CONDITIONAL＝仅在所列分母/时点/
 | [20261226_prod_resilience_audit.md](engineering/20261226_prod_resilience_audit.md) | PROD-RESILIENCE 现役生产健壮性与容错独立审计（20.8 天 ECS 8 项实测补证终版、五线容错矩阵、PRE_CHAMPION 防阻塞审查与 V4 推理冻结资产清单） | KEEP | 只读审计（`AUDIT_ONLY`）；明确 20.8 天观测边界与 9 项必继承能力，不冒充完整 30 天或实机发布验收，M4 维持 `HOLD`。 |
 | [20261226_m3_mic_supplement_and_h2h_14d.md](research/20261226_m3_mic_supplement_and_h2h_14d.md) | M3-MIC 补充专项（N1–N3 / E-P19 2×2）、全历史 M3-H2H 对决与近期 14 日反事实补证（含 Track C-F14 纯 Dev 冻结参数恢复） | CONDITIONAL | 历史专项为 Dev OOF 探索性证据，全历史 H2H 维持 `HOLD`；14 日反事实严格隔离于 `2026-27` 且 Live 完整 40 候选池仍为 `BLOCKED`，不用于科研选型或晋级。 |
 | [20261226_m3_t2_strict_t20_6win_poc.md](research/20261226_m3_t2_strict_t20_6win_poc.md) | M3-T2 跨季 6 代表窗严格 `T-20` 重训 POC（180 fits、`Q1/Q2/Q3 × P0-A..P3` 共同池/完整池对照与严格 `T-20` 扰动剂量响应） | CONDITIONAL | 限 6 跨季代表窗有限样本 POC；坐实 `P2 (B04_B)` 在严格 `T-20` 下反超且抗扰动优势保留，不直接冒充 31 窗最终验收或晋级依据。 |
+| [20261226_m3_final_convergence.md](research/20261226_m3_final_convergence.md) | M3-FINAL-CONVERGENCE 终局机制收敛（166 配置继承总表、Track A 54-fit、Track B H2H 归因与严格 `T-20` P19 复盘、Track C 五层状态、最终候选配方与 31 窗验证预算） | CONDITIONAL | 6 窗严格 `T-20` 淘汰 `G2/P5` 锁定最简 `B04_B`；Track C 达隔离 `INTEGRATION_PASS` 未实机验收；31 窗终局验证待审批，Champion/HPO/M4 维持 `HOLD`。 |
 
 ## 历史 M3 · 候选与失效裁决
 
