@@ -2128,7 +2128,88 @@ def _m06_pending_context(slot, day):
     return None
 
 
+_ADDON_FIELDS = {"ww_win_dd": "ww_win_dd", "jc_big5_2x1": "jc_parlay", "zc_leadgen": "zc_lottery"}
+
+
+def _addon_decision_sha(lane, doc):
+    # 完整决策投影，只有明列的赛后字段及公开端刻意隐藏的 ZC 比赛 ID 不参与关联。
+    view = dict(doc)
+    drop = lambda row, keys: {k: v for k, v in row.items() if k not in keys}
+    if lane == "ww_win_dd":
+        view["picks"] = [drop(p, ("result", "full_score", "pnl_u")) for p in doc["picks"]]
+    elif lane == "jc_big5_2x1":
+        view["parlays"] = [{**drop(p, ("result", "pnl_u")),
+                             "legs": [drop(m, ("result", "full_score")) for m in p["legs"]]}
+                            for p in doc["parlays"]]
+    else:
+        view = drop(doc, ("settlement", "score_updated_at_bjt"))
+        view["matches"] = [drop(m, ("fixture_id", "result", "full_score", "checked_at_bjt", "match_status")) for m in doc["matches"]]
+    return _digest([lane, view])
+
+
+def _addon_doc(feed, lane):
+    section = feed.get(_ADDON_FIELDS[lane]) or {}
+    if lane == "zc_leadgen":
+        return next(iter(section.get("issues") or []), None) if section.get("status") != "unknown" else None
+    return (section.get("by_date") or {}).get(feed["current_sales_date"])
+
+
+def _addon_binding(snapshots, lane, doc):
+    sig = _addon_decision_sha(lane, doc)
+    folder = Path(snapshots)/"audit"/"m06_handoff"/lane/sig
+    paths = list(folder.glob("*.json"))
+    if len(paths) != 1:  # 相同公开字节对应多个预测身份时不替任一批次背书。
+        return None
+    path = paths[0]
+    ctx = json.loads(path.read_text(encoding="utf-8-sig"))
+    if ctx["decision_sha"] != sig or ctx["lane"] != lane or _digest(ctx) != path.stem:
+        raise ValueError("addon private handoff mismatch")
+    return ctx
+
+
+def _addon_contexts(feed):
+    result = []
+    for lane in _ADDON_FIELDS:
+        try:
+            doc = _addon_doc(feed, lane)
+            ctx = _addon_binding(SNAPSHOTS, lane, doc) if doc else None
+            if ctx:
+                result.append(ctx)
+        except Exception as exc:
+            print(f"[M0.06] {lane} publication UNKNOWN: {exc}",file=sys.stderr)
+    return result
+
+
+def _addon_publications(txn, status):
+    for ctx in txn.get("m06_addons", ()):
+        try:
+            lane = ctx["lane"]
+            # 同一预测在随后几天的累计看板中可能重复出现。只保留原发布回执，不覆盖它。
+            if status == "verified_remote":
+                original = Path(os.environ["V4_M06_ARCHIVE_ROOT"])/hashlib.sha256(ctx["run_id"].encode()).hexdigest()/"publication.json"
+                if original.is_file():
+                    continue
+            data = {"status": status, "transaction_key": txn["key"], "payload_sha256": txn["feed_sha256"],
+                    "timing": _m06_timing(ctx, published_at=txn.get("m06_published_at", "UNKNOWN"))}
+            if status == "verified_remote":
+                target = txn["targets"]["lanes"][lane]
+                actual = _addon_doc(txn["feed"], lane)
+                if (target["status"] in ("READY", "EMPTY") and target.get("active_release_id")
+                        and actual and _addon_decision_sha(lane, actual) == ctx["decision_sha"]
+                        and txn["feed_sha256"] == txn["remote_sha256"]):
+                    data.update(release_id=target["active_release_id"],remote_selected_keys=ctx["selected_keys"],
+                                remote_sha256=txn["remote_sha256"],remote_ref=txn["repo"]+"/latest_picks.json",
+                                verified_remote_at=txn.get("m06_verified_at","UNKNOWN"))
+                else:
+                    data.update(status="UNKNOWN",reason="lane output or release did not match prediction")
+            _m06_emit(ctx, "publication", data)
+        except Exception as exc:
+            print(f"[M0.06] addon publication UNKNOWN: {exc}", file=sys.stderr)
+
+
 def _m06_publication(txn, status):
+    if os.getenv("V4_M06_ARCHIVE_ROOT"):
+        _addon_publications(txn, status)
     ctx = txn.get("m06")
     if not ctx or not os.getenv("V4_M06_ARCHIVE_ROOT"):
         return
@@ -2195,6 +2276,11 @@ def _publish_verified(feed, out: Path, store: LanePointerStore, slot: str, ident
         ctx = _m06_pending_context(slot,feed["current_sales_date"])
         if ctx:
             txn["m06"] = ctx
+        addons = _addon_contexts(feed)
+        if addons:
+            txn["m06_addons"] = addons
+    if "m06_addons" in txn:
+        plan.append(txn["m06_addons"])
     if "m06" in txn:
         plan.append(txn["m06"])  # 纳入原 prepared 事务指纹，不写入公开 feed。
     plan_sha = _digest(plan)
@@ -2210,7 +2296,7 @@ def _publish_verified(feed, out: Path, store: LanePointerStore, slot: str, ident
         txn["feed_sha256"] = expected
         if not retry:
             store.write_publication(txn)
-        if txn.get("m06") and txn["status"] != "verified_remote":
+        if (txn.get("m06") or txn.get("m06_addons")) and txn["status"] != "verified_remote":
             _m06_publication(txn,"prepared")
         previous = txn.get("previous_remote_sha")
         attempted = txn.get("upload_attempted", retry and "repo" not in txn)
@@ -2226,13 +2312,13 @@ def _publish_verified(feed, out: Path, store: LanePointerStore, slot: str, ident
             store.write_publication(txn)
             upload_feed(artifact, attempts=1)
             txn["upload_ack"] = True
-            if txn.get("m06"):
+            if txn.get("m06") or txn.get("m06_addons"):
                 txn["m06_published_at"] = datetime.now(timezone.utc).isoformat()  # 上传返回时刻，非服务端提交时刻。
             store.write_publication(txn)
             observed = _probe_remote(expected, previous, wait_for_write=True)
         if observed != expected:
             raise ValueError("远端读回 SHA-256 不匹配，本地指针未推进")
-        if txn.get("m06") and txn.get("status") != "verified_remote":
+        if (txn.get("m06") or txn.get("m06_addons")) and txn.get("status") != "verified_remote":
             txn["m06_verified_at"] = datetime.now(timezone.utc).isoformat()
         txn.update(status="verified_remote", remote_sha256=observed, remote_repo=repo)
         store.write_publication(txn)

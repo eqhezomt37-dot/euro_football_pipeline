@@ -1293,7 +1293,7 @@ def _prepare_big5_early_state(
     ]
     if not big5_matches:
         return None
-    playable, _ = evaluate_match_preflight_gate(big5_matches, as_of_utc=as_of, track="early")
+    playable, skipped = evaluate_match_preflight_gate(big5_matches, as_of_utc=as_of, track="early")
     if since is not None:
         playable = [m for m in playable if m.get("odds_collected_at")
                     and datetime.fromisoformat(m["odds_collected_at"]) >= since]
@@ -1342,6 +1342,7 @@ def _prepare_big5_early_state(
         "fids": fids,
         "quotes": quotes,
         "playable": playable,
+        **({"m06_roster":(big5_matches,skipped)} if os.getenv("V4_M06_ARCHIVE_ROOT") else {}),
         "b36_arr": b36_arr,
         "pin_arr": pin_arr,
         "crn_arr": crn_arr,
@@ -1469,6 +1470,139 @@ def _atomic_write_json(path: Path, obj: dict) -> None:
     os.replace(tmp, path)
 
 
+def _m06_addon(snapshots, lane, doc, asof, started, model_hash, rows, *, matched=(), state=None, solver=None):
+    """从打分输入、在售匹配、求解器与输出边界采集；冻结策略内部没有导出的排序不补造。"""
+    if not started:
+        return
+    try:
+        from app.publish_to_modelscope import _addon_decision_sha, _digest, _m06_emit, _m06_timing
+        from dataprep.clock import fixture_int64
+
+        def safe_id(v):
+            if v is None or v == "":
+                return "UNKNOWN"
+            return int(fixture_int64(int(v) if isinstance(v, str) and v.isdecimal() else v))
+
+        zc = lane == "zc_leadgen"
+        jc = lane == "jc_big5_2x1"
+        serial = doc["draw_num" if zc else "sales_date"]
+        matched_by_id = {str(r["match_id"]):r for r in matched}
+        candidates, members, decisions, eligible = [], {}, [], []
+        roster = (state or {}).get("m06_roster")
+        src, skipped = roster or ((), ())
+        reasons = {str(m["match_id"]): m["skip_reasons"] for m in skipped if m.get("match_id") is not None}
+        preflight = [{"fixture_id":normalize_fixture_id(m["fixture_id"]), "kickoff_utc":m.get("kickoff_utc"),
+                      "reason": "; ".join(reasons[str(m["match_id"])]) if str(m.get("match_id")) in reasons else "did_not_reach_lane_scoring"} for m in src]
+        raw = {"rows":rows, "matched":matched, "preflight":preflight}
+        snap = _digest([lane, serial, model_hash, asof.isoformat(),raw])
+        ctx = {"input_snapshot":snap, "run_id":lane+":"+_digest([snap, started]), "lane":lane,
+               "scheduled_at":os.getenv("CLOUD_SCHEDULED_AT_UTC") or "UNKNOWN", "executed_at":started,
+               "data_asof":asof.isoformat(), "delay_basis":"scheduled_to_predictor_entry",
+               "model_sha256":model_hash or "UNKNOWN", "decision_sha":_addon_decision_sha(lane, doc)}
+        for r in rows:
+            ident = str(r["match_num" if zc else "match_id"])
+            member = {"key":f"{lane}:{serial}:{ident}", "fixture_id":safe_id(r.get("fixture_id") if zc else r["match_id"])}
+            if ident in members:
+                raise ValueError("duplicate source row")
+            members[ident] = member
+            ko = r.get("kickoff_utc") or r.get("kickoff_bjt")
+            if not ko and zc and re.fullmatch(r"\d{4}-\d\d-\d\d \d\d:\d\d:\d\d", str(r.get("start_time"))):
+                ko = datetime.fromisoformat(r["start_time"]).replace(tzinfo=BJT).isoformat()
+            payload = {**r, "raw_probability":r.get("probs" if zc else "p7"), "market":lane,
+                       "timing":_m06_timing(ctx,kickoff_at=ko)}
+            if not zc:
+                payload["match_id"] = member["fixture_id"]
+            elif "fixture_id" in payload:
+                payload["fixture_id"] = member["fixture_id"]
+            if jc and ident in matched_by_id:
+                payload["sale_quote"] = {k:v for k,v in matched_by_id[ident].items()
+                                         if k.startswith(("had_", "hhad_")) or k == "match_num_str"}
+            candidates.append({**member,"payload":payload})
+            # 仅就可观测筛选作判断：不把已匹配/已入策略的场次当成选票。
+            reason = ("off_season" if zc and doc["status"] == "off_season" else
+                      "no_valid_probability" if zc and not r.get("probs") else
+                      "no_matching_onsale_quote" if jc and ident not in matched_by_id else
+                      "before_round_5" if not zc and int(r.get("round_no") or 0) < 5 else None)
+            decisions.append({**member, "eligible":False if reason else "UNKNOWN", **({"reject_reason":reason} if reason else {})})
+            if not reason:
+                eligible.append(member)
+        selected = []
+        if zc:
+            for kind in ("rj9","sfc14"):
+                ticket = doc.get(kind)
+                if ticket:
+                    indices = ticket["selected_indices"] if kind == "rj9" else range(len(rows))
+                    selected.append({"key":f"{serial}:{kind}", "members":[members[str(rows[i]["match_num"])] for i in indices],
+                                     "payload":ticket})
+        else:
+            for item in doc["parlays" if jc else "picks"]:
+                legs = item["legs"] if jc else [item]
+                ids = [str(r["match_id"]) for r in legs]
+                # 公开产物仍用原字符串 ID；仅独立归档显式规范成 Int64。
+                copy = dict(item)
+                if jc:
+                    copy["legs"] = [{**r,"match_id":safe_id(r["match_id"])} for r in legs]
+                else:
+                    copy["match_id"] = safe_id(item["match_id"])
+                selected.append({"key":item["pair_id"] if jc else ids[0]+":"+item["option"],
+                                 "members":[members[i] for i in ids],"payload":copy})
+        ctx["selected_keys"] = [r["key"] for r in selected]
+        if len(ctx["selected_keys"]) != len(set(ctx["selected_keys"])):
+            raise ValueError("duplicate ticket key")
+        ctx["kickoff_at"] = next(iter(kos)) if len(kos := {r["payload"]["timing"]["kickoff_at"] for r in candidates}) == 1 else "UNKNOWN"
+        missing = (jc and doc.get("status") == "missing_data" or
+                   zc and any(doc.get(k+"_reason")=="missing_data" for k in ("rj9","sfc14")))
+        ctx["decision_status"] = "UNKNOWN" if missing else "SELECTED" if selected else "DONE_EMPTY"
+        def stage(name, source, observed, complete, **extra):
+            _m06_emit(ctx,name,dict(input_snapshot=snap, source_ref=source, rows=observed, complete=complete,**extra))
+        # 评分前未能出分的场次另行保留；不可将未打分误报为没有赛程。
+        for r in raw["preflight"]:
+            ident = str(r["fixture_id"])
+            if ident not in members:
+                m = {"key":f"{lane}:{serial}:{ident}", "fixture_id":safe_id(ident)}
+                candidates.append({**m, "payload":{"preflight":r["reason"],"timing":_m06_timing(ctx,kickoff_at=r.get("kickoff_utc"))}})
+                decisions.append({**m,"eligible":False,"reject_reason":r["reason"]})
+        roster_known = (len(rows) == 14 if zc else roster is not None)
+        stage("candidates","predict_addons:policy_input_matches", candidates,roster_known)
+        # JC 的票级组合候选、WW 单场择优与 ZC 组合搜索均不是已保存的逐候选排名。
+        stage("eligible","predict_addons:observable_input_gates",eligible,False,decisions=decisions)
+        stage("ranking","predict_addons:internal_policy_ranks_not_exported",
+              [{"solver_before_threshold":solver}] if solver else [],False)
+        stage("selected","predict_addons:actual_policy_output",selected,not missing)
+        stage("settlement","predict_addons:awaiting_settlement",[],not selected and not missing)
+        _m06_emit(ctx,"publication",{"status":"NOT_YET_PUBLISHED","timing":_m06_timing(ctx),
+                                     "decision_status":ctx["decision_status"]})
+        path = Path(snapshots)/"audit"/"m06_handoff"/lane/ctx["decision_sha"]/(_digest(ctx)+".json")
+        _atomic_write_json(path,ctx)
+    except Exception as exc:
+        print(f"[M0.06] {lane} archive pending/UNKNOWN: {exc}",file=sys.stderr,flush=True)
+
+
+def _m06_addon_settled(snapshots, lane, doc):
+    if not os.getenv("V4_M06_ARCHIVE_ROOT"):
+        return
+    try:
+        from app.publish_to_modelscope import _addon_binding, _m06_emit
+        ctx = _addon_binding(snapshots,lane,doc)
+        if not ctx:
+            return
+        rows = []
+        if lane == "zc_leadgen":
+            for key in ctx["selected_keys"]:
+                rows.append({"key":key,"result": doc.get("settlement") or "UNKNOWN"})
+        else:
+            jc = lane == "jc_big5_2x1"
+            for p in doc["parlays" if jc else "picks"]:
+                rows.append({"key":p["pair_id"] if jc else str(p["match_id"])+":"+p["option"],
+                             "result":p.get("result"),"pnl_u":p.get("pnl_u"),
+                             "scores":[m.get("full_score") for m in (p["legs"] if jc else [p])]})
+        # 旧生产快照只有当前比分/结算值，没有首次成熟可得时间；允许修订但不伪造成熟证明。
+        _m06_emit(ctx,"settlement",dict(input_snapshot=ctx["input_snapshot"], source_ref="predict_addons:settlement_update",
+                                         rows=rows,complete=False))
+    except Exception as exc:
+        print(f"[M0.06] {lane} settlement UNKNOWN: {exc}",file=sys.stderr)
+
+
 def run_early_addons(
     target_day: date,
     *,
@@ -1481,6 +1615,7 @@ def run_early_addons(
     lanes: tuple[str, ...] = ("ww_win_dd", "jc_big5_2x1"),
 ) -> dict[str, Any]:
     """每日 18:55 早盘主线完成后独立运行 ww 胜/双平与竞彩 JC 2 串 1（单线故障互不连坐）。"""
+    started = datetime.now(timezone.utc).isoformat() if os.getenv("V4_M06_ARCHIVE_ROOT") else None
     req_lanes = tuple(lanes)
     invalid_lanes = [ln for ln in req_lanes if ln not in ("ww_win_dd", "jc_big5_2x1")]
     if invalid_lanes:
@@ -1523,6 +1658,7 @@ def run_early_addons(
                 "rows": ww_rows, "ww": ww_out, "hash": hashes[ww_bundle_path.name],
             })
             _atomic_write_json(snapshots_dir / f"ww_win_dd_{target_day.isoformat()}.json", ww_out)
+            _m06_addon(snapshots_dir,"ww_win_dd",ww_out,as_of,started,hashes[ww_bundle_path.name],ww_rows,state=state)
             lane_results["ww_win_dd"] = {"status": "ok", "count": len(ww_picks)}
         except Exception as exc:
             lane_results["ww_win_dd"] = {"status": "failed", "error": f"{type(exc).__name__}: {exc}"}
@@ -1584,6 +1720,7 @@ def run_early_addons(
                 "rows": jc_rows, "jc_inputs": jc_matched, "jc": jc_out, "hash": hashes[jc_bundle_path.name],
             })
             _atomic_write_json(snapshots_dir / f"jc_parlay_{target_day.isoformat()}.json", jc_out)
+            _m06_addon(snapshots_dir,"jc_big5_2x1",jc_out,as_of,started,hashes[jc_bundle_path.name],jc_rows,matched=jc_matched,state=state)
             lane_results["jc_big5_2x1"] = {"status": jc_out["status"], "count": len(parlays)}
         except Exception as exc:
             lane_results["jc_big5_2x1"] = {"status": "failed", "error": f"{type(exc).__name__}: {exc}"}
@@ -1747,6 +1884,7 @@ def run_zc_issue(
 ) -> dict[str, Any]:
     """按期执行传统足彩任 9 / 任 14 高命中引流计算（截售前 3 小时 5 分钟启动，截售前 3 小时定稿）。"""
     # 显式指定历史时点时，禁止使用当前网络报价。
+    started = datetime.now(timezone.utc).isoformat() if os.getenv("V4_M06_ARCHIVE_ROOT") else None
     fetch_extra = fetch_extra and as_of is None
     now_bjt = (as_of or datetime.now(BJT)).astimezone(BJT)
     zc_bundle_path = addons_dir / "zc_leadgen_base.joblib"
@@ -1807,6 +1945,7 @@ def run_zc_issue(
         }
         _atomic_write_json(snapshots_dir / f"zc_issue_{dn}.json", doc)
         _atomic_write_json(snapshots_dir / "zc_latest.json", doc)
+        _m06_addon(snapshots_dir,"zc_leadgen",doc,now_bjt,started,None,matches14)
         return doc
 
     if [m["match_num"] for m in matches14] != list(range(1, 15)):
@@ -1952,8 +2091,9 @@ def run_zc_issue(
         "ref_selections": ref_selections,
         "settlement": None,
     }
+    zc_model_hash = sha256_file(zc_bundle_path)
     _atomic_write_json(snapshots_dir / "audit" / f"zc_{dn}.json", {
-        "as_of": now_bjt.isoformat(), "hashes": {zc_bundle_path.name: sha256_file(zc_bundle_path)},
+        "as_of": now_bjt.isoformat(), "hashes": {zc_bundle_path.name: zc_model_hash},
         "quotes": json.loads(frame.to_json(orient="records", date_format="iso", double_precision=15)),
         "features": np.where(np.isfinite(features), features, None).tolist(),
         "base": np.where(np.isfinite(base), base, None).tolist(), "probs": probs14,
@@ -1961,6 +2101,11 @@ def run_zc_issue(
     })
     _atomic_write_json(snapshots_dir / f"zc_issue_{dn}.json", doc)
     _atomic_write_json(snapshots_dir / "zc_latest.json", doc)
+    if started:
+        # 留下两套门槛前原件及精确概率，不用定稿后的四位展示概率反推。
+        _m06_addon(snapshots_dir,"zc_leadgen",doc,now_bjt,started,zc_model_hash,
+                   [{**m,"probs":list(p) if p is not None else None} for m,p in zip(match_views,probs14)],
+                   solver={"rj9":rj9,"sfc14":sfc14,"gate9":gate9,"threshold9":r9_thr,"threshold14":r14_thr})
     print(f"[addons-zc] 第 {dn} 期计算完成：status={doc['status']} (任9={r9_pass}, 任14={r14_pass})", flush=True)
     return doc
 
@@ -2036,6 +2181,7 @@ def settle_addons(
                 changed = True
         if changed:
             _atomic_write_json(path, doc)
+            _m06_addon_settled(snapshots_dir,"ww_win_dd",doc)
             updated_ww += 1
 
     # 2) 结算竞彩 2 串 1
@@ -2080,6 +2226,7 @@ def settle_addons(
                 changed = True
         if changed:
             _atomic_write_json(path, doc)
+            _m06_addon_settled(snapshots_dir,"jc_big5_2x1",doc)
             updated_jc += 1
 
     return {"updated_ww": updated_ww, "updated_jc": updated_jc, "updated_zc": settle_zc(lottery_db, snapshots_dir, scores=scores_map)}
@@ -2183,6 +2330,7 @@ def settle_zc(lottery_db: Path, snapshots_dir: Path, *, check_zc: bool = False,
                 if previous != json.dumps([matches, st], sort_keys=True):
                     doc["score_updated_at_bjt"] = now.isoformat(timespec="seconds")
                     _atomic_write_json(path, doc)
+                    _m06_addon_settled(snapshots_dir,"zc_leadgen",doc)
                     updated_zc += 1
 
     return updated_zc
