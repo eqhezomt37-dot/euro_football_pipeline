@@ -7,9 +7,11 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
+import polars as pl
 import pytest
 
-from model.features.early1900_builder import build_early1900_dataset
+from model.features.early1900_builder import _expand_opening_candidates, build_early1900_dataset
+from dataprep.features.features_asof import build_asof_features
 from model.pipelines import train as train_mod
 from scripts import retrain_monthly
 
@@ -144,6 +146,67 @@ def test_early1900_builder_blocks_closing_corner_asian_leakage(tmp_path: Path) -
     assert not ca["opening_covered"].any()
     assert ca["line"].isna().all()
     assert ca["unit"].isna().all()
+
+
+def test_early_asof_features_ignore_matches_maturing_after_1900() -> None:
+    """19:00 后完赛但在开球前成熟的插入赛，不能改变五列历史特征。"""
+    fixtures = pl.DataFrame([
+        {"fixture_id": 1, "kickoff_utc": "2025-03-20T15:00:00Z", "status": "finished", "home_team": "Arsenal", "away_team": "Chelsea"},
+        {"fixture_id": 9, "kickoff_utc": "2025-04-01T15:00:00Z", "status": "finished", "home_team": "Arsenal", "away_team": "Chelsea"},
+    ])
+    metrics = pl.DataFrame([
+        {"fixture_id": 1, "h_g90": 1.2, "a_g90": 0.7},
+        {"fixture_id": 9, "h_g90": 8.0, "a_g90": 0.1},
+    ])
+    before = build_asof_features(
+        fixtures, target_fixture_id=9, decision_at=pd.Timestamp("2025-04-01T11:00:00Z").to_pydatetime(), event_metrics=metrics,
+    )
+    late = pd.DataFrame([
+        {"fixture_id": 2, "kickoff_utc": "2025-04-01T12:00:00Z", "status": "finished", "home_team": "Arsenal", "away_team": "Chelsea"},
+    ])
+    appended_metrics = pl.concat([metrics, pl.DataFrame([{"fixture_id": 2, "h_g90": 10.0, "a_g90": 0.0}])])
+    after = build_asof_features(
+        pl.concat([fixtures, pl.DataFrame(late.to_dict(orient="records"))]), target_fixture_id=9,
+        decision_at=pd.Timestamp("2025-04-01T11:00:00Z").to_pydatetime(), event_metrics=appended_metrics,
+    )
+    columns = ("ev11_rate_edge", "ev11_r5_edge", "rest_days_dir", "games_7d_dir", "games_14d_dir")
+    assert {col: after[col] for col in columns} == {col: before[col] for col in columns}
+    assert 2 not in after["history_fixture_ids"]
+
+
+def test_early_opportunity_survives_terminal_market_withdrawal() -> None:
+    """有 19:00 报价的键即使终盘底表缺失，也进入权威 Early 候选池。"""
+    terminal = pd.DataFrame([
+        {"match_id": 1001, "pair_id": "1001_corner_asian", "market_key": "corner_asian", "side_tag": "home", "market": "全场让角", "mcat": "corner", "kind": "hcap", "pool_tag": "Real_Asian", "is_half": 0, "is_star": 0, "line": -1.0},
+        {"match_id": 1002, "pair_id": "1002_corner_line", "market_key": "corner_line", "side_tag": "over", "market": "全场大小角", "mcat": "corner", "kind": "total", "pool_tag": "Real_Asian", "is_half": 0, "is_star": 0, "line": 9.5},
+    ])
+    opening = pd.DataFrame([
+        {"match_id": 1002, "market_key": "corner_asian", "side_tag": "home", "recorded_at": pd.Timestamp("2025-04-01T10:55:00Z"), "opening_line": -0.5},
+    ])
+    expanded = _expand_opening_candidates(terminal, opening)
+    opportunity = expanded.loc[(expanded.match_id == 1002) & (expanded.market_key == "corner_asian") & (expanded.side_tag == "home")]
+    assert len(opportunity) == 1
+    assert bool(opportunity.iloc[0]["_opening_candidate_added"])
+    assert opportunity.iloc[0]["pair_id"] == "1002_corner_asian_early1900"
+    quoted = opportunity.merge(opening, on=["match_id", "market_key", "side_tag"], validate="one_to_one")
+    assert quoted.iloc[0]["recorded_at"] == pd.Timestamp("2025-04-01T10:55:00Z")
+    assert float(quoted.iloc[0]["opening_line"]) == -0.5
+
+
+def test_early_future_terminal_append_does_not_change_opening_candidate_keys() -> None:
+    """只追加未来终盘市场行不会改变以既有 19:00 lookup 为准的候选键。"""
+    terminal = pd.DataFrame([
+        {"match_id": 1002, "pair_id": "1002_corner_line", "market_key": "corner_line", "side_tag": "over", "market": "全场大小角", "mcat": "corner", "kind": "total", "pool_tag": "Real_Asian", "is_half": 0, "is_star": 0, "line": 9.5},
+        {"match_id": 1003, "pair_id": "1003_corner_asian", "market_key": "corner_asian", "side_tag": "home", "market": "全场让角", "mcat": "corner", "kind": "hcap", "pool_tag": "Real_Asian", "is_half": 0, "is_star": 0, "line": -1.0},
+    ])
+    opening = pd.DataFrame([{"match_id": 1002, "market_key": "corner_asian", "side_tag": "home"}])
+    first = _expand_opening_candidates(terminal, opening)
+    later_terminal = pd.concat([terminal, pd.DataFrame([{"match_id": 1004, "pair_id": "1004_goal_line", "market_key": "goal_line", "side_tag": "over", "market": "全场大小球", "mcat": "goal", "kind": "total", "pool_tag": "Real_Asian", "is_half": 0, "is_star": 0, "line": 2.5}])], ignore_index=True)
+    second = _expand_opening_candidates(later_terminal, opening)
+    keys = ["match_id", "market_key", "side_tag"]
+    first_keys = first.loc[first.match_id.eq(1002), keys].sort_values(keys).reset_index(drop=True)
+    second_keys = second.loc[second.match_id.eq(1002), keys].sort_values(keys).reset_index(drop=True)
+    pd.testing.assert_frame_equal(first_keys, second_keys)
 
 
 def test_train_prob_head_fails_loud_without_native_j1_oof(tmp_path: Path) -> None:

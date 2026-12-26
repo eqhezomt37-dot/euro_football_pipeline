@@ -652,6 +652,45 @@ def _opening_frame(frame: pd.DataFrame, opening_lookup: pd.DataFrame, result_val
     return out.drop(columns=drop_cols, errors="ignore"), coverage
 
 
+def _expand_opening_candidates(frame: pd.DataFrame, opening_lookup: pd.DataFrame) -> pd.DataFrame:
+    """把终盘底表遗漏、但 19:00 有真实报价的候选键补回 Early 机会池。"""
+    current = frame[KEY[:3]].drop_duplicates()
+    missing = opening_lookup[KEY[:3]].drop_duplicates().merge(current, on=KEY[:3], how="left", indicator=True)
+    missing = missing.loc[missing["_merge"].eq("left_only"), KEY[:3]]
+    if missing.empty:
+        return frame
+    rows = []
+    by_fixture = {int(fid): part for fid, part in frame.groupby("match_id", sort=False)}
+    market_rows = frame.drop_duplicates(["market_key", "side_tag"]).set_index(["market_key", "side_tag"])
+    for key in missing.itertuples(index=False, name=None):
+        fid, market_key, side_tag = int(key[0]), str(key[1]), str(key[2])
+        fixture = by_fixture.get(fid)
+        exemplar = market_rows.loc[(market_key, side_tag)] if (market_key, side_tag) in market_rows.index else None
+        if fixture is None or exemplar is None:
+            continue
+        template = fixture.loc[fixture["side_tag"].eq(side_tag) & fixture["mcat"].eq(exemplar["mcat"]) & fixture["kind"].eq(exemplar["kind"])]
+        if template.empty:
+            template = fixture.loc[fixture["mcat"].eq(exemplar["mcat"]) & fixture["kind"].eq(exemplar["kind"])]
+        if template.empty:
+            template = fixture
+        row = template.iloc[0].copy()
+        # 模板继承目标比赛的特征状态；市场定义沿用同键历史行，避免用终盘是否存在筛掉早盘报价。
+        row["market_key"] = market_key
+        for col in ("market", "mcat", "kind", "pool_tag", "is_half", "is_star"):
+            if col in exemplar.index:
+                row[col] = exemplar[col]
+        row["side_tag"] = side_tag
+        row["pair_id"] = f"{fid}_{market_key}_early1900"
+        rows.append(row)
+    if not rows:
+        return frame
+    added = pd.DataFrame(rows).reindex(columns=frame.columns)
+    added["_opening_candidate_added"] = True
+    base = frame.copy()
+    base["_opening_candidate_added"] = False
+    return pd.concat([base, added], ignore_index=True)
+
+
 def _market_actuals(rows: pd.DataFrame, results: pd.DataFrame, fixture_key: str = "match_id", venue=None) -> np.ndarray:
     ids = rows[fixture_key]
     hcap, team, home_tt, sign = _directions(rows)
@@ -858,10 +897,24 @@ def _repair_asof(out: pd.DataFrame, base: pd.DataFrame, matches: pd.DataFrame, s
     covered = matches[matches["match_id"].isin(out.loc[out["opening_covered"], "match_id"])]
     ask = covered.assign(kickoff=_utc(covered["kickoff_utc"]))
     previous = _utc(_asof(ask, finished, ["league"], "kickoff", "ready_at", ["last_ready"])["last_ready"])
-    ids = ask.loc[previous.gt(ask["cutoff_1900_utc"]), "match_id"]
+    affected_mask = previous.gt(ask["cutoff_1900_utc"])
+    # 杯赛与非五大完赛也会改变赛程负荷；用全赛事事实触发重放，成熟时间按 kickoff + 150 分钟。
+    with closing(open_readonly_db(main_db)) as conn:
+        all_finished_kickoffs = [row[0] for row in conn.execute(
+            "SELECT kickoff_utc FROM fixtures WHERE lower(status)='finished' AND kickoff_utc IS NOT NULL"
+        )]
+    all_ready_ns = np.sort((_utc(pd.Series(all_finished_kickoffs)).dropna() + _BUFFER).astype("int64").to_numpy())
+    if len(all_ready_ns):
+        cutoff_ns = _utc(ask["cutoff_1900_utc"]).astype("int64").to_numpy()
+        kickoff_ns = _utc(ask["kickoff_utc"]).astype("int64").to_numpy()
+        before = np.searchsorted(all_ready_ns, cutoff_ns, side="right")
+        by_kickoff = np.searchsorted(all_ready_ns, kickoff_ns, side="right")
+        valid_cutoff = _utc(ask["cutoff_1900_utc"]).notna().to_numpy()
+        affected_mask |= pd.Series((by_kickoff > before) & valid_cutoff, index=ask.index)
+    ids = ask.loc[affected_mask, "match_id"]
     if ids.empty:
         return ids
-    targets = spine.loc[spine["fixture_id"].isin(ids), ["fixture_id", "league", "season", "norm_home", "norm_away"]].copy()
+    targets = spine.loc[spine["fixture_id"].isin(ids), ["fixture_id", "league", "season", "kickoff_utc", "norm_home", "norm_away"]].copy()
     targets["cutoff_1900_utc"] = targets["fixture_id"].map(ask.set_index("match_id")["cutoff_1900_utc"])
     replay = spine.assign(decision_as_of_utc=spine["fixture_id"].map(targets.set_index("fixture_id")["cutoff_1900_utc"]))
     state = build_multi_season_state(replay, db_path=main_db).set_index("fixture_id")
@@ -875,10 +928,115 @@ def _repair_asof(out: pd.DataFrame, base: pd.DataFrame, matches: pd.DataFrame, s
     rf = part[["match_id"]].join(ref, on="match_id")
     ev = part[["match_id"]].join(rates, on="match_id")
     hcap, team, home_tt, sign = _directions(part)
+    is_half_arr = part["is_half"].astype(bool).to_numpy()
+    line = _num(part, "line").to_numpy(float)
     team_dir = sign * np.where(team & ~home_tt, -1.0, 1.0)
     ref_cards = rf["ref_eff_cards_bayes"].fillna(4.0)
     home, away = [np.select([part["mcat"].eq(cat) for cat in _CATS], [ev[f"{venue}_{cat}"] for cat in _CATS]) for venue in ("home", "away")]
-    columns = {
+    columns = {}
+    # 19:00 因果重放不仅更新积分/裁判/SOS，也要覆盖被 150 分钟后成熟比赛污染的 EV11 与赛程列。
+    rate_edge = np.zeros(len(part), dtype=float)
+    rate_r5 = np.zeros(len(part), dtype=float)
+    for cat, default in _CATS.items():
+        selected = part["mcat"].eq(cat).to_numpy()
+        rate_h = ev[f"home_{cat}"].to_numpy(float)
+        rate_a = ev[f"away_{cat}"].to_numpy(float)
+        factor = np.where(is_half_arr, 0.45, 1.0)
+        if hcap.to_numpy().any():
+            raw = (rate_h - rate_a) * factor
+            rate_edge[selected & hcap.to_numpy()] = (raw + line)[selected & hcap.to_numpy()]
+            # _legacy_rates 为 15 场滚动均值；R5 使用相同成熟边界下最近 5 场逐队均值。
+        total_mask = selected & part["kind"].eq("total").to_numpy()
+        team_mask = selected & team.to_numpy()
+        sign = np.where(part["side_tag"].isin(("over", "yes", "home")).to_numpy(), 1.0, -1.0)
+        total_raw = (rate_h + rate_a) * factor
+        rate_edge[total_mask] = sign[total_mask] * (total_raw[total_mask] - line[total_mask])
+        is_home_team = part["market_key"].str.startswith("home_").to_numpy()
+        team_raw = np.where(is_home_team, rate_h, rate_a) * factor
+        rate_edge[team_mask] = sign[team_mask] * (team_raw[team_mask] - 2.4)
+    # 重算最近五场团队进攻均值；仅采用 ready_at <= 19:00 的已完赛记录。
+    # 按队预排序，避免对每个目标逐次扫描整张赛程表。
+    ev_history: dict[tuple[str, str, str, str], list[tuple[int, float]]] = {}
+    schedule_history: dict[str, list[tuple[int, int]]] = {}
+    finished_rows = spine.loc[spine["status"].eq("finished")]
+    for row in finished_rows.itertuples(index=True):
+        ready_ns = int(spine_ready.loc[row.Index].value)
+        kick_ns = int(_utc(pd.Series([row.kickoff_utc])).iloc[0].value)
+        metric = ev_metrics.get(int(row.fixture_id), {})
+        if metric.get("has_ev11", 0.0) <= 0.5:
+            continue
+        for team_name, prefix in ((row.norm_home, "h_"), (row.norm_away, "a_")):
+            if pd.notna(team_name):
+                for cat, suffix in (("goal", "g90"), ("corner", "c90"), ("card", "k90")):
+                    value = metric.get(prefix + suffix)
+                    if value is not None and np.isfinite(value):
+                        ev_history.setdefault((str(row.league), str(row.season), str(team_name), cat), []).append((ready_ns, float(value)))
+    # 赛程负荷沿用全赛事事实：杯赛与非五大比赛也会影响休息天数和 7/14 日负荷。
+    with closing(open_readonly_db(main_db)) as conn:
+        schedule_rows = conn.execute(
+            "SELECT kickoff_utc, status, home_team, away_team FROM fixtures WHERE lower(status)='finished' AND kickoff_utc IS NOT NULL"
+        ).fetchall()
+    for kickoff_value, _status, home_raw, away_raw in schedule_rows:
+        kickoff = _utc(pd.Series([kickoff_value])).iloc[0]
+        if pd.isna(kickoff):
+            continue
+        ready_ns, kick_ns = int((kickoff + _BUFFER).value), int(kickoff.value)
+        for raw_team in (home_raw, away_raw):
+            if raw_team:
+                team_name = translate_name(str(raw_team)) or str(raw_team)
+                schedule_history.setdefault(str(team_name), []).append((ready_ns, kick_ns))
+    for items in schedule_history.values():
+        items.sort(key=lambda item: item[0])
+    for items in ev_history.values():
+        items.sort(key=lambda item: item[0])
+    schedule_index = {team_name: (np.array([item[0] for item in items], dtype=np.int64), np.array([item[1] for item in items], dtype=np.int64)) for team_name, items in schedule_history.items()}
+    r5_by_fixture = {}
+    schedule_by_fixture = {}
+    for target in targets.itertuples(index=False):
+        cutoff_ns = int(pd.Timestamp(target.cutoff_1900_utc).value)
+        for cat in _CATS:
+            side_values = []
+            for team_name in (target.norm_home, target.norm_away):
+                items = ev_history.get((str(target.league), str(target.season), str(team_name), cat), [])
+                end = int(np.searchsorted([item[0] for item in items], cutoff_ns, side="right"))
+                recent = [item[1] for item in items[max(0, end - 5):end]]
+                side_values.append(float(np.mean(recent)) if recent else _CATS[cat])
+            r5_by_fixture[(int(target.fixture_id), cat)] = (side_values[0], side_values[1])
+        schedule_values = []
+        for team_name in (target.norm_home, target.norm_away):
+            ready, all_kickoffs = schedule_index.get(str(team_name), (np.array([], dtype=np.int64), np.array([], dtype=np.int64)))
+            end = int(np.searchsorted(ready, cutoff_ns, side="right"))
+            kickoffs = all_kickoffs[:end]
+            target_ns = int(pd.Timestamp(target.kickoff_utc).value)
+            if len(kickoffs):
+                days = (target_ns - kickoffs) / 86_400_000_000_000.0
+                schedule_values.append((min(14.0, float(days.min())), float((days <= 7.5).sum()), float((days <= 14.5).sum())))
+            else:
+                schedule_values.append((7.0, 0.0, 0.0))
+        schedule_by_fixture[int(target.fixture_id)] = tuple(schedule_values)
+    for cat in _CATS:
+        selected = part["mcat"].eq(cat).to_numpy()
+        r5_h = np.array([r5_by_fixture.get((int(fid), cat), (_CATS[cat], _CATS[cat]))[0] for fid in part["match_id"]])
+        r5_a = np.array([r5_by_fixture.get((int(fid), cat), (_CATS[cat], _CATS[cat]))[1] for fid in part["match_id"]])
+        factor = np.where(is_half_arr, 0.45, 1.0)
+        r5_raw = np.where(hcap, (r5_h - r5_a) * factor + line,
+                          np.where(team, np.where(part["market_key"].str.startswith("home_").to_numpy(), r5_h, r5_a) * factor - 2.4,
+                                   (r5_h + r5_a) * factor - line))
+        r5_sign = np.where(hcap, 1.0, np.where(part["side_tag"].isin(("over", "yes", "home")).to_numpy(), 1.0, -1.0))
+        rate_r5[selected] = (r5_raw * r5_sign)[selected]
+    columns["ev11_rate_edge"] = rate_edge
+    columns["ev11_r5_edge"] = rate_r5
+
+    schedule_edge = {"rest_days_dir": np.zeros(len(part)), "games_7d_dir": np.zeros(len(part)), "games_14d_dir": np.zeros(len(part))}
+    home_values = np.array([schedule_by_fixture.get(int(fid), ((7.0, 0.0, 0.0), (7.0, 0.0, 0.0)))[0] for fid in part["match_id"]])
+    away_values = np.array([schedule_by_fixture.get(int(fid), ((7.0, 0.0, 0.0), (7.0, 0.0, 0.0)))[1] for fid in part["match_id"]])
+    side_sign = np.where(part["side_tag"].isin(("home", "over", "yes")).to_numpy(), 1.0, -1.0)
+    home_sign = np.where(hcap, side_sign, np.where(team & ~home_tt, -side_sign, side_sign))
+    away_sign = np.where(hcap, -side_sign, np.where(team & ~home_tt, side_sign, side_sign))
+    for col, pos in (("rest_days_dir", 0), ("games_7d_dir", 1), ("games_14d_dir", 2)):
+        schedule_edge[col] = home_sign * home_values[:, pos] + away_sign * away_values[:, pos]
+    columns.update(schedule_edge)
+    columns.update({
         "pts_gap_dir": team_dir * (st["home_pts"] - st["away_pts"]),
         "rank_diff_dir": team_dir * st["rank_diff"].fillna(0.0),
         "relegation_pressure_dir": team_dir * (st["home_gap_rel"].abs() - st["away_gap_rel"].abs()),
@@ -895,10 +1053,8 @@ def _repair_asof(out: pd.DataFrame, base: pd.DataFrame, matches: pd.DataFrame, s
         "ref_fouls_bayes": sign * rf["ref_fouls_bayes"].fillna(23.0),
         "card_ref_inter": np.where(part["mcat"].eq("card"), sign * (ref_cards - 4.0), 0.0),
         "card_clash_edge": np.where(part["mcat"].eq("card"), sign * (home + away - 4.0) * ref_cards / 4.0, 0.0),
-    }
+    })
     cat_values = np.zeros(len(part), dtype=float)
-    is_half_arr = part["is_half"].astype(bool).to_numpy()
-    line = _num(part, "line").to_numpy(float)
     for cat, values in sos_means.items():
         default = _CATS[cat]
         sos_h = part["match_id"].map(values["sos_home"]).fillna(default).to_numpy(float)
@@ -969,6 +1125,7 @@ def build_early1900_dataset(
     # 严禁从 base 回填缺失 corner_asian：无 19:00 真实报价的场次严格留空，不伪造时间戳。
     teams, actuals = _load_match_teams_and_actuals(Path(main_db), ids, dict(zip(matches["match_id"], matches["league"])))
     lookup = _opening_lookup(source)
+    base = _expand_opening_candidates(base, lookup)
     actual = pd.DataFrame.from_dict(actuals, orient="index").reindex(columns=_ACTUAL_COLS).rename_axis("match_id").astype(float)
     if actual.empty:
         actual.index = pd.Index([], dtype="int64", name="match_id")
@@ -1000,7 +1157,8 @@ def build_early1900_dataset(
     if spine is None:
         spine = build_match_spine(db_path=Path(main_db), leagues=BIG5_LEAGUES)
     affected = _repair_asof(out, base, matches, spine, Path(main_db), actual) if len(spine) else pd.Series(dtype="int64")
-    changed = covered & (~np.isclose(base["line"].astype(float), out["line"].astype(float), atol=1e-12) | out["match_id"].isin(affected))
+    added_candidate = out.get("_opening_candidate_added", pd.Series(False, index=out.index)).fillna(False).astype(bool)
+    changed = covered & (~np.isclose(base["line"].astype(float), out["line"].astype(float), atol=1e-12) | out["match_id"].isin(affected) | added_candidate)
     _target_history(out, changed, matches, teams, actual)
     asof_seconds = time.perf_counter() - before
     _opening_labels(out, actual)
@@ -1030,6 +1188,7 @@ def build_early1900_dataset(
     for col in ("open_bm_spread", "open_line_shift_abs"):
         if col in out:
             out[col] = 0.0
+    out = out.drop(columns="_opening_candidate_added", errors="ignore")
     if "option" in out and {"home_team", "away_team"}.issubset(out.columns):
         hcap = out["kind"].eq("hcap")
         ln_str = out["line"].round(4).astype(str).str.replace(r"\.?0+$", "", regex=True)
