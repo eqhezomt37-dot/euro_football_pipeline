@@ -5,8 +5,11 @@
 
 M3-D0 本机回执在 `artifacts/m3_d0_clean/`，包括 D01–D08 全局质量矩阵、独立 RB v1 清洗包、隔离账本和既有 OOF 候选池对照。复跑入口为 `python -B -u -m scripts.audit_m3_d0`。盘口规则与 Live 历史代理限制见 [M3-D0 研究发现](FINDINGS.md#m3-d0-原始质量与-rb-v1-候选清洗)。
 
-## 当前多线收官进展（2026-12-26 21:30）
+## 当前多线收官进展（2026-12-27 01:35）
 
+- **V4-PREDICTIVE-ARCHITECTURE（独立研究分支 `research/v34-h2h-advantage-decomposition`，详见[P3 Live 筛选与 Early 审计主报告](evidence/research/20261227_v4_predictive_architecture_p3_live_screening_and_early_audit.md)与[Early 因果审计交接包](evidence/research/20261227_early_causal_audit_handoff_to_agent_a.md)）**：
+  - **Live 54F 6 窗机制筛选（`36 / 36` 新 fits 已完结）**：零非法质量、6/6 `L` 臂 L-BFGS 收敛、6/6 `D/DC` 反对称与对称误差 `0.0`；非瀑布保留基准 `A` + 3 独立角色候选：**`A+L_eq`**（唯一在 5 态 LL `-0.00254, Holm p=0.024` 与 RPS `-0.00063, Holm p=0.042` 双过 14 重校正，ECE 降 55% 至 `0.00596`，`L` 与树预测相关低至 `0.65`）、**`S_blend50`**（仅 `+6` 轻牌专家 fits，`card` IC 暴增 `+25.7%` 至 `0.0946`，Bare Top-25% 不败 `67.56%` / `+0.1600w` / 回撤腰斩 `3.32w`）、**`D`**（相对 `N` 尖端 IC 翻倍、角球 IC 最高 `0.0816`，受 `N` `clip ±5` 拖累待剥离重验）；证伪 `DC` 负交互（`-0.1528w`）及 `C` / `S_replace` / 单用 `N`。
+  - **Early 42 fits（依规 `HOLD`）**：主库只读量化取证交付 Agent A（赛程 3 列 `1,020 / 30 / 144` 行须 `REBUILD`、`ev11_*` 标 `UNKNOWN`、19:00 池撤盘 `128 keys / 22 场`、早→终变线 `31,126` 行），待 Agent A 修复权威基座并通过 Agent B 独立门禁验收后放行。完整 31 窗验证、生产接线、Shadow、Champion 晋级继续 **`HOLD`**。
 - **M3-S-STRATEGY-CONVERGENCE & M4-CANDIDATE-READINESS 策略终局收敛、Track R 科学闭环与候选资产就绪（已收官，详见[策略收敛与候选就绪主报告](evidence/research/20261226_m3_strategy_convergence_and_m4_candidate_readiness.md)）**：
   - **Track A & Track R（0-fit 科学闭环）**：A1 证实 Early 57 场早开球在 31 窗 OOF 及 V3.4/P11/P19 评价中出现 `0` 场（排除前后差值 `0.00`）；A2 六列元数据维持 `UNKNOWN_ANNOUNCEMENT_UTC`；A3 完整 V3.4 `T-20` 重推理标 `BLOCKED`（缺逐窗历史权重）；A5 证实 `DUAL_eq` 概率融合与标量 EV 线性等价（误差 `≤1.67e-16`，非法质量 `0.0000`）。R1 锁定 `50:50` 等权 `DUAL_eq`；R2 证实 `EV_unit` 在纯 Unit 与实水双维均显著碾压 `EV_water`；R4 证实因果温度校准降 LogLoss 但降产品实水。
   - **Track S & S-CAP（CAP4 纠偏 + 历史机制消融 + 机会密度容量）**：纠偏上轮 Live 全天事后排序（Hindsight Oracle）为严格 `T-20` 逐波因果回放（Live `g0.60 P19` 因果 `+328.0u / +103.87w` vs Oracle `+364.5u / +135.48w`，`g0.76 P19` 因果 `+221.0u / +59.40w` vs Oracle `+316.0u / +144.44w`，Live 维持 **`CONDITIONAL`**）；淘汰 `Zpen`（双轨负收益 `RETIRE`）、Early 停推算角（`RETIRE`）与 Live 机械波次预留（`RETIRE`）；保留固定 `Cap3/Cap5 + q25` 为正式基线，`C3_sched` 赛程密度动态容量列为 **`CONDITIONAL`**。

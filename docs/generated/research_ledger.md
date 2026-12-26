@@ -85,6 +85,7 @@
 | `EXP-V4-M305-HISTORY-EXPANDED` | 2026-12-20 | `big5_dual_or_multi` | `verified_clean` / `E3` | `supported` | `IMPROVES` / `NOT_TESTED` / `RESEARCH_ONLY` | 6864 | 63.00 |  | 摘要缺失 |
 | `EXP-V4-M306-PRE-FREEZE-CTRL` | 2026-12-20 | `big5_dual_or_multi` | `verified_clean` / `E3` | `supported` | `IMPROVES` / `NOT_TESTED` / `RESEARCH_ONLY` | 6864 | 63.04 |  | 摘要缺失 |
 | `EXP-V4-M307-M311-FREEZE` | 2026-12-20 | `big5_dual_or_multi` | `verified_clean` / `E3` | `supported` | `IMPROVES` / `NOT_TESTED` / `RESEARCH_ONLY` | 6864 | 63.26 |  | 摘要缺失 |
+| `EXP-V4-PRED-ARCH-LIVE6W` | 2026-12-27 | `big5_live_t20_6win` | `verified_clean` / `E2` | `supported` | `IMPROVES` / `NOT_TESTED` / `RESEARCH_ONLY` | 1045 | 67.56 |  | [摘要](../nextgen/evidence/research/20261227_v4_predictive_architecture_p3_live_screening_and_early_audit.md) |
 
 ## 发现索引
 

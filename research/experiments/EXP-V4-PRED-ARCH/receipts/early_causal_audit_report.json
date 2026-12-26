@@ -1,0 +1,1286 @@
+{
+  "feature_audit": {
+    "ev11_r5_edge": {
+      "affected_matches": 0,
+      "asof_replay_exactness": "Exact line-only shift comparison; full event-level replay is not identifiable from persisted aggregate data.",
+      "by_season_clean_rows": {
+        "2022-23": {
+          "mean": 0.0,
+          "n": 67380,
+          "n_finite": 67380,
+          "n_missing": 0,
+          "std": 1.1508766708350127
+        },
+        "2023-24": {
+          "mean": 0.0,
+          "n": 68730,
+          "n_finite": 68730,
+          "n_missing": 0,
+          "std": 1.1999418156243624
+        },
+        "2024-25": {
+          "mean": 0.0,
+          "n": 62348,
+          "n_finite": 62348,
+          "n_missing": 0,
+          "std": 1.142140520942529
+        },
+        "2025-26": {
+          "mean": 0.0,
+          "n": 51566,
+          "n_finite": 51566,
+          "n_missing": 0,
+          "std": 1.0008304571128135
+        }
+      },
+      "changed_rows_on_late_ready_matches": {
+        "max_abs_diff": 0.0,
+        "mean_abs_diff_on_changed": 0.0,
+        "n_changed_rows": 0,
+        "n_compared_rows": 0,
+        "p95_abs_diff_on_changed": 0.0,
+        "pct_changed_rows": 0.0
+      },
+      "historical_real_late_ready_match_count": 0,
+      "line_only_expected_vs_clean": {
+        "max_abs_diff": 0.0,
+        "mean_abs_diff_on_changed": 0.0,
+        "n_changed_rows": 0,
+        "n_compared_rows": 250024,
+        "p95_abs_diff_on_changed": 0.0,
+        "pct_changed_rows": 0.0
+      },
+      "line_only_residual_by_training_eval": {
+        "36m_training_union": {
+          "max_abs_diff": 0.0,
+          "mean_abs_diff_on_changed": 0.0,
+          "n_changed_matches": 0,
+          "n_changed_rows": 0,
+          "n_compared_rows": 210710,
+          "p95_abs_diff_on_changed": 0.0,
+          "pct_changed_rows": 0.0
+        },
+        "by_season": {
+          "2022-23": {
+            "max_abs_diff": 0.0,
+            "mean_abs_diff_on_changed": 0.0,
+            "n_changed_rows": 0,
+            "n_compared_rows": 67380,
+            "p95_abs_diff_on_changed": 0.0,
+            "pct_changed_rows": 0.0
+          },
+          "2023-24": {
+            "max_abs_diff": 0.0,
+            "mean_abs_diff_on_changed": 0.0,
+            "n_changed_rows": 0,
+            "n_compared_rows": 68730,
+            "p95_abs_diff_on_changed": 0.0,
+            "pct_changed_rows": 0.0
+          },
+          "2024-25": {
+            "max_abs_diff": 0.0,
+            "mean_abs_diff_on_changed": 0.0,
+            "n_changed_rows": 0,
+            "n_compared_rows": 62348,
+            "p95_abs_diff_on_changed": 0.0,
+            "pct_changed_rows": 0.0
+          },
+          "2025-26": {
+            "max_abs_diff": 0.0,
+            "mean_abs_diff_on_changed": 0.0,
+            "n_changed_rows": 0,
+            "n_compared_rows": 51566,
+            "p95_abs_diff_on_changed": 0.0,
+            "pct_changed_rows": 0.0
+          }
+        },
+        "frozen_dev_eval_union": {
+          "max_abs_diff": 0.0,
+          "mean_abs_diff_on_changed": 0.0,
+          "n_changed_matches": 0,
+          "n_changed_rows": 0,
+          "n_compared_rows": 37192,
+          "p95_abs_diff_on_changed": 0.0,
+          "pct_changed_rows": 0.0
+        }
+      },
+      "n_covered_rows_on_late_ready_matches": 0,
+      "n_late_ready_predecessor_matches": 0,
+      "replay_limit": "last-five event sequence and half-period history are not persisted in either parquet; strict event-level replay remains UNKNOWN",
+      "verdict": "UNKNOWN"
+    },
+    "ev11_rate_edge": {
+      "affected_matches": 0,
+      "asof_replay_exactness": "Exact line-only shift comparison; full event-level replay is not identifiable from persisted aggregate data.",
+      "by_season_clean_rows": {
+        "2022-23": {
+          "mean": 0.0,
+          "n": 67380,
+          "n_finite": 67380,
+          "n_missing": 0,
+          "std": 0.9254589015083671
+        },
+        "2023-24": {
+          "mean": 0.0,
+          "n": 68730,
+          "n_finite": 68730,
+          "n_missing": 0,
+          "std": 1.0005612939612951
+        },
+        "2024-25": {
+          "mean": 0.0,
+          "n": 62348,
+          "n_finite": 62348,
+          "n_missing": 0,
+          "std": 0.9322281035357786
+        },
+        "2025-26": {
+          "mean": 0.0,
+          "n": 51566,
+          "n_finite": 51566,
+          "n_missing": 0,
+          "std": 0.7803144428681101
+        }
+      },
+      "changed_rows_on_late_ready_matches": {
+        "max_abs_diff": 0.0,
+        "mean_abs_diff_on_changed": 0.0,
+        "n_changed_rows": 0,
+        "n_compared_rows": 0,
+        "p95_abs_diff_on_changed": 0.0,
+        "pct_changed_rows": 0.0
+      },
+      "historical_real_late_ready_match_count": 0,
+      "line_only_expected_vs_clean": {
+        "max_abs_diff": 0.0,
+        "mean_abs_diff_on_changed": 0.0,
+        "n_changed_rows": 0,
+        "n_compared_rows": 250024,
+        "p95_abs_diff_on_changed": 0.0,
+        "pct_changed_rows": 0.0
+      },
+      "line_only_residual_by_training_eval": {
+        "36m_training_union": {
+          "max_abs_diff": 0.0,
+          "mean_abs_diff_on_changed": 0.0,
+          "n_changed_matches": 0,
+          "n_changed_rows": 0,
+          "n_compared_rows": 210710,
+          "p95_abs_diff_on_changed": 0.0,
+          "pct_changed_rows": 0.0
+        },
+        "by_season": {
+          "2022-23": {
+            "max_abs_diff": 0.0,
+            "mean_abs_diff_on_changed": 0.0,
+            "n_changed_rows": 0,
+            "n_compared_rows": 67380,
+            "p95_abs_diff_on_changed": 0.0,
+            "pct_changed_rows": 0.0
+          },
+          "2023-24": {
+            "max_abs_diff": 0.0,
+            "mean_abs_diff_on_changed": 0.0,
+            "n_changed_rows": 0,
+            "n_compared_rows": 68730,
+            "p95_abs_diff_on_changed": 0.0,
+            "pct_changed_rows": 0.0
+          },
+          "2024-25": {
+            "max_abs_diff": 0.0,
+            "mean_abs_diff_on_changed": 0.0,
+            "n_changed_rows": 0,
+            "n_compared_rows": 62348,
+            "p95_abs_diff_on_changed": 0.0,
+            "pct_changed_rows": 0.0
+          },
+          "2025-26": {
+            "max_abs_diff": 0.0,
+            "mean_abs_diff_on_changed": 0.0,
+            "n_changed_rows": 0,
+            "n_compared_rows": 51566,
+            "p95_abs_diff_on_changed": 0.0,
+            "pct_changed_rows": 0.0
+          }
+        },
+        "frozen_dev_eval_union": {
+          "max_abs_diff": 0.0,
+          "mean_abs_diff_on_changed": 0.0,
+          "n_changed_matches": 0,
+          "n_changed_rows": 0,
+          "n_compared_rows": 37192,
+          "p95_abs_diff_on_changed": 0.0,
+          "pct_changed_rows": 0.0
+        }
+      },
+      "n_covered_rows_on_late_ready_matches": 0,
+      "n_late_ready_predecessor_matches": 0,
+      "replay_limit": "line-only shift is exact; a strict event-level 19:00 replay is not identifiable from persisted aggregate features because per-team half ratios and event availability timestamps are incomplete",
+      "verdict": "UNKNOWN"
+    },
+    "games_14d_dir": {
+      "affected_matches": 5,
+      "affected_rows": 144,
+      "raw_values_by_season": {
+        "2022-23": {
+          "mean": 0.0,
+          "n": 67380,
+          "n_finite": 67380,
+          "n_missing": 0,
+          "std": 2.7011480250095077
+        },
+        "2023-24": {
+          "mean": 0.0,
+          "n": 68730,
+          "n_finite": 68730,
+          "n_missing": 0,
+          "std": 2.5347346932333474
+        },
+        "2024-25": {
+          "mean": 0.0,
+          "n": 62348,
+          "n_finite": 62348,
+          "n_missing": 0,
+          "std": 2.6663251476097267
+        },
+        "2025-26": {
+          "mean": 0.0,
+          "n": 51566,
+          "n_finite": 51566,
+          "n_missing": 0,
+          "std": 2.8617446222365097
+        }
+      },
+      "schedule_replay": {
+        "36m_training_union": {
+          "max_abs_diff": 1.0,
+          "mean_abs_diff_on_changed": 1.0,
+          "n_changed_rows": 144,
+          "n_compared_rows": 210710,
+          "p95_abs_diff_on_changed": 1.0,
+          "pct_changed_rows": 0.06834037302453609
+        },
+        "by_season": {
+          "2022-23": {
+            "max_abs_diff": 0.0,
+            "mean_abs_diff_on_changed": 0.0,
+            "n_changed_rows": 0,
+            "n_compared_rows": 67380,
+            "p95_abs_diff_on_changed": 0.0,
+            "pct_changed_rows": 0.0
+          },
+          "2023-24": {
+            "max_abs_diff": 1.0,
+            "mean_abs_diff_on_changed": 1.0,
+            "n_changed_rows": 144,
+            "n_compared_rows": 68730,
+            "p95_abs_diff_on_changed": 1.0,
+            "pct_changed_rows": 0.20951549541684852
+          },
+          "2024-25": {
+            "max_abs_diff": 0.0,
+            "mean_abs_diff_on_changed": 0.0,
+            "n_changed_rows": 0,
+            "n_compared_rows": 62348,
+            "p95_abs_diff_on_changed": 0.0,
+            "pct_changed_rows": 0.0
+          },
+          "2025-26": {
+            "max_abs_diff": 0.0,
+            "mean_abs_diff_on_changed": 0.0,
+            "n_changed_rows": 0,
+            "n_compared_rows": 51566,
+            "p95_abs_diff_on_changed": 0.0,
+            "pct_changed_rows": 0.0
+          }
+        },
+        "frozen_dev_eval_union": {
+          "max_abs_diff": 0.0,
+          "mean_abs_diff_on_changed": 0.0,
+          "n_changed_rows": 0,
+          "n_compared_rows": 37192,
+          "p95_abs_diff_on_changed": 0.0,
+          "pct_changed_rows": 0.0
+        },
+        "observed_clean_vs_strict_finished": {
+          "max_abs_diff": 1.0,
+          "mean_abs_diff_on_changed": 1.0,
+          "n_changed_rows": 144,
+          "n_compared_rows": 250024,
+          "p95_abs_diff_on_changed": 1.0,
+          "pct_changed_rows": 0.05759447093079065
+        },
+        "reconstructed_old_vs_strict_finished": {
+          "max_abs_diff": 1.0,
+          "mean_abs_diff_on_changed": 1.0,
+          "n_changed_rows": 144,
+          "n_compared_rows": 250024,
+          "p95_abs_diff_on_changed": 1.0,
+          "pct_changed_rows": 0.05759447093079065
+        },
+        "strict_finished_vs_strict_all_status": {
+          "max_abs_diff": 1.0,
+          "mean_abs_diff_on_changed": 1.0,
+          "n_changed_rows": 144,
+          "n_compared_rows": 250024,
+          "p95_abs_diff_on_changed": 1.0,
+          "pct_changed_rows": 0.05759447093079065
+        }
+      },
+      "verdict": "REBUILD"
+    },
+    "games_7d_dir": {
+      "affected_matches": 1,
+      "affected_rows": 30,
+      "raw_values_by_season": {
+        "2022-23": {
+          "mean": 0.0,
+          "n": 67380,
+          "n_finite": 67380,
+          "n_missing": 0,
+          "std": 1.3745125151121977
+        },
+        "2023-24": {
+          "mean": 0.0,
+          "n": 68730,
+          "n_finite": 68730,
+          "n_missing": 0,
+          "std": 1.285007392295483
+        },
+        "2024-25": {
+          "mean": 0.0,
+          "n": 62348,
+          "n_finite": 62348,
+          "n_missing": 0,
+          "std": 1.3560028853149086
+        },
+        "2025-26": {
+          "mean": 0.0,
+          "n": 51566,
+          "n_finite": 51566,
+          "n_missing": 0,
+          "std": 1.4518877797960845
+        }
+      },
+      "schedule_replay": {
+        "36m_training_union": {
+          "max_abs_diff": 1.0,
+          "mean_abs_diff_on_changed": 1.0,
+          "n_changed_rows": 30,
+          "n_compared_rows": 210710,
+          "p95_abs_diff_on_changed": 1.0,
+          "pct_changed_rows": 0.01423757771344502
+        },
+        "by_season": {
+          "2022-23": {
+            "max_abs_diff": 0.0,
+            "mean_abs_diff_on_changed": 0.0,
+            "n_changed_rows": 0,
+            "n_compared_rows": 67380,
+            "p95_abs_diff_on_changed": 0.0,
+            "pct_changed_rows": 0.0
+          },
+          "2023-24": {
+            "max_abs_diff": 1.0,
+            "mean_abs_diff_on_changed": 1.0,
+            "n_changed_rows": 30,
+            "n_compared_rows": 68730,
+            "p95_abs_diff_on_changed": 1.0,
+            "pct_changed_rows": 0.043649061545176775
+          },
+          "2024-25": {
+            "max_abs_diff": 0.0,
+            "mean_abs_diff_on_changed": 0.0,
+            "n_changed_rows": 0,
+            "n_compared_rows": 62348,
+            "p95_abs_diff_on_changed": 0.0,
+            "pct_changed_rows": 0.0
+          },
+          "2025-26": {
+            "max_abs_diff": 0.0,
+            "mean_abs_diff_on_changed": 0.0,
+            "n_changed_rows": 0,
+            "n_compared_rows": 51566,
+            "p95_abs_diff_on_changed": 0.0,
+            "pct_changed_rows": 0.0
+          }
+        },
+        "frozen_dev_eval_union": {
+          "max_abs_diff": 0.0,
+          "mean_abs_diff_on_changed": 0.0,
+          "n_changed_rows": 0,
+          "n_compared_rows": 37192,
+          "p95_abs_diff_on_changed": 0.0,
+          "pct_changed_rows": 0.0
+        },
+        "observed_clean_vs_strict_finished": {
+          "max_abs_diff": 1.0,
+          "mean_abs_diff_on_changed": 1.0,
+          "n_changed_rows": 30,
+          "n_compared_rows": 250024,
+          "p95_abs_diff_on_changed": 1.0,
+          "pct_changed_rows": 0.011998848110581384
+        },
+        "reconstructed_old_vs_strict_finished": {
+          "max_abs_diff": 1.0,
+          "mean_abs_diff_on_changed": 1.0,
+          "n_changed_rows": 30,
+          "n_compared_rows": 250024,
+          "p95_abs_diff_on_changed": 1.0,
+          "pct_changed_rows": 0.011998848110581384
+        },
+        "strict_finished_vs_strict_all_status": {
+          "max_abs_diff": 1.0,
+          "mean_abs_diff_on_changed": 1.0,
+          "n_changed_rows": 30,
+          "n_compared_rows": 250024,
+          "p95_abs_diff_on_changed": 1.0,
+          "pct_changed_rows": 0.011998848110581384
+        }
+      },
+      "verdict": "REBUILD"
+    },
+    "rest_days_dir": {
+      "affected_matches": 42,
+      "affected_rows": 1020,
+      "raw_values_by_season": {
+        "2022-23": {
+          "mean": 0.0,
+          "n": 67380,
+          "n_finite": 67380,
+          "n_missing": 0,
+          "std": 8.481057451706482
+        },
+        "2023-24": {
+          "mean": 0.0,
+          "n": 68730,
+          "n_finite": 68730,
+          "n_missing": 0,
+          "std": 9.446527649889836
+        },
+        "2024-25": {
+          "mean": 0.0,
+          "n": 62348,
+          "n_finite": 62348,
+          "n_missing": 0,
+          "std": 9.446713557590833
+        },
+        "2025-26": {
+          "mean": 0.0,
+          "n": 51566,
+          "n_finite": 51566,
+          "n_missing": 0,
+          "std": 10.079175311449934
+        }
+      },
+      "schedule_replay": {
+        "36m_training_union": {
+          "max_abs_diff": 14.0,
+          "mean_abs_diff_on_changed": 8.46187295751634,
+          "n_changed_rows": 1020,
+          "n_compared_rows": 210710,
+          "p95_abs_diff_on_changed": 14.0,
+          "pct_changed_rows": 0.4840776422571307
+        },
+        "by_season": {
+          "2022-23": {
+            "max_abs_diff": 14.0,
+            "mean_abs_diff_on_changed": 8.75,
+            "n_changed_rows": 960,
+            "n_compared_rows": 67380,
+            "p95_abs_diff_on_changed": 14.0,
+            "pct_changed_rows": 1.4247551202137132
+          },
+          "2023-24": {
+            "max_abs_diff": 3.851840277777778,
+            "mean_abs_diff_on_changed": 3.8518402777777765,
+            "n_changed_rows": 60,
+            "n_compared_rows": 68730,
+            "p95_abs_diff_on_changed": 3.851840277777778,
+            "pct_changed_rows": 0.08729812309035355
+          },
+          "2024-25": {
+            "max_abs_diff": 0.0,
+            "mean_abs_diff_on_changed": 0.0,
+            "n_changed_rows": 0,
+            "n_compared_rows": 62348,
+            "p95_abs_diff_on_changed": 0.0,
+            "pct_changed_rows": 0.0
+          },
+          "2025-26": {
+            "max_abs_diff": 0.0,
+            "mean_abs_diff_on_changed": 0.0,
+            "n_changed_rows": 0,
+            "n_compared_rows": 51566,
+            "p95_abs_diff_on_changed": 0.0,
+            "pct_changed_rows": 0.0
+          }
+        },
+        "frozen_dev_eval_union": {
+          "max_abs_diff": 0.0,
+          "mean_abs_diff_on_changed": 0.0,
+          "n_changed_rows": 0,
+          "n_compared_rows": 37192,
+          "p95_abs_diff_on_changed": 0.0,
+          "pct_changed_rows": 0.0
+        },
+        "observed_clean_vs_strict_finished": {
+          "max_abs_diff": 14.0,
+          "mean_abs_diff_on_changed": 8.46187295751634,
+          "n_changed_rows": 1020,
+          "n_compared_rows": 250024,
+          "p95_abs_diff_on_changed": 14.0,
+          "pct_changed_rows": 0.40796083575976705
+        },
+        "reconstructed_old_vs_strict_finished": {
+          "max_abs_diff": 3.851840277777778,
+          "mean_abs_diff_on_changed": 3.8518402777777765,
+          "n_changed_rows": 60,
+          "n_compared_rows": 250024,
+          "p95_abs_diff_on_changed": 3.851840277777778,
+          "pct_changed_rows": 0.023997696221162768
+        },
+        "strict_finished_vs_strict_all_status": {
+          "max_abs_diff": 3.851840277777778,
+          "mean_abs_diff_on_changed": 3.8518402777777765,
+          "n_changed_rows": 60,
+          "n_compared_rows": 250024,
+          "p95_abs_diff_on_changed": 3.851840277777778,
+          "pct_changed_rows": 0.023997696221162768
+        }
+      },
+      "verdict": "REBUILD"
+    }
+  },
+  "generated_at_local": "2026-12-27T01:10:02.358398+08:00",
+  "late_ready_predecessors": {
+    "canceled_target_fixtures": 0,
+    "clean_covered_rows_on_union": 0,
+    "cutoff_lt_ready_le_kickoff": {},
+    "union_target_fixtures": 0
+  },
+  "read_only": {
+    "clean_early": "D:\\euro_football_pipeline\\artifacts\\m3_d0_clean\\rb_v1_clean\\big5_early_dev_clean.parquet",
+    "exposure_2026_27": "excluded",
+    "main_db": "D:\\euro_football_pipeline\\data\\europe_football.sqlite3",
+    "match_id_dtype": "int64",
+    "seasons_in_scope": [
+      "2022-23",
+      "2023-24",
+      "2024-25",
+      "2025-26"
+    ],
+    "sqlite_uri": "file:///D:/euro_football_pipeline/data/europe_football.sqlite3?mode=ro",
+    "v32_early": "D:\\euro_football_pipeline\\model\\artifacts\\datasets\\big5_v32_early1900_dataset.parquet"
+  },
+  "source_evidence": {
+    "ev11_r5_edge": {
+      "event_time": "event elapsed/minute in event payload",
+      "original_asof": "v2 HistoryEventBuffer as-of at target kickoff - 150min",
+      "ready_at": "No independent result-publication UTC is available in the audited source contract; kickoff_utc + 150min is an explicit proxy, not an empirical publication timestamp.",
+      "source": "same EV11 match events, last-five per-team/category signal",
+      "source_code": [
+        "build_big5_v2.py:397-410",
+        "build_big5_v2.py:1307-1314",
+        "build_big5_v2.py:1381-1406",
+        "early1900_builder.py:980-1007"
+      ]
+    },
+    "ev11_rate_edge": {
+      "event_time": "event elapsed/minute in event payload",
+      "original_asof": "target kickoff_utc - 150min in v2 history state; 19:00 frame subsequently line-shifted",
+      "ready_at": "No independent result-publication UTC is available in the audited source contract; kickoff_utc + 150min is an explicit proxy, not an empirical publication timestamp.",
+      "source": "fixtures + fixture_events.events_json / web_odds_5d.events_json / source_raw.payload; match_links.duplicate_api_ids resolves aliases",
+      "source_code": [
+        "build_big5_v2.py:501-552",
+        "build_big5_v2.py:1304-1406",
+        "build_big5_v2.py:1526-1527",
+        "early1900_builder.py:580-583",
+        "early1900_builder.py:853-936"
+      ]
+    },
+    "games_14d_dir": {
+      "event_time": "previous fixture kickoff_utc",
+      "original_asof": "target kickoff - 150min; 14.5-day count",
+      "ready_at": "Proxy: previous kickoff_utc + 150min; no independent result-publication UTC is available.",
+      "source": "fixtures.kickoff_utc/home_team/away_team across all fixture league IDs",
+      "source_code": [
+        "build_big5_v2.py:620-633",
+        "build_big5_v2.py:1044-1056",
+        "v3_common.py:152-157"
+      ]
+    },
+    "games_7d_dir": {
+      "event_time": "previous fixture kickoff_utc",
+      "original_asof": "target kickoff - 150min; 7.5-day count",
+      "ready_at": "Proxy: previous kickoff_utc + 150min; no independent result-publication UTC is available.",
+      "source": "fixtures.kickoff_utc/home_team/away_team across all fixture league IDs",
+      "source_code": [
+        "build_big5_v2.py:620-633",
+        "build_big5_v2.py:1044-1056",
+        "v3_common.py:152-157"
+      ]
+    },
+    "rest_days_dir": {
+      "event_time": "previous fixture kickoff_utc",
+      "original_asof": "target kickoff - 150min; all statuses enter all_schedule",
+      "ready_at": "Proxy: previous kickoff_utc + 150min; no independent result-publication UTC is available.",
+      "source": "fixtures.kickoff_utc/home_team/away_team across all fixture league IDs",
+      "source_code": [
+        "build_big5_v2.py:620-633",
+        "build_big5_v2.py:1044-1056",
+        "build_big5_v2.py:1543-1545",
+        "v3_common.py:152-157"
+      ]
+    }
+  },
+  "survivorship": {
+    "clean_opening_covered_rows": 250024,
+    "clean_rows": 276188,
+    "clean_uncovered_reason_counts": {
+      "cutoff_exists_without_matching_19_quote": 23940,
+      "cutoff_missing_12_to_19": 2224
+    },
+    "derived_market_coverage": {
+      "away_card_ft": {
+        "coverage_pct": 88.25039212890347,
+        "eligible_fixtures": 7013,
+        "fixtures_with_both_sides": 6189
+      },
+      "away_corner_ft": {
+        "coverage_pct": 72.30856979894482,
+        "eligible_fixtures": 7013,
+        "fixtures_with_both_sides": 5071
+      },
+      "away_corner_h1": {
+        "coverage_pct": 72.29431056609155,
+        "eligible_fixtures": 7013,
+        "fixtures_with_both_sides": 5070
+      },
+      "away_goal_ft": {
+        "coverage_pct": 99.9429630685869,
+        "eligible_fixtures": 7013,
+        "fixtures_with_both_sides": 7009
+      },
+      "away_goal_h1": {
+        "coverage_pct": 99.15870526165692,
+        "eligible_fixtures": 7013,
+        "fixtures_with_both_sides": 6954
+      },
+      "corner_asian_half": {
+        "coverage_pct": 72.30856979894482,
+        "eligible_fixtures": 7013,
+        "fixtures_with_both_sides": 5071
+      },
+      "home_card_ft": {
+        "coverage_pct": 88.25039212890347,
+        "eligible_fixtures": 7013,
+        "fixtures_with_both_sides": 6189
+      },
+      "home_corner_ft": {
+        "coverage_pct": 72.30856979894482,
+        "eligible_fixtures": 7013,
+        "fixtures_with_both_sides": 5071
+      },
+      "home_corner_h1": {
+        "coverage_pct": 72.29431056609155,
+        "eligible_fixtures": 7013,
+        "fixtures_with_both_sides": 5070
+      },
+      "home_goal_ft": {
+        "coverage_pct": 99.9429630685869,
+        "eligible_fixtures": 7013,
+        "fixtures_with_both_sides": 7009
+      },
+      "home_goal_h1": {
+        "coverage_pct": 99.15870526165692,
+        "eligible_fixtures": 7013,
+        "fixtures_with_both_sides": 6954
+      }
+    },
+    "frozen_window_survivorship": {
+      "2023-24_2023-09": {
+        "eval_fixtures": 187,
+        "opening_keys": 79734,
+        "train_fixtures": 1927,
+        "withdrawn_keys": 42,
+        "withdrawn_rate_pct": 0.05267514485664836
+      },
+      "2023-24_2023-11": {
+        "eval_fixtures": 144,
+        "opening_keys": 91838,
+        "train_fixtures": 2276,
+        "withdrawn_keys": 42,
+        "withdrawn_rate_pct": 0.04573270323831094
+      },
+      "2024-25_2025-02": {
+        "eval_fixtures": 195,
+        "opening_keys": 177816,
+        "train_fixtures": 4537,
+        "withdrawn_keys": 60,
+        "withdrawn_rate_pct": 0.033742745309758404
+      },
+      "2024-25_2025-03": {
+        "eval_fixtures": 163,
+        "opening_keys": 184336,
+        "train_fixtures": 4732,
+        "withdrawn_keys": 122,
+        "withdrawn_rate_pct": 0.06618349101640483
+      },
+      "2025-26_2025-10": {
+        "eval_fixtures": 163,
+        "opening_keys": 199960,
+        "train_fixtures": 5213,
+        "withdrawn_keys": 80,
+        "withdrawn_rate_pct": 0.040008001600320066
+      },
+      "2025-26_2025-11": {
+        "eval_fixtures": 188,
+        "opening_keys": 196082,
+        "train_fixtures": 5119,
+        "withdrawn_keys": 80,
+        "withdrawn_rate_pct": 0.04079925745351434
+      }
+    },
+    "legal_five_state_mask_rate": 1.0,
+    "legal_five_state_mask_rate_by_market": {
+      "away_card_ft": 1.0,
+      "away_corner_ft": 1.0,
+      "away_corner_h1": 1.0,
+      "away_goal_ft": 1.0,
+      "away_goal_h1": 1.0,
+      "corner_asian_half": 1.0,
+      "home_card_ft": 1.0,
+      "home_corner_ft": 1.0,
+      "home_corner_h1": 1.0,
+      "home_goal_ft": 1.0,
+      "home_goal_h1": 1.0
+    },
+    "opening_lookup_rows": 250160,
+    "opening_source_rows": 66450,
+    "opening_unique_fixtures": 7009,
+    "pool_key_definition": [
+      "match_id",
+      "market_key",
+      "side_tag"
+    ],
+    "source_table_counts": {
+      "bet365_complete_history_rows_for_scope": 70130,
+      "fixture_odds_history_rows_for_scope": 70130,
+      "fixture_odds_rows_for_scope": 7013,
+      "titan_corner_odds_rows_by_season": 0
+    },
+    "source_tables": [
+      "fixture_odds_history",
+      "fixture_odds",
+      "titan_corner_odds"
+    ],
+    "target_history_line_branch": {
+      "line_changed_rows_recompute": 31126,
+      "line_unchanged_rows_skip_recompute": 218898,
+      "matched_covered_keys": 250024,
+      "source": "big5_v32_dataset.parquet (closing) vs big5_early_dev_clean.parquet opening_covered=True; early1900_builder.py:1002-1004"
+    },
+    "terminal_keys_without_19_quote": 23976,
+    "terminal_new_by_season_market_pool": [
+      {
+        "market_key": "away_card_ft",
+        "pool_tag": "Derived_Star",
+        "rows": 46,
+        "season": "2022-23"
+      },
+      {
+        "market_key": "card_asian",
+        "pool_tag": "Real_Asian",
+        "rows": 70,
+        "season": "2022-23"
+      },
+      {
+        "market_key": "card_line",
+        "pool_tag": "Real_Asian",
+        "rows": 46,
+        "season": "2022-23"
+      },
+      {
+        "market_key": "corner_asian",
+        "pool_tag": "Real_Asian",
+        "rows": 2,
+        "season": "2022-23"
+      },
+      {
+        "market_key": "corner_asian_half",
+        "pool_tag": "Real_Asian",
+        "rows": 2,
+        "season": "2022-23"
+      },
+      {
+        "market_key": "home_card_ft",
+        "pool_tag": "Derived_Star",
+        "rows": 46,
+        "season": "2022-23"
+      },
+      {
+        "market_key": "away_card_ft",
+        "pool_tag": "Derived_Star",
+        "rows": 34,
+        "season": "2023-24"
+      },
+      {
+        "market_key": "away_corner_ft",
+        "pool_tag": "Derived_Star",
+        "rows": 2,
+        "season": "2023-24"
+      },
+      {
+        "market_key": "away_corner_h1",
+        "pool_tag": "Derived_Star",
+        "rows": 2,
+        "season": "2023-24"
+      },
+      {
+        "market_key": "card_asian",
+        "pool_tag": "Real_Asian",
+        "rows": 34,
+        "season": "2023-24"
+      },
+      {
+        "market_key": "card_line",
+        "pool_tag": "Real_Asian",
+        "rows": 34,
+        "season": "2023-24"
+      },
+      {
+        "market_key": "corner_asian",
+        "pool_tag": "Real_Asian",
+        "rows": 2,
+        "season": "2023-24"
+      },
+      {
+        "market_key": "corner_asian_half",
+        "pool_tag": "Real_Asian",
+        "rows": 2,
+        "season": "2023-24"
+      },
+      {
+        "market_key": "home_card_ft",
+        "pool_tag": "Derived_Star",
+        "rows": 34,
+        "season": "2023-24"
+      },
+      {
+        "market_key": "home_corner_ft",
+        "pool_tag": "Derived_Star",
+        "rows": 2,
+        "season": "2023-24"
+      },
+      {
+        "market_key": "home_corner_h1",
+        "pool_tag": "Derived_Star",
+        "rows": 2,
+        "season": "2023-24"
+      },
+      {
+        "market_key": "asian_handicap_half",
+        "pool_tag": "Real_Asian",
+        "rows": 40,
+        "season": "2024-25"
+      },
+      {
+        "market_key": "away_card_ft",
+        "pool_tag": "Derived_Star",
+        "rows": 30,
+        "season": "2024-25"
+      },
+      {
+        "market_key": "away_corner_ft",
+        "pool_tag": "Derived_Star",
+        "rows": 950,
+        "season": "2024-25"
+      },
+      {
+        "market_key": "away_corner_h1",
+        "pool_tag": "Derived_Star",
+        "rows": 950,
+        "season": "2024-25"
+      },
+      {
+        "market_key": "away_goal_h1",
+        "pool_tag": "Derived_Star",
+        "rows": 14,
+        "season": "2024-25"
+      },
+      {
+        "market_key": "card_asian",
+        "pool_tag": "Real_Asian",
+        "rows": 30,
+        "season": "2024-25"
+      },
+      {
+        "market_key": "card_line",
+        "pool_tag": "Real_Asian",
+        "rows": 28,
+        "season": "2024-25"
+      },
+      {
+        "market_key": "corner_asian",
+        "pool_tag": "Real_Asian",
+        "rows": 952,
+        "season": "2024-25"
+      },
+      {
+        "market_key": "corner_asian_half",
+        "pool_tag": "Real_Asian",
+        "rows": 950,
+        "season": "2024-25"
+      },
+      {
+        "market_key": "goal_line_half",
+        "pool_tag": "Real_Asian",
+        "rows": 78,
+        "season": "2024-25"
+      },
+      {
+        "market_key": "home_card_ft",
+        "pool_tag": "Derived_Star",
+        "rows": 30,
+        "season": "2024-25"
+      },
+      {
+        "market_key": "home_corner_ft",
+        "pool_tag": "Derived_Star",
+        "rows": 950,
+        "season": "2024-25"
+      },
+      {
+        "market_key": "home_corner_h1",
+        "pool_tag": "Derived_Star",
+        "rows": 948,
+        "season": "2024-25"
+      },
+      {
+        "market_key": "home_goal_h1",
+        "pool_tag": "Derived_Star",
+        "rows": 14,
+        "season": "2024-25"
+      },
+      {
+        "market_key": "asian_handicap_half",
+        "pool_tag": "Real_Asian",
+        "rows": 4,
+        "season": "2025-26"
+      },
+      {
+        "market_key": "away_card_ft",
+        "pool_tag": "Derived_Star",
+        "rows": 22,
+        "season": "2025-26"
+      },
+      {
+        "market_key": "away_corner_ft",
+        "pool_tag": "Derived_Star",
+        "rows": 2922,
+        "season": "2025-26"
+      },
+      {
+        "market_key": "away_corner_h1",
+        "pool_tag": "Derived_Star",
+        "rows": 2922,
+        "season": "2025-26"
+      },
+      {
+        "market_key": "away_goal_h1",
+        "pool_tag": "Derived_Star",
+        "rows": 4,
+        "season": "2025-26"
+      },
+      {
+        "market_key": "card_asian",
+        "pool_tag": "Real_Asian",
+        "rows": 22,
+        "season": "2025-26"
+      },
+      {
+        "market_key": "card_line",
+        "pool_tag": "Real_Asian",
+        "rows": 22,
+        "season": "2025-26"
+      },
+      {
+        "market_key": "corner_asian",
+        "pool_tag": "Real_Asian",
+        "rows": 2922,
+        "season": "2025-26"
+      },
+      {
+        "market_key": "corner_asian_half",
+        "pool_tag": "Real_Asian",
+        "rows": 2922,
+        "season": "2025-26"
+      },
+      {
+        "market_key": "corner_line",
+        "pool_tag": "Real_Asian",
+        "rows": 6,
+        "season": "2025-26"
+      },
+      {
+        "market_key": "corner_line_half",
+        "pool_tag": "Real_Asian",
+        "rows": 10,
+        "season": "2025-26"
+      },
+      {
+        "market_key": "goal_line_half",
+        "pool_tag": "Real_Asian",
+        "rows": 4,
+        "season": "2025-26"
+      },
+      {
+        "market_key": "home_card_ft",
+        "pool_tag": "Derived_Star",
+        "rows": 22,
+        "season": "2025-26"
+      },
+      {
+        "market_key": "home_corner_ft",
+        "pool_tag": "Derived_Star",
+        "rows": 2922,
+        "season": "2025-26"
+      },
+      {
+        "market_key": "home_corner_h1",
+        "pool_tag": "Derived_Star",
+        "rows": 2922,
+        "season": "2025-26"
+      },
+      {
+        "market_key": "home_goal_h1",
+        "pool_tag": "Derived_Star",
+        "rows": 4,
+        "season": "2025-26"
+      }
+    ],
+    "withdrawn_by_season_market_origin": [
+      {
+        "market_key": "asian_handicap_half",
+        "pool_type": "direct",
+        "rows": 14,
+        "season": "2022-23"
+      },
+      {
+        "market_key": "away_goal_h1",
+        "pool_type": "derived",
+        "rows": 6,
+        "season": "2022-23"
+      },
+      {
+        "market_key": "goal_line_half",
+        "pool_type": "direct",
+        "rows": 14,
+        "season": "2022-23"
+      },
+      {
+        "market_key": "home_goal_h1",
+        "pool_type": "derived",
+        "rows": 8,
+        "season": "2022-23"
+      },
+      {
+        "market_key": "asian_handicap_half",
+        "pool_type": "direct",
+        "rows": 2,
+        "season": "2023-24"
+      },
+      {
+        "market_key": "goal_line_half",
+        "pool_type": "direct",
+        "rows": 2,
+        "season": "2023-24"
+      },
+      {
+        "market_key": "home_goal_h1",
+        "pool_type": "derived",
+        "rows": 2,
+        "season": "2023-24"
+      },
+      {
+        "market_key": "asian_handicap_half",
+        "pool_type": "direct",
+        "rows": 22,
+        "season": "2024-25"
+      },
+      {
+        "market_key": "away_goal_h1",
+        "pool_type": "derived",
+        "rows": 12,
+        "season": "2024-25"
+      },
+      {
+        "market_key": "corner_line_half",
+        "pool_type": "direct",
+        "rows": 2,
+        "season": "2024-25"
+      },
+      {
+        "market_key": "goal_line_half",
+        "pool_type": "direct",
+        "rows": 22,
+        "season": "2024-25"
+      },
+      {
+        "market_key": "home_goal_h1",
+        "pool_type": "derived",
+        "rows": 16,
+        "season": "2024-25"
+      },
+      {
+        "market_key": "asian_handicap_half",
+        "pool_type": "direct",
+        "rows": 2,
+        "season": "2025-26"
+      },
+      {
+        "market_key": "away_goal_h1",
+        "pool_type": "derived",
+        "rows": 2,
+        "season": "2025-26"
+      },
+      {
+        "market_key": "goal_line_half",
+        "pool_type": "direct",
+        "rows": 2,
+        "season": "2025-26"
+      }
+    ],
+    "withdrawn_fixture_count": 22,
+    "withdrawn_fixture_result_summary": {
+      "by_season_market_origin_water": [
+        {
+          "market_key": "away_goal_h1",
+          "pool_type": "derived",
+          "rows": 0,
+          "season": "2024-25",
+          "water_band": "<=.2"
+        },
+        {
+          "market_key": "away_goal_h1",
+          "pool_type": "derived",
+          "rows": 0,
+          "season": "2024-25",
+          "water_band": ".2-.5"
+        },
+        {
+          "market_key": "away_goal_h1",
+          "pool_type": "derived",
+          "rows": 2,
+          "season": "2024-25",
+          "water_band": ".5-1"
+        },
+        {
+          "market_key": "away_goal_h1",
+          "pool_type": "derived",
+          "rows": 0,
+          "season": "2024-25",
+          "water_band": "1-2"
+        },
+        {
+          "market_key": "away_goal_h1",
+          "pool_type": "derived",
+          "rows": 0,
+          "season": "2024-25",
+          "water_band": ">2"
+        },
+        {
+          "market_key": "home_goal_h1",
+          "pool_type": "derived",
+          "rows": 1,
+          "season": "2024-25",
+          "water_band": "<=.2"
+        },
+        {
+          "market_key": "home_goal_h1",
+          "pool_type": "derived",
+          "rows": 0,
+          "season": "2024-25",
+          "water_band": ".2-.5"
+        },
+        {
+          "market_key": "home_goal_h1",
+          "pool_type": "derived",
+          "rows": 0,
+          "season": "2024-25",
+          "water_band": ".5-1"
+        },
+        {
+          "market_key": "home_goal_h1",
+          "pool_type": "derived",
+          "rows": 0,
+          "season": "2024-25",
+          "water_band": "1-2"
+        },
+        {
+          "market_key": "home_goal_h1",
+          "pool_type": "derived",
+          "rows": 1,
+          "season": "2024-25",
+          "water_band": ">2"
+        }
+      ],
+      "mean_unit": 0.0,
+      "nonloss_rate": 0.5,
+      "rows_with_settled_unit": 4,
+      "settlement_limit": "outcome reconstructed from finished fixture scores and 90-minute market settlement; missing score fields excluded and counted above",
+      "win_rate": 0.5
+    },
+    "withdrawn_frozen_dev_eval_union_keys": 68,
+    "withdrawn_frozen_dev_eval_union_rows": 68,
+    "withdrawn_opening_keys_not_in_terminal": 128,
+    "withdrawn_rate_of_opening_keys_pct": 0.05116725295810681,
+    "withdrawn_training_union_keys": 122,
+    "withdrawn_training_union_rows": 122
+  },
+  "window_exposure": {
+    "2023-24_2023-09": {
+      "eval_fixture_count": 7424,
+      "eval_rows": 7424,
+      "reason": null,
+      "train_months": 36,
+      "train_rows": 72268
+    },
+    "2023-24_2023-11": {
+      "eval_fixture_count": 5704,
+      "eval_rows": 5704,
+      "reason": null,
+      "train_months": 36,
+      "train_rows": 86092
+    },
+    "2024-25_2025-02": {
+      "eval_fixture_count": 7794,
+      "eval_rows": 7794,
+      "reason": null,
+      "train_months": 36,
+      "train_rows": 169954
+    },
+    "2024-25_2025-03": {
+      "eval_fixture_count": 6458,
+      "eval_rows": 6458,
+      "reason": null,
+      "train_months": 36,
+      "train_rows": 177748
+    },
+    "2025-26_2025-10": {
+      "eval_fixture_count": 4548,
+      "eval_rows": 4548,
+      "reason": null,
+      "train_months": 36,
+      "train_rows": 195324
+    },
+    "2025-26_2025-11": {
+      "eval_fixture_count": 5264,
+      "eval_rows": 5264,
+      "reason": null,
+      "train_months": 36,
+      "train_rows": 190730
+    }
+  }
+}
