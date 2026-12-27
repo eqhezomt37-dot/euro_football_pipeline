@@ -115,30 +115,11 @@ def metrics(df):
 
 
 def bootstrap_delta(a, b, metric, pct=.25, B=2000, seed=42):
-    # 按每窗连续销售日的 7 日块抽样，返回 b-a 的区间与双侧符号检验概率。
-    cols=["window_id", "match_id", "kickoff_utc", "unit", "hk_odds", "water", "ev_unit", "market", "side", "line", *P]
-    x = a[cols].copy(); z = b[cols].copy()
-    if metric == "water": x=top(x,pct); z=top(z,pct)
-    for frame,arm in ((x,"a"),(z,"b")):
-        if metric == "ll":
-            q=frame[list(P)].to_numpy(float); yi=np.argmin(abs(frame.unit.to_numpy()[:,None]-STATES[None,:]),axis=1); frame["value"]=-np.log(np.clip(q[np.arange(len(q)),yi],1e-15,1))
-        else: frame["value"]=frame.water.to_numpy(float)
-        frame["arm"]=arm; frame["day"]=day_col(frame)
-    d=pd.concat([x,z],ignore_index=True)
-    rng=np.random.default_rng(seed); blocks=[]
-    for _,g in d.groupby("window_id",sort=False):
-        days=sorted(g.day.unique())
-        for i in range(max(1,len(days)-6)):
-            use=set(days[i:i+7]); blocks.append(g[g.day.isin(use)].groupby("arm").value.agg(["sum","count"]))
-    # 抽取同一组窗块配对；只重采样预先计算的七日块充分统计量。
-    vals=np.empty(B)
-    for i in range(B):
-        totals={"a":[0.,0.],"b":[0.,0.]}
-        for block in (blocks[int(rng.integers(len(blocks)))] for _ in range(max(1,math.ceil(len(blocks)/2)))):
-            for arm,row in block.iterrows(): totals[arm][0]+=row["sum"]; totals[arm][1]+=row["count"]
-        va=totals["a"][0]/max(1,totals["a"][1]); vb=totals["b"][0]/max(1,totals["b"][1]); vals[i]=vb-va
-    obs=float(z.value.mean()-x.value.mean()); lo,hi=np.quantile(vals,[.025,.975]); null=vals-vals.mean(); p=float(min(1.,2*min((1+(null<=-abs(obs)).sum())/(B+1),(1+(null>=abs(obs)).sum())/(B+1))))
-    return {"delta_b_minus_a":obs,"ci95_low":float(lo),"ci95_high":float(hi),"p_two_sided":p}
+    # 与 P6 共用统计定义；按路径加载共享模块，不改 sys.path。
+    spec=importlib.util.spec_from_file_location("eval_stats_unified_p3",Path(__file__).with_name("eval_stats_unified.py"))
+    stats=importlib.util.module_from_spec(spec); spec.loader.exec_module(stats)
+    name={"ll":"five_state_ll","water":"bare_top25_water_per_pick"}[metric]
+    return stats.paired_bootstrap(a,b,name,B=B,seed=seed)
 
 
 def main():

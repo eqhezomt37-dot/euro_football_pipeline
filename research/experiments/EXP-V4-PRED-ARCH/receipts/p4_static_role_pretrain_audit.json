@@ -1,0 +1,386 @@
+{
+  "A_antisym_raw_nan_policy": "NaN 原生保留；同侧 NaN 在差和和中均传播，单侧缺失由 asymmetric_nan_rows 明示。",
+  "D_noclip_vs_D_diagnostic": {
+    "role_changed_windows_clip_plus_static_role_difference": [
+      "2023-24_2023-09",
+      "2023-24_2023-11",
+      "2024-25_2025-02",
+      "2024-25_2025-03"
+    ],
+    "role_unchanged_windows_pure_clip_difference": [
+      "2025-26_2025-10",
+      "2025-26_2025-11"
+    ],
+    "warning": "含角色变更的窗是 clip + 静态角色联合差异；只有角色未变窗可描述为纯 clip 差异。"
+  },
+  "feature_count": 54,
+  "fits": 0,
+  "role_map_54": {
+    "ad_event_edge": "pure_anti",
+    "card_clash_edge": "pure_anti",
+    "card_ref_inter": "pure_anti",
+    "continuity_w_dir": "pure_anti",
+    "euro_race_dir": "pure_anti",
+    "ev11_r5_edge": "pure_anti",
+    "ev11_rate_edge": "pure_anti",
+    "fifa_callups_dir": "pure_anti",
+    "fifa_longhaul_dir": "pure_anti",
+    "fifa_mins_dir": "pure_anti",
+    "fifa_starters_dir": "pure_anti",
+    "games_14d_dir": "pure_anti",
+    "games_7d_dir": "pure_anti",
+    "imp_1x2_d_prob": "pure_anti",
+    "imp_1x2_gap": "pure_anti",
+    "imp_1x2_h_prob": "pure_anti",
+    "is_max100": "mixed",
+    "line_adv": "mixed",
+    "live_form_att_dir": "pure_anti",
+    "live_form_chg_dir": "pure_anti",
+    "live_form_def_dir": "pure_anti",
+    "live_gk_chg_dir": "pure_anti",
+    "live_unexpected_in_dir": "pure_anti",
+    "live_unexpected_out_dir": "pure_anti",
+    "live_xi_cards_dir": "pure_anti",
+    "live_xi_foul_dir": "pure_anti",
+    "live_xi_mins_share_dir": "pure_anti",
+    "live_xi_overlap_dir": "pure_anti",
+    "luck_overperf": "pure_anti",
+    "margin_mean": "mixed",
+    "margin_r3": "mixed",
+    "margin_sharpe": "mixed",
+    "mkt_water_skew": "pure_anti",
+    "new_coach_w5_dir": "pure_anti",
+    "pts_gap_dir": "pure_anti",
+    "r3_unit_min": "mixed",
+    "rank_diff_dir": "pure_anti",
+    "ref_cards_bayes": "pure_anti",
+    "ref_cards_r5": "pure_anti",
+    "ref_fouls_bayes": "pure_anti",
+    "ref_home_bias_dir": "pure_anti",
+    "ref_mkt_unit": "pure_anti",
+    "relegation_pressure_dir": "pure_anti",
+    "rest_days_dir": "pure_anti",
+    "sos_edge_all": "pure_anti",
+    "state_adj_corner_shift": "pure_anti",
+    "state_adj_event_edge": "pure_anti",
+    "tgt_margin_sharpe": "mixed",
+    "tgt_unit_mean": "mixed",
+    "water_edge_eff": "pure_anti",
+    "xg_edge_all": "pure_anti",
+    "xm_cor_to_goal": "pure_anti",
+    "xm_half_cor_ratio": "pure_anti",
+    "xm_hcap_cor_dir": "pure_anti"
+  },
+  "role_map_56": {
+    "ad_event_edge": "pure_anti",
+    "card_clash_edge": "pure_anti",
+    "card_ref_inter": "pure_anti",
+    "continuity_w_dir": "pure_anti",
+    "euro_race_dir": "pure_anti",
+    "ev11_r5_edge": "pure_anti",
+    "ev11_rate_edge": "pure_anti",
+    "fifa_callups_dir": "pure_anti",
+    "fifa_longhaul_dir": "pure_anti",
+    "fifa_mins_dir": "pure_anti",
+    "fifa_starters_dir": "pure_anti",
+    "games_14d_dir": "pure_anti",
+    "games_7d_dir": "pure_anti",
+    "imp_1x2_d_prob": "pure_anti",
+    "imp_1x2_gap": "pure_anti",
+    "imp_1x2_h_prob": "pure_anti",
+    "is_max100": "mixed",
+    "isna_luck_overperf": "pure_sym",
+    "isna_xg_edge_all": "pure_sym",
+    "line_adv": "mixed",
+    "live_form_att_dir": "pure_anti",
+    "live_form_chg_dir": "pure_anti",
+    "live_form_def_dir": "pure_anti",
+    "live_gk_chg_dir": "pure_anti",
+    "live_unexpected_in_dir": "pure_anti",
+    "live_unexpected_out_dir": "pure_anti",
+    "live_xi_cards_dir": "pure_anti",
+    "live_xi_foul_dir": "pure_anti",
+    "live_xi_mins_share_dir": "pure_anti",
+    "live_xi_overlap_dir": "pure_anti",
+    "luck_overperf": "pure_anti",
+    "margin_mean": "mixed",
+    "margin_r3": "mixed",
+    "margin_sharpe": "mixed",
+    "mkt_water_skew": "pure_anti",
+    "new_coach_w5_dir": "pure_anti",
+    "pts_gap_dir": "pure_anti",
+    "r3_unit_min": "mixed",
+    "rank_diff_dir": "pure_anti",
+    "ref_cards_bayes": "pure_anti",
+    "ref_cards_r5": "pure_anti",
+    "ref_fouls_bayes": "pure_anti",
+    "ref_home_bias_dir": "pure_anti",
+    "ref_mkt_unit": "pure_anti",
+    "relegation_pressure_dir": "pure_anti",
+    "rest_days_dir": "pure_anti",
+    "sos_edge_all": "pure_anti",
+    "state_adj_corner_shift": "pure_anti",
+    "state_adj_event_edge": "pure_anti",
+    "tgt_margin_sharpe": "mixed",
+    "tgt_unit_mean": "mixed",
+    "water_edge_eff": "pure_anti",
+    "xg_edge_all": "pure_anti",
+    "xm_cor_to_goal": "pure_anti",
+    "xm_half_cor_ratio": "pure_anti",
+    "xm_hcap_cor_dir": "pure_anti"
+  },
+  "windows": {
+    "2023-24_2023-09": {
+      "live_form_chg_dir_nonzero_train": 0,
+      "matrix": {
+        "train_A_antisym_raw": {
+          "asymmetric_nan_by_feature": {},
+          "asymmetric_nan_rows": 0,
+          "nan_to_zero_role_anti_error_max": 20.0,
+          "nan_to_zero_role_sym_error_max": 68.0,
+          "raw_anti_error_max": 20.0,
+          "raw_sym_error_max": 68.0
+        },
+        "train_N_noclip": {
+          "asymmetric_nan_by_feature": {},
+          "asymmetric_nan_rows": 0,
+          "nan_to_zero_role_anti_error_max": 20.540145364963024,
+          "nan_to_zero_role_sym_error_max": 24.465407646323268,
+          "raw_anti_error_max": 20.540145364963024,
+          "raw_sym_error_max": 24.465407646323268
+        },
+        "validation_A_antisym_raw": {
+          "asymmetric_nan_by_feature": {},
+          "asymmetric_nan_rows": 0,
+          "nan_to_zero_role_anti_error_max": 5.166666666666667,
+          "nan_to_zero_role_sym_error_max": 28.0,
+          "raw_anti_error_max": 5.166666666666667,
+          "raw_sym_error_max": 28.0
+        },
+        "validation_N_noclip": {
+          "asymmetric_nan_by_feature": {},
+          "asymmetric_nan_rows": 0,
+          "nan_to_zero_role_anti_error_max": 13.463259323839367,
+          "nan_to_zero_role_sym_error_max": 18.768621192579474,
+          "raw_anti_error_max": 13.463259323839367,
+          "raw_sym_error_max": 18.768621192579474
+        }
+      },
+      "old_D_live_form_role": "pure_sym",
+      "role_changed_vs_old_D": true,
+      "static_live_form_role": "pure_anti",
+      "train_rows": 73086,
+      "validation_rows": 7504
+    },
+    "2023-24_2023-11": {
+      "live_form_chg_dir_nonzero_train": 0,
+      "matrix": {
+        "train_A_antisym_raw": {
+          "asymmetric_nan_by_feature": {},
+          "asymmetric_nan_rows": 0,
+          "nan_to_zero_role_anti_error_max": 20.0,
+          "nan_to_zero_role_sym_error_max": 68.0,
+          "raw_anti_error_max": 20.0,
+          "raw_sym_error_max": 68.0
+        },
+        "train_N_noclip": {
+          "asymmetric_nan_by_feature": {},
+          "asymmetric_nan_rows": 0,
+          "nan_to_zero_role_anti_error_max": 21.722315372008183,
+          "nan_to_zero_role_sym_error_max": 25.849609117476113,
+          "raw_anti_error_max": 21.722315372008183,
+          "raw_sym_error_max": 25.849609117476113
+        },
+        "validation_A_antisym_raw": {
+          "asymmetric_nan_by_feature": {},
+          "asymmetric_nan_rows": 0,
+          "nan_to_zero_role_anti_error_max": 4.916666666666666,
+          "nan_to_zero_role_sym_error_max": 28.0,
+          "raw_anti_error_max": 4.916666666666666,
+          "raw_sym_error_max": 28.0
+        },
+        "validation_N_noclip": {
+          "asymmetric_nan_by_feature": {},
+          "asymmetric_nan_rows": 0,
+          "nan_to_zero_role_anti_error_max": 5.02159283061647,
+          "nan_to_zero_role_sym_error_max": 12.361674770814139,
+          "raw_anti_error_max": 5.02159283061647,
+          "raw_sym_error_max": 12.361674770814139
+        }
+      },
+      "old_D_live_form_role": "pure_sym",
+      "role_changed_vs_old_D": true,
+      "static_live_form_role": "pure_anti",
+      "train_rows": 87110,
+      "validation_rows": 5704
+    },
+    "2024-25_2025-02": {
+      "live_form_chg_dir_nonzero_train": 0,
+      "matrix": {
+        "train_A_antisym_raw": {
+          "asymmetric_nan_by_feature": {},
+          "asymmetric_nan_rows": 0,
+          "nan_to_zero_role_anti_error_max": 20.0,
+          "nan_to_zero_role_sym_error_max": 68.0,
+          "raw_anti_error_max": 20.0,
+          "raw_sym_error_max": 68.0
+        },
+        "train_N_noclip": {
+          "asymmetric_nan_by_feature": {},
+          "asymmetric_nan_rows": 0,
+          "nan_to_zero_role_anti_error_max": 25.343193710650493,
+          "nan_to_zero_role_sym_error_max": 29.8495906908445,
+          "raw_anti_error_max": 25.343193710650493,
+          "raw_sym_error_max": 29.8495906908445
+        },
+        "validation_A_antisym_raw": {
+          "asymmetric_nan_by_feature": {},
+          "asymmetric_nan_rows": 0,
+          "nan_to_zero_role_anti_error_max": 4.916666666666667,
+          "nan_to_zero_role_sym_error_max": 38.0,
+          "raw_anti_error_max": 4.916666666666667,
+          "raw_sym_error_max": 38.0
+        },
+        "validation_N_noclip": {
+          "asymmetric_nan_by_feature": {},
+          "asymmetric_nan_rows": 0,
+          "nan_to_zero_role_anti_error_max": 5.806843396009233,
+          "nan_to_zero_role_sym_error_max": 8.133040100062283,
+          "raw_anti_error_max": 5.806843396009233,
+          "raw_sym_error_max": 8.133040100062283
+        }
+      },
+      "old_D_live_form_role": "pure_sym",
+      "role_changed_vs_old_D": true,
+      "static_live_form_role": "pure_anti",
+      "train_rows": 171700,
+      "validation_rows": 7794
+    },
+    "2024-25_2025-03": {
+      "live_form_chg_dir_nonzero_train": 0,
+      "matrix": {
+        "train_A_antisym_raw": {
+          "asymmetric_nan_by_feature": {},
+          "asymmetric_nan_rows": 0,
+          "nan_to_zero_role_anti_error_max": 20.0,
+          "nan_to_zero_role_sym_error_max": 68.0,
+          "raw_anti_error_max": 20.0,
+          "raw_sym_error_max": 68.0
+        },
+        "train_N_noclip": {
+          "asymmetric_nan_by_feature": {},
+          "asymmetric_nan_rows": 0,
+          "nan_to_zero_role_anti_error_max": 25.83763101136217,
+          "nan_to_zero_role_sym_error_max": 30.460527790560167,
+          "raw_anti_error_max": 25.83763101136217,
+          "raw_sym_error_max": 30.460527790560167
+        },
+        "validation_A_antisym_raw": {
+          "asymmetric_nan_by_feature": {},
+          "asymmetric_nan_rows": 0,
+          "nan_to_zero_role_anti_error_max": 4.666666666666667,
+          "nan_to_zero_role_sym_error_max": 58.0,
+          "raw_anti_error_max": 4.666666666666667,
+          "raw_sym_error_max": 58.0
+        },
+        "validation_N_noclip": {
+          "asymmetric_nan_by_feature": {},
+          "asymmetric_nan_rows": 0,
+          "nan_to_zero_role_anti_error_max": 3.904772466763438,
+          "nan_to_zero_role_sym_error_max": 9.998318861048633,
+          "raw_anti_error_max": 3.904772466763438,
+          "raw_sym_error_max": 9.998318861048633
+        }
+      },
+      "old_D_live_form_role": "pure_sym",
+      "role_changed_vs_old_D": true,
+      "static_live_form_role": "pure_anti",
+      "train_rows": 179494,
+      "validation_rows": 6498
+    },
+    "2025-26_2025-10": {
+      "live_form_chg_dir_nonzero_train": 3250,
+      "matrix": {
+        "train_A_antisym_raw": {
+          "asymmetric_nan_by_feature": {},
+          "asymmetric_nan_rows": 0,
+          "nan_to_zero_role_anti_error_max": 13.0,
+          "nan_to_zero_role_sym_error_max": 68.0,
+          "raw_anti_error_max": 13.0,
+          "raw_sym_error_max": 68.0
+        },
+        "train_N_noclip": {
+          "asymmetric_nan_by_feature": {},
+          "asymmetric_nan_rows": 0,
+          "nan_to_zero_role_anti_error_max": 22.42694419106619,
+          "nan_to_zero_role_sym_error_max": 29.327040705291637,
+          "raw_anti_error_max": 22.42694419106619,
+          "raw_sym_error_max": 29.327040705291637
+        },
+        "validation_A_antisym_raw": {
+          "asymmetric_nan_by_feature": {},
+          "asymmetric_nan_rows": 0,
+          "nan_to_zero_role_anti_error_max": 2.5833333333333335,
+          "nan_to_zero_role_sym_error_max": 29.0,
+          "raw_anti_error_max": 2.5833333333333335,
+          "raw_sym_error_max": 29.0
+        },
+        "validation_N_noclip": {
+          "asymmetric_nan_by_feature": {},
+          "asymmetric_nan_rows": 0,
+          "nan_to_zero_role_anti_error_max": 6.289737054584548,
+          "nan_to_zero_role_sym_error_max": 9.103275234079375,
+          "raw_anti_error_max": 6.289737054584548,
+          "raw_sym_error_max": 9.103275234079375
+        }
+      },
+      "old_D_live_form_role": "pure_anti",
+      "role_changed_vs_old_D": false,
+      "static_live_form_role": "pure_anti",
+      "train_rows": 197354,
+      "validation_rows": 4612
+    },
+    "2025-26_2025-11": {
+      "live_form_chg_dir_nonzero_train": 5466,
+      "matrix": {
+        "train_A_antisym_raw": {
+          "asymmetric_nan_by_feature": {},
+          "asymmetric_nan_rows": 0,
+          "nan_to_zero_role_anti_error_max": 13.0,
+          "nan_to_zero_role_sym_error_max": 68.0,
+          "raw_anti_error_max": 13.0,
+          "raw_sym_error_max": 68.0
+        },
+        "train_N_noclip": {
+          "asymmetric_nan_by_feature": {},
+          "asymmetric_nan_rows": 0,
+          "nan_to_zero_role_anti_error_max": 23.087345612172772,
+          "nan_to_zero_role_sym_error_max": 30.190735014750615,
+          "raw_anti_error_max": 23.087345612172772,
+          "raw_sym_error_max": 30.190735014750615
+        },
+        "validation_A_antisym_raw": {
+          "asymmetric_nan_by_feature": {},
+          "asymmetric_nan_rows": 0,
+          "nan_to_zero_role_anti_error_max": 2.4166666666666665,
+          "nan_to_zero_role_sym_error_max": 28.0,
+          "raw_anti_error_max": 2.4166666666666665,
+          "raw_sym_error_max": 28.0
+        },
+        "validation_N_noclip": {
+          "asymmetric_nan_by_feature": {},
+          "asymmetric_nan_rows": 0,
+          "nan_to_zero_role_anti_error_max": 6.11157384092375,
+          "nan_to_zero_role_sym_error_max": 7.961639241724656,
+          "raw_anti_error_max": 6.11157384092375,
+          "raw_sym_error_max": 7.961639241724656
+        }
+      },
+      "old_D_live_form_role": "pure_anti",
+      "role_changed_vs_old_D": false,
+      "static_live_form_role": "pure_anti",
+      "train_rows": 192632,
+      "validation_rows": 5264
+    }
+  }
+}

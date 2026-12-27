@@ -1,0 +1,77 @@
+{
+  "six_drift_sources": [
+    "A_team_state",
+    "B_league_market_regime",
+    "C_bookmaker_pricing",
+    "D_model_prob_bias",
+    "E_cross_market_exposure",
+    "F_data_clock_vendor"
+  ],
+  "capabilities": [
+    {
+      "mechanism": "近期状态 37F/43F/54F",
+      "status": "PARTIAL",
+      "assessment": "历史 OOF 对照、并非通用在线状态适应",
+      "evidence": "研究证据 docs/nextgen/evidence/research/20261224_m3_batch2_history_and_zero_retrain.md; M3 Batch4 报告"
+    },
+    {
+      "mechanism": "球队近期攻防/F14/滚动统计",
+      "status": "IMPLEMENTED_UNVERIFIED",
+      "assessment": "clean parquet 中可见 r3/r5/ewm 与 14D 资产证据；本任务未重算特征因果可用性",
+      "evidence": "docs/nextgen/evidence/research/20261226_m3_mic_supplement_and_h2h_14d.md; t20_pack parquet"
+    },
+    {
+      "mechanism": "市场盘口与水位变化",
+      "status": "IMPLEMENTED_VERIFIED",
+      "assessment": "31 窗 OOF 中盘口、赔率、来源可观测；环境监测不是预测自适应",
+      "evidence": "ra1_drift_map_summary.json"
+    },
+    {
+      "mechanism": "理论/历史/市场专用先验",
+      "status": "IMPLEMENTED_VERIFIED",
+      "assessment": "B04_B 五态市场先验已进入冻结 A OOF",
+      "evidence": "docs/nextgen/evidence/research/20261226_m3_batch4_34arm_evaluation.md"
+    },
+    {
+      "mechanism": "月度滚动 36M 训练窗",
+      "status": "IMPLEMENTED_VERIFIED",
+      "assessment": "A 长记忆基线冻结；本专项不重训",
+      "evidence": "docs/nextgen/evidence/research/20261224_m3_batch2_history_and_zero_retrain.md"
+    },
+    {
+      "mechanism": "历史衰减实验",
+      "status": "HISTORICALLY_FALSIFIED",
+      "assessment": "仅已测特定短窗/全局指数衰减配方被否；不外推全部短期适应",
+      "evidence": "docs/nextgen/evidence/research/20261224_m3_batch2_history_and_zero_retrain.md"
+    },
+    {
+      "mechanism": "概率校准机制",
+      "status": "PARTIAL",
+      "assessment": "R4 温度校准降 LL 但降产品实水；不构成通用可晋级校准",
+      "evidence": "docs/nextgen/HANDOFF.md; docs/nextgen/evidence/research/20261226_m3_batch4_34arm_evaluation.md"
+    },
+    {
+      "mechanism": "动态 q25 资格阈值/历史分位数",
+      "status": "IMPLEMENTED_VERIFIED",
+      "assessment": "现有策略中按历史正 EV 分位筛选；它影响选择不改预测",
+      "evidence": "D:\\euro_football_pipeline\\products\\policy.py:select_v4_online"
+    },
+    {
+      "mechanism": "V3.4 watchlist/Zpen/风险监控",
+      "status": "IMPLEMENTED_UNVERIFIED",
+      "assessment": "风险监控存在；Zpen 已在独立策略收敛中 RETIRE",
+      "evidence": "docs/nextgen/HANDOFF.md; docs/nextgen/evidence/research/20261226_m3_mic_supplement_and_h2h_14d.md"
+    },
+    {
+      "mechanism": "V4 合法五态模型实际响应",
+      "status": "IMPLEMENTED_VERIFIED",
+      "assessment": "冻结 A 输出合法五态，预测概率已含先验残差；没有针对漂移的在线状态改写",
+      "evidence": "docs/nextgen/evidence/research/20261226_m3_batch4_34arm_evaluation.md; OOF parquet"
+    }
+  ],
+  "boundary": "历史 36M 胜出仅否定已测的特定短窗口/全局指数衰减配方，不得外推为所有短期适应机制无效；历史结论直接继承，不重复训练。",
+  "zero_retrain": {
+    "new_pred_model_fits": 0,
+    "lightweight_calibration_fits": 0
+  }
+}

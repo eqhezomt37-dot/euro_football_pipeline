@@ -1,0 +1,92 @@
+{
+  "status": "PARTIAL",
+  "source_files": [
+    "D:/euro_football_pipeline/verification/m06_candidate_archiver.py",
+    "D:/euro_football_pipeline/code/app/publish_to_modelscope.py",
+    "D:/euro_football_pipeline/code/app/local_auto_refresh.py",
+    "docs/nextgen/evidence/engineering/20261219_m06_production_aa.md",
+    "docs/nextgen/evidence/engineering/20261226_m4_release_readiness_audit.md"
+  ],
+  "items": [
+    {
+      "item": "完整合法候选池",
+      "status": "PARTIAL",
+      "location": "verification/m06_candidate_archiver.py candidate_receipt + candidates stage; 20261219_m06_production_aa.md:82-88",
+      "gap": "机制支持原始候选清册，但五大 Early/Live 实际同波次全候选缺档。",
+      "priority": "P0",
+      "acceptance": "每轨至少固定一个销售日/决策波次，原始候选清册签名与阶段输入快照一致。"
+    },
+    {
+      "item": "原始及最终五态概率",
+      "status": "PARTIAL",
+      "location": "verification/m06_candidate_archiver.py:_FIELDS; 20261226_m4_release_readiness_audit.md L5",
+      "gap": "允许 raw_probability，但五态原始/最终概率与对应阶段的字段合同未证明完整覆盖。",
+      "priority": "P1",
+      "acceptance": "同候选键保存两组五态向量、合法掩码、版本及概率和不变量。"
+    },
+    {
+      "item": "原始及最终 EV",
+      "status": "PARTIAL",
+      "location": "verification/m06_candidate_archiver.py:_FIELDS; code/app/publish_to_modelscope.py",
+      "gap": "归档字段 raw_score 存在，原始/最终 ev_unit 双字段完整链未核验。",
+      "priority": "P1",
+      "acceptance": "逐候选保存原始/最终 EV，并由概率与五态单位回算一致。"
+    },
+    {
+      "item": "市场/盘口/方向/赔率与报价来源",
+      "status": "PRESENT",
+      "location": "verification/m06_candidate_archiver.py:_FIELDS market,direction,line,water,line_source,line_at,price_source,price_at",
+      "gap": "字段可采集，但真实来源缺失会标 UNKNOWN，需实波次验收。",
+      "priority": "P1",
+      "acceptance": "报价与盘口 source、available_at 均不晚于 decision_at。"
+    },
+    {
+      "item": "模型/先验/校准及策略版本",
+      "status": "PARTIAL",
+      "location": "verification/m06_candidate_archiver.py identities model/feature/config/strategy SHA",
+      "gap": "冻结身份哈希存在；先验和校准子版本未见独立标识。",
+      "priority": "P1",
+      "acceptance": "每个概率阶段记录模型、先验、校准 recipe 与策略 SHA。"
+    },
+    {
+      "item": "决策时钟 decision_at",
+      "status": "PRESENT",
+      "location": "verification/m06_candidate_archiver.py scope.decision_at; verification/production_aa_verifier.py",
+      "gap": "合同字段存在；五线实际全量覆盖仍需实波次证明。",
+      "priority": "P0",
+      "acceptance": "每波次 UTC 决策时刻与输入快照固定，并拒绝未来报价。"
+    },
+    {
+      "item": "真实结果及成熟时间 label_available_at",
+      "status": "PARTIAL",
+      "location": "code/app/local_auto_refresh.py:138-193; verification/m06_candidate_archiver.py settlement stage",
+      "gap": "结算回流路径存在；完整候选逐键成熟标签与准确成熟时间覆盖不完整。",
+      "priority": "P0",
+      "acceptance": "按候选键归档 90 分钟结算及真实 label_available_at，并证明因果筛选。"
+    },
+    {
+      "item": "入选与拒绝原因",
+      "status": "PRESENT",
+      "location": "verification/m06_candidate_archiver.py eligible decisions reject_reason + ranking/selected stages",
+      "gap": "采集器合同支持；五大缺全候选波次造成拒因不完整。",
+      "priority": "P0",
+      "acceptance": "eligible decisions 精确覆盖候选清册，拒绝候选每条具理由。"
+    },
+    {
+      "item": "实际发布及结算状态",
+      "status": "PARTIAL",
+      "location": "code/app/publish_to_modelscope.py:2106-2232; code/app/local_auto_refresh.py:138-193",
+      "gap": "发布读回与结算旁路存在，主报告仍将五阶段 M0.06 生产 A/A 标记阻塞。",
+      "priority": "P0",
+      "acceptance": "同一 run 选单远端读回键、release/payload SHA 和成熟结算逐键闭环。"
+    },
+    {
+      "item": "裁判/关键源版本标识",
+      "status": "PARTIAL",
+      "location": "verification/m06_candidate_archiver.py:_FIELDS referee_id/referee_version/referee_role",
+      "gap": "字段允许采集，但 referee role/version 的真实覆盖会产生 UNKNOWN，且上游报价/事件源版本合同未齐。",
+      "priority": "P2",
+      "acceptance": "登记裁判实体、版本、角色及关键上游 source snapshot/version，并核验完整率。"
+    }
+  ]
+}

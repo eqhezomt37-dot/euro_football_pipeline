@@ -7,6 +7,7 @@ for _name in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS", "NUM
 os.environ["PYTHONDONTWRITEBYTECODE"] = "1"
 
 import json
+import importlib.util
 import math
 import time
 from pathlib import Path
@@ -134,27 +135,12 @@ def row_score_table(frame):
 
 
 def block_ci(day_values, weights, seed=42, B=2000):
-    """按窗口内连续七个日历日重采样，指标按日样本量加权。"""
+    """已配对日差的循环七日块加权均值；共享统一评估器。"""
+    spec=importlib.util.spec_from_file_location("eval_stats_unified_p4",Path(__file__).with_name("eval_stats_unified.py"))
+    stats=importlib.util.module_from_spec(spec); spec.loader.exec_module(stats)
     d=day_values.copy(); d["weight"]=np.asarray(weights,float)
-    d=d.sort_values(["window","day"]).reset_index(drop=True); blocks=[]
-    for _,g in d.groupby("window",sort=False):
-        dates=pd.to_datetime(g.day.astype(str)); pos={date.date():ix for ix,date in enumerate(dates)}
-        offset=int(g.index.min())
-        for i,date in enumerate(dates):
-            ids=[pos.get((date+pd.Timedelta(days=k)).date()) for k in range(7)]
-            ids=[offset+x for x in ids if x is not None]
-            if ids: blocks.append(np.asarray(ids,dtype=np.int64))
-    if not blocks: return {"ci95_low":None,"ci95_high":None,"p_two_sided":None}
-    values=d.value.to_numpy(float); weight=d.weight.to_numpy(float)
-    observed=float(np.average(values,weights=weight)) if weight.sum()>0 else 0.0
-    rng=np.random.default_rng(seed); boots=np.empty(B)
-    block_count=max(1,int(math.ceil(len(d)/7)))
-    for i in range(B):
-        ix=np.concatenate([blocks[int(rng.integers(len(blocks)))] for _ in range(block_count)])
-        boots[i]=float(np.average(values[ix],weights=weight[ix])) if weight[ix].sum()>0 else 0.0
-    lo,hi=np.quantile(boots,[.025,.975]); null=boots-boots.mean()
-    p=min(1.,2*min((1+(null<=-abs(observed)).sum())/(B+1),(1+(null>=abs(observed)).sum())/(B+1)))
-    return {"ci95_low":float(lo),"ci95_high":float(hi),"p_two_sided":float(p)}
+    out=stats.daily_mean_bootstrap(d,B=B,seed=seed,window_col="window",day_col="day",value_col="value",weight_col="weight")
+    return {k:out[k] for k in ("ci95_low","ci95_high","p_two_sided","point_vs_ci_diagnostic","sampling")}
 
 
 def main():

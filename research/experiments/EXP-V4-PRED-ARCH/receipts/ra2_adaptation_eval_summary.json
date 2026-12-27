@@ -1,0 +1,1394 @@
+{
+  "protocol": {
+    "evaluation": "Dev 31-window OOF policy replay",
+    "rows": 184534,
+    "unique_fixtures": 5247,
+    "windows": 31,
+    "2026_27_rows": 0,
+    "prediction_model_fits": 0,
+    "lightweight_calibration_fits": 10586,
+    "decision_waves": 3190,
+    "paired_contracts_mirrored_per_arm": {
+      "RA2_A": 75039,
+      "A_prior15": 75039,
+      "A_prior30": 75039,
+      "RA2_C": 75039,
+      "RA2_D": 75039
+    },
+    "maturity": "select_v4_online mature_only; ready=max(label_available_at,kickoff+150m); history is strictly before decision_at",
+    "selector": "select_v4_online live_wave, cap=5, hard_cap=5, ev_min=.02, prior_positive_ev_q25, wave_fixture_best, expanding",
+    "policy_sha256": "c73016da36ffda7c9279329dbea229c8621a2d29d9a14b519cb562dad90abf60",
+    "static_prior": "market prior from frozen pFL_mkt..pFW_mkt; fixed convex weights 0.15 and 0.30",
+    "dynamic_prior": "fixture-deduplicated mcat x direction empirical five-state prior, Dirichlet-like 200-fixture shrink toward market prior, then 20% fusion into A",
+    "calibration": "fixture-deduplicated mcat x direction online probability residual correction, L2 anchor 200, legal-mask projection; calibration update count is separate from predictor fits"
+  },
+  "reference_metrics": {
+    "A_5seed_probability": {
+      "n": 184534,
+      "five_state_logloss": 0.9208142845272672,
+      "rps": 0.23571991771825673,
+      "brier_unb": 0.24168553162045273,
+      "ece_unb_10": 0.011211703836355495,
+      "mean_actual_unit": 0.0,
+      "mean_ev_unit": 3.471220544236026e-05,
+      "mean_actual_minus_ev": -3.471220544236026e-05
+    },
+    "policy_replay": "not separately run; 5-seed frozen probability shown as reference only"
+  },
+  "arms": {
+    "RA2_A": {
+      "probability": {
+        "n": 184534,
+        "five_state_logloss": 0.9213171959456099,
+        "rps": 0.2358622654161489,
+        "brier_unb": 0.2418375145466829,
+        "ece_unb_10": 0.011981812674432386,
+        "mean_actual_unit": 0.0,
+        "mean_ev_unit": 0.00011682557149137096,
+        "mean_actual_minus_ev": -0.00011682557149137096
+      },
+      "policy": {
+        "n": 1833,
+        "nonloss_rate": 0.5842880523731587,
+        "unit": 268.5,
+        "water_unit": 54.235,
+        "water_per_pick": 0.02958810692853246,
+        "max_drawdown": 14.0,
+        "longest_losing_streak": 7,
+        "seasons": [
+          {
+            "season": "2023-24",
+            "n": 625,
+            "unit": 103.5,
+            "water_unit": 32.423,
+            "nonloss_rate": 0.5968
+          },
+          {
+            "season": "2024-25",
+            "n": 626,
+            "unit": 96.5,
+            "water_unit": 23.3225,
+            "nonloss_rate": 0.5894568690095847
+          },
+          {
+            "season": "2025-26",
+            "n": 582,
+            "unit": 68.5,
+            "water_unit": -1.5104999999999977,
+            "nonloss_rate": 0.5652920962199313
+          }
+        ],
+        "market_share": {
+          "card": 0.3862520458265139,
+          "corner": 0.3606110201854883,
+          "goal": 0.2531369339879978
+        },
+        "same_direction_share": 0.7163120567375887
+      },
+      "policy_waves": 3190
+    },
+    "A_prior15": {
+      "probability": {
+        "five_state_logloss": 0.9194370261292687,
+        "rps": 0.2353626653472061,
+        "brier_unb": 0.24131315424875707,
+        "ece_unb_10": 0.0072084918744338275
+      },
+      "policy": {
+        "n": 1836,
+        "nonloss_rate": 0.585511982570806,
+        "unit": 276.0,
+        "water_unit": 48.578,
+        "water_per_pick": 0.02645860566448802,
+        "max_drawdown": 18.0,
+        "longest_losing_streak": 7,
+        "seasons": [
+          {
+            "season": "2023-24",
+            "n": 629,
+            "unit": 105.5,
+            "water_unit": 30.871000000000002,
+            "nonloss_rate": 0.5961844197138315
+          },
+          {
+            "season": "2024-25",
+            "n": 622,
+            "unit": 102.0,
+            "water_unit": 23.284,
+            "nonloss_rate": 0.5964630225080386
+          },
+          {
+            "season": "2025-26",
+            "n": 585,
+            "unit": 68.5,
+            "water_unit": -5.576999999999997,
+            "nonloss_rate": 0.5623931623931624
+          }
+        ],
+        "market_share": {
+          "card": 0.3741830065359477,
+          "corner": 0.3355119825708061,
+          "goal": 0.2903050108932462
+        },
+        "same_direction_share": 0.7058823529411765
+      },
+      "policy_waves": 3190
+    },
+    "A_prior30": {
+      "probability": {
+        "five_state_logloss": 0.9183536099799018,
+        "rps": 0.235074727768383,
+        "brier_unb": 0.24101299486825664,
+        "ece_unb_10": 0.004132316737672748
+      },
+      "policy": {
+        "n": 1853,
+        "nonloss_rate": 0.5871559633027523,
+        "unit": 284.5,
+        "water_unit": 40.3585,
+        "water_per_pick": 0.02178008634646519,
+        "max_drawdown": 13.5,
+        "longest_losing_streak": 8,
+        "seasons": [
+          {
+            "season": "2023-24",
+            "n": 633,
+            "unit": 106.0,
+            "water_unit": 27.631,
+            "nonloss_rate": 0.5955766192733017
+          },
+          {
+            "season": "2024-25",
+            "n": 631,
+            "unit": 97.0,
+            "water_unit": 13.313500000000001,
+            "nonloss_rate": 0.5911251980982567
+          },
+          {
+            "season": "2025-26",
+            "n": 589,
+            "unit": 81.5,
+            "water_unit": -0.5859999999999976,
+            "nonloss_rate": 0.5738539898132428
+          }
+        ],
+        "market_share": {
+          "card": 0.3545601726929304,
+          "goal": 0.3410685375067458,
+          "corner": 0.3043712898003238
+        },
+        "same_direction_share": 0.6994063680518079
+      },
+      "policy_waves": 3190
+    },
+    "RA2_C": {
+      "probability": {
+        "five_state_logloss": 0.9213735673411698,
+        "rps": 0.23554314085154854,
+        "brier_unb": 0.24146434162199013,
+        "ece_unb_10": 0.004116880621517765
+      },
+      "policy": {
+        "n": 1854,
+        "nonloss_rate": 0.5528586839266451,
+        "unit": 263.5,
+        "water_unit": 43.45100000000001,
+        "water_per_pick": 0.023436353829557718,
+        "max_drawdown": 13.0,
+        "longest_losing_streak": 9,
+        "seasons": [
+          {
+            "season": "2023-24",
+            "n": 632,
+            "unit": 85.5,
+            "water_unit": 13.902,
+            "nonloss_rate": 0.5617088607594937
+          },
+          {
+            "season": "2024-25",
+            "n": 635,
+            "unit": 98.5,
+            "water_unit": 21.8245,
+            "nonloss_rate": 0.5606299212598426
+          },
+          {
+            "season": "2025-26",
+            "n": 587,
+            "unit": 79.5,
+            "water_unit": 7.724500000000003,
+            "nonloss_rate": 0.534923339011925
+          }
+        ],
+        "market_share": {
+          "goal": 0.37540453074433655,
+          "card": 0.3365695792880259,
+          "corner": 0.28802588996763756
+        },
+        "same_direction_share": 0.6040992448759439
+      },
+      "policy_waves": 3190
+    },
+    "RA2_D": {
+      "probability": {
+        "five_state_logloss": 0.9213455993708114,
+        "rps": 0.2359345330792708,
+        "brier_unb": 0.24191438751895686,
+        "ece_unb_10": 0.013592185159264015
+      },
+      "policy": {
+        "n": 1794,
+        "nonloss_rate": 0.5852842809364549,
+        "unit": 264.0,
+        "water_unit": 55.29,
+        "water_per_pick": 0.030819397993311036,
+        "max_drawdown": 14.5,
+        "longest_losing_streak": 8,
+        "seasons": [
+          {
+            "season": "2023-24",
+            "n": 624,
+            "unit": 86.0,
+            "water_unit": 19.1305,
+            "nonloss_rate": 0.5769230769230769
+          },
+          {
+            "season": "2024-25",
+            "n": 612,
+            "unit": 90.0,
+            "water_unit": 19.3865,
+            "nonloss_rate": 0.5931372549019608
+          },
+          {
+            "season": "2025-26",
+            "n": 558,
+            "unit": 88.0,
+            "water_unit": 16.773000000000003,
+            "nonloss_rate": 0.5860215053763441
+          }
+        ],
+        "market_share": {
+          "corner": 0.37068004459308806,
+          "card": 0.3528428093645485,
+          "goal": 0.27647714604236345
+        },
+        "same_direction_share": 0.7212931995540691
+      },
+      "policy_waves": 3190
+    }
+  },
+  "paired_7day_block_bootstrap": {
+    "A_prior15": {
+      "delta_water_unit": -5.657000000000018,
+      "ci95": [
+        -30.390300000000007,
+        21.919012500000004
+      ],
+      "B": 2000,
+      "block_days": 7,
+      "seed": 42,
+      "point_vs_ci_diagnostic": {
+        "inside": true,
+        "relation": "inside"
+      },
+      "sampling": {
+        "method": "paired_circular_block_bootstrap",
+        "block_days": 7,
+        "windows": [
+          {
+            "window": "2023-24_2023-08",
+            "calendar_days": 18,
+            "days_with_any_rows": 12,
+            "empty_calendar_days": 6,
+            "block_length": 7,
+            "draw_days_per_replicate": 18
+          },
+          {
+            "window": "2023-24_2023-09",
+            "calendar_days": 30,
+            "days_with_any_rows": 14,
+            "empty_calendar_days": 16,
+            "block_length": 7,
+            "draw_days_per_replicate": 30
+          },
+          {
+            "window": "2023-24_2023-10",
+            "calendar_days": 30,
+            "days_with_any_rows": 14,
+            "empty_calendar_days": 16,
+            "block_length": 7,
+            "draw_days_per_replicate": 30
+          },
+          {
+            "window": "2023-24_2023-11",
+            "calendar_days": 27,
+            "days_with_any_rows": 12,
+            "empty_calendar_days": 15,
+            "block_length": 7,
+            "draw_days_per_replicate": 27
+          },
+          {
+            "window": "2023-24_2023-12",
+            "calendar_days": 31,
+            "days_with_any_rows": 27,
+            "empty_calendar_days": 4,
+            "block_length": 7,
+            "draw_days_per_replicate": 31
+          },
+          {
+            "window": "2023-24_2024-01",
+            "calendar_days": 31,
+            "days_with_any_rows": 23,
+            "empty_calendar_days": 8,
+            "block_length": 7,
+            "draw_days_per_replicate": 31
+          },
+          {
+            "window": "2023-24_2024-02",
+            "calendar_days": 28,
+            "days_with_any_rows": 23,
+            "empty_calendar_days": 5,
+            "block_length": 7,
+            "draw_days_per_replicate": 28
+          },
+          {
+            "window": "2023-24_2024-03",
+            "calendar_days": 31,
+            "days_with_any_rows": 15,
+            "empty_calendar_days": 16,
+            "block_length": 7,
+            "draw_days_per_replicate": 31
+          },
+          {
+            "window": "2023-24_2024-04",
+            "calendar_days": 29,
+            "days_with_any_rows": 22,
+            "empty_calendar_days": 7,
+            "block_length": 7,
+            "draw_days_per_replicate": 29
+          },
+          {
+            "window": "2023-24_2024-05",
+            "calendar_days": 24,
+            "days_with_any_rows": 17,
+            "empty_calendar_days": 7,
+            "block_length": 7,
+            "draw_days_per_replicate": 24
+          },
+          {
+            "window": "2023-24_2024-06",
+            "calendar_days": 1,
+            "days_with_any_rows": 1,
+            "empty_calendar_days": 0,
+            "block_length": 1,
+            "draw_days_per_replicate": 1
+          },
+          {
+            "window": "2024-25_2024-08",
+            "calendar_days": 17,
+            "days_with_any_rows": 14,
+            "empty_calendar_days": 3,
+            "block_length": 7,
+            "draw_days_per_replicate": 17
+          },
+          {
+            "window": "2024-25_2024-09",
+            "calendar_days": 30,
+            "days_with_any_rows": 18,
+            "empty_calendar_days": 12,
+            "block_length": 7,
+            "draw_days_per_replicate": 30
+          },
+          {
+            "window": "2024-25_2024-10",
+            "calendar_days": 28,
+            "days_with_any_rows": 14,
+            "empty_calendar_days": 14,
+            "block_length": 7,
+            "draw_days_per_replicate": 28
+          },
+          {
+            "window": "2024-25_2024-11",
+            "calendar_days": 30,
+            "days_with_any_rows": 14,
+            "empty_calendar_days": 16,
+            "block_length": 7,
+            "draw_days_per_replicate": 30
+          },
+          {
+            "window": "2024-25_2024-12",
+            "calendar_days": 30,
+            "days_with_any_rows": 23,
+            "empty_calendar_days": 7,
+            "block_length": 7,
+            "draw_days_per_replicate": 30
+          },
+          {
+            "window": "2024-25_2025-01",
+            "calendar_days": 31,
+            "days_with_any_rows": 20,
+            "empty_calendar_days": 11,
+            "block_length": 7,
+            "draw_days_per_replicate": 31
+          },
+          {
+            "window": "2024-25_2025-02",
+            "calendar_days": 28,
+            "days_with_any_rows": 20,
+            "empty_calendar_days": 8,
+            "block_length": 7,
+            "draw_days_per_replicate": 28
+          },
+          {
+            "window": "2024-25_2025-03",
+            "calendar_days": 31,
+            "days_with_any_rows": 15,
+            "empty_calendar_days": 16,
+            "block_length": 7,
+            "draw_days_per_replicate": 31
+          },
+          {
+            "window": "2024-25_2025-04",
+            "calendar_days": 28,
+            "days_with_any_rows": 23,
+            "empty_calendar_days": 5,
+            "block_length": 7,
+            "draw_days_per_replicate": 28
+          },
+          {
+            "window": "2024-25_2025-05",
+            "calendar_days": 25,
+            "days_with_any_rows": 20,
+            "empty_calendar_days": 5,
+            "block_length": 7,
+            "draw_days_per_replicate": 25
+          },
+          {
+            "window": "2025-26_2025-08",
+            "calendar_days": 17,
+            "days_with_any_rows": 12,
+            "empty_calendar_days": 5,
+            "block_length": 7,
+            "draw_days_per_replicate": 17
+          },
+          {
+            "window": "2025-26_2025-09",
+            "calendar_days": 19,
+            "days_with_any_rows": 16,
+            "empty_calendar_days": 3,
+            "block_length": 7,
+            "draw_days_per_replicate": 19
+          },
+          {
+            "window": "2025-26_2025-10",
+            "calendar_days": 29,
+            "days_with_any_rows": 15,
+            "empty_calendar_days": 14,
+            "block_length": 7,
+            "draw_days_per_replicate": 29
+          },
+          {
+            "window": "2025-26_2025-11",
+            "calendar_days": 30,
+            "days_with_any_rows": 13,
+            "empty_calendar_days": 17,
+            "block_length": 7,
+            "draw_days_per_replicate": 30
+          },
+          {
+            "window": "2025-26_2025-12",
+            "calendar_days": 30,
+            "days_with_any_rows": 19,
+            "empty_calendar_days": 11,
+            "block_length": 7,
+            "draw_days_per_replicate": 30
+          },
+          {
+            "window": "2025-26_2026-01",
+            "calendar_days": 30,
+            "days_with_any_rows": 22,
+            "empty_calendar_days": 8,
+            "block_length": 7,
+            "draw_days_per_replicate": 30
+          },
+          {
+            "window": "2025-26_2026-02",
+            "calendar_days": 28,
+            "days_with_any_rows": 19,
+            "empty_calendar_days": 9,
+            "block_length": 7,
+            "draw_days_per_replicate": 28
+          },
+          {
+            "window": "2025-26_2026-03",
+            "calendar_days": 22,
+            "days_with_any_rows": 15,
+            "empty_calendar_days": 7,
+            "block_length": 7,
+            "draw_days_per_replicate": 22
+          },
+          {
+            "window": "2025-26_2026-04",
+            "calendar_days": 25,
+            "days_with_any_rows": 19,
+            "empty_calendar_days": 6,
+            "block_length": 7,
+            "draw_days_per_replicate": 25
+          },
+          {
+            "window": "2025-26_2026-05",
+            "calendar_days": 24,
+            "days_with_any_rows": 16,
+            "empty_calendar_days": 8,
+            "block_length": 7,
+            "draw_days_per_replicate": 24
+          }
+        ],
+        "shared_indices_across_arms": true,
+        "window_boundary_rule": "每窗独立抽样，不跨窗拼接",
+        "natural_sample_sizes": {
+          "a": 1833,
+          "b": 1836,
+          "difference_b_minus_a": 3
+        }
+      }
+    },
+    "A_prior30": {
+      "delta_water_unit": -13.876499999999993,
+      "ci95": [
+        -50.152275,
+        24.1460749999999
+      ],
+      "B": 2000,
+      "block_days": 7,
+      "seed": 42,
+      "point_vs_ci_diagnostic": {
+        "inside": true,
+        "relation": "inside"
+      },
+      "sampling": {
+        "method": "paired_circular_block_bootstrap",
+        "block_days": 7,
+        "windows": [
+          {
+            "window": "2023-24_2023-08",
+            "calendar_days": 18,
+            "days_with_any_rows": 12,
+            "empty_calendar_days": 6,
+            "block_length": 7,
+            "draw_days_per_replicate": 18
+          },
+          {
+            "window": "2023-24_2023-09",
+            "calendar_days": 30,
+            "days_with_any_rows": 14,
+            "empty_calendar_days": 16,
+            "block_length": 7,
+            "draw_days_per_replicate": 30
+          },
+          {
+            "window": "2023-24_2023-10",
+            "calendar_days": 30,
+            "days_with_any_rows": 14,
+            "empty_calendar_days": 16,
+            "block_length": 7,
+            "draw_days_per_replicate": 30
+          },
+          {
+            "window": "2023-24_2023-11",
+            "calendar_days": 27,
+            "days_with_any_rows": 12,
+            "empty_calendar_days": 15,
+            "block_length": 7,
+            "draw_days_per_replicate": 27
+          },
+          {
+            "window": "2023-24_2023-12",
+            "calendar_days": 31,
+            "days_with_any_rows": 27,
+            "empty_calendar_days": 4,
+            "block_length": 7,
+            "draw_days_per_replicate": 31
+          },
+          {
+            "window": "2023-24_2024-01",
+            "calendar_days": 31,
+            "days_with_any_rows": 23,
+            "empty_calendar_days": 8,
+            "block_length": 7,
+            "draw_days_per_replicate": 31
+          },
+          {
+            "window": "2023-24_2024-02",
+            "calendar_days": 28,
+            "days_with_any_rows": 23,
+            "empty_calendar_days": 5,
+            "block_length": 7,
+            "draw_days_per_replicate": 28
+          },
+          {
+            "window": "2023-24_2024-03",
+            "calendar_days": 31,
+            "days_with_any_rows": 15,
+            "empty_calendar_days": 16,
+            "block_length": 7,
+            "draw_days_per_replicate": 31
+          },
+          {
+            "window": "2023-24_2024-04",
+            "calendar_days": 29,
+            "days_with_any_rows": 22,
+            "empty_calendar_days": 7,
+            "block_length": 7,
+            "draw_days_per_replicate": 29
+          },
+          {
+            "window": "2023-24_2024-05",
+            "calendar_days": 24,
+            "days_with_any_rows": 17,
+            "empty_calendar_days": 7,
+            "block_length": 7,
+            "draw_days_per_replicate": 24
+          },
+          {
+            "window": "2023-24_2024-06",
+            "calendar_days": 1,
+            "days_with_any_rows": 1,
+            "empty_calendar_days": 0,
+            "block_length": 1,
+            "draw_days_per_replicate": 1
+          },
+          {
+            "window": "2024-25_2024-08",
+            "calendar_days": 17,
+            "days_with_any_rows": 14,
+            "empty_calendar_days": 3,
+            "block_length": 7,
+            "draw_days_per_replicate": 17
+          },
+          {
+            "window": "2024-25_2024-09",
+            "calendar_days": 30,
+            "days_with_any_rows": 18,
+            "empty_calendar_days": 12,
+            "block_length": 7,
+            "draw_days_per_replicate": 30
+          },
+          {
+            "window": "2024-25_2024-10",
+            "calendar_days": 28,
+            "days_with_any_rows": 14,
+            "empty_calendar_days": 14,
+            "block_length": 7,
+            "draw_days_per_replicate": 28
+          },
+          {
+            "window": "2024-25_2024-11",
+            "calendar_days": 30,
+            "days_with_any_rows": 14,
+            "empty_calendar_days": 16,
+            "block_length": 7,
+            "draw_days_per_replicate": 30
+          },
+          {
+            "window": "2024-25_2024-12",
+            "calendar_days": 30,
+            "days_with_any_rows": 23,
+            "empty_calendar_days": 7,
+            "block_length": 7,
+            "draw_days_per_replicate": 30
+          },
+          {
+            "window": "2024-25_2025-01",
+            "calendar_days": 31,
+            "days_with_any_rows": 20,
+            "empty_calendar_days": 11,
+            "block_length": 7,
+            "draw_days_per_replicate": 31
+          },
+          {
+            "window": "2024-25_2025-02",
+            "calendar_days": 28,
+            "days_with_any_rows": 20,
+            "empty_calendar_days": 8,
+            "block_length": 7,
+            "draw_days_per_replicate": 28
+          },
+          {
+            "window": "2024-25_2025-03",
+            "calendar_days": 31,
+            "days_with_any_rows": 15,
+            "empty_calendar_days": 16,
+            "block_length": 7,
+            "draw_days_per_replicate": 31
+          },
+          {
+            "window": "2024-25_2025-04",
+            "calendar_days": 28,
+            "days_with_any_rows": 23,
+            "empty_calendar_days": 5,
+            "block_length": 7,
+            "draw_days_per_replicate": 28
+          },
+          {
+            "window": "2024-25_2025-05",
+            "calendar_days": 25,
+            "days_with_any_rows": 20,
+            "empty_calendar_days": 5,
+            "block_length": 7,
+            "draw_days_per_replicate": 25
+          },
+          {
+            "window": "2025-26_2025-08",
+            "calendar_days": 17,
+            "days_with_any_rows": 12,
+            "empty_calendar_days": 5,
+            "block_length": 7,
+            "draw_days_per_replicate": 17
+          },
+          {
+            "window": "2025-26_2025-09",
+            "calendar_days": 19,
+            "days_with_any_rows": 16,
+            "empty_calendar_days": 3,
+            "block_length": 7,
+            "draw_days_per_replicate": 19
+          },
+          {
+            "window": "2025-26_2025-10",
+            "calendar_days": 29,
+            "days_with_any_rows": 15,
+            "empty_calendar_days": 14,
+            "block_length": 7,
+            "draw_days_per_replicate": 29
+          },
+          {
+            "window": "2025-26_2025-11",
+            "calendar_days": 30,
+            "days_with_any_rows": 13,
+            "empty_calendar_days": 17,
+            "block_length": 7,
+            "draw_days_per_replicate": 30
+          },
+          {
+            "window": "2025-26_2025-12",
+            "calendar_days": 30,
+            "days_with_any_rows": 19,
+            "empty_calendar_days": 11,
+            "block_length": 7,
+            "draw_days_per_replicate": 30
+          },
+          {
+            "window": "2025-26_2026-01",
+            "calendar_days": 30,
+            "days_with_any_rows": 23,
+            "empty_calendar_days": 7,
+            "block_length": 7,
+            "draw_days_per_replicate": 30
+          },
+          {
+            "window": "2025-26_2026-02",
+            "calendar_days": 28,
+            "days_with_any_rows": 20,
+            "empty_calendar_days": 8,
+            "block_length": 7,
+            "draw_days_per_replicate": 28
+          },
+          {
+            "window": "2025-26_2026-03",
+            "calendar_days": 22,
+            "days_with_any_rows": 15,
+            "empty_calendar_days": 7,
+            "block_length": 7,
+            "draw_days_per_replicate": 22
+          },
+          {
+            "window": "2025-26_2026-04",
+            "calendar_days": 25,
+            "days_with_any_rows": 19,
+            "empty_calendar_days": 6,
+            "block_length": 7,
+            "draw_days_per_replicate": 25
+          },
+          {
+            "window": "2025-26_2026-05",
+            "calendar_days": 24,
+            "days_with_any_rows": 16,
+            "empty_calendar_days": 8,
+            "block_length": 7,
+            "draw_days_per_replicate": 24
+          }
+        ],
+        "shared_indices_across_arms": true,
+        "window_boundary_rule": "每窗独立抽样，不跨窗拼接",
+        "natural_sample_sizes": {
+          "a": 1833,
+          "b": 1853,
+          "difference_b_minus_a": 20
+        }
+      }
+    },
+    "RA2_C": {
+      "delta_water_unit": -10.784000000000006,
+      "ci95": [
+        -49.38210000000001,
+        26.96653750000001
+      ],
+      "B": 2000,
+      "block_days": 7,
+      "seed": 42,
+      "point_vs_ci_diagnostic": {
+        "inside": true,
+        "relation": "inside"
+      },
+      "sampling": {
+        "method": "paired_circular_block_bootstrap",
+        "block_days": 7,
+        "windows": [
+          {
+            "window": "2023-24_2023-08",
+            "calendar_days": 18,
+            "days_with_any_rows": 12,
+            "empty_calendar_days": 6,
+            "block_length": 7,
+            "draw_days_per_replicate": 18
+          },
+          {
+            "window": "2023-24_2023-09",
+            "calendar_days": 30,
+            "days_with_any_rows": 14,
+            "empty_calendar_days": 16,
+            "block_length": 7,
+            "draw_days_per_replicate": 30
+          },
+          {
+            "window": "2023-24_2023-10",
+            "calendar_days": 30,
+            "days_with_any_rows": 14,
+            "empty_calendar_days": 16,
+            "block_length": 7,
+            "draw_days_per_replicate": 30
+          },
+          {
+            "window": "2023-24_2023-11",
+            "calendar_days": 27,
+            "days_with_any_rows": 12,
+            "empty_calendar_days": 15,
+            "block_length": 7,
+            "draw_days_per_replicate": 27
+          },
+          {
+            "window": "2023-24_2023-12",
+            "calendar_days": 31,
+            "days_with_any_rows": 27,
+            "empty_calendar_days": 4,
+            "block_length": 7,
+            "draw_days_per_replicate": 31
+          },
+          {
+            "window": "2023-24_2024-01",
+            "calendar_days": 31,
+            "days_with_any_rows": 23,
+            "empty_calendar_days": 8,
+            "block_length": 7,
+            "draw_days_per_replicate": 31
+          },
+          {
+            "window": "2023-24_2024-02",
+            "calendar_days": 28,
+            "days_with_any_rows": 23,
+            "empty_calendar_days": 5,
+            "block_length": 7,
+            "draw_days_per_replicate": 28
+          },
+          {
+            "window": "2023-24_2024-03",
+            "calendar_days": 31,
+            "days_with_any_rows": 15,
+            "empty_calendar_days": 16,
+            "block_length": 7,
+            "draw_days_per_replicate": 31
+          },
+          {
+            "window": "2023-24_2024-04",
+            "calendar_days": 29,
+            "days_with_any_rows": 22,
+            "empty_calendar_days": 7,
+            "block_length": 7,
+            "draw_days_per_replicate": 29
+          },
+          {
+            "window": "2023-24_2024-05",
+            "calendar_days": 24,
+            "days_with_any_rows": 18,
+            "empty_calendar_days": 6,
+            "block_length": 7,
+            "draw_days_per_replicate": 24
+          },
+          {
+            "window": "2023-24_2024-06",
+            "calendar_days": 1,
+            "days_with_any_rows": 1,
+            "empty_calendar_days": 0,
+            "block_length": 1,
+            "draw_days_per_replicate": 1
+          },
+          {
+            "window": "2024-25_2024-08",
+            "calendar_days": 17,
+            "days_with_any_rows": 14,
+            "empty_calendar_days": 3,
+            "block_length": 7,
+            "draw_days_per_replicate": 17
+          },
+          {
+            "window": "2024-25_2024-09",
+            "calendar_days": 30,
+            "days_with_any_rows": 18,
+            "empty_calendar_days": 12,
+            "block_length": 7,
+            "draw_days_per_replicate": 30
+          },
+          {
+            "window": "2024-25_2024-10",
+            "calendar_days": 28,
+            "days_with_any_rows": 14,
+            "empty_calendar_days": 14,
+            "block_length": 7,
+            "draw_days_per_replicate": 28
+          },
+          {
+            "window": "2024-25_2024-11",
+            "calendar_days": 30,
+            "days_with_any_rows": 14,
+            "empty_calendar_days": 16,
+            "block_length": 7,
+            "draw_days_per_replicate": 30
+          },
+          {
+            "window": "2024-25_2024-12",
+            "calendar_days": 30,
+            "days_with_any_rows": 23,
+            "empty_calendar_days": 7,
+            "block_length": 7,
+            "draw_days_per_replicate": 30
+          },
+          {
+            "window": "2024-25_2025-01",
+            "calendar_days": 31,
+            "days_with_any_rows": 20,
+            "empty_calendar_days": 11,
+            "block_length": 7,
+            "draw_days_per_replicate": 31
+          },
+          {
+            "window": "2024-25_2025-02",
+            "calendar_days": 28,
+            "days_with_any_rows": 20,
+            "empty_calendar_days": 8,
+            "block_length": 7,
+            "draw_days_per_replicate": 28
+          },
+          {
+            "window": "2024-25_2025-03",
+            "calendar_days": 31,
+            "days_with_any_rows": 15,
+            "empty_calendar_days": 16,
+            "block_length": 7,
+            "draw_days_per_replicate": 31
+          },
+          {
+            "window": "2024-25_2025-04",
+            "calendar_days": 28,
+            "days_with_any_rows": 23,
+            "empty_calendar_days": 5,
+            "block_length": 7,
+            "draw_days_per_replicate": 28
+          },
+          {
+            "window": "2024-25_2025-05",
+            "calendar_days": 25,
+            "days_with_any_rows": 20,
+            "empty_calendar_days": 5,
+            "block_length": 7,
+            "draw_days_per_replicate": 25
+          },
+          {
+            "window": "2025-26_2025-08",
+            "calendar_days": 17,
+            "days_with_any_rows": 12,
+            "empty_calendar_days": 5,
+            "block_length": 7,
+            "draw_days_per_replicate": 17
+          },
+          {
+            "window": "2025-26_2025-09",
+            "calendar_days": 19,
+            "days_with_any_rows": 16,
+            "empty_calendar_days": 3,
+            "block_length": 7,
+            "draw_days_per_replicate": 19
+          },
+          {
+            "window": "2025-26_2025-10",
+            "calendar_days": 28,
+            "days_with_any_rows": 14,
+            "empty_calendar_days": 14,
+            "block_length": 7,
+            "draw_days_per_replicate": 28
+          },
+          {
+            "window": "2025-26_2025-11",
+            "calendar_days": 30,
+            "days_with_any_rows": 13,
+            "empty_calendar_days": 17,
+            "block_length": 7,
+            "draw_days_per_replicate": 30
+          },
+          {
+            "window": "2025-26_2025-12",
+            "calendar_days": 30,
+            "days_with_any_rows": 19,
+            "empty_calendar_days": 11,
+            "block_length": 7,
+            "draw_days_per_replicate": 30
+          },
+          {
+            "window": "2025-26_2026-01",
+            "calendar_days": 30,
+            "days_with_any_rows": 23,
+            "empty_calendar_days": 7,
+            "block_length": 7,
+            "draw_days_per_replicate": 30
+          },
+          {
+            "window": "2025-26_2026-02",
+            "calendar_days": 28,
+            "days_with_any_rows": 20,
+            "empty_calendar_days": 8,
+            "block_length": 7,
+            "draw_days_per_replicate": 28
+          },
+          {
+            "window": "2025-26_2026-03",
+            "calendar_days": 22,
+            "days_with_any_rows": 15,
+            "empty_calendar_days": 7,
+            "block_length": 7,
+            "draw_days_per_replicate": 22
+          },
+          {
+            "window": "2025-26_2026-04",
+            "calendar_days": 25,
+            "days_with_any_rows": 19,
+            "empty_calendar_days": 6,
+            "block_length": 7,
+            "draw_days_per_replicate": 25
+          },
+          {
+            "window": "2025-26_2026-05",
+            "calendar_days": 24,
+            "days_with_any_rows": 17,
+            "empty_calendar_days": 7,
+            "block_length": 7,
+            "draw_days_per_replicate": 24
+          }
+        ],
+        "shared_indices_across_arms": true,
+        "window_boundary_rule": "每窗独立抽样，不跨窗拼接",
+        "natural_sample_sizes": {
+          "a": 1833,
+          "b": 1854,
+          "difference_b_minus_a": 21
+        }
+      }
+    },
+    "RA2_D": {
+      "delta_water_unit": 1.0549999999999784,
+      "ci95": [
+        -33.5705875,
+        34.2794625
+      ],
+      "B": 2000,
+      "block_days": 7,
+      "seed": 42,
+      "point_vs_ci_diagnostic": {
+        "inside": true,
+        "relation": "inside"
+      },
+      "sampling": {
+        "method": "paired_circular_block_bootstrap",
+        "block_days": 7,
+        "windows": [
+          {
+            "window": "2023-24_2023-08",
+            "calendar_days": 18,
+            "days_with_any_rows": 12,
+            "empty_calendar_days": 6,
+            "block_length": 7,
+            "draw_days_per_replicate": 18
+          },
+          {
+            "window": "2023-24_2023-09",
+            "calendar_days": 30,
+            "days_with_any_rows": 15,
+            "empty_calendar_days": 15,
+            "block_length": 7,
+            "draw_days_per_replicate": 30
+          },
+          {
+            "window": "2023-24_2023-10",
+            "calendar_days": 30,
+            "days_with_any_rows": 14,
+            "empty_calendar_days": 16,
+            "block_length": 7,
+            "draw_days_per_replicate": 30
+          },
+          {
+            "window": "2023-24_2023-11",
+            "calendar_days": 27,
+            "days_with_any_rows": 12,
+            "empty_calendar_days": 15,
+            "block_length": 7,
+            "draw_days_per_replicate": 27
+          },
+          {
+            "window": "2023-24_2023-12",
+            "calendar_days": 31,
+            "days_with_any_rows": 27,
+            "empty_calendar_days": 4,
+            "block_length": 7,
+            "draw_days_per_replicate": 31
+          },
+          {
+            "window": "2023-24_2024-01",
+            "calendar_days": 31,
+            "days_with_any_rows": 23,
+            "empty_calendar_days": 8,
+            "block_length": 7,
+            "draw_days_per_replicate": 31
+          },
+          {
+            "window": "2023-24_2024-02",
+            "calendar_days": 28,
+            "days_with_any_rows": 23,
+            "empty_calendar_days": 5,
+            "block_length": 7,
+            "draw_days_per_replicate": 28
+          },
+          {
+            "window": "2023-24_2024-03",
+            "calendar_days": 31,
+            "days_with_any_rows": 15,
+            "empty_calendar_days": 16,
+            "block_length": 7,
+            "draw_days_per_replicate": 31
+          },
+          {
+            "window": "2023-24_2024-04",
+            "calendar_days": 29,
+            "days_with_any_rows": 21,
+            "empty_calendar_days": 8,
+            "block_length": 7,
+            "draw_days_per_replicate": 29
+          },
+          {
+            "window": "2023-24_2024-05",
+            "calendar_days": 24,
+            "days_with_any_rows": 17,
+            "empty_calendar_days": 7,
+            "block_length": 7,
+            "draw_days_per_replicate": 24
+          },
+          {
+            "window": "2023-24_2024-06",
+            "calendar_days": 1,
+            "days_with_any_rows": 1,
+            "empty_calendar_days": 0,
+            "block_length": 1,
+            "draw_days_per_replicate": 1
+          },
+          {
+            "window": "2024-25_2024-08",
+            "calendar_days": 17,
+            "days_with_any_rows": 14,
+            "empty_calendar_days": 3,
+            "block_length": 7,
+            "draw_days_per_replicate": 17
+          },
+          {
+            "window": "2024-25_2024-09",
+            "calendar_days": 30,
+            "days_with_any_rows": 18,
+            "empty_calendar_days": 12,
+            "block_length": 7,
+            "draw_days_per_replicate": 30
+          },
+          {
+            "window": "2024-25_2024-10",
+            "calendar_days": 28,
+            "days_with_any_rows": 14,
+            "empty_calendar_days": 14,
+            "block_length": 7,
+            "draw_days_per_replicate": 28
+          },
+          {
+            "window": "2024-25_2024-11",
+            "calendar_days": 30,
+            "days_with_any_rows": 14,
+            "empty_calendar_days": 16,
+            "block_length": 7,
+            "draw_days_per_replicate": 30
+          },
+          {
+            "window": "2024-25_2024-12",
+            "calendar_days": 30,
+            "days_with_any_rows": 23,
+            "empty_calendar_days": 7,
+            "block_length": 7,
+            "draw_days_per_replicate": 30
+          },
+          {
+            "window": "2024-25_2025-01",
+            "calendar_days": 31,
+            "days_with_any_rows": 20,
+            "empty_calendar_days": 11,
+            "block_length": 7,
+            "draw_days_per_replicate": 31
+          },
+          {
+            "window": "2024-25_2025-02",
+            "calendar_days": 28,
+            "days_with_any_rows": 20,
+            "empty_calendar_days": 8,
+            "block_length": 7,
+            "draw_days_per_replicate": 28
+          },
+          {
+            "window": "2024-25_2025-03",
+            "calendar_days": 31,
+            "days_with_any_rows": 15,
+            "empty_calendar_days": 16,
+            "block_length": 7,
+            "draw_days_per_replicate": 31
+          },
+          {
+            "window": "2024-25_2025-04",
+            "calendar_days": 28,
+            "days_with_any_rows": 23,
+            "empty_calendar_days": 5,
+            "block_length": 7,
+            "draw_days_per_replicate": 28
+          },
+          {
+            "window": "2024-25_2025-05",
+            "calendar_days": 25,
+            "days_with_any_rows": 20,
+            "empty_calendar_days": 5,
+            "block_length": 7,
+            "draw_days_per_replicate": 25
+          },
+          {
+            "window": "2025-26_2025-08",
+            "calendar_days": 17,
+            "days_with_any_rows": 12,
+            "empty_calendar_days": 5,
+            "block_length": 7,
+            "draw_days_per_replicate": 17
+          },
+          {
+            "window": "2025-26_2025-09",
+            "calendar_days": 19,
+            "days_with_any_rows": 16,
+            "empty_calendar_days": 3,
+            "block_length": 7,
+            "draw_days_per_replicate": 19
+          },
+          {
+            "window": "2025-26_2025-10",
+            "calendar_days": 28,
+            "days_with_any_rows": 14,
+            "empty_calendar_days": 14,
+            "block_length": 7,
+            "draw_days_per_replicate": 28
+          },
+          {
+            "window": "2025-26_2025-11",
+            "calendar_days": 30,
+            "days_with_any_rows": 13,
+            "empty_calendar_days": 17,
+            "block_length": 7,
+            "draw_days_per_replicate": 30
+          },
+          {
+            "window": "2025-26_2025-12",
+            "calendar_days": 30,
+            "days_with_any_rows": 19,
+            "empty_calendar_days": 11,
+            "block_length": 7,
+            "draw_days_per_replicate": 30
+          },
+          {
+            "window": "2025-26_2026-01",
+            "calendar_days": 30,
+            "days_with_any_rows": 21,
+            "empty_calendar_days": 9,
+            "block_length": 7,
+            "draw_days_per_replicate": 30
+          },
+          {
+            "window": "2025-26_2026-02",
+            "calendar_days": 28,
+            "days_with_any_rows": 19,
+            "empty_calendar_days": 9,
+            "block_length": 7,
+            "draw_days_per_replicate": 28
+          },
+          {
+            "window": "2025-26_2026-03",
+            "calendar_days": 22,
+            "days_with_any_rows": 15,
+            "empty_calendar_days": 7,
+            "block_length": 7,
+            "draw_days_per_replicate": 22
+          },
+          {
+            "window": "2025-26_2026-04",
+            "calendar_days": 25,
+            "days_with_any_rows": 19,
+            "empty_calendar_days": 6,
+            "block_length": 7,
+            "draw_days_per_replicate": 25
+          },
+          {
+            "window": "2025-26_2026-05",
+            "calendar_days": 24,
+            "days_with_any_rows": 16,
+            "empty_calendar_days": 8,
+            "block_length": 7,
+            "draw_days_per_replicate": 24
+          }
+        ],
+        "shared_indices_across_arms": true,
+        "window_boundary_rule": "每窗独立抽样，不跨窗拼接",
+        "natural_sample_sizes": {
+          "a": 1833,
+          "b": 1794,
+          "difference_b_minus_a": -39
+        }
+      }
+    }
+  },
+  "architecture_verdict": {
+    "RA2_A": "KEEP as frozen reference",
+    "A_prior15": "CONDITIONAL static baseline",
+    "A_prior30": "CONDITIONAL static baseline",
+    "RA2_C": "HOLD pending external confirmation",
+    "RA2_D": "HOLD pending robustness and external confirmation",
+    "RA2_E": "CONDITIONAL read-only monitoring only"
+  },
+  "limitations": [
+    "RA2_B independent fixture-clustered residual increment regression and detector false-alarm study remain HOLD.",
+    "Dynamic C/D corrections are research-only and not production recommendations.",
+    "A/B/C/D policy comparison uses the same complete frozen OOF pool; it is not M0.06 production-wave evidence."
+  ]
+}

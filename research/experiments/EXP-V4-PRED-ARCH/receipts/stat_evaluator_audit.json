@@ -1,0 +1,206 @@
+{
+  "audit_id": "stat_evaluator_audit_20261227",
+  "scope": "0 prediction-model fits; audit statistical implementations and replay existing OOF only",
+  "filesize_limit_bytes": 150000,
+  "evaluator": {
+    "path": "research/experiments/EXP-V4-PRED-ARCH/eval_stats_unified.py",
+    "import_method": "importlib.util.spec_from_file_location; no sys.path edits",
+    "point_and_bootstrap_definition": "shared row metric reducer; full_ic recomputes scipy.stats.spearmanr on every resample",
+    "paired_sampling": "window-local circular seven-calendar-day blocks; ceil(D/L) blocks then exact truncate to D; missing dates remain on calendar axis; D<7 uses L=D; windows never concatenate",
+    "natural_pick_counts": "per-pick water is resampled water sum / resampled selected-row count; reports n_a/n_b and difference",
+    "multiplicity": "Holm and Benjamini-Hochberg available and used by P6",
+    "ci_point_rule": "point_vs_ci_diagnostic only; no assertion and no value adjustment"
+  },
+  "error_origins": [
+    {
+      "pattern": "rank(method=\"average\", pct=True) used to approximate full_ic bootstrap",
+      "first_observed": "P6 local working-tree file p6_l_gate_and_l7_scale_diag.py, old lines 119-122; file was untracked at audit start so no earlier Git introduction can be established",
+      "affected": "P6 L gate full_ic interval"
+    },
+    {
+      "pattern": "non-circular D-6 seven-day blocks with pooled block draws and expanded sample length",
+      "first_tracked_introduction": "P3 local six-window helper bootstrap_delta in commit 679911d; old lines 129-141 (current helper now routes to shared evaluator)",
+      "affected": "P3 six-window paired tests"
+    },
+    {
+      "pattern": "adjacent non-circular daily-block implementation",
+      "first_observed": "P4 block_ci and RA block_ci; P6-S _paired_bootstrap uses observed dates and pooled windows without circular truncation",
+      "affected": "P4 P5 and RA paired intervals; P6-S pending existing run/receipt boundary"
+    }
+  ],
+  "category_audit": [
+    {
+      "category": "历史 31 窗脚本",
+      "files": [
+        "scripts/eval_m3_batch3.py",
+        "scripts/eval_m3_batch4.py",
+        "scripts/eval_m3_batch_contract.py",
+        "scripts/eval_m3_six_cell_map.py"
+      ],
+      "finding": "uses infrastructure.eval_protocol paired daily/common-fixture bootstrap and direct Spearman IC; static scan found neither percentile-rank mean-difference IC nor D-6 non-circular block helper in these callers",
+      "impact": "未受本次两种错误实现影响；其逐日抽样协议与本模块 circular-block 协议不同，不能据此宣称两者区间数值等价"
+    },
+    {
+      "category": "P3 六窗 D/S/L",
+      "files": [
+        "research/experiments/EXP-V4-PRED-ARCH/p3_*.py",
+        "research/experiments/EXP-V4-PRED-ARCH/p4_eval_and_p10_plots.py"
+      ],
+      "finding": "p3_zero_retrain_combo_and_error_diag.py had D-6 non-circular bootstrap; P4 had a second non-circular daily bootstrap. Both now call eval_stats_unified and were replayed from existing OOF; P3 reports new_fits=0 and P4 verified existing 36-fit ledger only",
+      "old_verdict": "P3 fixed-combo results remained research/role diagnostics; no promotion gate. P4 candidates remained role candidates, not production promotion. Earlier untracked interval values were not versioned separately.",
+      "new_verdict": "P3 point summaries unchanged; L20 vs A LL delta -0.001526, CI [-0.002210, -0.000834], Holm p 0.0080. L20 vs S_blend50 bare Top-25% water delta -0.035534, CI [-0.073398, -0.002302], Holm p 0.3278. P4 role recommendations remain the same candidate set; no production promotion."
+    },
+    {
+      "category": "V3.4 优势拆解",
+      "files": [
+        "research/experiments/EXP-V34-*",
+        "v34_h2h related scripts"
+      ],
+      "finding": "targeted scan found direct Spearman point estimates and descriptive/strategy ledgers; no match to either defective bootstrap implementation",
+      "impact": "未受本次错误统计器影响；历史 V3.4 verdicts unchanged"
+    },
+    {
+      "category": "Stage-2 当前脚本",
+      "files": [
+        "p6_l_gate_and_l7_scale_diag.py",
+        "p6_s_31w_train_and_eval.py",
+        "ra_regime_adaptation_audit.py"
+      ],
+      "finding": "P6-L and RA were migrated and replayed; P6-S contains a similar non-circular pooled-date helper but was not launched by this audit because it is a training script and the instruction sets zero fits",
+      "old_verdict": "P6-L prior receipt: M1=False, M2=False, HOLD_OR_SKIP_L_31W. RA prior categories were KEEP reference / CONDITIONAL static / HOLD research-only.",
+      "new_verdict": "P6-L remains M1=False and M2=False; HOLD_OR_SKIP_L_31W unchanged. RA all four paired water-total CIs still cross zero; architecture verdict unchanged. P6-S was not launched by this audit. A pre-existing external process was observed and later ended BLOCKED_FIT_BUDGET_TRACE; its receipt says exact attempts are unknown (1–31 bound), no valid evaluator verdict exists and no restart was made."
+    }
+  ],
+  "p6_l_gate_replay": {
+    "zero_new_prediction_fits": true,
+    "rows": 37376,
+    "m1_pass": false,
+    "m2_pass": false,
+    "recommended_l_31w_action": "HOLD_OR_SKIP_L_31W",
+    "gate_tests": 35,
+    "B": 2000,
+    "full_ic_corrections": {
+      "holm": true,
+      "bh": true
+    },
+    "old_vs_new_key_ll_checks": [
+      {
+        "comparison": "S_blend50_L20_all - S_blend50_prior15",
+        "delta_b_minus_a": 1.1692452272060727e-05,
+        "ci95_low": -0.0002482931202687583,
+        "ci95_high": 0.00028292920711464045,
+        "p_holm_adjusted": 1.0,
+        "p_bh_adjusted": 0.9075462268865567,
+        "point_vs_ci_diagnostic": {
+          "inside": true,
+          "relation": "inside"
+        }
+      },
+      {
+        "comparison": "S_blend50_L20_all - S_blend50_prior30",
+        "delta_b_minus_a": 0.0012257954918752922,
+        "ci95_low": 0.0008169371066906739,
+        "ci95_high": 0.0016378044900336975,
+        "p_holm_adjusted": 0.0069965017491254375,
+        "p_bh_adjusted": 0.0017491254372813594,
+        "point_vs_ci_diagnostic": {
+          "inside": true,
+          "relation": "inside"
+        }
+      },
+      {
+        "comparison": "A+L_eq - A_prior30",
+        "delta_b_minus_a": 7.405857334308319e-05,
+        "ci95_low": -0.0006009160066031804,
+        "ci95_high": 0.0007797211184577099,
+        "p_holm_adjusted": 1.0,
+        "p_bh_adjusted": 0.9075462268865567,
+        "point_vs_ci_diagnostic": {
+          "inside": true,
+          "relation": "inside"
+        }
+      }
+    ],
+    "legacy_snapshot_old_implementation": [
+      {
+        "comparison": "S_blend50_L20_all - S_blend50_prior15",
+        "delta_b_minus_a": 1.1692452272060727e-05,
+        "ci95_low": -0.0002124720689446552,
+        "ci95_high": 0.00024052803758045077,
+        "p_holm_adjusted": 1.0,
+        "p_bh_adjusted": 0.9095452273865567
+      },
+      {
+        "comparison": "S_blend50_L20_all - S_blend50_prior30",
+        "delta_b_minus_a": 0.0012257954918752922,
+        "ci95_low": 0.0009758108211792765,
+        "ci95_high": 0.0014835749980153523,
+        "p_holm_adjusted": 0.0069965017491254375,
+        "p_bh_adjusted": 0.0017491254372813594
+      },
+      {
+        "comparison": "A+L_eq - A_prior30",
+        "delta_b_minus_a": 7.405857334308319e-05,
+        "ci95_low": -0.0005560901637543247,
+        "ci95_high": 0.0007059593649325124,
+        "p_holm_adjusted": 1.0,
+        "p_bh_adjusted": 0.9095452273865567
+      }
+    ]
+  },
+  "ra_replay": {
+    "zero_prediction_model_fits": 0,
+    "lightweight_calibration_updates": 10586,
+    "paired_comparison_count": 4,
+    "verdict": {
+      "RA2_A": "KEEP as frozen reference",
+      "A_prior15": "CONDITIONAL static baseline",
+      "A_prior30": "CONDITIONAL static baseline",
+      "RA2_C": "HOLD pending external confirmation",
+      "RA2_D": "HOLD pending robustness and external confirmation",
+      "RA2_E": "CONDITIONAL read-only monitoring only"
+    },
+    "all_water_total_intervals_cross_zero": true
+  },
+  "p4_replay": {
+    "existing_fit_ledger_verified": true,
+    "new_prediction_fits": 0,
+    "p5_pair_count": 14,
+    "recommendation_roles": [
+      {
+        "arm": "A+L_eq",
+        "role": "概率校准与异构互补",
+        "decision": "角色候选",
+        "evidence": "不败 Brier 0.241571 vs A 0.242246；预测 EV Pearson 与 A=0.9326，具备可观异构度。"
+      },
+      {
+        "arm": "S_blend50",
+        "role": "抗扰动精准候选",
+        "decision": "角色候选",
+        "evidence": "平均扰动 prob MAD 0.000320 vs A 0.001860；裸 Top25 最大实水回撤 3.321 vs A 6.043；牌域 IC=0.09457791593605962。"
+      },
+      {
+        "arm": "D",
+        "role": "树模型结构增量",
+        "decision": "待拆解验证",
+        "evidence": "相对 N 尖端 IC 0.0756 vs 0.0340、角球 IC 0.0816 vs 0.0755 均提升；D 仍受前置 N 候选截断影响，须单独剥离验证。"
+      }
+    ]
+  },
+  "validation": {
+    "synthetic_tests": "7 passed",
+    "command": "python -B -m pytest -q research/experiments/EXP-V4-PRED-ARCH/tests_eval_stats_unified.py",
+    "l_gate_receipt_bytes": 87143,
+    "l7_receipt_bytes": 83725,
+    "P6_figures": [
+      "D:/euro_football_pipeline/artifacts/m4_pred_arch/charts_stage2/L7_01_prior_vs_L_frontier.png",
+      "D:/euro_football_pipeline/artifacts/m4_pred_arch/charts_stage2/L7_02_cross_market_ev_scale_and_calib.png",
+      "D:/euro_football_pipeline/artifacts/m4_pred_arch/charts_stage2/L7_03_same_match_competition_and_q25.png"
+    ],
+    "figure_dpi": 300
+  },
+  "limitations": [
+    "P3/P4 historical receipt JSONs were untracked working-tree files and were regenerated in place; the previous full interval rows were not separately versioned. Point summaries and categorical recommendations were preserved/rechecked.",
+    "P6-S was not launched or restarted by this audit. A pre-existing external run ended BLOCKED_FIT_BUDGET_TRACE with exact fit attempts unknown (1–31 bounds); do not infer an evaluator verdict or authorize a rerun from this audit."
+  ]
+}

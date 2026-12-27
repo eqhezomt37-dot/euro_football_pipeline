@@ -785,161 +785,1201 @@
       "comparison": "A+L_eq vs A",
       "metric": "ll",
       "delta_b_minus_a": -0.0025418168097820493,
-      "ci95_low": -0.003199009235747777,
-      "ci95_high": -0.0019479482261876904,
+      "ci95_low": -0.0036885091484154114,
+      "ci95_high": -0.0014524460729190827,
       "p_two_sided": 0.0009995002498750624,
+      "point_vs_ci_diagnostic": {
+        "inside": true,
+        "relation": "inside"
+      },
+      "sampling": {
+        "method": "paired_circular_block_bootstrap",
+        "block_days": 7,
+        "windows": [
+          {
+            "window": "2023-24_2023-09",
+            "calendar_days": 30,
+            "days_with_any_rows": 15,
+            "empty_calendar_days": 15,
+            "block_length": 7,
+            "draw_days_per_replicate": 30
+          },
+          {
+            "window": "2023-24_2023-11",
+            "calendar_days": 27,
+            "days_with_any_rows": 12,
+            "empty_calendar_days": 15,
+            "block_length": 7,
+            "draw_days_per_replicate": 27
+          },
+          {
+            "window": "2024-25_2025-02",
+            "calendar_days": 28,
+            "days_with_any_rows": 21,
+            "empty_calendar_days": 7,
+            "block_length": 7,
+            "draw_days_per_replicate": 28
+          },
+          {
+            "window": "2024-25_2025-03",
+            "calendar_days": 31,
+            "days_with_any_rows": 15,
+            "empty_calendar_days": 16,
+            "block_length": 7,
+            "draw_days_per_replicate": 31
+          },
+          {
+            "window": "2025-26_2025-10",
+            "calendar_days": 29,
+            "days_with_any_rows": 15,
+            "empty_calendar_days": 14,
+            "block_length": 7,
+            "draw_days_per_replicate": 29
+          },
+          {
+            "window": "2025-26_2025-11",
+            "calendar_days": 30,
+            "days_with_any_rows": 13,
+            "empty_calendar_days": 17,
+            "block_length": 7,
+            "draw_days_per_replicate": 30
+          }
+        ],
+        "shared_indices_across_arms": true,
+        "window_boundary_rule": "每窗独立抽样，不跨窗拼接",
+        "natural_sample_sizes": {
+          "a": 37376,
+          "b": 37376,
+          "difference_b_minus_a": 0
+        }
+      },
       "p_holm": 0.0079960019990005,
-      "p_bh": 0.0011422859998572142
+      "p_bh": 0.0013326669998334165
     },
     {
       "comparison": "A+L_eq vs A",
       "metric": "water",
       "delta_b_minus_a": -0.04544083969465647,
-      "ci95_low": -0.07708205449563811,
-      "ci95_high": 0.05252169697721679,
-      "p_two_sided": 0.16691654172913542,
-      "p_holm": 0.8345827086456771,
-      "p_bh": 0.33383308345827084
+      "ci95_low": -0.11720980696673475,
+      "ci95_high": 0.031306301667328916,
+      "p_two_sided": 0.23488255872063968,
+      "point_vs_ci_diagnostic": {
+        "inside": true,
+        "relation": "inside"
+      },
+      "sampling": {
+        "method": "paired_circular_block_bootstrap",
+        "block_days": 7,
+        "windows": [
+          {
+            "window": "2023-24_2023-09",
+            "calendar_days": 30,
+            "days_with_any_rows": 14,
+            "empty_calendar_days": 16,
+            "block_length": 7,
+            "draw_days_per_replicate": 30
+          },
+          {
+            "window": "2023-24_2023-11",
+            "calendar_days": 26,
+            "days_with_any_rows": 11,
+            "empty_calendar_days": 15,
+            "block_length": 7,
+            "draw_days_per_replicate": 26
+          },
+          {
+            "window": "2024-25_2025-02",
+            "calendar_days": 28,
+            "days_with_any_rows": 16,
+            "empty_calendar_days": 12,
+            "block_length": 7,
+            "draw_days_per_replicate": 28
+          },
+          {
+            "window": "2024-25_2025-03",
+            "calendar_days": 31,
+            "days_with_any_rows": 14,
+            "empty_calendar_days": 17,
+            "block_length": 7,
+            "draw_days_per_replicate": 31
+          },
+          {
+            "window": "2025-26_2025-10",
+            "calendar_days": 28,
+            "days_with_any_rows": 12,
+            "empty_calendar_days": 16,
+            "block_length": 7,
+            "draw_days_per_replicate": 28
+          },
+          {
+            "window": "2025-26_2025-11",
+            "calendar_days": 30,
+            "days_with_any_rows": 11,
+            "empty_calendar_days": 19,
+            "block_length": 7,
+            "draw_days_per_replicate": 30
+          }
+        ],
+        "shared_indices_across_arms": true,
+        "window_boundary_rule": "每窗独立抽样，不跨窗拼接",
+        "natural_sample_sizes": {
+          "a": 262,
+          "b": 262,
+          "difference_b_minus_a": 0
+        }
+      },
+      "p_holm": 1.0,
+      "p_bh": 0.46976511744127936
     },
     {
       "comparison": "A80+L20 vs A",
       "metric": "ll",
       "delta_b_minus_a": -0.0014603494304155085,
-      "ci95_low": -0.001741931012902226,
-      "ci95_high": -0.0012159759025513475,
+      "ci95_low": -0.0019250073564364089,
+      "ci95_high": -0.0010118792054087974,
       "p_two_sided": 0.0009995002498750624,
+      "point_vs_ci_diagnostic": {
+        "inside": true,
+        "relation": "inside"
+      },
+      "sampling": {
+        "method": "paired_circular_block_bootstrap",
+        "block_days": 7,
+        "windows": [
+          {
+            "window": "2023-24_2023-09",
+            "calendar_days": 30,
+            "days_with_any_rows": 15,
+            "empty_calendar_days": 15,
+            "block_length": 7,
+            "draw_days_per_replicate": 30
+          },
+          {
+            "window": "2023-24_2023-11",
+            "calendar_days": 27,
+            "days_with_any_rows": 12,
+            "empty_calendar_days": 15,
+            "block_length": 7,
+            "draw_days_per_replicate": 27
+          },
+          {
+            "window": "2024-25_2025-02",
+            "calendar_days": 28,
+            "days_with_any_rows": 21,
+            "empty_calendar_days": 7,
+            "block_length": 7,
+            "draw_days_per_replicate": 28
+          },
+          {
+            "window": "2024-25_2025-03",
+            "calendar_days": 31,
+            "days_with_any_rows": 15,
+            "empty_calendar_days": 16,
+            "block_length": 7,
+            "draw_days_per_replicate": 31
+          },
+          {
+            "window": "2025-26_2025-10",
+            "calendar_days": 29,
+            "days_with_any_rows": 15,
+            "empty_calendar_days": 14,
+            "block_length": 7,
+            "draw_days_per_replicate": 29
+          },
+          {
+            "window": "2025-26_2025-11",
+            "calendar_days": 30,
+            "days_with_any_rows": 13,
+            "empty_calendar_days": 17,
+            "block_length": 7,
+            "draw_days_per_replicate": 30
+          }
+        ],
+        "shared_indices_across_arms": true,
+        "window_boundary_rule": "每窗独立抽样，不跨窗拼接",
+        "natural_sample_sizes": {
+          "a": 37376,
+          "b": 37376,
+          "difference_b_minus_a": 0
+        }
+      },
       "p_holm": 0.0079960019990005,
-      "p_bh": 0.0011422859998572142
+      "p_bh": 0.0013326669998334165
     },
     {
       "comparison": "A80+L20 vs A",
       "metric": "water",
       "delta_b_minus_a": -0.037057251908396954,
-      "ci95_low": -0.04334991823957847,
-      "ci95_high": 0.016898608827881762,
-      "p_two_sided": 0.005997001499250375,
-      "p_holm": 0.047976011994003,
-      "p_bh": 0.031984007996002
+      "ci95_low": -0.08418220524452212,
+      "ci95_high": 0.012402960004486324,
+      "p_two_sided": 0.11494252873563218,
+      "point_vs_ci_diagnostic": {
+        "inside": true,
+        "relation": "inside"
+      },
+      "sampling": {
+        "method": "paired_circular_block_bootstrap",
+        "block_days": 7,
+        "windows": [
+          {
+            "window": "2023-24_2023-09",
+            "calendar_days": 30,
+            "days_with_any_rows": 14,
+            "empty_calendar_days": 16,
+            "block_length": 7,
+            "draw_days_per_replicate": 30
+          },
+          {
+            "window": "2023-24_2023-11",
+            "calendar_days": 26,
+            "days_with_any_rows": 10,
+            "empty_calendar_days": 16,
+            "block_length": 7,
+            "draw_days_per_replicate": 26
+          },
+          {
+            "window": "2024-25_2025-02",
+            "calendar_days": 28,
+            "days_with_any_rows": 16,
+            "empty_calendar_days": 12,
+            "block_length": 7,
+            "draw_days_per_replicate": 28
+          },
+          {
+            "window": "2024-25_2025-03",
+            "calendar_days": 31,
+            "days_with_any_rows": 12,
+            "empty_calendar_days": 19,
+            "block_length": 7,
+            "draw_days_per_replicate": 31
+          },
+          {
+            "window": "2025-26_2025-10",
+            "calendar_days": 28,
+            "days_with_any_rows": 12,
+            "empty_calendar_days": 16,
+            "block_length": 7,
+            "draw_days_per_replicate": 28
+          },
+          {
+            "window": "2025-26_2025-11",
+            "calendar_days": 30,
+            "days_with_any_rows": 11,
+            "empty_calendar_days": 19,
+            "block_length": 7,
+            "draw_days_per_replicate": 30
+          }
+        ],
+        "shared_indices_across_arms": true,
+        "window_boundary_rule": "每窗独立抽样，不跨窗拼接",
+        "natural_sample_sizes": {
+          "a": 262,
+          "b": 262,
+          "difference_b_minus_a": 0
+        }
+      },
+      "p_holm": 0.8045977011494253,
+      "p_bh": 0.45977011494252873
     },
     {
       "comparison": "S_blend50 vs A",
       "metric": "ll",
       "delta_b_minus_a": 0.00013022830527720242,
-      "ci95_low": -0.0002669699131655767,
-      "ci95_high": 0.0006288092442842507,
-      "p_two_sided": 0.5577211394302849,
-      "p_holm": 0.5577211394302849,
-      "p_bh": 0.5577211394302849
+      "ci95_low": -0.0005199569946835736,
+      "ci95_high": 0.0007830833925166591,
+      "p_two_sided": 0.6976511744127936,
+      "point_vs_ci_diagnostic": {
+        "inside": true,
+        "relation": "inside"
+      },
+      "sampling": {
+        "method": "paired_circular_block_bootstrap",
+        "block_days": 7,
+        "windows": [
+          {
+            "window": "2023-24_2023-09",
+            "calendar_days": 30,
+            "days_with_any_rows": 15,
+            "empty_calendar_days": 15,
+            "block_length": 7,
+            "draw_days_per_replicate": 30
+          },
+          {
+            "window": "2023-24_2023-11",
+            "calendar_days": 27,
+            "days_with_any_rows": 12,
+            "empty_calendar_days": 15,
+            "block_length": 7,
+            "draw_days_per_replicate": 27
+          },
+          {
+            "window": "2024-25_2025-02",
+            "calendar_days": 28,
+            "days_with_any_rows": 21,
+            "empty_calendar_days": 7,
+            "block_length": 7,
+            "draw_days_per_replicate": 28
+          },
+          {
+            "window": "2024-25_2025-03",
+            "calendar_days": 31,
+            "days_with_any_rows": 15,
+            "empty_calendar_days": 16,
+            "block_length": 7,
+            "draw_days_per_replicate": 31
+          },
+          {
+            "window": "2025-26_2025-10",
+            "calendar_days": 29,
+            "days_with_any_rows": 15,
+            "empty_calendar_days": 14,
+            "block_length": 7,
+            "draw_days_per_replicate": 29
+          },
+          {
+            "window": "2025-26_2025-11",
+            "calendar_days": 30,
+            "days_with_any_rows": 13,
+            "empty_calendar_days": 17,
+            "block_length": 7,
+            "draw_days_per_replicate": 30
+          }
+        ],
+        "shared_indices_across_arms": true,
+        "window_boundary_rule": "每窗独立抽样，不跨窗拼接",
+        "natural_sample_sizes": {
+          "a": 37376,
+          "b": 37376,
+          "difference_b_minus_a": 0
+        }
+      },
+      "p_holm": 0.6976511744127936,
+      "p_bh": 0.6976511744127936
     },
     {
       "comparison": "S_blend50 vs A",
       "metric": "water",
       "delta_b_minus_a": 0.04301335877862597,
-      "ci95_low": 0.004472939670196725,
-      "ci95_high": 0.11113415650225798,
-      "p_two_sided": 0.11494252873563218,
-      "p_holm": 0.6896551724137931,
-      "p_bh": 0.3065134099616858
+      "ci95_low": -0.02120360962446208,
+      "ci95_high": 0.11774178510226048,
+      "p_two_sided": 0.2128935532233883,
+      "point_vs_ci_diagnostic": {
+        "inside": true,
+        "relation": "inside"
+      },
+      "sampling": {
+        "method": "paired_circular_block_bootstrap",
+        "block_days": 7,
+        "windows": [
+          {
+            "window": "2023-24_2023-09",
+            "calendar_days": 30,
+            "days_with_any_rows": 14,
+            "empty_calendar_days": 16,
+            "block_length": 7,
+            "draw_days_per_replicate": 30
+          },
+          {
+            "window": "2023-24_2023-11",
+            "calendar_days": 27,
+            "days_with_any_rows": 11,
+            "empty_calendar_days": 16,
+            "block_length": 7,
+            "draw_days_per_replicate": 27
+          },
+          {
+            "window": "2024-25_2025-02",
+            "calendar_days": 28,
+            "days_with_any_rows": 16,
+            "empty_calendar_days": 12,
+            "block_length": 7,
+            "draw_days_per_replicate": 28
+          },
+          {
+            "window": "2024-25_2025-03",
+            "calendar_days": 31,
+            "days_with_any_rows": 12,
+            "empty_calendar_days": 19,
+            "block_length": 7,
+            "draw_days_per_replicate": 31
+          },
+          {
+            "window": "2025-26_2025-10",
+            "calendar_days": 28,
+            "days_with_any_rows": 13,
+            "empty_calendar_days": 15,
+            "block_length": 7,
+            "draw_days_per_replicate": 28
+          },
+          {
+            "window": "2025-26_2025-11",
+            "calendar_days": 30,
+            "days_with_any_rows": 11,
+            "empty_calendar_days": 19,
+            "block_length": 7,
+            "draw_days_per_replicate": 30
+          }
+        ],
+        "shared_indices_across_arms": true,
+        "window_boundary_rule": "每窗独立抽样，不跨窗拼接",
+        "natural_sample_sizes": {
+          "a": 262,
+          "b": 262,
+          "difference_b_minus_a": 0
+        }
+      },
+      "p_holm": 1.0,
+      "p_bh": 0.46976511744127936
     },
     {
       "comparison": "S_blend50_L20_all vs A",
       "metric": "ll",
       "delta_b_minus_a": -0.0015260305410677022,
-      "ci95_low": -0.0019274355086161404,
-      "ci95_high": -0.0010926891678153723,
+      "ci95_low": -0.002210169841239967,
+      "ci95_high": -0.0008339553160290205,
       "p_two_sided": 0.0009995002498750624,
+      "point_vs_ci_diagnostic": {
+        "inside": true,
+        "relation": "inside"
+      },
+      "sampling": {
+        "method": "paired_circular_block_bootstrap",
+        "block_days": 7,
+        "windows": [
+          {
+            "window": "2023-24_2023-09",
+            "calendar_days": 30,
+            "days_with_any_rows": 15,
+            "empty_calendar_days": 15,
+            "block_length": 7,
+            "draw_days_per_replicate": 30
+          },
+          {
+            "window": "2023-24_2023-11",
+            "calendar_days": 27,
+            "days_with_any_rows": 12,
+            "empty_calendar_days": 15,
+            "block_length": 7,
+            "draw_days_per_replicate": 27
+          },
+          {
+            "window": "2024-25_2025-02",
+            "calendar_days": 28,
+            "days_with_any_rows": 21,
+            "empty_calendar_days": 7,
+            "block_length": 7,
+            "draw_days_per_replicate": 28
+          },
+          {
+            "window": "2024-25_2025-03",
+            "calendar_days": 31,
+            "days_with_any_rows": 15,
+            "empty_calendar_days": 16,
+            "block_length": 7,
+            "draw_days_per_replicate": 31
+          },
+          {
+            "window": "2025-26_2025-10",
+            "calendar_days": 29,
+            "days_with_any_rows": 15,
+            "empty_calendar_days": 14,
+            "block_length": 7,
+            "draw_days_per_replicate": 29
+          },
+          {
+            "window": "2025-26_2025-11",
+            "calendar_days": 30,
+            "days_with_any_rows": 13,
+            "empty_calendar_days": 17,
+            "block_length": 7,
+            "draw_days_per_replicate": 30
+          }
+        ],
+        "shared_indices_across_arms": true,
+        "window_boundary_rule": "每窗独立抽样，不跨窗拼接",
+        "natural_sample_sizes": {
+          "a": 37376,
+          "b": 37376,
+          "difference_b_minus_a": 0
+        }
+      },
       "p_holm": 0.0079960019990005,
-      "p_bh": 0.0011422859998572142
+      "p_bh": 0.0013326669998334165
     },
     {
       "comparison": "S_blend50_L20_all vs A",
       "metric": "water",
       "delta_b_minus_a": 0.007479007633587803,
-      "ci95_low": -0.025200075394858967,
-      "ci95_high": 0.08102538855575316,
-      "p_two_sided": 0.782608695652174,
+      "ci95_low": -0.061841845050451004,
+      "ci95_high": 0.07868248578883423,
+      "p_two_sided": 0.8225887056471765,
+      "point_vs_ci_diagnostic": {
+        "inside": true,
+        "relation": "inside"
+      },
+      "sampling": {
+        "method": "paired_circular_block_bootstrap",
+        "block_days": 7,
+        "windows": [
+          {
+            "window": "2023-24_2023-09",
+            "calendar_days": 30,
+            "days_with_any_rows": 14,
+            "empty_calendar_days": 16,
+            "block_length": 7,
+            "draw_days_per_replicate": 30
+          },
+          {
+            "window": "2023-24_2023-11",
+            "calendar_days": 26,
+            "days_with_any_rows": 10,
+            "empty_calendar_days": 16,
+            "block_length": 7,
+            "draw_days_per_replicate": 26
+          },
+          {
+            "window": "2024-25_2025-02",
+            "calendar_days": 28,
+            "days_with_any_rows": 16,
+            "empty_calendar_days": 12,
+            "block_length": 7,
+            "draw_days_per_replicate": 28
+          },
+          {
+            "window": "2024-25_2025-03",
+            "calendar_days": 31,
+            "days_with_any_rows": 12,
+            "empty_calendar_days": 19,
+            "block_length": 7,
+            "draw_days_per_replicate": 31
+          },
+          {
+            "window": "2025-26_2025-10",
+            "calendar_days": 28,
+            "days_with_any_rows": 13,
+            "empty_calendar_days": 15,
+            "block_length": 7,
+            "draw_days_per_replicate": 28
+          },
+          {
+            "window": "2025-26_2025-11",
+            "calendar_days": 30,
+            "days_with_any_rows": 11,
+            "empty_calendar_days": 19,
+            "block_length": 7,
+            "draw_days_per_replicate": 30
+          }
+        ],
+        "shared_indices_across_arms": true,
+        "window_boundary_rule": "每窗独立抽样，不跨窗拼接",
+        "natural_sample_sizes": {
+          "a": 262,
+          "b": 262,
+          "difference_b_minus_a": 0
+        }
+      },
       "p_holm": 1.0,
-      "p_bh": 0.782608695652174
+      "p_bh": 0.8225887056471765
     },
     {
       "comparison": "Dom_A80L20_S50 vs A",
       "metric": "ll",
       "delta_b_minus_a": -0.0009582073855397555,
-      "ci95_low": -0.001449710098932247,
-      "ci95_high": -0.0005257874381677716,
-      "p_two_sided": 0.0009995002498750624,
-      "p_holm": 0.0079960019990005,
-      "p_bh": 0.0011422859998572142
+      "ci95_low": -0.0017078539412380745,
+      "ci95_high": -0.0002238154064831827,
+      "p_two_sided": 0.0079960019990005,
+      "point_vs_ci_diagnostic": {
+        "inside": true,
+        "relation": "inside"
+      },
+      "sampling": {
+        "method": "paired_circular_block_bootstrap",
+        "block_days": 7,
+        "windows": [
+          {
+            "window": "2023-24_2023-09",
+            "calendar_days": 30,
+            "days_with_any_rows": 15,
+            "empty_calendar_days": 15,
+            "block_length": 7,
+            "draw_days_per_replicate": 30
+          },
+          {
+            "window": "2023-24_2023-11",
+            "calendar_days": 27,
+            "days_with_any_rows": 12,
+            "empty_calendar_days": 15,
+            "block_length": 7,
+            "draw_days_per_replicate": 27
+          },
+          {
+            "window": "2024-25_2025-02",
+            "calendar_days": 28,
+            "days_with_any_rows": 21,
+            "empty_calendar_days": 7,
+            "block_length": 7,
+            "draw_days_per_replicate": 28
+          },
+          {
+            "window": "2024-25_2025-03",
+            "calendar_days": 31,
+            "days_with_any_rows": 15,
+            "empty_calendar_days": 16,
+            "block_length": 7,
+            "draw_days_per_replicate": 31
+          },
+          {
+            "window": "2025-26_2025-10",
+            "calendar_days": 29,
+            "days_with_any_rows": 15,
+            "empty_calendar_days": 14,
+            "block_length": 7,
+            "draw_days_per_replicate": 29
+          },
+          {
+            "window": "2025-26_2025-11",
+            "calendar_days": 30,
+            "days_with_any_rows": 13,
+            "empty_calendar_days": 17,
+            "block_length": 7,
+            "draw_days_per_replicate": 30
+          }
+        ],
+        "shared_indices_across_arms": true,
+        "window_boundary_rule": "每窗独立抽样，不跨窗拼接",
+        "natural_sample_sizes": {
+          "a": 37376,
+          "b": 37376,
+          "difference_b_minus_a": 0
+        }
+      },
+      "p_holm": 0.015992003998001,
+      "p_bh": 0.009138287998857714
     },
     {
       "comparison": "Dom_A80L20_S50 vs A",
       "metric": "water",
       "delta_b_minus_a": 0.024230916030534344,
-      "ci95_low": -0.007744274527955976,
-      "ci95_high": 0.09864245597569433,
-      "p_two_sided": 0.36081959020489757,
+      "ci95_low": -0.04836267808247194,
+      "ci95_high": 0.10810263674536662,
+      "p_two_sided": 0.5357321339330335,
+      "point_vs_ci_diagnostic": {
+        "inside": true,
+        "relation": "inside"
+      },
+      "sampling": {
+        "method": "paired_circular_block_bootstrap",
+        "block_days": 7,
+        "windows": [
+          {
+            "window": "2023-24_2023-09",
+            "calendar_days": 30,
+            "days_with_any_rows": 14,
+            "empty_calendar_days": 16,
+            "block_length": 7,
+            "draw_days_per_replicate": 30
+          },
+          {
+            "window": "2023-24_2023-11",
+            "calendar_days": 27,
+            "days_with_any_rows": 11,
+            "empty_calendar_days": 16,
+            "block_length": 7,
+            "draw_days_per_replicate": 27
+          },
+          {
+            "window": "2024-25_2025-02",
+            "calendar_days": 28,
+            "days_with_any_rows": 16,
+            "empty_calendar_days": 12,
+            "block_length": 7,
+            "draw_days_per_replicate": 28
+          },
+          {
+            "window": "2024-25_2025-03",
+            "calendar_days": 31,
+            "days_with_any_rows": 12,
+            "empty_calendar_days": 19,
+            "block_length": 7,
+            "draw_days_per_replicate": 31
+          },
+          {
+            "window": "2025-26_2025-10",
+            "calendar_days": 28,
+            "days_with_any_rows": 13,
+            "empty_calendar_days": 15,
+            "block_length": 7,
+            "draw_days_per_replicate": 28
+          },
+          {
+            "window": "2025-26_2025-11",
+            "calendar_days": 30,
+            "days_with_any_rows": 11,
+            "empty_calendar_days": 19,
+            "block_length": 7,
+            "draw_days_per_replicate": 30
+          }
+        ],
+        "shared_indices_across_arms": true,
+        "window_boundary_rule": "每窗独立抽样，不跨窗拼接",
+        "natural_sample_sizes": {
+          "a": 262,
+          "b": 262,
+          "difference_b_minus_a": 0
+        }
+      },
       "p_holm": 1.0,
-      "p_bh": 0.4810927869398634
+      "p_bh": 0.7143095119107113
     },
     {
       "comparison": "Dom_A80L20_S50 vs S_blend50",
       "metric": "ll",
       "delta_b_minus_a": -0.001088435690816958,
-      "ci95_low": -0.00140183026654217,
-      "ci95_high": -0.0008943378552271707,
+      "ci95_low": -0.001463645241126782,
+      "ci95_high": -0.0007002928619397165,
       "p_two_sided": 0.0009995002498750624,
+      "point_vs_ci_diagnostic": {
+        "inside": true,
+        "relation": "inside"
+      },
+      "sampling": {
+        "method": "paired_circular_block_bootstrap",
+        "block_days": 7,
+        "windows": [
+          {
+            "window": "2023-24_2023-09",
+            "calendar_days": 30,
+            "days_with_any_rows": 15,
+            "empty_calendar_days": 15,
+            "block_length": 7,
+            "draw_days_per_replicate": 30
+          },
+          {
+            "window": "2023-24_2023-11",
+            "calendar_days": 27,
+            "days_with_any_rows": 12,
+            "empty_calendar_days": 15,
+            "block_length": 7,
+            "draw_days_per_replicate": 27
+          },
+          {
+            "window": "2024-25_2025-02",
+            "calendar_days": 28,
+            "days_with_any_rows": 21,
+            "empty_calendar_days": 7,
+            "block_length": 7,
+            "draw_days_per_replicate": 28
+          },
+          {
+            "window": "2024-25_2025-03",
+            "calendar_days": 31,
+            "days_with_any_rows": 15,
+            "empty_calendar_days": 16,
+            "block_length": 7,
+            "draw_days_per_replicate": 31
+          },
+          {
+            "window": "2025-26_2025-10",
+            "calendar_days": 29,
+            "days_with_any_rows": 15,
+            "empty_calendar_days": 14,
+            "block_length": 7,
+            "draw_days_per_replicate": 29
+          },
+          {
+            "window": "2025-26_2025-11",
+            "calendar_days": 30,
+            "days_with_any_rows": 13,
+            "empty_calendar_days": 17,
+            "block_length": 7,
+            "draw_days_per_replicate": 30
+          }
+        ],
+        "shared_indices_across_arms": true,
+        "window_boundary_rule": "每窗独立抽样，不跨窗拼接",
+        "natural_sample_sizes": {
+          "a": 37376,
+          "b": 37376,
+          "difference_b_minus_a": 0
+        }
+      },
       "p_holm": 0.0079960019990005,
-      "p_bh": 0.0011422859998572142
+      "p_bh": 0.0013326669998334165
     },
     {
       "comparison": "Dom_A80L20_S50 vs S_blend50",
       "metric": "water",
       "delta_b_minus_a": -0.018782442748091627,
-      "ci95_low": -0.042237101483050446,
-      "ci95_high": 0.017770159558066663,
-      "p_two_sided": 0.21189405297351324,
-      "p_holm": 0.847576211894053,
-      "p_bh": 0.3390304847576212
+      "ci95_low": -0.0572787125563571,
+      "ci95_high": 0.02199836604545057,
+      "p_two_sided": 0.36081959020489757,
+      "point_vs_ci_diagnostic": {
+        "inside": true,
+        "relation": "inside"
+      },
+      "sampling": {
+        "method": "paired_circular_block_bootstrap",
+        "block_days": 7,
+        "windows": [
+          {
+            "window": "2023-24_2023-09",
+            "calendar_days": 30,
+            "days_with_any_rows": 14,
+            "empty_calendar_days": 16,
+            "block_length": 7,
+            "draw_days_per_replicate": 30
+          },
+          {
+            "window": "2023-24_2023-11",
+            "calendar_days": 27,
+            "days_with_any_rows": 11,
+            "empty_calendar_days": 16,
+            "block_length": 7,
+            "draw_days_per_replicate": 27
+          },
+          {
+            "window": "2024-25_2025-02",
+            "calendar_days": 28,
+            "days_with_any_rows": 16,
+            "empty_calendar_days": 12,
+            "block_length": 7,
+            "draw_days_per_replicate": 28
+          },
+          {
+            "window": "2024-25_2025-03",
+            "calendar_days": 31,
+            "days_with_any_rows": 11,
+            "empty_calendar_days": 20,
+            "block_length": 7,
+            "draw_days_per_replicate": 31
+          },
+          {
+            "window": "2025-26_2025-10",
+            "calendar_days": 27,
+            "days_with_any_rows": 10,
+            "empty_calendar_days": 17,
+            "block_length": 7,
+            "draw_days_per_replicate": 27
+          },
+          {
+            "window": "2025-26_2025-11",
+            "calendar_days": 30,
+            "days_with_any_rows": 8,
+            "empty_calendar_days": 22,
+            "block_length": 7,
+            "draw_days_per_replicate": 30
+          }
+        ],
+        "shared_indices_across_arms": true,
+        "window_boundary_rule": "每窗独立抽样，不跨窗拼接",
+        "natural_sample_sizes": {
+          "a": 262,
+          "b": 262,
+          "difference_b_minus_a": 0
+        }
+      },
+      "p_holm": 1.0,
+      "p_bh": 0.5773113443278362
     },
     {
       "comparison": "S_blend50_L20_all vs S_blend50",
       "metric": "ll",
       "delta_b_minus_a": -0.0016562588463449046,
-      "ci95_low": -0.0019569413046771843,
-      "ci95_high": -0.0013783694011234113,
+      "ci95_low": -0.0021553347686707495,
+      "ci95_high": -0.0011737105825524487,
       "p_two_sided": 0.0009995002498750624,
+      "point_vs_ci_diagnostic": {
+        "inside": true,
+        "relation": "inside"
+      },
+      "sampling": {
+        "method": "paired_circular_block_bootstrap",
+        "block_days": 7,
+        "windows": [
+          {
+            "window": "2023-24_2023-09",
+            "calendar_days": 30,
+            "days_with_any_rows": 15,
+            "empty_calendar_days": 15,
+            "block_length": 7,
+            "draw_days_per_replicate": 30
+          },
+          {
+            "window": "2023-24_2023-11",
+            "calendar_days": 27,
+            "days_with_any_rows": 12,
+            "empty_calendar_days": 15,
+            "block_length": 7,
+            "draw_days_per_replicate": 27
+          },
+          {
+            "window": "2024-25_2025-02",
+            "calendar_days": 28,
+            "days_with_any_rows": 21,
+            "empty_calendar_days": 7,
+            "block_length": 7,
+            "draw_days_per_replicate": 28
+          },
+          {
+            "window": "2024-25_2025-03",
+            "calendar_days": 31,
+            "days_with_any_rows": 15,
+            "empty_calendar_days": 16,
+            "block_length": 7,
+            "draw_days_per_replicate": 31
+          },
+          {
+            "window": "2025-26_2025-10",
+            "calendar_days": 29,
+            "days_with_any_rows": 15,
+            "empty_calendar_days": 14,
+            "block_length": 7,
+            "draw_days_per_replicate": 29
+          },
+          {
+            "window": "2025-26_2025-11",
+            "calendar_days": 30,
+            "days_with_any_rows": 13,
+            "empty_calendar_days": 17,
+            "block_length": 7,
+            "draw_days_per_replicate": 30
+          }
+        ],
+        "shared_indices_across_arms": true,
+        "window_boundary_rule": "每窗独立抽样，不跨窗拼接",
+        "natural_sample_sizes": {
+          "a": 37376,
+          "b": 37376,
+          "difference_b_minus_a": 0
+        }
+      },
       "p_holm": 0.0079960019990005,
-      "p_bh": 0.0011422859998572142
+      "p_bh": 0.0013326669998334165
     },
     {
       "comparison": "S_blend50_L20_all vs S_blend50",
       "metric": "water",
       "delta_b_minus_a": -0.03553435114503817,
-      "ci95_low": -0.05678122796168788,
-      "ci95_high": 0.002419941736832873,
-      "p_two_sided": 0.0079960019990005,
-      "p_holm": 0.0559720139930035,
-      "p_bh": 0.031984007996002
+      "ci95_low": -0.07339776295294542,
+      "ci95_high": -0.0023024212085021624,
+      "p_two_sided": 0.04097951024487756,
+      "point_vs_ci_diagnostic": {
+        "inside": true,
+        "relation": "inside"
+      },
+      "sampling": {
+        "method": "paired_circular_block_bootstrap",
+        "block_days": 7,
+        "windows": [
+          {
+            "window": "2023-24_2023-09",
+            "calendar_days": 30,
+            "days_with_any_rows": 14,
+            "empty_calendar_days": 16,
+            "block_length": 7,
+            "draw_days_per_replicate": 30
+          },
+          {
+            "window": "2023-24_2023-11",
+            "calendar_days": 27,
+            "days_with_any_rows": 11,
+            "empty_calendar_days": 16,
+            "block_length": 7,
+            "draw_days_per_replicate": 27
+          },
+          {
+            "window": "2024-25_2025-02",
+            "calendar_days": 28,
+            "days_with_any_rows": 16,
+            "empty_calendar_days": 12,
+            "block_length": 7,
+            "draw_days_per_replicate": 28
+          },
+          {
+            "window": "2024-25_2025-03",
+            "calendar_days": 31,
+            "days_with_any_rows": 11,
+            "empty_calendar_days": 20,
+            "block_length": 7,
+            "draw_days_per_replicate": 31
+          },
+          {
+            "window": "2025-26_2025-10",
+            "calendar_days": 28,
+            "days_with_any_rows": 12,
+            "empty_calendar_days": 16,
+            "block_length": 7,
+            "draw_days_per_replicate": 28
+          },
+          {
+            "window": "2025-26_2025-11",
+            "calendar_days": 29,
+            "days_with_any_rows": 7,
+            "empty_calendar_days": 22,
+            "block_length": 7,
+            "draw_days_per_replicate": 29
+          }
+        ],
+        "shared_indices_across_arms": true,
+        "window_boundary_rule": "每窗独立抽样，不跨窗拼接",
+        "natural_sample_sizes": {
+          "a": 262,
+          "b": 262,
+          "difference_b_minus_a": 0
+        }
+      },
+      "p_holm": 0.3278360819590205,
+      "p_bh": 0.3278360819590205
     },
     {
       "comparison": "A80+L20 vs A+L_eq",
       "metric": "ll",
       "delta_b_minus_a": 0.0010814673793665408,
-      "ci95_low": 0.0007178575447830043,
-      "ci95_high": 0.0014682617994730806,
+      "ci95_low": 0.00043201482959364377,
+      "ci95_high": 0.0017637686430548138,
       "p_two_sided": 0.0009995002498750624,
+      "point_vs_ci_diagnostic": {
+        "inside": true,
+        "relation": "inside"
+      },
+      "sampling": {
+        "method": "paired_circular_block_bootstrap",
+        "block_days": 7,
+        "windows": [
+          {
+            "window": "2023-24_2023-09",
+            "calendar_days": 30,
+            "days_with_any_rows": 15,
+            "empty_calendar_days": 15,
+            "block_length": 7,
+            "draw_days_per_replicate": 30
+          },
+          {
+            "window": "2023-24_2023-11",
+            "calendar_days": 27,
+            "days_with_any_rows": 12,
+            "empty_calendar_days": 15,
+            "block_length": 7,
+            "draw_days_per_replicate": 27
+          },
+          {
+            "window": "2024-25_2025-02",
+            "calendar_days": 28,
+            "days_with_any_rows": 21,
+            "empty_calendar_days": 7,
+            "block_length": 7,
+            "draw_days_per_replicate": 28
+          },
+          {
+            "window": "2024-25_2025-03",
+            "calendar_days": 31,
+            "days_with_any_rows": 15,
+            "empty_calendar_days": 16,
+            "block_length": 7,
+            "draw_days_per_replicate": 31
+          },
+          {
+            "window": "2025-26_2025-10",
+            "calendar_days": 29,
+            "days_with_any_rows": 15,
+            "empty_calendar_days": 14,
+            "block_length": 7,
+            "draw_days_per_replicate": 29
+          },
+          {
+            "window": "2025-26_2025-11",
+            "calendar_days": 30,
+            "days_with_any_rows": 13,
+            "empty_calendar_days": 17,
+            "block_length": 7,
+            "draw_days_per_replicate": 30
+          }
+        ],
+        "shared_indices_across_arms": true,
+        "window_boundary_rule": "每窗独立抽样，不跨窗拼接",
+        "natural_sample_sizes": {
+          "a": 37376,
+          "b": 37376,
+          "difference_b_minus_a": 0
+        }
+      },
       "p_holm": 0.0079960019990005,
-      "p_bh": 0.0011422859998572142
+      "p_bh": 0.0013326669998334165
     },
     {
       "comparison": "A80+L20 vs A+L_eq",
       "metric": "water",
       "delta_b_minus_a": 0.008383587786259514,
-      "ci95_low": -0.05057088391138277,
-      "ci95_high": 0.032916284646221844,
-      "p_two_sided": 0.6626686656671664,
+      "ci95_low": -0.04832958536147014,
+      "ci95_high": 0.06537089167190281,
+      "p_two_sided": 0.768615692153923,
+      "point_vs_ci_diagnostic": {
+        "inside": true,
+        "relation": "inside"
+      },
+      "sampling": {
+        "method": "paired_circular_block_bootstrap",
+        "block_days": 7,
+        "windows": [
+          {
+            "window": "2023-24_2023-09",
+            "calendar_days": 30,
+            "days_with_any_rows": 14,
+            "empty_calendar_days": 16,
+            "block_length": 7,
+            "draw_days_per_replicate": 30
+          },
+          {
+            "window": "2023-24_2023-11",
+            "calendar_days": 26,
+            "days_with_any_rows": 11,
+            "empty_calendar_days": 15,
+            "block_length": 7,
+            "draw_days_per_replicate": 26
+          },
+          {
+            "window": "2024-25_2025-02",
+            "calendar_days": 28,
+            "days_with_any_rows": 14,
+            "empty_calendar_days": 14,
+            "block_length": 7,
+            "draw_days_per_replicate": 28
+          },
+          {
+            "window": "2024-25_2025-03",
+            "calendar_days": 31,
+            "days_with_any_rows": 14,
+            "empty_calendar_days": 17,
+            "block_length": 7,
+            "draw_days_per_replicate": 31
+          },
+          {
+            "window": "2025-26_2025-10",
+            "calendar_days": 28,
+            "days_with_any_rows": 12,
+            "empty_calendar_days": 16,
+            "block_length": 7,
+            "draw_days_per_replicate": 28
+          },
+          {
+            "window": "2025-26_2025-11",
+            "calendar_days": 29,
+            "days_with_any_rows": 9,
+            "empty_calendar_days": 20,
+            "block_length": 7,
+            "draw_days_per_replicate": 29
+          }
+        ],
+        "shared_indices_across_arms": true,
+        "window_boundary_rule": "每窗独立抽样，不跨窗拼接",
+        "natural_sample_sizes": {
+          "a": 262,
+          "b": 262,
+          "difference_b_minus_a": 0
+        }
+      },
       "p_holm": 1.0,
-      "p_bh": 0.7573356179053331
+      "p_bh": 0.8225887056471765
     }
   ],
   "policy": {
@@ -2487,29 +3527,289 @@
       "A+L_eq": {
         "five_state_logloss": {
           "delta_b_minus_a": 0.0019936982373622847,
-          "ci95_low": 0.0013937688543070536,
-          "ci95_high": 0.002580660014582042,
-          "p_two_sided": 0.0009995002498750624
+          "ci95_low": 0.000980565806344491,
+          "ci95_high": 0.00303792885318346,
+          "p_two_sided": 0.0009995002498750624,
+          "point_vs_ci_diagnostic": {
+            "inside": true,
+            "relation": "inside"
+          },
+          "sampling": {
+            "method": "paired_circular_block_bootstrap",
+            "block_days": 7,
+            "windows": [
+              {
+                "window": "2023-24_2023-09",
+                "calendar_days": 30,
+                "days_with_any_rows": 15,
+                "empty_calendar_days": 15,
+                "block_length": 7,
+                "draw_days_per_replicate": 30
+              },
+              {
+                "window": "2023-24_2023-11",
+                "calendar_days": 27,
+                "days_with_any_rows": 12,
+                "empty_calendar_days": 15,
+                "block_length": 7,
+                "draw_days_per_replicate": 27
+              },
+              {
+                "window": "2024-25_2025-02",
+                "calendar_days": 28,
+                "days_with_any_rows": 21,
+                "empty_calendar_days": 7,
+                "block_length": 7,
+                "draw_days_per_replicate": 28
+              },
+              {
+                "window": "2024-25_2025-03",
+                "calendar_days": 31,
+                "days_with_any_rows": 15,
+                "empty_calendar_days": 16,
+                "block_length": 7,
+                "draw_days_per_replicate": 31
+              },
+              {
+                "window": "2025-26_2025-10",
+                "calendar_days": 29,
+                "days_with_any_rows": 15,
+                "empty_calendar_days": 14,
+                "block_length": 7,
+                "draw_days_per_replicate": 29
+              },
+              {
+                "window": "2025-26_2025-11",
+                "calendar_days": 30,
+                "days_with_any_rows": 13,
+                "empty_calendar_days": 17,
+                "block_length": 7,
+                "draw_days_per_replicate": 30
+              }
+            ],
+            "shared_indices_across_arms": true,
+            "window_boundary_rule": "每窗独立抽样，不跨窗拼接",
+            "natural_sample_sizes": {
+              "a": 37376,
+              "b": 37376,
+              "difference_b_minus_a": 0
+            }
+          }
         },
         "bare_top25_water_per_pick": {
           "delta_b_minus_a": 0.024414122137404556,
-          "ci95_low": -0.05816498136735081,
-          "ci95_high": 0.05260233622631257,
-          "p_two_sided": 0.383808095952024
+          "ci95_low": -0.04659988128257916,
+          "ci95_high": 0.09521596323752529,
+          "p_two_sided": 0.4947526236881559,
+          "point_vs_ci_diagnostic": {
+            "inside": true,
+            "relation": "inside"
+          },
+          "sampling": {
+            "method": "paired_circular_block_bootstrap",
+            "block_days": 7,
+            "windows": [
+              {
+                "window": "2023-24_2023-09",
+                "calendar_days": 30,
+                "days_with_any_rows": 14,
+                "empty_calendar_days": 16,
+                "block_length": 7,
+                "draw_days_per_replicate": 30
+              },
+              {
+                "window": "2023-24_2023-11",
+                "calendar_days": 26,
+                "days_with_any_rows": 11,
+                "empty_calendar_days": 15,
+                "block_length": 7,
+                "draw_days_per_replicate": 26
+              },
+              {
+                "window": "2024-25_2025-02",
+                "calendar_days": 28,
+                "days_with_any_rows": 15,
+                "empty_calendar_days": 13,
+                "block_length": 7,
+                "draw_days_per_replicate": 28
+              },
+              {
+                "window": "2024-25_2025-03",
+                "calendar_days": 31,
+                "days_with_any_rows": 14,
+                "empty_calendar_days": 17,
+                "block_length": 7,
+                "draw_days_per_replicate": 31
+              },
+              {
+                "window": "2025-26_2025-10",
+                "calendar_days": 28,
+                "days_with_any_rows": 12,
+                "empty_calendar_days": 16,
+                "block_length": 7,
+                "draw_days_per_replicate": 28
+              },
+              {
+                "window": "2025-26_2025-11",
+                "calendar_days": 30,
+                "days_with_any_rows": 12,
+                "empty_calendar_days": 18,
+                "block_length": 7,
+                "draw_days_per_replicate": 30
+              }
+            ],
+            "shared_indices_across_arms": true,
+            "window_boundary_rule": "每窗独立抽样，不跨窗拼接",
+            "natural_sample_sizes": {
+              "a": 262,
+              "b": 262,
+              "difference_b_minus_a": 0
+            }
+          }
         }
       },
       "A80+L20": {
         "five_state_logloss": {
           "delta_b_minus_a": 0.0009122308579957439,
-          "ci95_low": 0.0006819516806690129,
-          "ci95_high": 0.0011151691098643499,
-          "p_two_sided": 0.0009995002498750624
+          "ci95_low": 0.0005515467061856072,
+          "ci95_high": 0.001279416683200385,
+          "p_two_sided": 0.0009995002498750624,
+          "point_vs_ci_diagnostic": {
+            "inside": true,
+            "relation": "inside"
+          },
+          "sampling": {
+            "method": "paired_circular_block_bootstrap",
+            "block_days": 7,
+            "windows": [
+              {
+                "window": "2023-24_2023-09",
+                "calendar_days": 30,
+                "days_with_any_rows": 15,
+                "empty_calendar_days": 15,
+                "block_length": 7,
+                "draw_days_per_replicate": 30
+              },
+              {
+                "window": "2023-24_2023-11",
+                "calendar_days": 27,
+                "days_with_any_rows": 12,
+                "empty_calendar_days": 15,
+                "block_length": 7,
+                "draw_days_per_replicate": 27
+              },
+              {
+                "window": "2024-25_2025-02",
+                "calendar_days": 28,
+                "days_with_any_rows": 21,
+                "empty_calendar_days": 7,
+                "block_length": 7,
+                "draw_days_per_replicate": 28
+              },
+              {
+                "window": "2024-25_2025-03",
+                "calendar_days": 31,
+                "days_with_any_rows": 15,
+                "empty_calendar_days": 16,
+                "block_length": 7,
+                "draw_days_per_replicate": 31
+              },
+              {
+                "window": "2025-26_2025-10",
+                "calendar_days": 29,
+                "days_with_any_rows": 15,
+                "empty_calendar_days": 14,
+                "block_length": 7,
+                "draw_days_per_replicate": 29
+              },
+              {
+                "window": "2025-26_2025-11",
+                "calendar_days": 30,
+                "days_with_any_rows": 13,
+                "empty_calendar_days": 17,
+                "block_length": 7,
+                "draw_days_per_replicate": 30
+              }
+            ],
+            "shared_indices_across_arms": true,
+            "window_boundary_rule": "每窗独立抽样，不跨窗拼接",
+            "natural_sample_sizes": {
+              "a": 37376,
+              "b": 37376,
+              "difference_b_minus_a": 0
+            }
+          }
         },
         "bare_top25_water_per_pick": {
           "delta_b_minus_a": 0.016030534351145043,
-          "ci95_low": -0.028477706038620692,
-          "ci95_high": 0.017917665657343367,
-          "p_two_sided": 0.16591704147926037
+          "ci95_low": -0.0322502730263511,
+          "ci95_high": 0.06304946265766713,
+          "p_two_sided": 0.4947526236881559,
+          "point_vs_ci_diagnostic": {
+            "inside": true,
+            "relation": "inside"
+          },
+          "sampling": {
+            "method": "paired_circular_block_bootstrap",
+            "block_days": 7,
+            "windows": [
+              {
+                "window": "2023-24_2023-09",
+                "calendar_days": 30,
+                "days_with_any_rows": 14,
+                "empty_calendar_days": 16,
+                "block_length": 7,
+                "draw_days_per_replicate": 30
+              },
+              {
+                "window": "2023-24_2023-11",
+                "calendar_days": 26,
+                "days_with_any_rows": 10,
+                "empty_calendar_days": 16,
+                "block_length": 7,
+                "draw_days_per_replicate": 26
+              },
+              {
+                "window": "2024-25_2025-02",
+                "calendar_days": 28,
+                "days_with_any_rows": 15,
+                "empty_calendar_days": 13,
+                "block_length": 7,
+                "draw_days_per_replicate": 28
+              },
+              {
+                "window": "2024-25_2025-03",
+                "calendar_days": 31,
+                "days_with_any_rows": 12,
+                "empty_calendar_days": 19,
+                "block_length": 7,
+                "draw_days_per_replicate": 31
+              },
+              {
+                "window": "2025-26_2025-10",
+                "calendar_days": 28,
+                "days_with_any_rows": 12,
+                "empty_calendar_days": 16,
+                "block_length": 7,
+                "draw_days_per_replicate": 28
+              },
+              {
+                "window": "2025-26_2025-11",
+                "calendar_days": 30,
+                "days_with_any_rows": 12,
+                "empty_calendar_days": 18,
+                "block_length": 7,
+                "draw_days_per_replicate": 30
+              }
+            ],
+            "shared_indices_across_arms": true,
+            "window_boundary_rule": "每窗独立抽样，不跨窗拼接",
+            "natural_sample_sizes": {
+              "a": 262,
+              "b": 262,
+              "difference_b_minus_a": 0
+            }
+          }
         }
       }
     },
@@ -2517,29 +3817,289 @@
       "A+L_eq": {
         "five_state_logloss": {
           "delta_b_minus_a": 0.0014915510171535917,
-          "ci95_low": 0.0008724677053715297,
-          "ci95_high": 0.0020077441264699154,
-          "p_two_sided": 0.0009995002498750624
+          "ci95_low": 0.0005601872540498626,
+          "ci95_high": 0.0024428958145277894,
+          "p_two_sided": 0.0009995002498750624,
+          "point_vs_ci_diagnostic": {
+            "inside": true,
+            "relation": "inside"
+          },
+          "sampling": {
+            "method": "paired_circular_block_bootstrap",
+            "block_days": 7,
+            "windows": [
+              {
+                "window": "2023-24_2023-09",
+                "calendar_days": 30,
+                "days_with_any_rows": 15,
+                "empty_calendar_days": 15,
+                "block_length": 7,
+                "draw_days_per_replicate": 30
+              },
+              {
+                "window": "2023-24_2023-11",
+                "calendar_days": 27,
+                "days_with_any_rows": 12,
+                "empty_calendar_days": 15,
+                "block_length": 7,
+                "draw_days_per_replicate": 27
+              },
+              {
+                "window": "2024-25_2025-02",
+                "calendar_days": 28,
+                "days_with_any_rows": 21,
+                "empty_calendar_days": 7,
+                "block_length": 7,
+                "draw_days_per_replicate": 28
+              },
+              {
+                "window": "2024-25_2025-03",
+                "calendar_days": 31,
+                "days_with_any_rows": 15,
+                "empty_calendar_days": 16,
+                "block_length": 7,
+                "draw_days_per_replicate": 31
+              },
+              {
+                "window": "2025-26_2025-10",
+                "calendar_days": 29,
+                "days_with_any_rows": 15,
+                "empty_calendar_days": 14,
+                "block_length": 7,
+                "draw_days_per_replicate": 29
+              },
+              {
+                "window": "2025-26_2025-11",
+                "calendar_days": 30,
+                "days_with_any_rows": 13,
+                "empty_calendar_days": 17,
+                "block_length": 7,
+                "draw_days_per_replicate": 30
+              }
+            ],
+            "shared_indices_across_arms": true,
+            "window_boundary_rule": "每窗独立抽样，不跨窗拼接",
+            "natural_sample_sizes": {
+              "a": 37376,
+              "b": 37376,
+              "difference_b_minus_a": 0
+            }
+          }
         },
         "bare_top25_water_per_pick": {
           "delta_b_minus_a": 0.010064885496183201,
-          "ci95_low": -0.07029453697126141,
-          "ci95_high": 0.03882094595823408,
-          "p_two_sided": 0.6736631684157921
+          "ci95_low": -0.07077103432644082,
+          "ci95_high": 0.08694796693586057,
+          "p_two_sided": 0.7856071964017991,
+          "point_vs_ci_diagnostic": {
+            "inside": true,
+            "relation": "inside"
+          },
+          "sampling": {
+            "method": "paired_circular_block_bootstrap",
+            "block_days": 7,
+            "windows": [
+              {
+                "window": "2023-24_2023-09",
+                "calendar_days": 30,
+                "days_with_any_rows": 14,
+                "empty_calendar_days": 16,
+                "block_length": 7,
+                "draw_days_per_replicate": 30
+              },
+              {
+                "window": "2023-24_2023-11",
+                "calendar_days": 26,
+                "days_with_any_rows": 11,
+                "empty_calendar_days": 15,
+                "block_length": 7,
+                "draw_days_per_replicate": 26
+              },
+              {
+                "window": "2024-25_2025-02",
+                "calendar_days": 28,
+                "days_with_any_rows": 15,
+                "empty_calendar_days": 13,
+                "block_length": 7,
+                "draw_days_per_replicate": 28
+              },
+              {
+                "window": "2024-25_2025-03",
+                "calendar_days": 31,
+                "days_with_any_rows": 14,
+                "empty_calendar_days": 17,
+                "block_length": 7,
+                "draw_days_per_replicate": 31
+              },
+              {
+                "window": "2025-26_2025-10",
+                "calendar_days": 28,
+                "days_with_any_rows": 12,
+                "empty_calendar_days": 16,
+                "block_length": 7,
+                "draw_days_per_replicate": 28
+              },
+              {
+                "window": "2025-26_2025-11",
+                "calendar_days": 30,
+                "days_with_any_rows": 12,
+                "empty_calendar_days": 18,
+                "block_length": 7,
+                "draw_days_per_replicate": 30
+              }
+            ],
+            "shared_indices_across_arms": true,
+            "window_boundary_rule": "每窗独立抽样，不跨窗拼接",
+            "natural_sample_sizes": {
+              "a": 262,
+              "b": 262,
+              "difference_b_minus_a": 0
+            }
+          }
         }
       },
       "A80+L20": {
         "five_state_logloss": {
           "delta_b_minus_a": 0.0004100836377870509,
-          "ci95_low": 0.00015461547228891038,
-          "ci95_high": 0.0005697175715213469,
-          "p_two_sided": 0.0009995002498750624
+          "ci95_low": 0.00010299417460659377,
+          "ci95_high": 0.0007063978566598209,
+          "p_two_sided": 0.0029985007496251873,
+          "point_vs_ci_diagnostic": {
+            "inside": true,
+            "relation": "inside"
+          },
+          "sampling": {
+            "method": "paired_circular_block_bootstrap",
+            "block_days": 7,
+            "windows": [
+              {
+                "window": "2023-24_2023-09",
+                "calendar_days": 30,
+                "days_with_any_rows": 15,
+                "empty_calendar_days": 15,
+                "block_length": 7,
+                "draw_days_per_replicate": 30
+              },
+              {
+                "window": "2023-24_2023-11",
+                "calendar_days": 27,
+                "days_with_any_rows": 12,
+                "empty_calendar_days": 15,
+                "block_length": 7,
+                "draw_days_per_replicate": 27
+              },
+              {
+                "window": "2024-25_2025-02",
+                "calendar_days": 28,
+                "days_with_any_rows": 21,
+                "empty_calendar_days": 7,
+                "block_length": 7,
+                "draw_days_per_replicate": 28
+              },
+              {
+                "window": "2024-25_2025-03",
+                "calendar_days": 31,
+                "days_with_any_rows": 15,
+                "empty_calendar_days": 16,
+                "block_length": 7,
+                "draw_days_per_replicate": 31
+              },
+              {
+                "window": "2025-26_2025-10",
+                "calendar_days": 29,
+                "days_with_any_rows": 15,
+                "empty_calendar_days": 14,
+                "block_length": 7,
+                "draw_days_per_replicate": 29
+              },
+              {
+                "window": "2025-26_2025-11",
+                "calendar_days": 30,
+                "days_with_any_rows": 13,
+                "empty_calendar_days": 17,
+                "block_length": 7,
+                "draw_days_per_replicate": 30
+              }
+            ],
+            "shared_indices_across_arms": true,
+            "window_boundary_rule": "每窗独立抽样，不跨窗拼接",
+            "natural_sample_sizes": {
+              "a": 37376,
+              "b": 37376,
+              "difference_b_minus_a": 0
+            }
+          }
         },
         "bare_top25_water_per_pick": {
           "delta_b_minus_a": 0.0016812977099236875,
-          "ci95_low": -0.044053089820427195,
-          "ci95_high": 0.005414559296636534,
-          "p_two_sided": 0.8545727136431784
+          "ci95_low": -0.05239171465027924,
+          "ci95_high": 0.05214187942396294,
+          "p_two_sided": 0.9445277361319341,
+          "point_vs_ci_diagnostic": {
+            "inside": true,
+            "relation": "inside"
+          },
+          "sampling": {
+            "method": "paired_circular_block_bootstrap",
+            "block_days": 7,
+            "windows": [
+              {
+                "window": "2023-24_2023-09",
+                "calendar_days": 29,
+                "days_with_any_rows": 13,
+                "empty_calendar_days": 16,
+                "block_length": 7,
+                "draw_days_per_replicate": 29
+              },
+              {
+                "window": "2023-24_2023-11",
+                "calendar_days": 26,
+                "days_with_any_rows": 10,
+                "empty_calendar_days": 16,
+                "block_length": 7,
+                "draw_days_per_replicate": 26
+              },
+              {
+                "window": "2024-25_2025-02",
+                "calendar_days": 28,
+                "days_with_any_rows": 15,
+                "empty_calendar_days": 13,
+                "block_length": 7,
+                "draw_days_per_replicate": 28
+              },
+              {
+                "window": "2024-25_2025-03",
+                "calendar_days": 31,
+                "days_with_any_rows": 12,
+                "empty_calendar_days": 19,
+                "block_length": 7,
+                "draw_days_per_replicate": 31
+              },
+              {
+                "window": "2025-26_2025-10",
+                "calendar_days": 28,
+                "days_with_any_rows": 12,
+                "empty_calendar_days": 16,
+                "block_length": 7,
+                "draw_days_per_replicate": 28
+              },
+              {
+                "window": "2025-26_2025-11",
+                "calendar_days": 30,
+                "days_with_any_rows": 12,
+                "empty_calendar_days": 18,
+                "block_length": 7,
+                "draw_days_per_replicate": 30
+              }
+            ],
+            "shared_indices_across_arms": true,
+            "window_boundary_rule": "每窗独立抽样，不跨窗拼接",
+            "natural_sample_sizes": {
+              "a": 262,
+              "b": 262,
+              "difference_b_minus_a": 0
+            }
+          }
         }
       }
     },
@@ -2547,29 +4107,289 @@
       "A+L_eq": {
         "five_state_logloss": {
           "delta_b_minus_a": 0.0010344635863558382,
-          "ci95_low": 0.00040306676405748313,
-          "ci95_high": 0.0015157083326849921,
-          "p_two_sided": 0.0009995002498750624
+          "ci95_low": 0.00016430229284467024,
+          "ci95_high": 0.0018876613611597003,
+          "p_two_sided": 0.010994502748625687,
+          "point_vs_ci_diagnostic": {
+            "inside": true,
+            "relation": "inside"
+          },
+          "sampling": {
+            "method": "paired_circular_block_bootstrap",
+            "block_days": 7,
+            "windows": [
+              {
+                "window": "2023-24_2023-09",
+                "calendar_days": 30,
+                "days_with_any_rows": 15,
+                "empty_calendar_days": 15,
+                "block_length": 7,
+                "draw_days_per_replicate": 30
+              },
+              {
+                "window": "2023-24_2023-11",
+                "calendar_days": 27,
+                "days_with_any_rows": 12,
+                "empty_calendar_days": 15,
+                "block_length": 7,
+                "draw_days_per_replicate": 27
+              },
+              {
+                "window": "2024-25_2025-02",
+                "calendar_days": 28,
+                "days_with_any_rows": 21,
+                "empty_calendar_days": 7,
+                "block_length": 7,
+                "draw_days_per_replicate": 28
+              },
+              {
+                "window": "2024-25_2025-03",
+                "calendar_days": 31,
+                "days_with_any_rows": 15,
+                "empty_calendar_days": 16,
+                "block_length": 7,
+                "draw_days_per_replicate": 31
+              },
+              {
+                "window": "2025-26_2025-10",
+                "calendar_days": 29,
+                "days_with_any_rows": 15,
+                "empty_calendar_days": 14,
+                "block_length": 7,
+                "draw_days_per_replicate": 29
+              },
+              {
+                "window": "2025-26_2025-11",
+                "calendar_days": 30,
+                "days_with_any_rows": 13,
+                "empty_calendar_days": 17,
+                "block_length": 7,
+                "draw_days_per_replicate": 30
+              }
+            ],
+            "shared_indices_across_arms": true,
+            "window_boundary_rule": "每窗独立抽样，不跨窗拼接",
+            "natural_sample_sizes": {
+              "a": 37376,
+              "b": 37376,
+              "difference_b_minus_a": 0
+            }
+          }
         },
         "bare_top25_water_per_pick": {
           "delta_b_minus_a": -0.00198282442748092,
-          "ci95_low": -0.07363555798692799,
-          "ci95_high": 0.026743770167833348,
-          "p_two_sided": 0.9255372313843079
+          "ci95_low": -0.07631539273625668,
+          "ci95_high": 0.07187166763807995,
+          "p_two_sided": 0.9315342328835582,
+          "point_vs_ci_diagnostic": {
+            "inside": true,
+            "relation": "inside"
+          },
+          "sampling": {
+            "method": "paired_circular_block_bootstrap",
+            "block_days": 7,
+            "windows": [
+              {
+                "window": "2023-24_2023-09",
+                "calendar_days": 30,
+                "days_with_any_rows": 14,
+                "empty_calendar_days": 16,
+                "block_length": 7,
+                "draw_days_per_replicate": 30
+              },
+              {
+                "window": "2023-24_2023-11",
+                "calendar_days": 26,
+                "days_with_any_rows": 11,
+                "empty_calendar_days": 15,
+                "block_length": 7,
+                "draw_days_per_replicate": 26
+              },
+              {
+                "window": "2024-25_2025-02",
+                "calendar_days": 28,
+                "days_with_any_rows": 15,
+                "empty_calendar_days": 13,
+                "block_length": 7,
+                "draw_days_per_replicate": 28
+              },
+              {
+                "window": "2024-25_2025-03",
+                "calendar_days": 31,
+                "days_with_any_rows": 14,
+                "empty_calendar_days": 17,
+                "block_length": 7,
+                "draw_days_per_replicate": 31
+              },
+              {
+                "window": "2025-26_2025-10",
+                "calendar_days": 28,
+                "days_with_any_rows": 12,
+                "empty_calendar_days": 16,
+                "block_length": 7,
+                "draw_days_per_replicate": 28
+              },
+              {
+                "window": "2025-26_2025-11",
+                "calendar_days": 30,
+                "days_with_any_rows": 11,
+                "empty_calendar_days": 19,
+                "block_length": 7,
+                "draw_days_per_replicate": 30
+              }
+            ],
+            "shared_indices_across_arms": true,
+            "window_boundary_rule": "每窗独立抽样，不跨窗拼接",
+            "natural_sample_sizes": {
+              "a": 262,
+              "b": 262,
+              "difference_b_minus_a": 0
+            }
+          }
         }
       },
       "A80+L20": {
         "five_state_logloss": {
           "delta_b_minus_a": -4.7003793010702566e-05,
-          "ci95_low": -0.00034302506352063,
-          "ci95_high": 0.00011018412637419087,
-          "p_two_sided": 0.6866566716641679
+          "ci95_low": -0.000320008615106826,
+          "ci95_high": 0.0002130193344683921,
+          "p_two_sided": 0.7086456771614192,
+          "point_vs_ci_diagnostic": {
+            "inside": true,
+            "relation": "inside"
+          },
+          "sampling": {
+            "method": "paired_circular_block_bootstrap",
+            "block_days": 7,
+            "windows": [
+              {
+                "window": "2023-24_2023-09",
+                "calendar_days": 30,
+                "days_with_any_rows": 15,
+                "empty_calendar_days": 15,
+                "block_length": 7,
+                "draw_days_per_replicate": 30
+              },
+              {
+                "window": "2023-24_2023-11",
+                "calendar_days": 27,
+                "days_with_any_rows": 12,
+                "empty_calendar_days": 15,
+                "block_length": 7,
+                "draw_days_per_replicate": 27
+              },
+              {
+                "window": "2024-25_2025-02",
+                "calendar_days": 28,
+                "days_with_any_rows": 21,
+                "empty_calendar_days": 7,
+                "block_length": 7,
+                "draw_days_per_replicate": 28
+              },
+              {
+                "window": "2024-25_2025-03",
+                "calendar_days": 31,
+                "days_with_any_rows": 15,
+                "empty_calendar_days": 16,
+                "block_length": 7,
+                "draw_days_per_replicate": 31
+              },
+              {
+                "window": "2025-26_2025-10",
+                "calendar_days": 29,
+                "days_with_any_rows": 15,
+                "empty_calendar_days": 14,
+                "block_length": 7,
+                "draw_days_per_replicate": 29
+              },
+              {
+                "window": "2025-26_2025-11",
+                "calendar_days": 30,
+                "days_with_any_rows": 13,
+                "empty_calendar_days": 17,
+                "block_length": 7,
+                "draw_days_per_replicate": 30
+              }
+            ],
+            "shared_indices_across_arms": true,
+            "window_boundary_rule": "每窗独立抽样，不跨窗拼接",
+            "natural_sample_sizes": {
+              "a": 37376,
+              "b": 37376,
+              "difference_b_minus_a": 0
+            }
+          }
         },
         "bare_top25_water_per_pick": {
           "delta_b_minus_a": -0.010366412213740434,
-          "ci95_low": -0.050982921669849475,
-          "ci95_high": 0.0016064818709866056,
-          "p_two_sided": 0.4207896051974013
+          "ci95_low": -0.05989676682148843,
+          "ci95_high": 0.03833307838470051,
+          "p_two_sided": 0.6756621689155422,
+          "point_vs_ci_diagnostic": {
+            "inside": true,
+            "relation": "inside"
+          },
+          "sampling": {
+            "method": "paired_circular_block_bootstrap",
+            "block_days": 7,
+            "windows": [
+              {
+                "window": "2023-24_2023-09",
+                "calendar_days": 29,
+                "days_with_any_rows": 13,
+                "empty_calendar_days": 16,
+                "block_length": 7,
+                "draw_days_per_replicate": 29
+              },
+              {
+                "window": "2023-24_2023-11",
+                "calendar_days": 26,
+                "days_with_any_rows": 10,
+                "empty_calendar_days": 16,
+                "block_length": 7,
+                "draw_days_per_replicate": 26
+              },
+              {
+                "window": "2024-25_2025-02",
+                "calendar_days": 28,
+                "days_with_any_rows": 15,
+                "empty_calendar_days": 13,
+                "block_length": 7,
+                "draw_days_per_replicate": 28
+              },
+              {
+                "window": "2024-25_2025-03",
+                "calendar_days": 31,
+                "days_with_any_rows": 13,
+                "empty_calendar_days": 18,
+                "block_length": 7,
+                "draw_days_per_replicate": 31
+              },
+              {
+                "window": "2025-26_2025-10",
+                "calendar_days": 28,
+                "days_with_any_rows": 12,
+                "empty_calendar_days": 16,
+                "block_length": 7,
+                "draw_days_per_replicate": 28
+              },
+              {
+                "window": "2025-26_2025-11",
+                "calendar_days": 30,
+                "days_with_any_rows": 11,
+                "empty_calendar_days": 19,
+                "block_length": 7,
+                "draw_days_per_replicate": 30
+              }
+            ],
+            "shared_indices_across_arms": true,
+            "window_boundary_rule": "每窗独立抽样，不跨窗拼接",
+            "natural_sample_sizes": {
+              "a": 262,
+              "b": 262,
+              "difference_b_minus_a": 0
+            }
+          }
         }
       }
     },
@@ -2577,29 +4397,289 @@
       "A+L_eq": {
         "five_state_logloss": {
           "delta_b_minus_a": 0.0006216290538261227,
-          "ci95_low": -2.340099721917509e-05,
-          "ci95_high": 0.0010641675281750215,
-          "p_two_sided": 0.013993003498250875
+          "ci95_low": -0.00019038444200688564,
+          "ci95_high": 0.0014063954066089429,
+          "p_two_sided": 0.12493753123438281,
+          "point_vs_ci_diagnostic": {
+            "inside": true,
+            "relation": "inside"
+          },
+          "sampling": {
+            "method": "paired_circular_block_bootstrap",
+            "block_days": 7,
+            "windows": [
+              {
+                "window": "2023-24_2023-09",
+                "calendar_days": 30,
+                "days_with_any_rows": 15,
+                "empty_calendar_days": 15,
+                "block_length": 7,
+                "draw_days_per_replicate": 30
+              },
+              {
+                "window": "2023-24_2023-11",
+                "calendar_days": 27,
+                "days_with_any_rows": 12,
+                "empty_calendar_days": 15,
+                "block_length": 7,
+                "draw_days_per_replicate": 27
+              },
+              {
+                "window": "2024-25_2025-02",
+                "calendar_days": 28,
+                "days_with_any_rows": 21,
+                "empty_calendar_days": 7,
+                "block_length": 7,
+                "draw_days_per_replicate": 28
+              },
+              {
+                "window": "2024-25_2025-03",
+                "calendar_days": 31,
+                "days_with_any_rows": 15,
+                "empty_calendar_days": 16,
+                "block_length": 7,
+                "draw_days_per_replicate": 31
+              },
+              {
+                "window": "2025-26_2025-10",
+                "calendar_days": 29,
+                "days_with_any_rows": 15,
+                "empty_calendar_days": 14,
+                "block_length": 7,
+                "draw_days_per_replicate": 29
+              },
+              {
+                "window": "2025-26_2025-11",
+                "calendar_days": 30,
+                "days_with_any_rows": 13,
+                "empty_calendar_days": 17,
+                "block_length": 7,
+                "draw_days_per_replicate": 30
+              }
+            ],
+            "shared_indices_across_arms": true,
+            "window_boundary_rule": "每窗独立抽样，不跨窗拼接",
+            "natural_sample_sizes": {
+              "a": 37376,
+              "b": 37376,
+              "difference_b_minus_a": 0
+            }
+          }
         },
         "bare_top25_water_per_pick": {
           "delta_b_minus_a": 0.004925572519083959,
-          "ci95_low": -0.06176548614704653,
-          "ci95_high": 0.04144585514684996,
-          "p_two_sided": 0.8205897051474262
+          "ci95_low": -0.07248981950341843,
+          "ci95_high": 0.07841471394673472,
+          "p_two_sided": 0.8675662168915542,
+          "point_vs_ci_diagnostic": {
+            "inside": true,
+            "relation": "inside"
+          },
+          "sampling": {
+            "method": "paired_circular_block_bootstrap",
+            "block_days": 7,
+            "windows": [
+              {
+                "window": "2023-24_2023-09",
+                "calendar_days": 30,
+                "days_with_any_rows": 14,
+                "empty_calendar_days": 16,
+                "block_length": 7,
+                "draw_days_per_replicate": 30
+              },
+              {
+                "window": "2023-24_2023-11",
+                "calendar_days": 26,
+                "days_with_any_rows": 11,
+                "empty_calendar_days": 15,
+                "block_length": 7,
+                "draw_days_per_replicate": 26
+              },
+              {
+                "window": "2024-25_2025-02",
+                "calendar_days": 28,
+                "days_with_any_rows": 15,
+                "empty_calendar_days": 13,
+                "block_length": 7,
+                "draw_days_per_replicate": 28
+              },
+              {
+                "window": "2024-25_2025-03",
+                "calendar_days": 31,
+                "days_with_any_rows": 14,
+                "empty_calendar_days": 17,
+                "block_length": 7,
+                "draw_days_per_replicate": 31
+              },
+              {
+                "window": "2025-26_2025-10",
+                "calendar_days": 28,
+                "days_with_any_rows": 11,
+                "empty_calendar_days": 17,
+                "block_length": 7,
+                "draw_days_per_replicate": 28
+              },
+              {
+                "window": "2025-26_2025-11",
+                "calendar_days": 30,
+                "days_with_any_rows": 11,
+                "empty_calendar_days": 19,
+                "block_length": 7,
+                "draw_days_per_replicate": 30
+              }
+            ],
+            "shared_indices_across_arms": true,
+            "window_boundary_rule": "每窗独立抽样，不跨窗拼接",
+            "natural_sample_sizes": {
+              "a": 262,
+              "b": 262,
+              "difference_b_minus_a": 0
+            }
+          }
         }
       },
       "A80+L20": {
         "five_state_logloss": {
           "delta_b_minus_a": -0.00045983832554041815,
-          "ci95_low": -0.0008132626579280211,
-          "ci95_high": -0.00028993457665576247,
-          "p_two_sided": 0.0009995002498750624
+          "ci95_low": -0.0007485084891627275,
+          "ci95_high": -0.00019286001274584653,
+          "p_two_sided": 0.001999000499750125,
+          "point_vs_ci_diagnostic": {
+            "inside": true,
+            "relation": "inside"
+          },
+          "sampling": {
+            "method": "paired_circular_block_bootstrap",
+            "block_days": 7,
+            "windows": [
+              {
+                "window": "2023-24_2023-09",
+                "calendar_days": 30,
+                "days_with_any_rows": 15,
+                "empty_calendar_days": 15,
+                "block_length": 7,
+                "draw_days_per_replicate": 30
+              },
+              {
+                "window": "2023-24_2023-11",
+                "calendar_days": 27,
+                "days_with_any_rows": 12,
+                "empty_calendar_days": 15,
+                "block_length": 7,
+                "draw_days_per_replicate": 27
+              },
+              {
+                "window": "2024-25_2025-02",
+                "calendar_days": 28,
+                "days_with_any_rows": 21,
+                "empty_calendar_days": 7,
+                "block_length": 7,
+                "draw_days_per_replicate": 28
+              },
+              {
+                "window": "2024-25_2025-03",
+                "calendar_days": 31,
+                "days_with_any_rows": 15,
+                "empty_calendar_days": 16,
+                "block_length": 7,
+                "draw_days_per_replicate": 31
+              },
+              {
+                "window": "2025-26_2025-10",
+                "calendar_days": 29,
+                "days_with_any_rows": 15,
+                "empty_calendar_days": 14,
+                "block_length": 7,
+                "draw_days_per_replicate": 29
+              },
+              {
+                "window": "2025-26_2025-11",
+                "calendar_days": 30,
+                "days_with_any_rows": 13,
+                "empty_calendar_days": 17,
+                "block_length": 7,
+                "draw_days_per_replicate": 30
+              }
+            ],
+            "shared_indices_across_arms": true,
+            "window_boundary_rule": "每窗独立抽样，不跨窗拼接",
+            "natural_sample_sizes": {
+              "a": 37376,
+              "b": 37376,
+              "difference_b_minus_a": 0
+            }
+          }
         },
         "bare_top25_water_per_pick": {
           "delta_b_minus_a": -0.0034580152671755543,
-          "ci95_low": -0.04521409849065674,
-          "ci95_high": 0.01725533827491971,
-          "p_two_sided": 0.7876061969015492
+          "ci95_low": -0.06139304500139875,
+          "ci95_high": 0.04810088112919404,
+          "p_two_sided": 0.8925537231384307,
+          "point_vs_ci_diagnostic": {
+            "inside": true,
+            "relation": "inside"
+          },
+          "sampling": {
+            "method": "paired_circular_block_bootstrap",
+            "block_days": 7,
+            "windows": [
+              {
+                "window": "2023-24_2023-09",
+                "calendar_days": 29,
+                "days_with_any_rows": 13,
+                "empty_calendar_days": 16,
+                "block_length": 7,
+                "draw_days_per_replicate": 29
+              },
+              {
+                "window": "2023-24_2023-11",
+                "calendar_days": 26,
+                "days_with_any_rows": 10,
+                "empty_calendar_days": 16,
+                "block_length": 7,
+                "draw_days_per_replicate": 26
+              },
+              {
+                "window": "2024-25_2025-02",
+                "calendar_days": 28,
+                "days_with_any_rows": 15,
+                "empty_calendar_days": 13,
+                "block_length": 7,
+                "draw_days_per_replicate": 28
+              },
+              {
+                "window": "2024-25_2025-03",
+                "calendar_days": 31,
+                "days_with_any_rows": 13,
+                "empty_calendar_days": 18,
+                "block_length": 7,
+                "draw_days_per_replicate": 31
+              },
+              {
+                "window": "2025-26_2025-10",
+                "calendar_days": 28,
+                "days_with_any_rows": 12,
+                "empty_calendar_days": 16,
+                "block_length": 7,
+                "draw_days_per_replicate": 28
+              },
+              {
+                "window": "2025-26_2025-11",
+                "calendar_days": 30,
+                "days_with_any_rows": 11,
+                "empty_calendar_days": 19,
+                "block_length": 7,
+                "draw_days_per_replicate": 30
+              }
+            ],
+            "shared_indices_across_arms": true,
+            "window_boundary_rule": "每窗独立抽样，不跨窗拼接",
+            "natural_sample_sizes": {
+              "a": 262,
+              "b": 262,
+              "difference_b_minus_a": 0
+            }
+          }
         }
       }
     },
@@ -2607,29 +4687,289 @@
       "A+L_eq": {
         "five_state_logloss": {
           "delta_b_minus_a": -7.405857334308319e-05,
-          "ci95_low": -0.0007874550825310745,
-          "ci95_high": 0.0003405318696969497,
-          "p_two_sided": 0.7736131934032984
+          "ci95_low": -0.0007797211184577102,
+          "ci95_high": 0.00060091600660318,
+          "p_two_sided": 0.8185907046476761,
+          "point_vs_ci_diagnostic": {
+            "inside": true,
+            "relation": "inside"
+          },
+          "sampling": {
+            "method": "paired_circular_block_bootstrap",
+            "block_days": 7,
+            "windows": [
+              {
+                "window": "2023-24_2023-09",
+                "calendar_days": 30,
+                "days_with_any_rows": 15,
+                "empty_calendar_days": 15,
+                "block_length": 7,
+                "draw_days_per_replicate": 30
+              },
+              {
+                "window": "2023-24_2023-11",
+                "calendar_days": 27,
+                "days_with_any_rows": 12,
+                "empty_calendar_days": 15,
+                "block_length": 7,
+                "draw_days_per_replicate": 27
+              },
+              {
+                "window": "2024-25_2025-02",
+                "calendar_days": 28,
+                "days_with_any_rows": 21,
+                "empty_calendar_days": 7,
+                "block_length": 7,
+                "draw_days_per_replicate": 28
+              },
+              {
+                "window": "2024-25_2025-03",
+                "calendar_days": 31,
+                "days_with_any_rows": 15,
+                "empty_calendar_days": 16,
+                "block_length": 7,
+                "draw_days_per_replicate": 31
+              },
+              {
+                "window": "2025-26_2025-10",
+                "calendar_days": 29,
+                "days_with_any_rows": 15,
+                "empty_calendar_days": 14,
+                "block_length": 7,
+                "draw_days_per_replicate": 29
+              },
+              {
+                "window": "2025-26_2025-11",
+                "calendar_days": 30,
+                "days_with_any_rows": 13,
+                "empty_calendar_days": 17,
+                "block_length": 7,
+                "draw_days_per_replicate": 30
+              }
+            ],
+            "shared_indices_across_arms": true,
+            "window_boundary_rule": "每窗独立抽样，不跨窗拼接",
+            "natural_sample_sizes": {
+              "a": 37376,
+              "b": 37376,
+              "difference_b_minus_a": 0
+            }
+          }
         },
         "bare_top25_water_per_pick": {
           "delta_b_minus_a": 0.018830152671755723,
-          "ci95_low": -0.04318795527049,
-          "ci95_high": 0.06846512748450007,
-          "p_two_sided": 0.4897551224387806
+          "ci95_low": -0.06733285403355124,
+          "ci95_high": 0.10199990184795191,
+          "p_two_sided": 0.638680659670165,
+          "point_vs_ci_diagnostic": {
+            "inside": true,
+            "relation": "inside"
+          },
+          "sampling": {
+            "method": "paired_circular_block_bootstrap",
+            "block_days": 7,
+            "windows": [
+              {
+                "window": "2023-24_2023-09",
+                "calendar_days": 30,
+                "days_with_any_rows": 14,
+                "empty_calendar_days": 16,
+                "block_length": 7,
+                "draw_days_per_replicate": 30
+              },
+              {
+                "window": "2023-24_2023-11",
+                "calendar_days": 26,
+                "days_with_any_rows": 11,
+                "empty_calendar_days": 15,
+                "block_length": 7,
+                "draw_days_per_replicate": 26
+              },
+              {
+                "window": "2024-25_2025-02",
+                "calendar_days": 28,
+                "days_with_any_rows": 14,
+                "empty_calendar_days": 14,
+                "block_length": 7,
+                "draw_days_per_replicate": 28
+              },
+              {
+                "window": "2024-25_2025-03",
+                "calendar_days": 31,
+                "days_with_any_rows": 14,
+                "empty_calendar_days": 17,
+                "block_length": 7,
+                "draw_days_per_replicate": 31
+              },
+              {
+                "window": "2025-26_2025-10",
+                "calendar_days": 28,
+                "days_with_any_rows": 10,
+                "empty_calendar_days": 18,
+                "block_length": 7,
+                "draw_days_per_replicate": 28
+              },
+              {
+                "window": "2025-26_2025-11",
+                "calendar_days": 30,
+                "days_with_any_rows": 11,
+                "empty_calendar_days": 19,
+                "block_length": 7,
+                "draw_days_per_replicate": 30
+              }
+            ],
+            "shared_indices_across_arms": true,
+            "window_boundary_rule": "每窗独立抽样，不跨窗拼接",
+            "natural_sample_sizes": {
+              "a": 262,
+              "b": 262,
+              "difference_b_minus_a": 0
+            }
+          }
         }
       },
       "A80+L20": {
         "five_state_logloss": {
           "delta_b_minus_a": -0.001155525952709624,
-          "ci95_low": -0.001666299178258729,
-          "ci95_high": -0.0009118403728299283,
-          "p_two_sided": 0.0009995002498750624
+          "ci95_low": -0.0015548131443903017,
+          "ci95_high": -0.0007486946121593646,
+          "p_two_sided": 0.0009995002498750624,
+          "point_vs_ci_diagnostic": {
+            "inside": true,
+            "relation": "inside"
+          },
+          "sampling": {
+            "method": "paired_circular_block_bootstrap",
+            "block_days": 7,
+            "windows": [
+              {
+                "window": "2023-24_2023-09",
+                "calendar_days": 30,
+                "days_with_any_rows": 15,
+                "empty_calendar_days": 15,
+                "block_length": 7,
+                "draw_days_per_replicate": 30
+              },
+              {
+                "window": "2023-24_2023-11",
+                "calendar_days": 27,
+                "days_with_any_rows": 12,
+                "empty_calendar_days": 15,
+                "block_length": 7,
+                "draw_days_per_replicate": 27
+              },
+              {
+                "window": "2024-25_2025-02",
+                "calendar_days": 28,
+                "days_with_any_rows": 21,
+                "empty_calendar_days": 7,
+                "block_length": 7,
+                "draw_days_per_replicate": 28
+              },
+              {
+                "window": "2024-25_2025-03",
+                "calendar_days": 31,
+                "days_with_any_rows": 15,
+                "empty_calendar_days": 16,
+                "block_length": 7,
+                "draw_days_per_replicate": 31
+              },
+              {
+                "window": "2025-26_2025-10",
+                "calendar_days": 29,
+                "days_with_any_rows": 15,
+                "empty_calendar_days": 14,
+                "block_length": 7,
+                "draw_days_per_replicate": 29
+              },
+              {
+                "window": "2025-26_2025-11",
+                "calendar_days": 30,
+                "days_with_any_rows": 13,
+                "empty_calendar_days": 17,
+                "block_length": 7,
+                "draw_days_per_replicate": 30
+              }
+            ],
+            "shared_indices_across_arms": true,
+            "window_boundary_rule": "每窗独立抽样，不跨窗拼接",
+            "natural_sample_sizes": {
+              "a": 37376,
+              "b": 37376,
+              "difference_b_minus_a": 0
+            }
+          }
         },
         "bare_top25_water_per_pick": {
           "delta_b_minus_a": 0.01044656488549621,
-          "ci95_low": -0.015979240545513387,
-          "ci95_high": 0.037245002543271837,
-          "p_two_sided": 0.44877561219390305
+          "ci95_low": -0.04723790121844342,
+          "ci95_high": 0.06359739222031503,
+          "p_two_sided": 0.7056471764117941,
+          "point_vs_ci_diagnostic": {
+            "inside": true,
+            "relation": "inside"
+          },
+          "sampling": {
+            "method": "paired_circular_block_bootstrap",
+            "block_days": 7,
+            "windows": [
+              {
+                "window": "2023-24_2023-09",
+                "calendar_days": 29,
+                "days_with_any_rows": 13,
+                "empty_calendar_days": 16,
+                "block_length": 7,
+                "draw_days_per_replicate": 29
+              },
+              {
+                "window": "2023-24_2023-11",
+                "calendar_days": 26,
+                "days_with_any_rows": 10,
+                "empty_calendar_days": 16,
+                "block_length": 7,
+                "draw_days_per_replicate": 26
+              },
+              {
+                "window": "2024-25_2025-02",
+                "calendar_days": 28,
+                "days_with_any_rows": 14,
+                "empty_calendar_days": 14,
+                "block_length": 7,
+                "draw_days_per_replicate": 28
+              },
+              {
+                "window": "2024-25_2025-03",
+                "calendar_days": 31,
+                "days_with_any_rows": 13,
+                "empty_calendar_days": 18,
+                "block_length": 7,
+                "draw_days_per_replicate": 31
+              },
+              {
+                "window": "2025-26_2025-10",
+                "calendar_days": 28,
+                "days_with_any_rows": 12,
+                "empty_calendar_days": 16,
+                "block_length": 7,
+                "draw_days_per_replicate": 28
+              },
+              {
+                "window": "2025-26_2025-11",
+                "calendar_days": 30,
+                "days_with_any_rows": 11,
+                "empty_calendar_days": 19,
+                "block_length": 7,
+                "draw_days_per_replicate": 30
+              }
+            ],
+            "shared_indices_across_arms": true,
+            "window_boundary_rule": "每窗独立抽样，不跨窗拼接",
+            "natural_sample_sizes": {
+              "a": 262,
+              "b": 262,
+              "difference_b_minus_a": 0
+            }
+          }
         }
       }
     }

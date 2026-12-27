@@ -3,6 +3,16 @@
 这里保留会改变下一次实验设计的判断。完整原始记录见[证据索引](evidence/README.md)，当前可执行的下一步见 [HANDOFF](HANDOFF.md)。
 每项结论只对原来的市场池、时钟、来源和分母有效。复现、预测提升、产品采用是三种不同结论。
 
+## V4-PREDICTIVE-ARCHITECTURE Stage-2 四轨收官与 Regime Adaptation（RA0–RA6）科学发现（2026-12-27）
+
+限独立研究分支 `research/v34-h2h-advantage-decomposition` Live 54F 31 Dev 窗全样本（`184,534` 行 / `5,247` 场，权威 `select_v4_online`，`2026-27` 严格 `0` 行，属已暴露 Dev 研究验证非独立盲验）；完整数据与资产 SHA 见 [Stage-2 统一科研驾驶舱报告](evidence/research/20261227_v4_pred_arch_stage2_p4_p6_s31w_and_stat_audit.md) 与 [Regime Adaptation RA0–RA6 专项报告](evidence/research/20261227_v4_regime_adaptation_ra0_ra6_report.md)。
+
+- **简单零参数合法先验收缩足以替代 `L`（`HOLD_OR_SKIP_L_31W`，省下 31 fits）**：在统一共享循环 7 日块评估器（`eval_stats_unified.py`，35 项 × 2,000 次精确 Spearman 重算）下，`S_blend50_prior30` 在 5 态 LL（`0.91502` vs `0.91625`, `Holm p=0.0070`）、RPS、IC（`0.06337` vs `0.06301`）、在线不败率（`62.24%` vs `60.06%`）、实水（`+23.12w` vs `+14.51w`）与 MaxDD（`8.41w` vs `8.62w`）全面胜出 `S_blend50_L20_all`，预注册门禁 M1/M2 双双未通过；不启动 `L` 31 窗训练。
+- **31 窗正式评价证实 `S` 具真实局部牌排序信号，但主力仍是 5 种子异构 `DUAL_eq`**：31/31 窗 `S_card_expert`（冷载差 `0.0`，原 P3 6 窗复核差 `0.0`）将牌域 IC 由 `0.07396` 提至 `0.07813`（配 `prior30` 达 `0.08045`），匹配 A 单量 Top-1839 增厚 `+15.66w ~ +20.30w`，且 `S_blend50_prior30` 实现三季全正（最差季 `2025-26: +7.97w` vs `A -9.80w`）。但裸 `S_blend50` 显著恶化全池 LL（`+0.00046, p=0.001`）并拉高牌占比至 `50.6%`，在线每手实水差 95% CI 跨零（`p=0.70–0.80`），`S_blend50_prior30`（`+53.41w`）与零额外模型 `A_prior30`（`+52.21w`）几乎打平，而 **5 种子异构 `DUAL_eq_ref` 达 `1,849` 单 / `60.30%` / `+326.5u` / `+102.37w` / MaxDD `21.77w`（三季均 `>+25.9w`）**，坐实跨季稳健性的头号来源是异构多种子方差压缩。
+- **L7 跨市场尺度不对称与 P4 反对称消融定论**：纯尺度反事实证明 `Dom_A80L20_S50` 仅靠相对尺度漂移（`card/goal P90 = 1.506`）就把牌盘胜出占比推高 `+19.04pp`；即便是全局一致的 `prior30` 也会把 31 窗 `goal` 占比从 `24.6%` 推至 `34.0%` 并令 `goal` 实水转弱（`-2.21 → -20.84w`），必须将跨市场 EV 尺度列为长期不变量。P4 `13 fits`（`12/12` 模型）证实前 4 窗混杂 clip 与 `live_form_chg_dir` 动态角色变化，`D_noclip` 与 `A_antisym_raw` 预测近持平、均不保输出镜像对称（最大概率差 `0.13–0.14`）且在线实水弱于 `A`，不进入 31 窗或主力架构。
+- **Regime Adaptation（RA0–RA6）实证：不引入动态预测改写模块，优先补齐 M0.06 与只读监控**：Dev 31 窗因果前缀 z-score 检出 2 起盘口漂移事件（card `2024-04`、corner `2024-09`，1 月延迟）；`RA2_C` 因果动态先验损伤不败率（`-3.14pp`）；`RA2_D` 因果轻量残差校准（`10,586` 次更新）虽将三季实水拉得均衡（`2025-26: +16.77w`），但全池 LL 未改善且 7 日块实水差 `+1.06w`（95% CI `[-13.89, +15.20]`）跨零 → `RA2_C/D` 判 **`HOLD`**，`RA2_E` 只读漂移/集中度监控判 **`CONDITIONAL`**（依赖 Agent A 补齐 M0.06 三项 P0 生产归档缺口）。
+- **统计评估器全仓影响面已彻底查清**：历史 M3 31 窗（`scripts/eval_m3_*.py`）与 V3.4 优势拆解（`EXP-V34-*`）未命中 `rank(pct=True)` 均值差或 `D-6` 非循环块错误，结论保持不变；P3/P4/P6-L/RA 均已迁移至统一 `eval_stats_unified.py` 并 0-fit 复算，原有科学裁决无一翻转。
+
 ## V4-PREDICTIVE-ARCHITECTURE 接手独立验收、结论纠偏与零重训深诊（2026-12-27）
 
 限独立研究分支 `research/v34-h2h-advantage-decomposition` Live 54F 6 非连续代表窗（`37,376` 行 / `1,045` 场，0 新增训练，`2026-27` 零参与）及主仓 `a29be80`（`84b817f`）只读联合核查；完整证据见 [P0–P6 接手收口报告](evidence/research/20261227_v4_predictive_architecture_handover_p0_p6_closure.md) 与 [Early 五列对账交接报告](evidence/research/20261227_early_asof_agent_a_reconciliation_handoff.md)。

@@ -1,0 +1,10 @@
+{
+  "new_pred_model_fits": 0,
+  "lightweight_calibration_fits": 10586,
+  "adaptive_calibration_updates": 10586,
+  "source_rows": 184534,
+  "unique_fixtures": 5247,
+  "2026_27_rows": 0,
+  "compute": "read-only OOF aggregation, prequential prior/calibration updates and chart generation",
+  "elapsed_seconds": 417.9525435999967
+}

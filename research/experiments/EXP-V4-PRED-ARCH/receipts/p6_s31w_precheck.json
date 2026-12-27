@@ -1,0 +1,729 @@
+{
+  "status": "PASS",
+  "windows": [
+    {
+      "window_id": "2023-24_2023-08",
+      "train_rows": 68174,
+      "val_rows": 4912,
+      "train_card_rows": 10014,
+      "val_card_rows": 944,
+      "train_label_counts": [
+        27490,
+        4299,
+        4596,
+        4299,
+        27490
+      ],
+      "train_prior_sha256": "4fa453cf59568eceae1a0af7af9677599fa16e0e2598286c8e2787850ca4d13a",
+      "val_prior_sha256": "d0f4a3783b39ee6473f6dfb4add3464174ae4d919602a4a69de4833b49196d96",
+      "raw_prior_missing_rows": {
+        "train": 62,
+        "valid": 0
+      },
+      "A_seed42_covered_rows": 4912
+    },
+    {
+      "window_id": "2023-24_2023-09",
+      "train_rows": 73086,
+      "val_rows": 7504,
+      "train_card_rows": 10958,
+      "val_card_rows": 1456,
+      "train_label_counts": [
+        29479,
+        4590,
+        4948,
+        4590,
+        29479
+      ],
+      "train_prior_sha256": "d3680aadb5468879b67a61f71e05aba63732109774edd9f0017b00b562395bd3",
+      "val_prior_sha256": "68a7bd98469fa678eda274cc7de8bd5f169294ffb8311e9b3a934eaeddcceeca",
+      "raw_prior_missing_rows": {
+        "train": 62,
+        "valid": 0
+      },
+      "A_seed42_covered_rows": 7504
+    },
+    {
+      "window_id": "2023-24_2023-10",
+      "train_rows": 80590,
+      "val_rows": 6520,
+      "train_card_rows": 12414,
+      "val_card_rows": 1240,
+      "train_label_counts": [
+        32573,
+        5000,
+        5444,
+        5000,
+        32573
+      ],
+      "train_prior_sha256": "3b087970e8b1f32be5c5a41bfd229ce34ea018a9da48ddf9ed306258347b2c3d",
+      "val_prior_sha256": "3051eb3f9d16da1cd34534c75eb874391552959cbd9df4b12d26626574d10112",
+      "raw_prior_missing_rows": {
+        "train": 62,
+        "valid": 0
+      },
+      "A_seed42_covered_rows": 6520
+    },
+    {
+      "window_id": "2023-24_2023-11",
+      "train_rows": 87110,
+      "val_rows": 5704,
+      "train_card_rows": 13654,
+      "val_card_rows": 1096,
+      "train_label_counts": [
+        35224,
+        5392,
+        5878,
+        5392,
+        35224
+      ],
+      "train_prior_sha256": "b70a65eb73d674f602820e1be0a1ef23179667d9bc2041ff1ff1f2df5e68b847",
+      "val_prior_sha256": "e87079f20088dc4eca8bfa9e18b2e7f5972b2e0c6e223b6cf74504867befa089",
+      "raw_prior_missing_rows": {
+        "train": 62,
+        "valid": 0
+      },
+      "A_seed42_covered_rows": 5704
+    },
+    {
+      "window_id": "2023-24_2023-12",
+      "train_rows": 92814,
+      "val_rows": 9104,
+      "train_card_rows": 14750,
+      "val_card_rows": 1744,
+      "train_label_counts": [
+        37553,
+        5706,
+        6296,
+        5706,
+        37553
+      ],
+      "train_prior_sha256": "1666279f2cc1eff25c97ea377be0f88ff757d7c6193a97b91537adad8b46f8d1",
+      "val_prior_sha256": "3af961e42c5a134a4b988beab7dd52bd0d662e676d6037ffff17b4ba86fdc491",
+      "raw_prior_missing_rows": {
+        "train": 62,
+        "valid": 0
+      },
+      "A_seed42_covered_rows": 9104
+    },
+    {
+      "window_id": "2023-24_2024-01",
+      "train_rows": 101918,
+      "val_rows": 5538,
+      "train_card_rows": 16494,
+      "val_card_rows": 1064,
+      "train_label_counts": [
+        41207,
+        6290,
+        6924,
+        6290,
+        41207
+      ],
+      "train_prior_sha256": "92d4ed101f042baa3cdff831a71a45b054b537b2bc7d60898a5e5737dc53586e",
+      "val_prior_sha256": "9949704a40cf6ea02b1fee051f3e0a98081699879ae44f06a587e383fb11652b",
+      "raw_prior_missing_rows": {
+        "train": 62,
+        "valid": 0
+      },
+      "A_seed42_covered_rows": 5538
+    },
+    {
+      "window_id": "2023-24_2024-02",
+      "train_rows": 107456,
+      "val_rows": 7888,
+      "train_card_rows": 17558,
+      "val_card_rows": 1520,
+      "train_label_counts": [
+        43443,
+        6623,
+        7324,
+        6623,
+        43443
+      ],
+      "train_prior_sha256": "b2489bfff6069a37ce4ff44712a5a5aad350e75351ead762540e398d31c8e3d6",
+      "val_prior_sha256": "1895e2a89bdeee057725be563471f566456568f3cadc199c1d927fc91ac49060",
+      "raw_prior_missing_rows": {
+        "train": 62,
+        "valid": 0
+      },
+      "A_seed42_covered_rows": 7888
+    },
+    {
+      "window_id": "2023-24_2024-03",
+      "train_rows": 115344,
+      "val_rows": 7136,
+      "train_card_rows": 19078,
+      "val_card_rows": 1376,
+      "train_label_counts": [
+        46643,
+        7103,
+        7852,
+        7103,
+        46643
+      ],
+      "train_prior_sha256": "6dca7f029216ef55bf820598f3bf4dc4f7349779d438bfac90061ea2f9543536",
+      "val_prior_sha256": "96940c522f4ef8693051afeb991d6bfbc7f5c440ca9b77210fd588c259070936",
+      "raw_prior_missing_rows": {
+        "train": 62,
+        "valid": 0
+      },
+      "A_seed42_covered_rows": 7136
+    },
+    {
+      "window_id": "2023-24_2024-04",
+      "train_rows": 122480,
+      "val_rows": 7972,
+      "train_card_rows": 20454,
+      "val_card_rows": 1552,
+      "train_label_counts": [
+        49543,
+        7531,
+        8332,
+        7531,
+        49543
+      ],
+      "train_prior_sha256": "a4bb19e41f06f4b41b4b0842ebd2f32a27d3e3df67056df49762ced368442540",
+      "val_prior_sha256": "2fcae81da976234ddf63d1cc3c26fec877e9f46d7412782bc3d8a61c5b814372",
+      "raw_prior_missing_rows": {
+        "train": 62,
+        "valid": 0
+      },
+      "A_seed42_covered_rows": 7972
+    },
+    {
+      "window_id": "2023-24_2024-05",
+      "train_rows": 130452,
+      "val_rows": 7028,
+      "train_card_rows": 22006,
+      "val_card_rows": 1344,
+      "train_label_counts": [
+        52787,
+        8033,
+        8812,
+        8033,
+        52787
+      ],
+      "train_prior_sha256": "bf7c3b2ed9b570cc82c99f7729a6977e0a2aecd7dbf2e765b1cd777a9411628d",
+      "val_prior_sha256": "169f68b192885e1dc0d792e862471609000b992901719b564f44301229a1a0c2",
+      "raw_prior_missing_rows": {
+        "train": 62,
+        "valid": 0
+      },
+      "A_seed42_covered_rows": 7028
+    },
+    {
+      "window_id": "2023-24_2024-06",
+      "train_rows": 137480,
+      "val_rows": 40,
+      "train_card_rows": 23350,
+      "val_card_rows": 8,
+      "train_label_counts": [
+        55652,
+        8438,
+        9300,
+        8438,
+        55652
+      ],
+      "train_prior_sha256": "4aae944f62225ab203cd360fb46aea722a07964ffe63a414349a88b4b6c122c7",
+      "val_prior_sha256": "e6aecc7c2ea280a9c95f08a9c7a233647e80dd71e196fc3d19e7c75846982a61",
+      "raw_prior_missing_rows": {
+        "train": 62,
+        "valid": 0
+      },
+      "A_seed42_covered_rows": 40
+    },
+    {
+      "window_id": "2024-25_2024-08",
+      "train_rows": 137520,
+      "val_rows": 4842,
+      "train_card_rows": 23358,
+      "val_card_rows": 880,
+      "train_label_counts": [
+        55669,
+        8440,
+        9302,
+        8440,
+        55669
+      ],
+      "train_prior_sha256": "63f5efb5912d66c513b56740e2ae230329766fa35ec664de1712b63556b155e6",
+      "val_prior_sha256": "8600b8307f5323656b7c6f90c985a64d5c5f9eefc2965bd126bfd24f06c3e98d",
+      "raw_prior_missing_rows": {
+        "train": 62,
+        "valid": 2
+      },
+      "A_seed42_covered_rows": 4842
+    },
+    {
+      "window_id": "2024-25_2024-09",
+      "train_rows": 142362,
+      "val_rows": 4860,
+      "train_card_rows": 24238,
+      "val_card_rows": 1152,
+      "train_label_counts": [
+        57602,
+        8757,
+        9644,
+        8757,
+        57602
+      ],
+      "train_prior_sha256": "3179056eb34fd7d04a2589d351f0741629096e1e6d1d2b5d5caa217973af881d",
+      "val_prior_sha256": "4270730af6b66ddfd05c7fb13d94f6490bb00da71442a98a8ad90403fef7bdec",
+      "raw_prior_missing_rows": {
+        "train": 64,
+        "valid": 0
+      },
+      "A_seed42_covered_rows": 4860
+    },
+    {
+      "window_id": "2024-25_2024-10",
+      "train_rows": 147222,
+      "val_rows": 3746,
+      "train_card_rows": 25390,
+      "val_card_rows": 1008,
+      "train_label_counts": [
+        59546,
+        9065,
+        10000,
+        9065,
+        59546
+      ],
+      "train_prior_sha256": "e1837160f53a47638942b027bfa9dcabde29d004bd2d084fe9416da2d0cf0688",
+      "val_prior_sha256": "d0812e281c0f540dca7f3053113600c1d99f60176d445fe60b247ac735de7b9d",
+      "raw_prior_missing_rows": {
+        "train": 64,
+        "valid": 0
+      },
+      "A_seed42_covered_rows": 3746
+    },
+    {
+      "window_id": "2024-25_2024-11",
+      "train_rows": 150968,
+      "val_rows": 5420,
+      "train_card_rows": 26398,
+      "val_card_rows": 1192,
+      "train_label_counts": [
+        61007,
+        9318,
+        10318,
+        9318,
+        61007
+      ],
+      "train_prior_sha256": "9d302154de20c8c40ac4bf53aabccbb7ea943624365d74c63ddd57f6ab1f26d6",
+      "val_prior_sha256": "3a1f66ed346abd2a9e4e07fccf03badc0dfc47933e199982db0766765e219d62",
+      "raw_prior_missing_rows": {
+        "train": 64,
+        "valid": 0
+      },
+      "A_seed42_covered_rows": 5420
+    },
+    {
+      "window_id": "2024-25_2024-12",
+      "train_rows": 156388,
+      "val_rows": 7960,
+      "train_card_rows": 27590,
+      "val_card_rows": 1592,
+      "train_label_counts": [
+        63157,
+        9670,
+        10734,
+        9670,
+        63157
+      ],
+      "train_prior_sha256": "dcef338f82c88985bbd55d674e5465add10f8ab2acd9d873e20e2a73758fcb0f",
+      "val_prior_sha256": "686295a154e46ab8d460c032e8a66c3b2546110c4d0e271653f96ca5f5e65383",
+      "raw_prior_missing_rows": {
+        "train": 64,
+        "valid": 0
+      },
+      "A_seed42_covered_rows": 7960
+    },
+    {
+      "window_id": "2024-25_2025-01",
+      "train_rows": 164348,
+      "val_rows": 7352,
+      "train_card_rows": 29182,
+      "val_card_rows": 1464,
+      "train_label_counts": [
+        66392,
+        10153,
+        11258,
+        10153,
+        66392
+      ],
+      "train_prior_sha256": "6392db0e61a0cf946bc200b07c3bce3c8027bbc0c32e3a82fa5438bf796dc06c",
+      "val_prior_sha256": "db8fd0380af897b57721a983796480fb28a3c8bda63844a20ddd9ee15fe3a3f2",
+      "raw_prior_missing_rows": {
+        "train": 64,
+        "valid": 0
+      },
+      "A_seed42_covered_rows": 7352
+    },
+    {
+      "window_id": "2024-25_2025-02",
+      "train_rows": 171700,
+      "val_rows": 7794,
+      "train_card_rows": 30646,
+      "val_card_rows": 1560,
+      "train_label_counts": [
+        69383,
+        10589,
+        11756,
+        10589,
+        69383
+      ],
+      "train_prior_sha256": "b2d6d17356ca0f64569b812b1bc2fb8ca2d05b99526909723cff5c7cfbdfda84",
+      "val_prior_sha256": "6ad15a23bcc6b4a04ccf79e802e46d5e4041b501c97de719e410ad85c5272400",
+      "raw_prior_missing_rows": {
+        "train": 64,
+        "valid": 0
+      },
+      "A_seed42_covered_rows": 7794
+    },
+    {
+      "window_id": "2024-25_2025-03",
+      "train_rows": 179494,
+      "val_rows": 6498,
+      "train_card_rows": 32206,
+      "val_card_rows": 1312,
+      "train_label_counts": [
+        72551,
+        11064,
+        12264,
+        11064,
+        72551
+      ],
+      "train_prior_sha256": "47cf260dea2b63bc2414ada6fb71ea8caa56d3cecf9c5db624a91151827865fd",
+      "val_prior_sha256": "dcd43492a0b45627de6313e80da6619407a9db81e291a30bdb9689d56dce99d8",
+      "raw_prior_missing_rows": {
+        "train": 64,
+        "valid": 0
+      },
+      "A_seed42_covered_rows": 6498
+    },
+    {
+      "window_id": "2024-25_2025-04",
+      "train_rows": 185992,
+      "val_rows": 8108,
+      "train_card_rows": 33518,
+      "val_card_rows": 1624,
+      "train_label_counts": [
+        75165,
+        11469,
+        12724,
+        11469,
+        75165
+      ],
+      "train_prior_sha256": "0d825c374cd38f49eb0678de0327a400af98ed36f9cd66d4056bddc8b6a945f7",
+      "val_prior_sha256": "388fee62d9d584ad098901eab959bfb146c2e26e77a7053065f25936acee91f7",
+      "raw_prior_missing_rows": {
+        "train": 64,
+        "valid": 0
+      },
+      "A_seed42_covered_rows": 8108
+    },
+    {
+      "window_id": "2024-25_2025-05",
+      "train_rows": 194100,
+      "val_rows": 6386,
+      "train_card_rows": 35142,
+      "val_card_rows": 1402,
+      "train_label_counts": [
+        78455,
+        11933,
+        13324,
+        11933,
+        78455
+      ],
+      "train_prior_sha256": "8a63f32ea74266be5306768331feaafda1391e1380f35987235fd0ef4cc54125",
+      "val_prior_sha256": "99bd4afc777d9a5f6ecd34975ef4d3f866e748bfad914d4241d2d14e4bd39097",
+      "raw_prior_missing_rows": {
+        "train": 64,
+        "valid": 0
+      },
+      "A_seed42_covered_rows": 6386
+    },
+    {
+      "window_id": "2025-26_2025-08",
+      "train_rows": 200486,
+      "val_rows": 3528,
+      "train_card_rows": 36544,
+      "val_card_rows": 1008,
+      "train_label_counts": [
+        81044,
+        12324,
+        13750,
+        12324,
+        81044
+      ],
+      "train_prior_sha256": "634763682278af7668b68c4a2fe1bbbace81d60fb06f5e9004769daa6f2d21e8",
+      "val_prior_sha256": "e60f621770b0a0e35554063512abfb6e8bfe29a39538221fba81758c1de35014",
+      "raw_prior_missing_rows": {
+        "train": 64,
+        "valid": 0
+      },
+      "A_seed42_covered_rows": 3528
+    },
+    {
+      "window_id": "2025-26_2025-09",
+      "train_rows": 197568,
+      "val_rows": 4268,
+      "train_card_rows": 37552,
+      "val_card_rows": 1208,
+      "train_label_counts": [
+        79857,
+        12110,
+        13634,
+        12110,
+        79857
+      ],
+      "train_prior_sha256": "7bb6f11f121a9f88caf0f466944528de70a81de2bc34bc3a0427b0fabaae7447",
+      "val_prior_sha256": "21ef1cef007c9c880eb31356841a510d60c12da5f8905eb0b9ec33305ed25ccd",
+      "raw_prior_missing_rows": {
+        "train": 64,
+        "valid": 0
+      },
+      "A_seed42_covered_rows": 4268
+    },
+    {
+      "window_id": "2025-26_2025-10",
+      "train_rows": 197354,
+      "val_rows": 4612,
+      "train_card_rows": 38760,
+      "val_card_rows": 1312,
+      "train_label_counts": [
+        79703,
+        12127,
+        13694,
+        12127,
+        79703
+      ],
+      "train_prior_sha256": "6e0de3a97a6ae4a25f2d9776e32000594a23a8792e80cf0bf06b5e248a8f6d98",
+      "val_prior_sha256": "98e5d808cb995dad624dd01405d8621a50b32c8bbec002ad8fb1117350e57abc",
+      "raw_prior_missing_rows": {
+        "train": 64,
+        "valid": 0
+      },
+      "A_seed42_covered_rows": 4612
+    },
+    {
+      "window_id": "2025-26_2025-11",
+      "train_rows": 192632,
+      "val_rows": 5264,
+      "train_card_rows": 39090,
+      "val_card_rows": 1504,
+      "train_label_counts": [
+        77729,
+        11861,
+        13452,
+        11861,
+        77729
+      ],
+      "train_prior_sha256": "175a04e90c261cb265ad12dfb0f303526f0ec41a4177541139fc425608c16409",
+      "val_prior_sha256": "74571619b4bab9fac00bb490066f760cc134b47106ab256ae63215feaba9ac2d",
+      "raw_prior_missing_rows": {
+        "train": 2,
+        "valid": 0
+      },
+      "A_seed42_covered_rows": 5264
+    },
+    {
+      "window_id": "2025-26_2025-12",
+      "train_rows": 193320,
+      "val_rows": 4760,
+      "train_card_rows": 39730,
+      "val_card_rows": 1360,
+      "train_label_counts": [
+        77945,
+        11952,
+        13526,
+        11952,
+        77945
+      ],
+      "train_prior_sha256": "3d3795fd187cd7bfd4aaac14351f473d7b813d413dc5b1edcfa5aee93b17fc1c",
+      "val_prior_sha256": "bd1b64eadec3963d4f5506b03988a0d50d70039de81112830337dadf04600b7c",
+      "raw_prior_missing_rows": {
+        "train": 2,
+        "valid": 0
+      },
+      "A_seed42_covered_rows": 4760
+    },
+    {
+      "window_id": "2025-26_2026-01",
+      "train_rows": 196568,
+      "val_rows": 6244,
+      "train_card_rows": 40794,
+      "val_card_rows": 1784,
+      "train_label_counts": [
+        79173,
+        12204,
+        13814,
+        12204,
+        79173
+      ],
+      "train_prior_sha256": "c12654f280ab4843f48211b7a650dcec6d9314b16edcdc7cd5c59657101c857e",
+      "val_prior_sha256": "7bb8a273daa7861dc4e51156616f53529e9fd592a3977d8c7fe6eaa8959c68d0",
+      "raw_prior_missing_rows": {
+        "train": 2,
+        "valid": 0
+      },
+      "A_seed42_covered_rows": 6244
+    },
+    {
+      "window_id": "2025-26_2026-02",
+      "train_rows": 195380,
+      "val_rows": 5352,
+      "train_card_rows": 41162,
+      "val_card_rows": 1512,
+      "train_label_counts": [
+        78631,
+        12164,
+        13790,
+        12164,
+        78631
+      ],
+      "train_prior_sha256": "acd74fe9380c0394a350e7f5b8377934ea103cf4ac7abb6f326d6b0c7d1a118c",
+      "val_prior_sha256": "07adda4427b913c0262dd4fe437a26c4aec0d78b4809417549d0ce0ec2a1e984",
+      "raw_prior_missing_rows": {
+        "train": 2,
+        "valid": 0
+      },
+      "A_seed42_covered_rows": 5352
+    },
+    {
+      "window_id": "2025-26_2026-03",
+      "train_rows": 192596,
+      "val_rows": 4648,
+      "train_card_rows": 41194,
+      "val_card_rows": 1328,
+      "train_label_counts": [
+        77421,
+        12015,
+        13724,
+        12015,
+        77421
+      ],
+      "train_prior_sha256": "1165cdaf875a6d9112f9b5c14e9fc97f4cab4de5bc5f9185cec7da43afcad306",
+      "val_prior_sha256": "f104587d52cafea5d734373f3baa146906fdf2de6a3524623fb906570dab08c9",
+      "raw_prior_missing_rows": {
+        "train": 2,
+        "valid": 0
+      },
+      "A_seed42_covered_rows": 4648
+    },
+    {
+      "window_id": "2025-26_2026-04",
+      "train_rows": 191428,
+      "val_rows": 6112,
+      "train_card_rows": 41410,
+      "val_card_rows": 1424,
+      "train_label_counts": [
+        76901,
+        11959,
+        13708,
+        11959,
+        76901
+      ],
+      "train_prior_sha256": "c78b8efc92111cb8581f8b6f858ac32c145d7f3e05bde60e8216c848abb6708d",
+      "val_prior_sha256": "d4fc7ee753ed735a0fefd8ed6d086eaaa8b10248942d2094a7fc3a98157732a0",
+      "raw_prior_missing_rows": {
+        "train": 2,
+        "valid": 0
+      },
+      "A_seed42_covered_rows": 6112
+    },
+    {
+      "window_id": "2025-26_2026-05",
+      "train_rows": 187252,
+      "val_rows": 7434,
+      "train_card_rows": 40866,
+      "val_card_rows": 1488,
+      "train_label_counts": [
+        75179,
+        11722,
+        13450,
+        11722,
+        75179
+      ],
+      "train_prior_sha256": "23e9bd78d9f59b36d235f7c39cfbf3149cfd2f5ab57a2c9f6682070e43a165ea",
+      "val_prior_sha256": "377e88da1a271256abb62f8f8b06bc620b87dc0ba7619f6910ada8860db559c6",
+      "raw_prior_missing_rows": {
+        "train": 2,
+        "valid": 0
+      },
+      "A_seed42_covered_rows": 7434
+    }
+  ],
+  "window_count": 31,
+  "val_rows": 184534,
+  "feature_cols": [
+    "margin_mean",
+    "margin_sharpe",
+    "margin_r3",
+    "tgt_margin_sharpe",
+    "line_adv",
+    "tgt_unit_mean",
+    "is_max100",
+    "r3_unit_min",
+    "water_edge_eff",
+    "mkt_water_skew",
+    "imp_1x2_h_prob",
+    "imp_1x2_d_prob",
+    "imp_1x2_gap",
+    "xm_hcap_cor_dir",
+    "xm_cor_to_goal",
+    "xm_half_cor_ratio",
+    "ev11_rate_edge",
+    "ev11_r5_edge",
+    "sos_edge_all",
+    "xg_edge_all",
+    "luck_overperf",
+    "pts_gap_dir",
+    "rank_diff_dir",
+    "relegation_pressure_dir",
+    "euro_race_dir",
+    "rest_days_dir",
+    "games_7d_dir",
+    "games_14d_dir",
+    "fifa_callups_dir",
+    "fifa_starters_dir",
+    "fifa_longhaul_dir",
+    "fifa_mins_dir",
+    "ref_cards_bayes",
+    "ref_cards_r5",
+    "ref_home_bias_dir",
+    "ref_fouls_bayes",
+    "card_ref_inter",
+    "card_clash_edge",
+    "ref_mkt_unit",
+    "new_coach_w5_dir",
+    "continuity_w_dir",
+    "live_xi_overlap_dir",
+    "live_unexpected_out_dir",
+    "live_unexpected_in_dir",
+    "live_gk_chg_dir",
+    "live_form_chg_dir",
+    "live_form_att_dir",
+    "live_form_def_dir",
+    "live_xi_foul_dir",
+    "live_xi_cards_dir",
+    "live_xi_mins_share_dir",
+    "state_adj_event_edge",
+    "state_adj_corner_shift",
+    "ad_event_edge"
+  ],
+  "feature_cols_sha256": "b508dc36ad312f2f1e4d614111cd0c57135f569865f5cfd81af6e2f6e5987a97",
+  "match_id_dtype": "int64",
+  "duplicate_keys": 0,
+  "cross_window_mismatch": 0,
+  "season_2026_27_rows": 0,
+  "A_seed42_covered_rows": 184534,
+  "maturity_groups": 5247,
+  "maturity_timing_mismatch_groups": 0,
+  "DUAL_eq_ref": {
+    "B04_B_5seed_plus_B04_C_XGB_5seed": true,
+    "rows": 184534,
+    "both": 184534,
+    "left_only": 0,
+    "right_only": 0
+  }
+}
