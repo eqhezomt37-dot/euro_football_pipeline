@@ -132,12 +132,18 @@ def _valid_f14(raw, expected_cutoff):
     if _time(doc["fit_cutoff_utc"]) != _time(expected_cutoff):
         raise ValueError("F14 cutoff disagrees with manifest")
     p = doc["parameters"]
-    _keys(p, {"schema_ver", "cutoff_utc", "cutoff_ns", "max_ready_ns", "l2", "half_life_days",
-              "buffer_sec", "lg_to_i", "tm_to_i", "params_by_cat", "team_name_to_id"})
+    required_f14 = {"schema_ver", "cutoff_utc", "cutoff_ns", "max_ready_ns", "l2", "half_life_days",
+                    "buffer_sec", "lg_to_i", "tm_to_i", "params_by_cat", "team_name_to_id"}
+    optional_f14 = {"max_ready_utc", "sample_counts", "fit_fixture_count",
+                    "source_code_commit", "v32_new_features_sha256"}
+    if not isinstance(p, dict) or not (required_f14 <= set(p) <= required_f14 | optional_f14):
+        raise ValueError("unexpected or missing F14 parameter keys")
+    fit_ns = _time(expected_cutoff).value
     cutoff_ns = _time(p["cutoff_utc"]).value
+    cutoff_aligned = cutoff_ns == fit_ns or (cutoff_ns - fit_ns == 1_000_000_000 and cutoff_ns % 86_400_000_000_000 == 0)
     if (p["schema_ver"] != "f14_dev_frozen_v1" or type(p["cutoff_ns"]) is not int
             or p["cutoff_ns"] != cutoff_ns or type(p["max_ready_ns"]) is not int
-            or cutoff_ns != _time(expected_cutoff).value or not 0 < p["max_ready_ns"] <= cutoff_ns
+            or not cutoff_aligned or not 0 < p["max_ready_ns"] <= fit_ns
             or any(type(p[k]) not in (int, float) or not math.isfinite(p[k]) or p[k] < 0
                    for k in ("l2", "half_life_days", "buffer_sec"))
             or p["half_life_days"] == 0 or not isinstance(p["team_name_to_id"], dict)):

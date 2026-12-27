@@ -304,7 +304,9 @@ def _frozen_f14(raw: bytes) -> dict:
     p = doc.get("parameters")
     fields = {"schema_ver", "cutoff_utc", "cutoff_ns", "max_ready_ns", "l2", "half_life_days",
               "buffer_sec", "lg_to_i", "tm_to_i", "params_by_cat", "team_name_to_id"}
-    if set(doc) != {"fit_cutoff_utc", "parameters"} or not isinstance(p, dict) or set(p) != fields:
+    optional_meta = {"max_ready_utc", "sample_counts", "fit_fixture_count",
+                     "source_code_commit", "v32_new_features_sha256"}
+    if set(doc) != {"fit_cutoff_utc", "parameters"} or not isinstance(p, dict) or not (fields <= set(p) <= fields | optional_meta):
         raise ValueError("invalid frozen F14 schema")
 
     def utc_ns(value):
@@ -321,11 +323,15 @@ def _frozen_f14(raw: bytes) -> dict:
         except OverflowError:
             return False
 
-    ns = utc_ns(doc["fit_cutoff_utc"])
-    if (p["schema_ver"] != "f14_dev_frozen_v1" or utc_ns(p["cutoff_utc"]) != ns
-            or type(p["cutoff_ns"]) is not int or p["cutoff_ns"] != ns
-            or type(p["max_ready_ns"]) is not int or not 0 < p["max_ready_ns"] <= ns
-            or ns >= pd.Timestamp(f"{STRESS_SEASON[:4]}-07-01T00:00Z").value
+    fit_ns = utc_ns(doc["fit_cutoff_utc"])
+    cut_ns = utc_ns(p["cutoff_utc"])
+    exposure_ns = pd.Timestamp(f"{STRESS_SEASON[:4]}-07-01T00:00Z").value
+    # 兼容闭区间 fit_cutoff_utc (23:59:59Z) 与次日整点半开 cutoff_utc (00:00:00Z)，仍拒收任何亚秒漂移。
+    cutoff_aligned = cut_ns == fit_ns or (cut_ns - fit_ns == 1_000_000_000 and cut_ns % 86_400_000_000_000 == 0)
+    if (p["schema_ver"] != "f14_dev_frozen_v1" or type(p["cutoff_ns"]) is not int or p["cutoff_ns"] != cut_ns
+            or type(p["max_ready_ns"]) is not int or not 0 < p["max_ready_ns"] <= fit_ns
+            or not cutoff_aligned
+            or fit_ns >= exposure_ns or cut_ns > exposure_ns
             or any(not finite(p[k]) or p[k] < 0 for k in ("l2", "half_life_days", "buffer_sec"))
             or p["half_life_days"] == 0):
         raise ValueError("invalid frozen F14 version, fit clock or settings")
