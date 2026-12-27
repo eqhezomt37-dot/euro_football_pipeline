@@ -487,7 +487,8 @@ def check_fifa_freshness(root, *, csv_path=None, now_utc=None, _keys=None):
                     raise ValueError("数据行截断")
                 if not raw.strip():
                     report["missing_utc"] += 1
-                    report["missing_with_load"] += int(any(counts))
+                    # 仅出场类负荷（counts[1:]）要求最晚出场 UTC；纯征召 0 出场天然无出场时间。
+                    report["missing_with_load"] += int(any(counts[1:]))
                     continue
                 try:
                     stamp = datetime.fromisoformat(raw.strip().replace("Z", "+00:00"))

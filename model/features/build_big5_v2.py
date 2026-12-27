@@ -654,6 +654,7 @@ def build_big5_v2_dataset(
 
         # FIFA 窗口国脚损耗索引
         fifa_by_team_ssn: dict[tuple[str, str], list[dict]] = defaultdict(list)
+        fifa_by_loose_ssn: dict[tuple[str, str], list[dict]] = defaultdict(list)
         fifa_calendar = defaultdict(set)
         if strict_early_1900 and not FIFA_CSV.is_file():
             raise FileNotFoundError(FIFA_CSV)
@@ -666,7 +667,13 @@ def build_big5_v2_dataset(
                     t_name = str(r.get("球队") or "").strip()
                     ssn = normalize_season(r.get("赛季"))
                     fifa_calendar[ssn].add(end_d)
-                    fifa_by_team_ssn[(t_name, ssn)].append(fifa_window_row(r, end_d))
+                    w_row = fifa_window_row(r, end_d)
+                    fifa_by_team_ssn[(t_name, ssn)].append(w_row)
+                    # 为拉丁名未译成中文的球队（如 AC Ajaccio / Salernitana）建立非空 loose_key 兜底索引。
+                    for alias in {t_name, str(r.get("球队英文名") or "").strip()}:
+                        lk = loose_key(alias)
+                        if lk:
+                            fifa_by_loose_ssn[(lk, ssn)].append(w_row)
 
     print(f"[v2_builder] 阶段耗时：输入表加载 {time.monotonic() - phase_t:.1f}s；待展开={len(target_spine):,} 场", flush=True)
     phase_t = time.monotonic()
@@ -1030,7 +1037,15 @@ def build_big5_v2_dataset(
                     if any(d < k_dt and d <= sched_cutoff for d in schedule_dates):
                         schedule_history_missing = False
                     sched_f[side] = compute_schedule_load(schedule, schedule_dates, k_dt, decision_as_of_dt=sched_cutoff)
-                    fifa_f[side] = fifa_window_features(fifa_by_team_ssn.get((tname, ssn), ()), k_dt,
+                    fifa_rows = fifa_by_team_ssn.get((tname, ssn))
+                    if not fifa_rows and strict_early_1900:
+                        fifa_rows = (
+                            fifa_by_team_ssn.get((raw_nm, ssn))
+                            or fifa_by_loose_ssn.get((loose_key(raw_nm or ""), ssn))
+                            or fifa_by_loose_ssn.get((loose_key(tname or ""), ssn))
+                            or ()
+                        )
+                    fifa_f[side] = fifa_window_features(fifa_rows or (), k_dt,
                                                         effective_as_of if strict_early_1900 else None,
                                                         season_window_ends=fifa_calendar[ssn])
 

@@ -76,10 +76,11 @@ def fifa_window_row(row, end_dt):
     keys = ("FIFA窗口征召人数", "FIFA窗口主力出场人数", "FIFA窗口跨洲出场人数", "FIFA窗口国脚累计分钟")
     measures = [_sf(row.get(k)) for k in (*keys, "FIFA窗口出场人数", "FIFA窗口主力累计分钟")]
     values = [v or 0.0 for v in measures[:4]]
+    # 仅实际出场类负荷要求最晚出场 UTC；纯征召 0 出场（callups>0, apps=0, mins=0）天然无出场时间。
     return dict(end_dt=end_dt, **dict(zip(("callups", "starters", "longhaul", "mins"), values)),
                 latest_appearance_utc=row.get("最晚国脚出场UTC"),
                 valid_load=all(v is not None and v >= 0 for v in measures),
-                has_load=any(v is not None and v > 0 for v in measures))
+                has_load=any(v is not None and v > 0 for v in measures[1:]))
 
 
 def _strict_utc(value):
@@ -109,7 +110,7 @@ def fifa_window_features(windows, kickoff_dt, decision_cutoff_utc=None, *, seaso
                 raise ValueError("FIFA 窗口负荷字段缺失或非法")
             raw = w.get("latest_appearance_utc")
             if raw is None or (isinstance(raw, str) and not raw.strip()):
-                if w.get("has_load", any(values)):
+                if w.get("has_load", any(values[1:])):
                     raise ValueError("FIFA 窗口有负荷但缺最晚国脚出场UTC")
             elif _strict_utc(raw) + timedelta(minutes=150) > cutoff:
                 raise ValueError("FIFA 窗口负荷尚未成熟")
