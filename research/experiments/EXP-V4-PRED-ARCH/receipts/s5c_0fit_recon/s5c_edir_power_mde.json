@@ -1,0 +1,52 @@
+﻿{
+  "anchor_arm": "new37F_B04_B",
+  "n_windows": 6,
+  "n_sales_days": 99,
+  "l1_observed_nonpush_pairs": 5453,
+  "l1_anchor_hit_rate": 0.537869,
+  "sales_day_cluster": {
+    "n_clusters": 99,
+    "se_hit": 0.00771,
+    "deff": 1.304,
+    "n_eff": 4181.5
+  },
+  "window_cluster": {
+    "n_clusters": 6,
+    "se_hit": 0.006932,
+    "deff": 1.054,
+    "n_eff": 5173.2
+  },
+  "mde_sensitivity_80pct_power_alpha005": [
+    {
+      "discordant_rate_q": 0.1,
+      "mde_iid_pp": 1.2,
+      "mde_sales_day_cluster_pp": 1.37,
+      "mde_window_cluster_pp": 1.232
+    },
+    {
+      "discordant_rate_q": 0.15,
+      "mde_iid_pp": 1.469,
+      "mde_sales_day_cluster_pp": 1.678,
+      "mde_window_cluster_pp": 1.509
+    },
+    {
+      "discordant_rate_q": 0.2,
+      "mde_iid_pp": 1.697,
+      "mde_sales_day_cluster_pp": 1.938,
+      "mde_window_cluster_pp": 1.742
+    },
+    {
+      "discordant_rate_q": 0.3,
+      "mde_iid_pp": 2.078,
+      "mde_sales_day_cluster_pp": 2.373,
+      "mde_window_cluster_pp": 2.133
+    }
+  ],
+  "preregistered_mue_pp": 0.5,
+  "l3_obs_discreteness": {
+    "l3_obs_n": 73,
+    "one_pick_step_pp": 1.3699,
+    "exceeds_minus_1pp_guardrail": true,
+    "note": "L3 observed n=73 时单手变动即 1.3699pp（>1.00pp 护栏），1 手翻盘即可击穿 -1.00pp 护栏，不能把 L3 obs 当精确连续检验。"
+  }
+}

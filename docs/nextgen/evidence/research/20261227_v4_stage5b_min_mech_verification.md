@@ -150,3 +150,34 @@
   - `NEGATIVE`：`ΔL1_hit <= -0.50pp` 或关键非劣护栏明显失守 → 停止直接 Unit 残差路线。
   - `INCONCLUSIVE`：点估计落于 `(-0.50pp, +0.50pp)` 或区间跨零且无明显护栏失守 → **立即停止，不追加种子或窗口**。
 
+## 附录 A：`S5C-0FIT-RECON` 零训练实水损失定位、复刻边界与 `E-dir` 功效审视
+
+- 执行分支：`research/s5c-0fit-recon`（从 `b20e2fdb70bf021e1be38455e6db2fa5fad7146d` 切出；工程只读 `a4c2e2e4c5b057170bc3e9bc3ff571ab2b0b026d`；生产只读 `6f711fa814115bd7f16d881609ac20e26499c61e`）
+- 预算与边界：**`0 fits`**（累计 `105 / 116 fits`，余 `11 fits` 冻结；`2026-27 == 0`；`0` 张 PNG；原回执与工程/生产仓零改动）
+- 脚本与回执：[`s5c_0fit_recon.py`](../../../../research/experiments/EXP-V4-PRED-ARCH/s5c_0fit_recon.py)、[`tests_s5c_0fit_recon.py`](../../../../research/experiments/EXP-V4-PRED-ARCH/tests_s5c_0fit_recon.py)（`3 passed`）、`research/experiments/EXP-V4-PRED-ARCH/receipts/s5c_0fit_recon/`
+
+### A.1 三问直接结论（交付可接收 / 配方不晋级 / 机制未证伪）
+
+1. **V4 能否逐键复刻冻结 V3.4？（M2 既有回执核验）**
+   - **历史底表与回放层可精确复刻**：工程仓实跑 `NEXTGEN_REQUIRE_M2_RECEIPTS=1 python -B -m pytest -p no:cacheprovider -n 0 -q D:/euro_football_pipeline/tests/test_v4_m2_baseline_lock.py` 实测 **`3 passed in 0.10s`**（零 skip）。Early `F1_tree75`（`714` 单 / `65.55%` / `+166.0u` / `+91.531w`）与 Live J1 `F0_eq6`（`1,382` 单 / `64.54%` / `+287.5u` / `+153.145w`）在 P1 冻结 OOF 重放中 `anchor_diff = {}`，在 P2 36 窗（31 Dev + 5 暴露季）全量历史重训中 `all_36w_max_abs_err = 0.0`（详见 [`m2_replication_table.csv`](../../../../research/experiments/EXP-V4-PRED-ARCH/receipts/s5c_0fit_recon/m2_replication_table.csv)）。
+   - **两项不可逾越的边界**：① 生产新合同推理仍受 **M0.06** 阻断（`m0_06_prod_aa_full_candidate_archive_found = 0`）与 M0.08（`KO+150m` 地板代理）；② **严格 `T-20` 缺 V3.4 逐窗历史权重与 OOF，标 `BLOCKED`**，不以 J1 冒充。
+2. **固定预测器，历史策略适配把实水丢在哪里？（H02 同钟同模型 A→B 四组严格闭合桥）**
+   - 精确复现 `r3_factorial.csv` A→B（历史 B 为 `V4_causal_q25_cap5_same_scale` 同标尺适配器，非现役 `select_v4_online`），逐行核验五态恒等式 $W = U + (h - 1)\max(U, 0)$ 误差 `0.0`，四组可加项严格闭合（最大误差 `< 3e-14`，详见 [`s5c_h02_water_bridge.csv`](../../../../research/experiments/EXP-V4-PRED-ARCH/receipts/s5c_0fit_recon/s5c_h02_water_bridge.csv)）：
+
+| 轨道（A→B 总体） | 四组（互斥完备） | `n_A → n_B` (`Δn`) | `ΔUnit` | `Δ水折扣 (h−1)max(U,0)` | `Δ实水 W`（7d CI） | 均水 `A → B` | 会计定位（非因果分摊） |
+|---|---|---:|---:|---:|---:|---|---|
+| **旧 Early** (`714→1,894`, `ΔU=+127.0`, `ΔW=-17.149w`) | 同合同保留 | `456 → 456` (`0`) | `0.0` | `0.0` | `0.0` | `0.8146 → 0.8146` | 基准锚定（`+56.51w`） |
+| 旧 Early | 同场换合同 | `133 → 133` (`0`) | `+11.0` | `-5.7755` | `+5.2245w` (`[-10.41, +21.08]`) | `0.8270 → 0.7598` | 小幅正增 |
+| 旧 Early | 移除场次 | `125 → 0` (`-125`) | `-21.0` | `+12.1125` | **`-8.8875w`** (`[-23.29, +5.27]`) | `0.8255 → —` | 误砍正收益单 |
+| 旧 Early | **新增场次** | `0 → 1,305` (`+1,305`) | `+137.0` | **`-150.4860`** | **`-13.4860w`** (`[-60.29, +30.34]`) | `— → 0.7731` | **主失血口：扩量低水单每手仅 `+0.105u`，被 `-150.49w` 水折扣吃光并反亏** |
+| **Live J1** (`1,382→1,964`, `ΔU=-10.5`, `ΔW=-94.205w`, 7d `p=0.008`) | 同合同保留 | `526 → 526` (`0`) | `0.0` | `0.0` | `0.0` | `0.8205 → 0.8205` | 基准锚定（`+31.38w`） |
+| Live J1 | **同场换合同** | `163 → 163` (`0`) | `-19.0` | `-4.9095` | **`-23.9095w`** (`[-43.32, -3.52]`) | `0.8305 → 0.7600` | **显著失血：换入低水且不败率 `65.0%→58.3%`** |
+| Live J1 | **移除场次** | `693 → 0` (`-693`) | **`-171.0`** | `+69.3595` | **`-101.6405w`** (`[-141.86, -60.69]`) | `0.8262 → —` | **头号失血口：砍掉 693 场 `66.1% / +0.1467w/p` 黄金高水单** |
+| Live J1 | 新增场次 | `0 → 1,275` (`+1,275`) | `+179.5` | **`-148.1550`** | `+31.3450w` (`[-20.06, +83.67]`) | `— → 0.7723` | 虽补回 Unit 但均水仅 `0.7723`，远不足抵消前两项损失 |
+
+3. **评估尺修正、盘口键审计、Z1 资格核验与 `E-dir` 是否值得申请 `≤6 fits`？**
+   - **评估尺 `corrected` 复算（[`s5c_corrected_bootstrap.csv`](../../../../research/experiments/EXP-V4-PRED-ARCH/receipts/s5c_0fit_recon/s5c_corrected_bootstrap.csv)）**：改为每窗独立连续自然日历（空日保留、不跨窗）后，全部对比 `degenerate_draws = 0`；**28d 块因接近整窗宽度被证实严重虚窄（`ci_width_ratio = 0.20–0.38`），不得作强显著性依据**；以 7d 块为准，Z1-B/C 与 `CAPACITY-1` 特定容量包的 `NEGATIVE` 综合裁决均未翻转。
+   - **盘口键真实漏配确认（[`s5c_pair_key_audit.json`](../../../../research/experiments/EXP-V4-PRED-ARCH/receipts/s5c_0fit_recon/s5c_pair_key_audit.json)）**：原键未对亚洲让球盘（`handicap/hcap`）正负镜像 `line` 归并，导致 Live T-20 6 窗漏配 **`2,782` 对**（`5,400 → 8,182` 对，`groups_size_1: 5,564 → 0`），Early V2 6 窗漏配 **`2,788` 对**（`5,453 → 8,241` 对，`groups_size_1: 5,576 → 0`）；修复规范键后无碰撞、无非互补、无跨源。
+   - **Z1 资格与分账核验（[`s5c_z1_audit.json`](../../../../research/experiments/EXP-V4-PRED-ARCH/receipts/s5c_0fit_recon/s5c_z1_audit.json)）**：权威 A 逐键/逐波 A/A `100%` 一致，强插原单数为 `0`；但 `:159-163` 未重施加当波 `q25` 阈值（属固定场次历史诊断而非线上合法替换），`all` 池发生大量跨源换单（Early `407/562`、T-20 `575/590`），且 `Z1-C` 虽满足 `EW≥0` 但有 `210–225` 单（`obs`）实际低于原单 `EW(Z1-A)`。
+   - **`E-dir` 决策：`HOLD`（暂不建议另行申请 `6 fits`）**：详见 [`s5c_edir_power_mde.json`](../../../../research/experiments/EXP-V4-PRED-ARCH/receipts/s5c_0fit_recon/s5c_edir_power_mde.json)——① 盘口键漏配了 `2,788` 对让球盘，原 `5,453` 对分母未对齐；② 销售日聚类（99 日，`DEFF = 1.304`，`N_eff = 4,181.5`）下，80% 功效的 **MDE 为 `1.370pp–2.373pp`**（`q ∈ [0.10, 0.30]`），远超 `0.50pp` 预注册 MUE（即便扩至完整 `8,241` 对，MDE 仍 `>1.1pp`）；③ `L3 obs n = 73` 单手步长即 **`1.37pp > 1.00pp` 护栏**，离散噪声极大；④ H02 实水桥已证实策略水门/扩量/砍高水单造成的实水差远大于 L1 微小方向差。因此维持 **`HOLD`**，保留全部 `11 fits` 冻结。
+

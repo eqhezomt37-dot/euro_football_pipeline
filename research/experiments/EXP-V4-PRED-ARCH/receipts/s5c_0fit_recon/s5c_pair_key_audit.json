@@ -1,0 +1,74 @@
+﻿{
+  "live_t20_6w_observed_nonpush": {
+    "rows": 16364,
+    "original_key": {
+      "key_cols": [
+        "match_id",
+        "market",
+        "line",
+        "is_star",
+        "is_half"
+      ],
+      "valid_two_sided_pairs": 5400,
+      "groups_size_1": 5564,
+      "groups_size_2": 5400,
+      "groups_size_gt2_collision": 0,
+      "non_complementary_unit_pairs": 0,
+      "cross_origin_pairs": 0,
+      "opposite_sign_line_pairs": 0
+    },
+    "canonical_key": {
+      "key_cols": [
+        "match_id",
+        "market",
+        "_canon_line",
+        "price_origin",
+        "is_half"
+      ],
+      "valid_two_sided_pairs": 8182,
+      "groups_size_1": 0,
+      "groups_size_2": 8182,
+      "groups_size_gt2_collision": 0,
+      "non_complementary_unit_pairs": 0,
+      "cross_origin_pairs": 0,
+      "opposite_sign_line_pairs": 2782
+    },
+    "pair_count_diff_canon_minus_orig": 2782,
+    "bug_triggered": true
+  },
+  "early_v2_6w_observed_nonpush": {
+    "rows": 16482,
+    "original_key": {
+      "key_cols": [
+        "match_id",
+        "market",
+        "line"
+      ],
+      "valid_two_sided_pairs": 5453,
+      "groups_size_1": 5576,
+      "groups_size_2": 5453,
+      "groups_size_gt2_collision": 0,
+      "non_complementary_unit_pairs": 0,
+      "cross_origin_pairs": 0,
+      "opposite_sign_line_pairs": 0
+    },
+    "canonical_key": {
+      "key_cols": [
+        "match_id",
+        "market",
+        "_canon_line",
+        "price_origin",
+        "is_half"
+      ],
+      "valid_two_sided_pairs": 8241,
+      "groups_size_1": 0,
+      "groups_size_2": 8241,
+      "groups_size_gt2_collision": 0,
+      "non_complementary_unit_pairs": 0,
+      "cross_origin_pairs": 0,
+      "opposite_sign_line_pairs": 2788
+    },
+    "pair_count_diff_canon_minus_orig": 2788,
+    "bug_triggered": true
+  }
+}

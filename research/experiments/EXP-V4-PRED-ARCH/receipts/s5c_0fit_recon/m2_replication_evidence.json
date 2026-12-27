@@ -1,0 +1,64 @@
+﻿{
+  "m2_baseline_lock_cmd": "NEXTGEN_REQUIRE_M2_RECEIPTS=1 python -B -m pytest -p no:cacheprovider -n 0 -q D:/euro_football_pipeline/tests/test_v4_m2_baseline_lock.py",
+  "m2_baseline_lock_rc": 0,
+  "m2_baseline_lock_output": "...                                                                      [100%]\n3 passed in 0.09s",
+  "file_sha256": {
+    "active_json": "9fa28881b2d6a3cca3cf278d06808ce19d682d0039589adfcf60977c87bdc2ac",
+    "policy_py": "97070488ac506dc844d5916d63ede5e115a22d7a51eb2773a11abb705e6f45e2",
+    "big5_p1_summary_json": "0c31b5ce83419dd0efa515c5c454add1a4f4f3d9e13fa6c9f46ff723b862c54e",
+    "big5_p2_full_36w_json": "c773bc9e3d015a5c0ab8db5976b0eda951d3a1c3faee80289547056a90af8876",
+    "p3_source_audit_json": "8db286a15ea39730bf92f0fabe4d7b234bb13e718f0676b1101342715a4cc03a"
+  },
+  "m0_06_full_candidate_archives": 0,
+  "known_exceptions": [
+    {
+      "id": "M0.06",
+      "status": "OPEN_KNOWN_EXCEPTION",
+      "detail": "Historical production runs did not archive full-candidate/eligible/ranking snapshots; v4/production_aa_verifier.py refuses reverse-engineering from selected picks and awaits real shadow/production archives in M4."
+    },
+    {
+      "id": "M0.08",
+      "status": "KNOWN_EXCEPTION_LOGGED",
+      "detail": "Historical Big5/Addon datasets use kickoff+150min floor_150min_proxy for label maturity (exact_150m_ratio recorded per dataset); kept separated under historical_parity vs causal_fixed accounting."
+    }
+  ],
+  "strict_t20_v34_status": "BLOCKED",
+  "summary_rows": [
+    {
+      "lane": "Big5 Early 19:00",
+      "recipe": "F1_tree75",
+      "clock": "early_1900",
+      "water_gate_and_filters": "hk>=0.76, round>=5, excl 6 watchlist, excl derived_corner",
+      "p1_frozen_oof_replay": "EXACT (picks=714, unb=65.55%, U=166.0, W=91.531, anchor_diff={})",
+      "p2_historical_retrain_36w": "EXACT (dev_31w_max_abs_err=0.0, stress_5w=0.0, all_zero_exact=True)",
+      "new_contract_prod_inference": "M0.06_OPEN (m0_06_prod_aa_full_candidate_archive_found=0; M0.08 floor_150m proxy)",
+      "dev_rows": 182688,
+      "windows_covered": "31 Dev + 5 stress (2026-27=0 picks)",
+      "status": "VERIFIED_HISTORICAL_PARITY"
+    },
+    {
+      "lane": "Big5 Live J1 (historical closing proxy)",
+      "recipe": "F0_eq6",
+      "clock": "closing_J1_proxy_not_true_T20",
+      "water_gate_and_filters": "hk>=0.76, round>=5, excl 6 watchlist",
+      "p1_frozen_oof_replay": "EXACT (picks=1382, unb=64.54%, U=287.5, W=153.145, anchor_diff={})",
+      "p2_historical_retrain_36w": "EXACT (dev_31w_max_abs_err=0.0, stress_5w=0.0, all_zero_exact=True)",
+      "new_contract_prod_inference": "M0.06_OPEN (0 full-candidate prod archives; M0.08 floor_150m proxy)",
+      "dev_rows": 206412,
+      "windows_covered": "31 Dev + 5 stress (2026-27=0 picks)",
+      "status": "VERIFIED_HISTORICAL_PARITY"
+    },
+    {
+      "lane": "Big5 Live Strict T-20",
+      "recipe": "V3.4 F0_eq6 (absent per-fold weights)",
+      "clock": "strict_T20",
+      "water_gate_and_filters": "N/A (blocked)",
+      "p1_frozen_oof_replay": "BLOCKED (missing V3.4 strict T-20 OOF)",
+      "p2_historical_retrain_36w": "BLOCKED (missing per-fold V3.4 T-20 weights; J1 NOT substituted)",
+      "new_contract_prod_inference": "BLOCKED",
+      "dev_rows": 0,
+      "windows_covered": "0/31",
+      "status": "BLOCKED"
+    }
+  ]
+}

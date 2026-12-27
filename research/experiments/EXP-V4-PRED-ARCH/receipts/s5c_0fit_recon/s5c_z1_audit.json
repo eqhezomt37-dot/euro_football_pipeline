@@ -1,0 +1,104 @@
+﻿{
+  "Early__same_origin_fixed_fixture__observed": {
+    "aa_key_wave_exact": true,
+    "orig_n": 1249,
+    "orig_missing_from_gate_pool_and_force_inserted": 0,
+    "orig_missing_reasons": {
+      "hk_below_gate": 0,
+      "legal_mask_zero": 0,
+      "origin_mismatch": 0,
+      "other": 0
+    },
+    "cross_origin_switches_B": 0,
+    "cross_origin_switches_C": 0,
+    "Z1_B_reject_n": 1,
+    "Z1_C_reject_n": 14,
+    "Z1_C_ew_ge_0_but_ew_lt_A_count": 225,
+    "note": "Z1 候选池仅过滤 hk>=gate & legal_mask>0，未重施加当波历史 q25 阈值，属固定场次历史诊断而非线上逐波合法替换。"
+  },
+  "Early__same_origin_fixed_fixture__model_derived": {
+    "aa_key_wave_exact": true,
+    "orig_n": 592,
+    "orig_missing_from_gate_pool_and_force_inserted": 0,
+    "orig_missing_reasons": {
+      "hk_below_gate": 0,
+      "legal_mask_zero": 0,
+      "origin_mismatch": 0,
+      "other": 0
+    },
+    "cross_origin_switches_B": 0,
+    "cross_origin_switches_C": 0,
+    "Z1_B_reject_n": 1,
+    "Z1_C_reject_n": 4,
+    "Z1_C_ew_ge_0_but_ew_lt_A_count": 255,
+    "note": "Z1 候选池仅过滤 hk>=gate & legal_mask>0，未重施加当波历史 q25 阈值，属固定场次历史诊断而非线上逐波合法替换。"
+  },
+  "Early__cross_origin_allowed__all": {
+    "aa_key_wave_exact": true,
+    "orig_n": 1841,
+    "orig_missing_from_gate_pool_and_force_inserted": 0,
+    "orig_missing_reasons": {
+      "hk_below_gate": 0,
+      "legal_mask_zero": 0,
+      "origin_mismatch": 0,
+      "other": 0
+    },
+    "cross_origin_switches_B": 407,
+    "cross_origin_switches_C": 562,
+    "Z1_B_reject_n": 0,
+    "Z1_C_reject_n": 12,
+    "Z1_C_ew_ge_0_but_ew_lt_A_count": 844,
+    "note": "Z1 候选池仅过滤 hk>=gate & legal_mask>0，未重施加当波历史 q25 阈值，属固定场次历史诊断而非线上逐波合法替换。"
+  },
+  "T20__same_origin_fixed_fixture__observed": {
+    "aa_key_wave_exact": true,
+    "orig_n": 1075,
+    "orig_missing_from_gate_pool_and_force_inserted": 0,
+    "orig_missing_reasons": {
+      "hk_below_gate": 0,
+      "legal_mask_zero": 0,
+      "origin_mismatch": 0,
+      "other": 0
+    },
+    "cross_origin_switches_B": 0,
+    "cross_origin_switches_C": 0,
+    "Z1_B_reject_n": 0,
+    "Z1_C_reject_n": 30,
+    "Z1_C_ew_ge_0_but_ew_lt_A_count": 210,
+    "note": "Z1 候选池仅过滤 hk>=gate & legal_mask>0，未重施加当波历史 q25 阈值，属固定场次历史诊断而非线上逐波合法替换。"
+  },
+  "T20__same_origin_fixed_fixture__model_derived": {
+    "aa_key_wave_exact": true,
+    "orig_n": 774,
+    "orig_missing_from_gate_pool_and_force_inserted": 0,
+    "orig_missing_reasons": {
+      "hk_below_gate": 0,
+      "legal_mask_zero": 0,
+      "origin_mismatch": 0,
+      "other": 0
+    },
+    "cross_origin_switches_B": 0,
+    "cross_origin_switches_C": 0,
+    "Z1_B_reject_n": 2,
+    "Z1_C_reject_n": 24,
+    "Z1_C_ew_ge_0_but_ew_lt_A_count": 343,
+    "note": "Z1 候选池仅过滤 hk>=gate & legal_mask>0，未重施加当波历史 q25 阈值，属固定场次历史诊断而非线上逐波合法替换。"
+  },
+  "T20__cross_origin_allowed__all": {
+    "aa_key_wave_exact": true,
+    "orig_n": 1849,
+    "orig_missing_from_gate_pool_and_force_inserted": 0,
+    "orig_missing_reasons": {
+      "hk_below_gate": 0,
+      "legal_mask_zero": 0,
+      "origin_mismatch": 0,
+      "other": 0
+    },
+    "cross_origin_switches_B": 575,
+    "cross_origin_switches_C": 590,
+    "Z1_B_reject_n": 0,
+    "Z1_C_reject_n": 38,
+    "Z1_C_ew_ge_0_but_ew_lt_A_count": 866,
+    "note": "Z1 候选池仅过滤 hk>=gate & legal_mask>0，未重施加当波历史 q25 阈值，属固定场次历史诊断而非线上逐波合法替换。"
+  }
+}

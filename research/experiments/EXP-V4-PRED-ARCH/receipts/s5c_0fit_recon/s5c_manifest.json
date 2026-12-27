@@ -1,0 +1,17 @@
+﻿{
+  "task_id": "S5C-0FIT-RECON",
+  "fits_used": 0,
+  "cumulative_fits": 105,
+  "total_budget_cap": 116,
+  "remaining_frozen_fits": 11,
+  "season_2026_27_rows": 0,
+  "png_count": 0,
+  "elapsed_sec": 13.91,
+  "m2_gate_rc": 0,
+  "pair_key_bug_triggered_live": true,
+  "pair_key_bug_triggered_early": true,
+  "h02_closure_max_err": {
+    "EARLY_1900_COMMON_POOL": 2.1316282072803006e-14,
+    "LIVE_J1_COMMON_CLOCK": 2.842170943040401e-14
+  }
+}
