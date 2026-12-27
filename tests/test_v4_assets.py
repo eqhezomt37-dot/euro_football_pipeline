@@ -94,9 +94,8 @@ class V4AssetsTest(unittest.TestCase):
         self._fixtures(("early",), tuple(f"w{i:02}" for i in range(1, 37)))
         active_path = ROOT / "model/registry/deployments/active.json"
         plan_path = ROOT / "configs/plans/architecture_screen.json"
-        # 元数据快照可证明文件未新增、删除、改大小或改写，同时避免把大型资产读入内存。
-        before = {path: (path.stat().st_size, path.stat().st_mtime_ns)
-                  for path in (active_path, plan_path)}
+        # 小型冻结配置用逐字节校验；大型 artifacts 目录用元数据快照防止 20.5 GiB 内存爆炸。
+        before = {path: path.read_bytes() for path in (active_path, plan_path)}
         output_root = ROOT / "artifacts"
         output_before = ({path.relative_to(ROOT): (path.stat().st_size, path.stat().st_mtime_ns)
                           for path in output_root.rglob("*") if path.is_file()}
@@ -114,8 +113,7 @@ class V4AssetsTest(unittest.TestCase):
         self.assertEqual(report["status"], "PRESENCE_PRECHECK_ONLY")
         self.assertEqual(report["tracks"][0]["dataset"]["path"],
                          "model/artifacts/datasets/big5_v32_early1900_dataset.parquet")
-        self.assertEqual({path: (path.stat().st_size, path.stat().st_mtime_ns)
-                          for path in before}, before)
+        self.assertEqual({path: path.read_bytes() for path in before}, before)
         after_output = ({path.relative_to(ROOT): (path.stat().st_size, path.stat().st_mtime_ns)
                          for path in output_root.rglob("*") if path.is_file()}
                         if output_root.exists() else None)

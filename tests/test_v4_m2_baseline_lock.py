@@ -11,8 +11,6 @@ from pathlib import Path
 
 import pytest
 
-pytestmark = pytest.mark.research
-
 ROOT = Path(__file__).resolve().parents[1]
 EVIDENCE = ROOT / "docs" / "nextgen" / "evidence" / "baseline" / "20261222_m2_champion_base_p1_p2_p3_verification.md"
 EVIDENCE_INDEX = ROOT / "docs" / "nextgen" / "evidence" / "README.md"
@@ -46,17 +44,17 @@ def test_m2_verification_evidence_indexed() -> None:
     assert "20261222_m2_champion_base_p1_p2_p3_verification.md" in index_body
 
 
-def test_local_m2_p1_p2_p3_receipts_if_present() -> None:
-    p1_big5 = ROOT / "artifacts" / "m2_p1_parity" / "big5_p1_summary.json"
-    p1_addons = ROOT / "artifacts" / "m2_p1_parity" / "addons_p1_summary.json"
-    p2_big5 = ROOT / "artifacts" / "m2_p2_parity" / "big5_p2_smoke_1w.json"
-    p2_big5_full = ROOT / "artifacts" / "m2_p2_parity" / "big5_p2_full_36w.json"
-    p2_addons = ROOT / "artifacts" / "m2_p2_parity" / "addons_zc_p2_parity.json"
-    p3_audit = ROOT / "artifacts" / "m2_p3_parity" / "p3_source_audit.json"
+def _verify_m2_receipts(root: Path, require: bool) -> None:
+    p1_big5 = root / "artifacts" / "m2_p1_parity" / "big5_p1_summary.json"
+    p1_addons = root / "artifacts" / "m2_p1_parity" / "addons_p1_summary.json"
+    p2_big5 = root / "artifacts" / "m2_p2_parity" / "big5_p2_smoke_1w.json"
+    p2_big5_full = root / "artifacts" / "m2_p2_parity" / "big5_p2_full_36w.json"
+    p2_addons = root / "artifacts" / "m2_p2_parity" / "addons_zc_p2_parity.json"
+    p3_audit = root / "artifacts" / "m2_p3_parity" / "p3_source_audit.json"
 
     receipts = (p1_big5, p1_addons, p2_big5, p2_big5_full, p2_addons, p3_audit)
-    missing = [str(p.relative_to(ROOT)) for p in receipts if not p.is_file()]
-    if missing and len(missing) == len(receipts) and os.getenv("NEXTGEN_REQUIRE_M2_RECEIPTS") != "1":
+    missing = [str(p.relative_to(root)) for p in receipts if not p.is_file()]
+    if missing and len(missing) == len(receipts) and not require:
         pytest.skip("未提供本机 M2 回执，未验证黄金数值")
     assert not missing, f"缺少 M2 黄金验收回执：{missing}"
 
@@ -99,3 +97,18 @@ def test_local_m2_p1_p2_p3_receipts_if_present() -> None:
     for ds in ("big5_early_ds", "big5_live_ds", "ww_jc_base_cache"):
         assert data["datasets"][ds]["has_negative_id"] is False
         assert data["datasets"][ds]["has_gt_int32_id"] is True
+
+
+def test_m2_require_flag_rejects_missing_or_corrupt_receipts(tmp_path: Path) -> None:
+    """显式要求 M2 回执时，缺失或损坏回执必须 fail-closed 报错。"""
+    with pytest.raises(AssertionError, match="缺少 M2 黄金验收回执"):
+        _verify_m2_receipts(tmp_path, require=True)
+
+
+def test_local_m2_p1_p2_p3_receipts_if_present() -> None:
+    _verify_m2_receipts(ROOT, require=os.getenv("NEXTGEN_REQUIRE_M2_RECEIPTS") == "1")
+
+
+# 仅在未显式强制要求 M2 回执时归入 research 层；一旦设 NEXTGEN_REQUIRE_M2_RECEIPTS=1，默认 FULL 不得静默跳过。
+if os.getenv("NEXTGEN_REQUIRE_M2_RECEIPTS") != "1":
+    test_local_m2_p1_p2_p3_receipts_if_present = pytest.mark.research(test_local_m2_p1_p2_p3_receipts_if_present)

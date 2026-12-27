@@ -249,7 +249,7 @@
   "recommended_concurrency": {
     "xdist": "-p no:cacheprovider -n auto --dist worksteal (cap 6 workers via tests/conftest.py; override with PYTEST_WORKERS)",
     "blas_omp_env": "OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 NUMEXPR_NUM_THREADS=1",
-    "hypothesis_profile": "default max_examples=20 derandomize=True (HYPOTHESIS_PROFILE=ci uses max_examples=100)"
+    "hypothesis_profile": "removed unused config (Hypothesis is not in requirements.lock.txt and not imported in tests)"
   },
   "tiers": {
     "FAST": "python -B -m pytest -q -m \"not slow and not research\"",
@@ -284,8 +284,8 @@
     },
     {
       "file": "tests/test_engine_exact_reuse.py",
-      "change": "num_boost_round=3 and 2 views for bit-exact reuse parity without quality eval overhead",
-      "impact": "13.88s -> 2.16s"
+      "change": "num_boost_round=3 only; preserved full 6 views and 44 pairs (88 rows >= 80 group-fit threshold)",
+      "impact": "preserves full 6-view & group-fit exact A/A coverage while shrinking tree rounds"
     },
     {
       "file": "tests/test_v35_core_refactor_suite.py",
@@ -294,8 +294,8 @@
     },
     {
       "file": "tests/conftest.py",
-      "change": "force BLAS/OMP=1, Hypothesis default max_examples=20 (CI=100), cap xdist workers at 6",
-      "impact": "eliminates thread oversubscription and cuts property test runtime"
+      "change": "force BLAS/OMP=1; keep existing 6-worker xdist cap (pre-existing guardrail, not counted as new speedup)",
+      "impact": "prevents thread oversubscription"
     }
   ],
   "research_tier_files": [
@@ -317,7 +317,7 @@
     ],
     "specific_heavy_functions_only": [
       "tests/test_architecture_fitness.py::test_repository_fitness",
-      "tests/test_freshness.py::test_cli_end_to_end_smoke (line 362)",
+      "tests/test_freshness.py::test_strict_rejects_empty_schedule_invalid_and_stale_odds_and_lineup_status",
       "tests/test_v35_core_refactor_suite.py::test_free_explore_nested_adapt_placebo_and_8line_card",
       "tests/test_v35_core_refactor_suite.py::test_v2_engine_window_parallel_equivalence_and_single_seed_early_stop",
       "tests/test_v4_unified_feature_builder.py::test_v3_pure_imports_do_not_require_nextgen_polars",

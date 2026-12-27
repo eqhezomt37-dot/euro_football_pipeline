@@ -239,6 +239,18 @@ class HandCalculatedEvalTests(unittest.TestCase):
         # 四种等概率日块组合均值为 0 / 1 / 1 / 4；原样本逐行均值为 1，不是等日均值 2。
         self.assertEqual((result["difference_mean"], result["ci_low"], result["ci_high"]), (1.0, 0.0, 4.0))
 
+    def test_five_state_ordered_rps_golden_and_invalid_rejection(self):
+        from scripts import eval_m3_batch4 as batch4_eval
+
+        eye = np.eye(5)
+        self.assertEqual(batch4_eval.ordered_rps(eye, batch4_eval.ev.STATES), 0.0)
+        self.assertEqual(batch4_eval.ordered_rps(eye[[4]], [-1]), 1.0)
+        self.assertEqual(batch4_eval.ordered_rps(eye[[1]], [-1]), 0.25)
+        with self.assertRaises(ValueError):
+            batch4_eval.ordered_rps([[1, 1, 0, 0, 0]], [-1])
+        with self.assertRaises(ValueError):
+            batch4_eval.ordered_rps(eye[:1], [0.2])
+
 
 
 if __name__ == "__main__":

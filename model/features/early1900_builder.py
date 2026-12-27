@@ -802,14 +802,16 @@ def _repair_schedule_asof(out: pd.DataFrame, spine: pd.DataFrame, main_db: Path)
         return pd.Series(dtype="int64")
 
     def _schedule_team_key(raw_team) -> str:
-        """与 match_spine._norm_team 对齐：已是中文标准名直接保留，英文先译中文再回退 loose_key。"""
+        """与 match_spine._norm_team 对齐：先查权威别名/译名表（覆盖重音拉丁名与中文别名），未命中时保留标准中文或回退 loose_key。"""
         raw_name = str(raw_team or "").strip()
         if not raw_name:
             return ""
+        cn = str(translate_name(raw_name) or "").strip()
+        if cn and cn != raw_name:
+            return cn
         if any(ord(ch) > 127 for ch in raw_name):
             return raw_name
-        cn = translate_name(raw_name)
-        return cn if (cn and cn != raw_name) else loose_key(raw_name)
+        return loose_key(raw_name)
 
     schedule_by_team: dict[str, list[tuple[pd.Timestamp, pd.Timestamp]]] = {}
     with closing(open_readonly_db(main_db)) as conn:

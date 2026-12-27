@@ -16,21 +16,10 @@ from pathlib import Path
 
 import pytest
 
-try:
-    from hypothesis import settings
-except ImportError:  # Hypothesis 仅由声明其依赖的属性测试使用。
-    settings = None
-
 ROOT = Path(__file__).resolve().parents[1]
 for p in (str(ROOT), str(ROOT / "code")):
     if p not in sys.path:
         sys.path.insert(0, p)
-
-if settings is not None:
-    # 默认属性测试固定 20 个样本；需要完整探索时以 HYPOTHESIS_PROFILE=ci 运行。
-    settings.register_profile("default", max_examples=20, deadline=None, derandomize=True)
-    settings.register_profile("ci", max_examples=100, deadline=None, derandomize=True)
-    settings.load_profile(os.environ.get("HYPOTHESIS_PROFILE", "default"))
 
 
 def pytest_xdist_auto_num_workers(config) -> int:

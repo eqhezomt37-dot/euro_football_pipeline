@@ -11,8 +11,8 @@
   - **E3 128 键核验与三层隔离**：124/128（96.9%）非终盘撤盘，系 5Dollar 重复/VAR 进球污染半场比分被 `_clean_half_label` 依法过滤（经查主库 18 场/106 键在 `fixture_events.period_score`、余 3 场/18 键在 `fd_matches` 有官方半场比分）；`_expand_opening_candidates` 把 FT 模板错抄进 H1（26/26 `home_goal_h1` 误抄 `away_goal_ft`）已移除，线上 `v2_prematch` 天然无终盘左连偏差。
   - **E4 五线 21.7 天实盘健康与 `811c0cb` P1 最小修复**：深圳 ECS（21.7 天、28,977 行日志）确认 **P0=`0`**，Big5 Early `22/22`、Live `77/79`（仅 12-06 2 败）、WW `10/10`、JC `10/10`、ZC `132/132`、ModelScope `295` 次 `Commit succeeded`，去重 45 波次真实同波 E2E 延迟 P50 `133.0s` / P95 `196.8s`；同步最小修复 `products/policy.py` 与 `verification/v4_inference_bundle.py` 的 3 处 P1 边界缺陷（空池/取消盘水门不崩溃、移除 `history_model_id` 自比较、允许 `early_batch <= 19:00` 兼容 `18:55` 生产触发）。
   - **诚实分维状态**：生产健康与因果核验 **`PASS（P0=0）`**｜Early 37F 研究基座 **`VALID / UNBLOCKED`**（可放行 Agent B 已批准 42 fits）｜Early 6 列恢复运维与入模 **`待 Owner 审批`**｜Shadow 接线前待补 F14 消费与 3 列 `float64` 齐平｜隔离私库 **`BLOCKED`**｜2C2G 实机/Shadow/Champion 晋级维持 **`HOLD`**。
-- **TEST-PERF V4 测试体系清理与提速闭环（已收官，回执 `research/experiments/EXP-V4-TEST-PERF/receipts/test_perf_summary.json`，详见 [TEST-PERF 验收报告](evidence/engineering/20261227_v4_test_perf_cleanup.md)）**：
-  - 根除 `tests/test_v4_assets.py` 双次全量读取 10.25 GiB `artifacts/` 引发的 **20.5 GiB OOM 炸弹**与 >824s 卡死；安全删除 31 个已退役 `legacy.m3_*` / Batch 1–4 一次性研究测试文件（`167 → 136` 文件，`-6,670` 行），通过真实降算力（进程内调用、缩小合成面板并保留双窗真多进程池、`BLAS/OMP=1`、Hypothesis 默认 `20` 样本、`worksteal` 封顶 6 worker）将 `FULL` 压至 **`47.47s`（pytest `44.88s`，2,110 passed，峰值 RSS `2,545.9 MiB` / `-87.9%`）**，`FAST` 覆盖 `1,869` 条核心测试（`27.76s–36.23s`），`RESEARCH` 独立分层（`47 passed / 18.01s`），0 skip/xfail、0 缓存残留。
+- **TEST-PERF V4 测试体系清理与提速闭环（已收官并通过 Dot 独立红队复审整改，回执 `research/experiments/EXP-V4-TEST-PERF/receipts/test_perf_summary.json`，详见 [TEST-PERF 验收报告](evidence/engineering/20261227_v4_test_perf_cleanup.md)）**：
+  - 根除 `tests/test_v4_assets.py` 双次全量读取 10.25 GiB `artifacts/` 引发的单 worker **20.5 GiB OOM 炸弹**与 >824s 卡死；安全删除 31 个已退役 `legacy.m3_*` / Batch 1–4 一次性研究测试文件（`167 → 136` 文件，`-6,655` 行），通过真实降算力（进程内调用、保留 6 视角/88 行真实分组 fit 与双窗真多进程池、`BLAS/OMP=1`、`worksteal` 封顶 6 worker）将 `FULL` 工作流耗时压至 **`~47s`**（2,114 passed，进程树峰值 RSS `~2.5 GiB`；GitHub Actions 7 套核心门禁实测从 `17.35s` 降至 **`7.76s` / 186 passed**），`RESEARCH` 独立分层，0 新增 skip/xfail、0 缓存残留；已全部闭环 Dot 复审指出的 2 项 P1（`NEXTGEN_REQUIRE_M2_RECEIPTS=1` 强制生效不绕开、恢复 6 视角与 >=80 行真实分组 A/A）与 5 项 P2（回收 `LogisticAdapter` 全 NaN 与 `ordered_rps` 金标、小冻结文件恢复逐字节校验、移除 shadow 共享 worker RSS 硬阈值、清理未使用 Hypothesis 配置与修正回执口径、`_schedule_team_key` 优先查权威别名表覆盖重音拉丁名与中文别名）。
 
 ## 当前最新收官进展（2026-12-27 · V4 决策合同终态收敛与 Early As-Of 专项，历史记录）
 
@@ -109,7 +109,7 @@
 - P1 逐键重放：`artifacts/m2_p1_parity/`。P2 冻结底表重训：`artifacts/m2_p2_parity/`。
 - Big5 全窗结果以 `artifacts/m2_p2_parity/big5_p2_full_36w.json` 为准；P3 源头分账见 `artifacts/m2_p3_parity/`。
 - [五线历史验收回执](evidence/baseline/20261222_m2_champion_base_p1_p2_p3_verification.md)保留当时的单窗范围，不用旧报告替代后续全窗机器回执。
-- [基线锁定测试](../../tests/test_v4_m2_baseline_lock.py)是入口；本机必须备齐真实资产并设置 `NEXTGEN_REQUIRE_M2_RECEIPTS=1`。
+- [基线锁定测试](../../tests/test_v4_m2_baseline_lock.py)是入口；本机必须备齐真实资产并用 `NEXTGEN_REQUIRE_M2_RECEIPTS=1 python -B -m pytest -q tests/test_v4_m2_baseline_lock.py` 验证（开启 `NEXTGEN_REQUIRE_M2_RECEIPTS=1` 时自动解除 `research` 过滤，缺回执强制失败）。
 - 全窗复刻须区分 Dev 窗和暴露季评估窗；暴露季对账不等于允许用该季数据拟合或选择配方。
 
 ## 两个仍缺证的地方

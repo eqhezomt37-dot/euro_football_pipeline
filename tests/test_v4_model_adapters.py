@@ -57,3 +57,9 @@ def test_ridge_round_trip_and_family_registration(tmp_path):
     save_deterministic_artifact(model, path)
     assert np.max(np.abs(model(x) - load_deterministic_artifact(path)(x))) == 0.0
 
+
+def test_logistic_adapter_rejects_all_nan_feature_column():
+    """核心输入护栏：LogisticAdapter 拒收训练整列全 NaN，禁止从验证集借值补齐。"""
+    with pytest.raises(ValueError):
+        LogisticAdapter().fit([[1.0, np.nan], [3.0, np.nan]], [0, 1], [1.0, 1.0], seed=37)
+
