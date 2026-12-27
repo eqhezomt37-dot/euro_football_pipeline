@@ -1,0 +1,61 @@
+﻿{
+  "status": "PASS",
+  "source_sha256": "223d317e728d4551851249e07a0e1328c95b62e7b371f3ddd8c32e26ad1c4b36",
+  "anchor_sha256": "2c2e47a68b4fabae39e57aa53e958481eb1339cac526787ae070ea01a975a1fb",
+  "match_id_dtype": "int64",
+  "season_2026_27_rows": 0,
+  "window_ids": [
+    "2023-24_2023-09",
+    "2023-24_2023-11",
+    "2024-25_2025-02",
+    "2024-25_2025-03",
+    "2025-26_2025-10",
+    "2025-26_2025-11"
+  ],
+  "window_checks": [
+    {
+      "window_id": "2023-24_2023-09",
+      "train_rows": 73086,
+      "val_rows": 7504,
+      "train_prior_sha256": "d3680aadb5468879b67a61f71e05aba63732109774edd9f0017b00b562395bd3",
+      "val_prior_sha256": "68a7bd98469fa678eda274cc7de8bd5f169294ffb8311e9b3a934eaeddcceeca"
+    },
+    {
+      "window_id": "2023-24_2023-11",
+      "train_rows": 87110,
+      "val_rows": 5704,
+      "train_prior_sha256": "b70a65eb73d674f602820e1be0a1ef23179667d9bc2041ff1ff1f2df5e68b847",
+      "val_prior_sha256": "e87079f20088dc4eca8bfa9e18b2e7f5972b2e0c6e223b6cf74504867befa089"
+    },
+    {
+      "window_id": "2024-25_2025-02",
+      "train_rows": 171700,
+      "val_rows": 7794,
+      "train_prior_sha256": "b2d6d17356ca0f64569b812b1bc2fb8ca2d05b99526909723cff5c7cfbdfda84",
+      "val_prior_sha256": "6ad15a23bcc6b4a04ccf79e802e46d5e4041b501c97de719e410ad85c5272400"
+    },
+    {
+      "window_id": "2024-25_2025-03",
+      "train_rows": 179494,
+      "val_rows": 6498,
+      "train_prior_sha256": "47cf260dea2b63bc2414ada6fb71ea8caa56d3cecf9c5db624a91151827865fd",
+      "val_prior_sha256": "dcd43492a0b45627de6313e80da6619407a9db81e291a30bdb9689d56dce99d8"
+    },
+    {
+      "window_id": "2025-26_2025-10",
+      "train_rows": 197354,
+      "val_rows": 4612,
+      "train_prior_sha256": "6e0de3a97a6ae4a25f2d9776e32000594a23a8792e80cf0bf06b5e248a8f6d98",
+      "val_prior_sha256": "98e5d808cb995dad624dd01405d8621a50b32c8bbec002ad8fb1117350e57abc"
+    },
+    {
+      "window_id": "2025-26_2025-11",
+      "train_rows": 192632,
+      "val_rows": 5264,
+      "train_prior_sha256": "175a04e90c261cb265ad12dfb0f303526f0ec41a4177541139fc425608c16409",
+      "val_prior_sha256": "74571619b4bab9fac00bb490066f760cc134b47106ab256ae63215feaba9ac2d"
+    }
+  ],
+  "A_seed42_covered_rows": 37376,
+  "invalid_probability_mass": 0.0
+}

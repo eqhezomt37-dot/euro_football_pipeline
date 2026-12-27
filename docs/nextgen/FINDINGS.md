@@ -3,6 +3,14 @@
 这里保留会改变下一次实验设计的判断。完整原始记录见[证据索引](evidence/README.md)，当前可执行的下一步见 [HANDOFF](HANDOFF.md)。
 每项结论只对原来的市场池、时钟、来源和分母有效。复现、预测提升、产品采用是三种不同结论。
 
+## V4 Agent B Stage-5B 底层假设验证与最小充分架构收敛（2026-12-27）
+
+限独立研究分支 `research/v34-h2h-advantage-decomposition`（实耗 `6 / 6 fits`：Z1 `0 fits` + `S5A-CAPACITY-1` `6 fits`，累计 `105 / 116 fits`，余 `11 fits` 与 `E-dir`/`L-prior`/`E2` 全冻结，`2026-27` 严格 `0` 行，0 张 PNG 入库，独立无缓存单测 `3 passed`）；完整 L1–L5 分层数据与裁决见 [Stage-5B 科学验收报告](evidence/research/20261227_v4_stage5b_min_mech_verification.md) 与 [`stage5b_evidence_index.json`](../../research/experiments/EXP-V4-PRED-ARCH/receipts/stage5b_min_mech/stage5b_evidence_index.json)。
+
+- **Z1 决策效用替换裁决 `NEGATIVE`（0 fits，不触发因果逐波回放）**：固定原 `select_v4_online` 选中场次与时序、拒单不补位且 `observed` 主账与 `model_derived` 严格分账下，无论是最大化真实期望实水 `Z1-B`（`max EW`）还是受约束不败率 `Z1-C`（`EW≥0 & P_win≥A` 下 `max P_unb`），在 Early 与 Live 严格 `T-20` 观测主账均全面弱于原 `EV_unit`（`Z1-A`）：Early `obs`（`1,249` 场）`Z1-B` 不败 `-3.80pp (p=0.001)` / 赢盘 `-4.68pp (p=0.000)` / 实水 `-43.24w`，`Z1-C` 虽保量 `98.88%` 但将牌盘（`51.2%→40.6%`）换成低水球盘（`11.0%→30.1%`），致不败 `-0.91pp`、实水显著暴跌 **`-59.59w` (`7d/28d p=0.001`)**；T-20 `obs`（`1,075` 场）`Z1-B` 不败 `-2.33pp` / 赢盘 `-3.44pp (p=0.014)` / 实水 `+2.05w (p=0.962)`，`Z1-C` 不败 `-0.18pp` / 实水 `-29.46w`（`2025-26` 保留率 `93.50% < 95%`；T-20 `all` 实水由 `+102.37w` 暴跌 **`-123.24w`** 至 `-20.87w`）。证实单靠同场效用公式改写无法零成本找回 V3.4 优势，维持 `EV_unit` 作为当前基础排序标尺。
+- **`S5A-CAPACITY-1` 浅树容量包裁决 `NEGATIVE`（6/6 fits `VERIFIED`，冷载差 `0.0`），坐实「全池概率与尖端排序结构性背离」**：在 Live 严格 `T-20` 6 窗 `B04_B` 54F `seed=42` 上，仅将容量从 `depth=6/leaves=31/lambda=5` 压至 `depth=3/leaves=7/lambda=25`，全池 `37,376` 行四项分布指标全部改善（`LL 0.9178→0.9148`、`RPS 0.2361→0.2353`、`ECE 0.0134→0.0052`、`IC 0.0566→0.0631`）且 **L1** 同盘方向略升 `+0.33pp`（7d CI `[-0.62, +1.29]pp`），但 **L2** 水门 `0.60` 同场 Top1 不败 `-1.44pp` / 实水 **`-42.17w`**（`7d p=0.033`）、**L3 唯一主终点 Top 10%**（`n=105`）不败率从 `67.62%` 暴跌至 `60.00%`（**`-7.62pp`**，`7d CI [-21.72, +4.82]pp`, `28d CI [-12.20, 0.00]pp`）、单手实水由 `+0.1722` 暴跌至 `+0.0073`（**`-0.1650w`, `28d p=0.000`**）、过度自信反由 `+0.059` 恶化至 `+0.140`、MaxDD `+5.79w`，Top 1%/20%、三市场、三季及观测子集全线退化。证明不可在统一 54F 五态 CE 大池上脱离分域/剪枝/异构互补单独压浅树深。
+- **剩余 `11 fits` 与下一步路径（全冻结待 Owner 裁决）**：仅余两条清晰路径——① 推荐解锁 `E-dir`（`6 fits`，Early V2 新 37F 6 窗直接 Unit 残差单变量对照，留 `5 fits` 缓冲）闭合五态再投影 vs 直接一阶矩学习的最终科学悬案；② 保守零新增探索（`0 fits`），冻结现有最强研究基线，全力转向工程 A 线 M0.06 生产实采与未来未暴露 Shadow 样本积累。
+
 ## V4 Agent B Stage-5A 底层科学架构深度审视与独立专家会审（2026-12-27）
 
 限独立研究分支 `research/v34-h2h-advantage-decomposition`（`0` 新增预测模型训练，累计 `99 / 116 fits`，余 `17 fits` 全冻结，E2 `HOLD`，`2026-27` 严格 `0` 行，遵循「数据持久化，图表临时化，结论可追溯」，0 张 PNG 入库）；由 Dot 两轮独立专家会审（第一轮 4 组 11 个 `GPT-6.2 Astra Ultra` 物理隔离专家 E1–E10 + 第二轮 3 轨交叉质疑 `S5A-R2-CROSS`）、Codex 本地 0-fit 实证（C1–C6，对角权威重放误差 `0.0`）及外部独立科学审计交叉印证；完整裁决、11 列失败归因矩阵与方案 A/B/C 对比见 [Stage-5A 底层科学架构审视报告](evidence/research/20261227_v4_stage5a_scientific_architecture_review.md) 与 [`stage5a_evidence_index.json`](../../research/experiments/EXP-V4-PRED-ARCH/receipts/stage5a_arch_review/stage5a_evidence_index.json)。

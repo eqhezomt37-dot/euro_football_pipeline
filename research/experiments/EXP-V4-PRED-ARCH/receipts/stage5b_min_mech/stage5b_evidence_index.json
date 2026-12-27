@@ -1,0 +1,76 @@
+{
+  "stage": "Stage-5B",
+  "title": "V4 底层假设验证与最小充分架构收敛（Z1 决策效用 + S5A-CAPACITY-1 浅树容量包）",
+  "date": "2026-12-27",
+  "branch": "research/v34-h2h-advantage-decomposition",
+  "policy": "数据持久化，图表临时化，结论可追溯（0 PNG committed）",
+  "budget": {
+    "stage5b_authorized_max_fits": 6,
+    "stage5b_actual_physical_fits": 6,
+    "z1_fits": 0,
+    "capacity1_fits": 6,
+    "cumulative_physical_fits": 105,
+    "total_budget_cap": 116,
+    "remaining_frozen_fits": 11,
+    "frozen_candidates": ["E-dir (6 fits)", "L-prior", "E2 (12 fits)"]
+  },
+  "guardrails": {
+    "season_2026_27_rows": 0,
+    "match_id_dtype": "int64",
+    "png_committed_count": 0,
+    "production_frozen": true,
+    "engineering_repo_clean": true
+  },
+  "verdicts": {
+    "Z1_contract_utility": "NEGATIVE",
+    "S5A_CAPACITY_1": "NEGATIVE"
+  },
+  "report": "docs/nextgen/evidence/research/20261227_v4_stage5b_min_mech_verification.md",
+  "scripts": [
+    "research/experiments/EXP-V4-PRED-ARCH/s5b_z1_contract_utility.py",
+    "research/experiments/EXP-V4-PRED-ARCH/s5b_capacity1_6fit_runner.py",
+    "research/experiments/EXP-V4-PRED-ARCH/tests_s5b_min_mech.py"
+  ],
+  "receipts": [
+    {
+      "path": "research/experiments/EXP-V4-PRED-ARCH/receipts/stage5b_min_mech/z1_contract_utility_summary.csv",
+      "role": "Z1 决策效用逐账本（observed/model_derived/all）与逐季汇总（不败率、赢盘率、走盘率、实水、日/单回撤、连黑、保留率、市场构成）"
+    },
+    {
+      "path": "research/experiments/EXP-V4-PRED-ARCH/receipts/stage5b_min_mech/z1_paired_bootstrap.csv",
+      "role": "Z1 配对 7 日 / 28 日块 Bootstrap 95% CI 与双侧 p 值（B=2000）"
+    },
+    {
+      "path": "research/experiments/EXP-V4-PRED-ARCH/receipts/stage5b_min_mech/z1_market_composition.csv",
+      "role": "Z1 各对照臂市场构成分布（card/corner/goal）"
+    },
+    {
+      "path": "research/experiments/EXP-V4-PRED-ARCH/receipts/stage5b_min_mech/z1_causal_replay.json",
+      "role": "Z1 因果逐波回放触发判定回执（false）"
+    },
+    {
+      "path": "research/experiments/EXP-V4-PRED-ARCH/receipts/stage5b_min_mech/s5b_anchor_precheck.json",
+      "role": "S5A-CAPACITY-1 零拟合锚点指纹、先验 SHA-256 与 0 非法质量核验回执（PASS）"
+    },
+    {
+      "path": "research/experiments/EXP-V4-PRED-ARCH/receipts/stage5b_min_mech/s5b_capacity1_fit_ledger.json",
+      "role": "S5A-CAPACITY-1 6/6 物理拟合账本、冷载误差（0.0）、叶节点数、模型体积与耗时"
+    },
+    {
+      "path": "research/experiments/EXP-V4-PRED-ARCH/receipts/stage5b_min_mech/s5b_capacity1_eval.csv",
+      "role": "S5A-CAPACITY-1 统一 L1/L2/L3/L5 与 Top 1%/5%/10%/20% 评估表"
+    },
+    {
+      "path": "research/experiments/EXP-V4-PRED-ARCH/receipts/stage5b_min_mech/s5b_capacity1_bootstrap.csv",
+      "role": "S5A-CAPACITY-1 L1/L2/L3 配对 7 日 / 28 日块 Bootstrap 95% CI 与双侧 p 值"
+    },
+    {
+      "path": "research/experiments/EXP-V4-PRED-ARCH/receipts/stage5b_min_mech/s5b_capacity1_slices.csv",
+      "role": "S5A-CAPACITY-1 按报价来源、市场、窗口、赛季的完整切片明细"
+    },
+    {
+      "path": "research/experiments/EXP-V4-PRED-ARCH/receipts/stage5b_min_mech/s5b_summary.json",
+      "role": "S5A-CAPACITY-1 机器裁决与护栏汇总（REVIEW / NEGATIVE）"
+    }
+  ]
+}

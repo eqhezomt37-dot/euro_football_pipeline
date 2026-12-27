@@ -1,0 +1,37 @@
+﻿{
+  "status": "REVIEW",
+  "anchor_precheck": "PASS",
+  "actual_physical_fits": 6,
+  "fits_within_budget": true,
+  "cold_load_all_exact": true,
+  "invalid_probability_mass_max": 0.0,
+  "L1_observed_nonpush_two_sided_direction_delta": 0.0033333333333332993,
+  "L2_gate060_top1_unbeaten_delta": -0.014354066985645897,
+  "L3_top10_gate060_unbeaten_delta": -0.07619047619047625,
+  "L3_top10_gate060_water_per_pick_delta": -0.16495714285714289,
+  "L3_practical_gain_pass": false,
+  "all_L3_guardrails_pass": false,
+  "L3_water_guardrail_pass": false,
+  "L3_maxdd_delta": 5.791000000000002,
+  "L3_maxdd_guardrail_pass": false,
+  "L3_worst_season_water_per_pick_delta": -0.15427777777777774,
+  "L3_worst_season_guardrail_pass": false,
+  "L3_worst_season_unbeaten_delta": -0.08333333333333326,
+  "L3_worst_season_unbeaten_guardrail_pass": false,
+  "observed_L3_unbeaten_delta": -0.07673961840628507,
+  "observed_L3_guardrail_pass": false,
+  "window_ids": [
+    "2023-24_2023-09",
+    "2023-24_2023-11",
+    "2024-25_2025-02",
+    "2024-25_2025-03",
+    "2025-26_2025-10",
+    "2025-26_2025-11"
+  ],
+  "input_sha256": {
+    "source": "223d317e728d4551851249e07a0e1328c95b62e7b371f3ddd8c32e26ad1c4b36",
+    "anchor": "2c2e47a68b4fabae39e57aa53e958481eb1339cac526787ae070ea01a975a1fb"
+  },
+  "evaluation_rows": 44,
+  "slice_rows": 28
+}

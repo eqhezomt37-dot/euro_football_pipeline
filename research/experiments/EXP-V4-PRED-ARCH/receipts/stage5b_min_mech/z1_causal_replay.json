@@ -1,0 +1,4 @@
+﻿{
+  "causal_replay_triggered": false,
+  "reason": "No observed-origin arm met delta_unbeaten > 0 and delta_water_total >= 0."
+}
