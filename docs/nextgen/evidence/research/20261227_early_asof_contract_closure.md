@@ -1,5 +1,11 @@
 # EARLY-ASOF-CONTRACT-CLOSURE
 
+> [!WARNING]
+> **勘误与撤销声明（2026-12-27，见 [20261227_prod_evidence_audit.md](../engineering/20261227_prod_evidence_audit.md) 与 Agent B `679911d` 对账报告）**：
+> 1. 本文所记 `84b817f` 的 5 列 27%–59% 数值变化经实证三方重放与 A–F 闭环归因，**99.58%–100.00% 系 `84b817f` 自身 4 处公式/符号/触发器 Bug 所致**，19:00→开球区间己队晚熟完赛实际为 `0` 场；
+> 2. 本文所记 128 个新增机会键中 `124` 键（96.9%）并非终盘撤盘，而是 5Dollar 上游半场脏比分被 `_clean_half_label` 依法过滤，且 `_expand_opening_candidates` 造成了 FT 模板错抄进 H1；
+> 3. **正式撤销本文对 `big5_v32_early1900_dataset.parquet` 与 `big5_early_dev_clean.parquet` 的 `SUPERSEDED` 标记**（经修复后权威 builder 三方重放 5 列 `r=1.0000 / MAE=0.0`）；本文末所记 `test_architecture_fitness` 失败亦已过时清零。原正文保留不动仅供追溯。
+
 ## 范围与结论
 
 本专项以分支 `refactor/v4-clean-architecture`、基线 `5c91fb8` 为准，仅分析 `2022-23..2025-26`；Dev 为 `2023-24..2025-26`。`2026-27` 未纳入底表分区或历史脊柱。主库通过 `open_readonly_db` 只读访问，未训练模型、未写主库、未改生产或 Live 研究基座。

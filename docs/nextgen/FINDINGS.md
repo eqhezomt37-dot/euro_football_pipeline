@@ -3,6 +3,14 @@
 这里保留会改变下一次实验设计的判断。完整原始记录见[证据索引](evidence/README.md)，当前可执行的下一步见 [HANDOFF](HANDOFF.md)。
 每项结论只对原来的市场池、时钟、来源和分母有效。复现、预测提升、产品采用是三种不同结论。
 
+## V4 生产实证审计与 Early As-Of 对账纠偏（2026-12-27）
+
+基于深圳 ECS 21.7 天只读实盘证据（28,977 行日志、45 去重波次、90 场 Early 实盘特征快照、ModelScope 实时读回）、本机只读主库 250,032 共同键三方重放及与 Agent B `679911d` 独立交叉对账（`0` 次训练、`2026-27` 仅用于工程可靠性与可得性审计）；完整证据见 [生产实证审计与 Early 对账报告](evidence/engineering/20261227_prod_evidence_audit.md) 与 `research/experiments/EXP-V4-PROD-EVIDENCE-AUDIT/receipts/`。
+
+- **撤销 `84b817f` 对旧 Early 底表的 `SUPERSEDED` 误判**：`19:00 -> kickoff` 区间己队晚熟完赛严格 **`0` 场**；此前 `84b817f` 报告的 5 列 27%–59% 变化中 **`99.58%–100.00%`** 系自身全球触发器与 4 处公式/符号 Bug（`team_total` 误加对手权重与硬减 `2.4`、`hcap` 客侧反号 `max Δ=24.0`、固定 `0.45` 半场比），非真实未来信息泄漏。撤销错误重算并复用权威 `v3_common` + `loose_key`（同步消除 `AC Ajaccio`/`Salernitana` 114 场失配）后，修复版权威 Early builder 与旧 `big5_v32_early1900_dataset.parquet` 在 250,032 共同键 5 列上 **`r = 1.0000 / MAE = 0.0`（100.00% 一致）**；现存 `big5_early_dev_clean.parquet`（Dev 评估 5 列污染 `0` 行）恢复为 Early 37F 合法基座。
+- **Early 首批 6 列分层裁决（区分历史因果与线上运维）**：FIFA 4 列在 4 季 1,362 窗口场（2,603 有分钟队侧）**100% 满足 `最晚国脚出场UTC + 150m <= cutoff_1900_utc`**（最小裕度 `+32.5h`，121 缺时间戳全为 `mins=0`），历史无泄漏，但 ECS 缺自动同步任务（`11-30` 手动滞后于 `11-17` 窗口），定性为**历史 `KEEP` / 线上 `REBUILD-OPS`**；`continuity_w_dir` 与 `new_coach_w5_dir` 在 ECS 90 场实盘活跃（非零 `97.78% / 4.44%`），历史 14,018 队侧仅 **4 场（0.0285%）同日上任**、0 跨日违规，加 `start_date < k_date` 护栏即 **`KEEP`**。是否将 6 列（或其中 2 列）纳入新特征矩阵留待 Owner 审批，不静默修改当前 37F 七臂筛选。
+- **128 键与现役生产健康定性**：124/128 键（96.9%）系 5Dollar 重复/VAR 进球致半场比分脏值被 `_clean_half_label` 依法跳过，并非终盘撤盘；`_expand_opening_candidates` 导致 128/128 FT 模板误入 H1（26/26 `home_goal_h1` 误抄 `away_goal_ft`）已撤回。现役 V3.4 五条产品线 21.7 天实测 **P0=`0`**、去重 45 波次同波 E2E P50 `133.0s` / P95 `196.8s`、ModelScope 295 次 `Commit succeeded`，线上 `v2_prematch` 天然无终盘左连偏差。
+
 ## V4 决策合同终态收敛、历史结论纠偏与 Early As-Of 闭环（2026-12-27）
 
 限 31 Dev 窗零重训离线复核（严格排除 `2026-27`）、Agent B `9d9ca68` / `3ead003` 独立审计与本机只读主库 19:00 重建；轻量化远端审查包位于 `research/experiments/EXP-V4-DECISION-CONTRACT/receipts/` 与 `research/experiments/EXP-V4-EARLY-ASOF/receipts/`。

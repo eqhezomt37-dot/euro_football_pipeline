@@ -272,7 +272,6 @@ def strategy_recipe_to_online_kwargs(strategy):
         "exec_water_min": strategy["exec_water_min"], "q_quantile": strategy["q_quantile"],
         "q_comparison": strategy["q_comparison"], "pool_rule_id": strategy["pool_rule_id"],
         "warmup_action": strategy["warmup_action"], "model_id": strategy["history_binding"]["model_recipe_id"],
-        "history_model_id": strategy["history_binding"]["model_recipe_id"],
     }
 
 

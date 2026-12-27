@@ -620,7 +620,10 @@ def build_big5_v2_dataset(
         if not ckpt_only:
             # 加载全部赛程（含欧战/杯赛）用于计算三明治赛程 & 休息天数
             all_schedule: dict[str, list[tuple[datetime, str]]] = defaultdict(list)
-            for lg_id, kutc, hname, aname in cur.execute("SELECT league_id, kickoff_utc, home_team, away_team FROM fixtures").fetchall():
+            for lg_id, kutc, hname, aname in cur.execute(
+                "SELECT league_id, kickoff_utc, home_team, away_team FROM fixtures "
+                "WHERE lower(COALESCE(status,'')) NOT IN ('canceled','cancelled','postponed','abandoned')"
+            ).fetchall():
                 dt_obj = _parse_iso_dt(kutc)
                 if dt_obj is None:
                     continue

@@ -197,6 +197,8 @@ def test_v2_recipe_verifies_and_maps_independent_water_gates_and_loads_lane(tmp_
     kwargs = strategy_recipe_to_online_kwargs(loaded["strategy"])
     assert kwargs["history_water_min"] == .7 and kwargs["exec_water_min"] == .4
     assert kwargs["history_scope"] == "expanding" and kwargs["mode"] == "early_batch"
+    assert kwargs["model_id"] == loaded["strategy"]["history_binding"]["model_recipe_id"]
+    assert "history_model_id" not in kwargs
 
 
 def test_v2_recipe_accepts_equal_explicit_water_gates(tmp_path):

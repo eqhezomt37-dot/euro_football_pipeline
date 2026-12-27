@@ -974,7 +974,7 @@ def _online_pool(frame, mode):
         out["decision_at"] = planned
     # 改期只消费已知的新赛程；临场实际迟到不能扩大计划截点。
     legal = out.decision_at.lt(out.kickoff_utc) & (
-        out.decision_at.eq(planned) if mode == "early_batch" else out.decision_at.le(planned))
+        out.decision_at.le(planned))
     if "available_at" in out:
         available = utc_column(out.available_at)
         legal &= available.le(out.decision_at)
@@ -1125,15 +1125,26 @@ def select_v4_online(candidates, *, mode, cap=5, hard_cap=5, ev_min=.02,
         if value is not None and (isinstance(value, bool) or not isinstance(value, (int, float, np.number))
                                   or not isfinite(float(value)) or value < 0):
             raise ValueError(f"invalid {name}")
-        source = candidates if name == "exec_water_min" else (history if history is not None else candidates)
         if value is not None:
-            if "hk_odds" not in source or source.empty:
+            source = candidates if name == "exec_water_min" else (history if history is not None else candidates)
+            # 状态与资格过滤先行；冷启动、空休赛日或全部无效的原始行不构成水门样本。
+            water_pool = _online_pool(source, mode)
+            if water_pool.empty:
+                continue
+            if "hk_odds" not in water_pool:
                 raise ValueError(f"{name} requires finite non-empty hk_odds")
-            water_values = pd.to_numeric(source.hk_odds, errors="coerce")
+            water_values = pd.to_numeric(water_pool.hk_odds, errors="coerce")
             if water_values.isna().any() or not np.isfinite(water_values).all():
                 raise ValueError(f"{name} requires finite non-empty hk_odds")
     if history is not None and not history.empty and model_id is not None and history_model_id is not None and model_id != history_model_id:
         raise ValueError("model_id and history_model_id differ")
+    if history is not None and not history.empty and model_id is not None:
+        for column in ("model_id", "model_recipe_id"):
+            if column not in history:
+                continue
+            bindings = history[column]
+            if bindings.isna().any() or bindings.nunique(dropna=True) != 1 or bindings.iloc[0] != model_id:
+                raise ValueError(f"history {column} does not match model_id")
     if history_scope == "prior_mature_windows" and not ({"window_id", "window_idx"} & set(candidates.columns)):
         raise ValueError("prior_mature_windows requires window_id or window_idx")
     for name, x, minimum in (("cap", cap, 0), ("hard_cap", hard_cap, 0), ("density_per_slot", density_per_slot, 1)):
@@ -1155,13 +1166,17 @@ def select_v4_online(candidates, *, mode, cap=5, hard_cap=5, ev_min=.02,
         if column in eligible_pool:
             eligible_pool = eligible_pool.loc[pd.to_numeric(eligible_pool[column], errors="coerce").gt(0)].copy()
     pool = eligible_pool.copy()
-    if exec_water_min is not None:
+    if exec_water_min is not None and not pool.empty:
         pool = pool.loc[pd.to_numeric(pool.hk_odds, errors="coerce").ge(exec_water_min)].copy()
     order = ["ev_unit", "match_id", "opportunity_key"]
     if not pool.empty:
         pool = pool.sort_values(["decision_at", *order], ascending=[True, False, True, True]).reset_index(drop=True)
     history_input = _online_pool(history, mode) if history is not None else raw_pool.iloc[:0].copy()
     history_source = pd.concat([history_input, raw_pool], ignore_index=True)
+    # 空历史池与非空候选拼接时 pandas 可能把全 NaT 时间列降为 naive/object；恢复统一 UTC dtype。
+    for column in ("decision_at", "kickoff_utc", "label_available_at"):
+        if column in history_source:
+            history_source[column] = pd.to_datetime(history_source[column], utc=True, errors="coerce")
     history_keys = ["decision_at", "match_id", "opportunity_key"]
     history_fields = [*history_keys, "ev_unit", "label_available_at", "kickoff_utc"]
     history_source = history_source.drop_duplicates(history_fields)

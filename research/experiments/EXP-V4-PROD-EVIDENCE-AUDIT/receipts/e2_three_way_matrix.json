@@ -1,0 +1,230 @@
+﻿{
+  "generated_at_local": "2026-12-27T15:04:54.477219",
+  "season_rows_base": 285320,
+  "common_key_rows": 250032,
+  "common_matches": 7009,
+  "authority_definition": "修复后 Early builder；恢复生产公式并仅对己队 late-finished schedule 回放。此为实现对照，不是独立 v2_prematch 重算。",
+  "matrix": [
+    {
+      "feature": "ev11_rate_edge",
+      "left": "authority_ev11_rate_edge",
+      "right": "pre_ev11_rate_edge",
+      "n": 250032,
+      "pearson_r": 1.0,
+      "mae": 0.0,
+      "max_ae": 0.0,
+      "exact_lt_1e-9_pct": 100.0
+    },
+    {
+      "feature": "ev11_rate_edge",
+      "left": "authority_ev11_rate_edge",
+      "right": "84b_ev11_rate_edge",
+      "n": 250032,
+      "pearson_r": 0.5160587888296424,
+      "mae": 0.6364026275380331,
+      "max_ae": 24.0,
+      "exact_lt_1e-9_pct": 41.396301273437004
+    },
+    {
+      "feature": "ev11_rate_edge",
+      "left": "pre_ev11_rate_edge",
+      "right": "84b_ev11_rate_edge",
+      "n": 250032,
+      "pearson_r": 0.5160587888296424,
+      "mae": 0.6364026275380331,
+      "max_ae": 24.0,
+      "exact_lt_1e-9_pct": 41.396301273437004
+    },
+    {
+      "feature": "ev11_r5_edge",
+      "left": "authority_ev11_r5_edge",
+      "right": "pre_ev11_r5_edge",
+      "n": 250032,
+      "pearson_r": 1.0,
+      "mae": 0.0,
+      "max_ae": 0.0,
+      "exact_lt_1e-9_pct": 100.0
+    },
+    {
+      "feature": "ev11_r5_edge",
+      "left": "authority_ev11_r5_edge",
+      "right": "84b_ev11_r5_edge",
+      "n": 250032,
+      "pearson_r": 0.5738903417311756,
+      "mae": 0.6722752146657539,
+      "max_ae": 24.0,
+      "exact_lt_1e-9_pct": 40.91156331989506
+    },
+    {
+      "feature": "ev11_r5_edge",
+      "left": "pre_ev11_r5_edge",
+      "right": "84b_ev11_r5_edge",
+      "n": 250032,
+      "pearson_r": 0.5738903417311756,
+      "mae": 0.6722752146657539,
+      "max_ae": 24.0,
+      "exact_lt_1e-9_pct": 40.91156331989506
+    },
+    {
+      "feature": "rest_days_dir",
+      "left": "authority_rest_days_dir",
+      "right": "pre_rest_days_dir",
+      "n": 250032,
+      "pearson_r": 1.0,
+      "mae": 0.0,
+      "max_ae": 0.0,
+      "exact_lt_1e-9_pct": 100.0
+    },
+    {
+      "feature": "rest_days_dir",
+      "left": "authority_rest_days_dir",
+      "right": "84b_rest_days_dir",
+      "n": 250032,
+      "pearson_r": 0.896513237387469,
+      "mae": 2.5534100025937425,
+      "max_ae": 21.0,
+      "exact_lt_1e-9_pct": 62.168042490561206
+    },
+    {
+      "feature": "rest_days_dir",
+      "left": "pre_rest_days_dir",
+      "right": "84b_rest_days_dir",
+      "n": 250032,
+      "pearson_r": 0.896513237387469,
+      "mae": 2.5534100025937425,
+      "max_ae": 21.0,
+      "exact_lt_1e-9_pct": 62.168042490561206
+    },
+    {
+      "feature": "games_7d_dir",
+      "left": "authority_games_7d_dir",
+      "right": "pre_games_7d_dir",
+      "n": 250032,
+      "pearson_r": 0.9999999999999999,
+      "mae": 0.0,
+      "max_ae": 0.0,
+      "exact_lt_1e-9_pct": 100.0
+    },
+    {
+      "feature": "games_7d_dir",
+      "left": "authority_games_7d_dir",
+      "right": "84b_games_7d_dir",
+      "n": 250032,
+      "pearson_r": 0.8945056610171822,
+      "mae": 0.3349811224163307,
+      "max_ae": 3.0,
+      "exact_lt_1e-9_pct": 72.77868432840596
+    },
+    {
+      "feature": "games_7d_dir",
+      "left": "pre_games_7d_dir",
+      "right": "84b_games_7d_dir",
+      "n": 250032,
+      "pearson_r": 0.8945056610171822,
+      "mae": 0.3349811224163307,
+      "max_ae": 3.0,
+      "exact_lt_1e-9_pct": 72.77868432840596
+    },
+    {
+      "feature": "games_14d_dir",
+      "left": "authority_games_14d_dir",
+      "right": "pre_games_14d_dir",
+      "n": 250032,
+      "pearson_r": 1.0,
+      "mae": 0.0,
+      "max_ae": 0.0,
+      "exact_lt_1e-9_pct": 100.0
+    },
+    {
+      "feature": "games_14d_dir",
+      "left": "authority_games_14d_dir",
+      "right": "84b_games_14d_dir",
+      "n": 250032,
+      "pearson_r": 0.8960530414137534,
+      "mae": 0.7202678057208677,
+      "max_ae": 6.0,
+      "exact_lt_1e-9_pct": 64.88129519421514
+    },
+    {
+      "feature": "games_14d_dir",
+      "left": "pre_games_14d_dir",
+      "right": "84b_games_14d_dir",
+      "n": 250032,
+      "pearson_r": 0.8960530414137534,
+      "mae": 0.7202678057208677,
+      "max_ae": 6.0,
+      "exact_lt_1e-9_pct": 64.88129519421514
+    }
+  ],
+  "ecs_90_match_feature_distributions": {
+    "ev11_rate_edge": {
+      "n": 90,
+      "mean": -0.28453464042912757,
+      "std": 0.5862668045570424,
+      "min": -1.6325757503509521,
+      "p50": -0.2029971331357956,
+      "p90": 0.46159321069717413,
+      "max": 1.4500000476837158
+    },
+    "ev11_r5_edge": {
+      "n": 90,
+      "mean": -0.34104736575649847,
+      "std": 0.8540364701222167,
+      "min": -2.25,
+      "p50": -0.2750000059604645,
+      "p90": 0.5440259516239171,
+      "max": 2.049999952316284
+    },
+    "rest_days_dir": {
+      "n": 90,
+      "mean": 0.049298353493213654,
+      "std": 1.1689576513110285,
+      "min": -2.90625,
+      "p50": 0.0,
+      "p90": 1.2968749642372135,
+      "max": 4.124675750732422
+    },
+    "games_7d_dir": {
+      "n": 90,
+      "mean": 0.011111111111111112,
+      "std": 0.5476098457934048,
+      "min": -2.0,
+      "p50": 0.0,
+      "p90": 1.0,
+      "max": 1.0
+    },
+    "games_14d_dir": {
+      "n": 90,
+      "mean": 0.06666666666666667,
+      "std": 0.6289320754704403,
+      "min": -1.0,
+      "p50": 0.0,
+      "p90": 1.0,
+      "max": 1.0
+    }
+  },
+  "canceled_case": {
+    "case_type": "A_rest_days_nonfinished_canceled_fixture",
+    "match_id": 3711286766,
+    "season": "2023-24",
+    "league": "意甲",
+    "home_team": "Fiorentina",
+    "away_team": "Inter Milan",
+    "feature": "rest_days_dir",
+    "old_early_val": -14.0,
+    "84b817f_val": -28.0,
+    "corrected_authority_val": -14.0,
+    "abs_delta_84b_to_corrected": 14.0,
+    "canceled_fixture_evidence": [
+      {
+        "fixture_id": 1310320266,
+        "kickoff_utc": "2024-01-18T16:11:39+00:00",
+        "status": "canceled",
+        "home_team": "Inter Milan",
+        "away_team": "AC Milan"
+      }
+    ]
+  },
+  "canceled_candidates_within_14d": 4,
+  "elapsed_seconds": 274.8
+}

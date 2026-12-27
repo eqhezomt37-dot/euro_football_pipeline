@@ -278,6 +278,38 @@ class OnlinePolicyTests(unittest.TestCase):
         self.assertEqual(pd.Timestamp(early.iloc[0]["decision_at"]), pd.Timestamp("2025-02-01T11:00:00Z"))
         self.assertFalse(em["is_hindsight_oracle"] or lm["is_hindsight_oracle"])
 
+    def test_early_batch_accepts_1855_and_rejects_after_1900(self):
+        planned = pd.Timestamp("2025-02-01T11:00:00Z")
+        early = online([online_row(1, 0, .8, decision_at=planned - pd.Timedelta(minutes=5))],
+                       mode="early_batch")
+        late = online([online_row(2, 0, .8, decision_at=planned + pd.Timedelta(minutes=1))],
+                      mode="early_batch")
+        self.assertEqual(early[0]["match_id"].tolist(), [1])
+        self.assertTrue(late[0].empty)
+
+    def test_water_gates_allow_empty_filtered_pools_but_fail_closed_for_live_rows(self):
+        candidate = online_row(1, 0, .8, hk_odds=.8)
+        empty = online([], q25_mode="disabled")
+        picks, _ = online([candidate], history=empty[0], history_water_min=.6, exec_water_min=.7)
+        self.assertEqual(picks["match_id"].tolist(), [1])
+        none, _ = online([], history=empty[0], history_water_min=.6, exec_water_min=.7)
+        self.assertTrue(none.empty)
+
+        cancelled = dict(online_row(2, 0, .8, hk_odds=np.nan), status="cancelled")
+        filtered, _ = online([cancelled], history=empty[0], history_water_min=.6, exec_water_min=.7)
+        self.assertTrue(filtered.empty)
+        for bad in (online_row(3, 0, .8), online_row(4, 0, .8, hk_odds=np.nan)):
+            with self.subTest(match_id=int(bad["match_id"])), self.assertRaisesRegex(ValueError, "hk_odds"):
+                online([bad], exec_water_min=.7)
+
+    def test_history_model_binding_column_fails_closed(self):
+        ready = ONLINE_AT - pd.Timedelta(minutes=1)
+        candidate = online_row(1, 0, .8)
+        for column in ("model_id", "model_recipe_id"):
+            history = pd.DataFrame([online_row(90, -500, .4, label_available_at=ready, **{column: "old"})])
+            with self.subTest(column=column), self.assertRaisesRegex(ValueError, "history .* does not match model_id"):
+                online([candidate], history=history, model_id="new")
+
     def test_history_unit_changes_population_and_reports_unique_matches(self):
         ready = ONLINE_AT - pd.Timedelta(minutes=1)
         hist = pd.DataFrame([

@@ -1,0 +1,320 @@
+﻿[
+  {
+    "case_type": "D_ev11_team_total_hardcoded_2.4",
+    "feature": "ev11_rate_edge",
+    "match_id": 111088,
+    "season": "2023-24",
+    "league": "西甲",
+    "home_team": "Osasuna",
+    "away_team": "Cadiz",
+    "market_key": "home_corner_ft",
+    "side_tag": "under",
+    "kind": "team_total",
+    "is_half": 0,
+    "line": 5.75,
+    "kickoff_utc": "2024-02-17T15:15:00+00:00",
+    "cutoff_1900_utc": "2024-02-17 11:00:00+00:00",
+    "old_early_val": 1.880324,
+    "rebuilt_84b_val": -1.469676,
+    "abs_delta": 3.35,
+    "sched_home_orig_ko": [
+      7.0,
+      1.0,
+      2.0
+    ],
+    "sched_away_orig_ko": [
+      7.802083333333333,
+      0.0,
+      2.0
+    ],
+    "sched_home_1900_fin_raw": [
+      7.0,
+      1.0,
+      2.0
+    ],
+    "sched_away_1900_fin_raw": [
+      7.802083333333333,
+      0.0,
+      2.0
+    ],
+    "sched_home_1900_fin_norm": [
+      7.0,
+      1.0,
+      2.0
+    ],
+    "sched_away_1900_fin_norm": [
+      7.802083333333333,
+      0.0,
+      2.0
+    ]
+  },
+  {
+    "case_type": "D_ev11_hcap_away_missing_sign",
+    "feature": "ev11_rate_edge",
+    "match_id": 1860289,
+    "season": "2023-24",
+    "league": "法甲",
+    "home_team": "Lille",
+    "away_team": "Montpellier",
+    "market_key": "corner_asian",
+    "side_tag": "away",
+    "kind": "hcap",
+    "is_half": 0,
+    "line": 1.0,
+    "kickoff_utc": "2023-09-03T13:00:00+00:00",
+    "cutoff_1900_utc": "2023-09-03 11:00:00+00:00",
+    "old_early_val": -2.0,
+    "rebuilt_84b_val": 4.0,
+    "abs_delta": 6.0,
+    "sched_home_orig_ko": [
+      6.913194444444445,
+      1.0,
+      2.0
+    ],
+    "sched_away_orig_ko": [
+      7.0,
+      1.0,
+      1.0
+    ],
+    "sched_home_1900_fin_raw": [
+      6.913194444444445,
+      1.0,
+      2.0
+    ],
+    "sched_away_1900_fin_raw": [
+      7.0,
+      1.0,
+      1.0
+    ],
+    "sched_home_1900_fin_norm": [
+      6.913194444444445,
+      1.0,
+      2.0
+    ],
+    "sched_away_1900_fin_norm": [
+      7.0,
+      1.0,
+      1.0
+    ]
+  },
+  {
+    "case_type": "D_ev11_r5_total_prior_window_drift",
+    "feature": "ev11_r5_edge",
+    "match_id": 7068752,
+    "season": "2023-24",
+    "league": "德甲",
+    "home_team": "Bayer Leverkusen",
+    "away_team": "RB Leipzig",
+    "market_key": "goal_line",
+    "side_tag": "under",
+    "kind": "total",
+    "is_half": 0,
+    "line": 2.75,
+    "kickoff_utc": "2023-08-19T13:30:00+00:00",
+    "cutoff_1900_utc": "2023-08-19 11:00:00+00:00",
+    "old_early_val": -0.668736,
+    "rebuilt_84b_val": 0.15,
+    "abs_delta": 0.818736,
+    "sched_home_orig_ko": [
+      7.0,
+      1.0,
+      1.0
+    ],
+    "sched_away_orig_ko": [
+      14.0,
+      0.0,
+      0.0
+    ],
+    "sched_home_1900_fin_raw": [
+      7.0,
+      1.0,
+      1.0
+    ],
+    "sched_away_1900_fin_raw": [
+      14.0,
+      0.0,
+      0.0
+    ],
+    "sched_home_1900_fin_norm": [
+      7.0,
+      1.0,
+      1.0
+    ],
+    "sched_away_1900_fin_norm": [
+      14.0,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "case_type": "D_rest_days_team_total_wrong_sign",
+    "feature": "rest_days_dir",
+    "match_id": 111088,
+    "season": "2023-24",
+    "league": "西甲",
+    "home_team": "Osasuna",
+    "away_team": "Cadiz",
+    "market_key": "home_goal_ft",
+    "side_tag": "under",
+    "kind": "team_total",
+    "is_half": 0,
+    "line": 1.25,
+    "kickoff_utc": "2024-02-17T15:15:00+00:00",
+    "cutoff_1900_utc": "2024-02-17 11:00:00+00:00",
+    "old_early_val": -7.0,
+    "rebuilt_84b_val": -14.802083,
+    "abs_delta": 7.802083,
+    "sched_home_orig_ko": [
+      7.0,
+      1.0,
+      2.0
+    ],
+    "sched_away_orig_ko": [
+      7.802083333333333,
+      0.0,
+      2.0
+    ],
+    "sched_home_1900_fin_raw": [
+      7.0,
+      1.0,
+      2.0
+    ],
+    "sched_away_1900_fin_raw": [
+      7.802083333333333,
+      0.0,
+      2.0
+    ],
+    "sched_home_1900_fin_norm": [
+      7.0,
+      1.0,
+      2.0
+    ],
+    "sched_away_1900_fin_norm": [
+      7.802083333333333,
+      0.0,
+      2.0
+    ]
+  },
+  {
+    "case_type": "A_rest_days_nonfinished_canceled_fixture",
+    "feature": "rest_days_dir",
+    "match_id": 3711286766,
+    "season": "2023-24",
+    "league": "意甲",
+    "home_team": "Fiorentina",
+    "away_team": "Inter Milan",
+    "kickoff_utc": "2024-01-28T19:45:00+00:00",
+    "cutoff_1900_utc": "2024-01-28T11:00:00+00:00",
+    "old_early_val": -14.0,
+    "rebuilt_84b_val": -28.0,
+    "corrected_authority_val": -14.0,
+    "abs_delta": 14.0,
+    "canceled_fixture_evidence": [
+      {
+        "fixture_id": 1310320266,
+        "kickoff_utc": "2024-01-18T16:11:39+00:00",
+        "status": "canceled",
+        "home_team": "Inter Milan",
+        "away_team": "AC Milan"
+      }
+    ]
+  },
+  {
+    "case_type": "C_games_14d_translate_name_cup_expansion",
+    "feature": "games_14d_dir",
+    "match_id": 1213069641,
+    "season": "2025-26",
+    "league": "西甲",
+    "home_team": "Athletic Club",
+    "away_team": "Real Sociedad",
+    "market_key": "asian_handicap",
+    "side_tag": "home",
+    "kind": "hcap",
+    "is_half": 0,
+    "line": -0.25,
+    "kickoff_utc": "2026-02-01T19:45:38+00:00",
+    "cutoff_1900_utc": "2026-02-01 11:00:00+00:00",
+    "old_early_val": -1.0,
+    "rebuilt_84b_val": 2.0,
+    "abs_delta": 3.0,
+    "sched_home_orig_ko": [
+      3.992511574074074,
+      1.0,
+      1.0
+    ],
+    "sched_away_orig_ko": [
+      7.094189814814815,
+      1.0,
+      2.0
+    ],
+    "sched_home_1900_fin_raw": [
+      3.992511574074074,
+      1.0,
+      1.0
+    ],
+    "sched_away_1900_fin_raw": [
+      7.094189814814815,
+      1.0,
+      2.0
+    ],
+    "sched_home_1900_fin_norm": [
+      3.9900231481481483,
+      2.0,
+      4.0
+    ],
+    "sched_away_1900_fin_norm": [
+      7.094189814814815,
+      1.0,
+      2.0
+    ]
+  },
+  {
+    "case_type": "D_ev11_max_delta_24_extreme",
+    "feature": "ev11_rate_edge",
+    "match_id": 3496070827,
+    "season": "2022-23",
+    "league": "西甲",
+    "home_team": "Celta Vigo",
+    "away_team": "Real Madrid",
+    "market_key": "corner_asian",
+    "side_tag": "away",
+    "kind": "hcap",
+    "is_half": 0,
+    "line": -1.0,
+    "kickoff_utc": "2022-08-20T20:00:00+00:00",
+    "cutoff_1900_utc": "2022-08-20 11:00:00+00:00",
+    "old_early_val": 11.0,
+    "rebuilt_84b_val": -13.0,
+    "abs_delta": 24.0,
+    "sched_home_orig_ko": [
+      7.208333333333333,
+      1.0,
+      1.0
+    ],
+    "sched_away_orig_ko": [
+      6.0,
+      1.0,
+      1.0
+    ],
+    "sched_home_1900_fin_raw": [
+      7.208333333333333,
+      1.0,
+      1.0
+    ],
+    "sched_away_1900_fin_raw": [
+      6.0,
+      1.0,
+      1.0
+    ],
+    "sched_home_1900_fin_norm": [
+      7.208333333333333,
+      1.0,
+      1.0
+    ],
+    "sched_away_1900_fin_norm": [
+      6.0,
+      1.0,
+      1.0
+    ]
+  }
+]

@@ -10,7 +10,8 @@ import pandas as pd
 import polars as pl
 import pytest
 
-from model.features.early1900_builder import _expand_opening_candidates, build_early1900_dataset
+from model.features import early1900_builder as early_mod
+from model.features.early1900_builder import build_early1900_dataset
 from dataprep.features.features_asof import build_asof_features
 from model.pipelines import train as train_mod
 from scripts import retrain_monthly
@@ -82,7 +83,7 @@ def _make_tiny_main_db(db_path: Path) -> None:
         conn.close()
 
 
-def test_early1900_builder_blocks_closing_corner_asian_leakage(tmp_path: Path) -> None:
+def test_early1900_builder_requires_a_real_quote_before_1900(tmp_path: Path) -> None:
     """核心不变量：缺失 19:00 corner_asian 时绝不回填终盘报价，且所有已覆盖行严格 quote_time <= cutoff_1900_utc。"""
     db_path = tmp_path / "mini.sqlite3"
     _make_tiny_main_db(db_path)
@@ -151,62 +152,201 @@ def test_early1900_builder_blocks_closing_corner_asian_leakage(tmp_path: Path) -
 def test_early_asof_features_ignore_matches_maturing_after_1900() -> None:
     """19:00 后完赛但在开球前成熟的插入赛，不能改变五列历史特征。"""
     fixtures = pl.DataFrame([
-        {"fixture_id": 1, "kickoff_utc": "2025-03-20T15:00:00Z", "status": "finished", "home_team": "Arsenal", "away_team": "Chelsea"},
+        {"fixture_id": 1, "kickoff_utc": "2025-03-10T15:00:00Z", "status": "finished", "home_team": "Arsenal", "away_team": "Chelsea"},
+        {"fixture_id": 2, "kickoff_utc": "2025-03-25T15:00:00Z", "status": "finished", "home_team": "Arsenal", "away_team": "Wolves"},
+        {"fixture_id": 3, "kickoff_utc": "2025-03-18T15:00:00Z", "status": "finished", "home_team": "Everton", "away_team": "Chelsea"},
+        {"fixture_id": 4, "kickoff_utc": "2025-03-31T15:00:00Z", "status": "finished", "home_team": "Arsenal", "away_team": "Newcastle"},
         {"fixture_id": 9, "kickoff_utc": "2025-04-01T15:00:00Z", "status": "finished", "home_team": "Arsenal", "away_team": "Chelsea"},
     ])
     metrics = pl.DataFrame([
-        {"fixture_id": 1, "h_g90": 1.2, "a_g90": 0.7},
-        {"fixture_id": 9, "h_g90": 8.0, "a_g90": 0.1},
+        {"fixture_id": 1, "home_team": "Arsenal", "away_team": "Chelsea", "h_g90": 1.2, "a_g90": 0.7},
+        {"fixture_id": 2, "home_team": "Arsenal", "away_team": "Wolves", "h_g90": 2.4, "a_g90": 1.1},
+        {"fixture_id": 3, "home_team": "Everton", "away_team": "Chelsea", "h_g90": 0.9, "a_g90": 1.7},
+        {"fixture_id": 4, "home_team": "Arsenal", "away_team": "Newcastle", "h_g90": 10.0, "a_g90": 0.0},
     ])
     before = build_asof_features(
         fixtures, target_fixture_id=9, decision_at=pd.Timestamp("2025-04-01T11:00:00Z").to_pydatetime(), event_metrics=metrics,
     )
-    late = pd.DataFrame([
-        {"fixture_id": 2, "kickoff_utc": "2025-04-01T12:00:00Z", "status": "finished", "home_team": "Arsenal", "away_team": "Chelsea"},
+    late = pl.DataFrame([
+        {"fixture_id": 5, "kickoff_utc": "2025-04-01T09:00:00Z", "status": "finished", "home_team": "Arsenal", "away_team": "Brighton"},
     ])
-    appended_metrics = pl.concat([metrics, pl.DataFrame([{"fixture_id": 2, "h_g90": 10.0, "a_g90": 0.0}])])
+    appended_metrics = pl.concat([metrics, pl.DataFrame([
+        {"fixture_id": 5, "home_team": "Arsenal", "away_team": "Brighton", "h_g90": 9.0, "a_g90": 0.1},
+    ])])
     after = build_asof_features(
-        pl.concat([fixtures, pl.DataFrame(late.to_dict(orient="records"))]), target_fixture_id=9,
+        pl.concat([fixtures, late]), target_fixture_id=9,
         decision_at=pd.Timestamp("2025-04-01T11:00:00Z").to_pydatetime(), event_metrics=appended_metrics,
     )
     columns = ("ev11_rate_edge", "ev11_r5_edge", "rest_days_dir", "games_7d_dir", "games_14d_dir")
     assert {col: after[col] for col in columns} == {col: before[col] for col in columns}
-    assert 2 not in after["history_fixture_ids"]
+    assert all(abs(float(before[col])) > 1e-9 for col in columns)
+    assert 5 not in after["history_fixture_ids"]
+    after_mature = build_asof_features(
+        pl.concat([fixtures, late]), target_fixture_id=9,
+        decision_at=pd.Timestamp("2025-04-01T14:45:00Z").to_pydatetime(), event_metrics=appended_metrics,
+    )
+    assert any(abs(float(after_mature[col]) - float(before[col])) > 1e-9 for col in columns)
+    assert 5 in after_mature["history_fixture_ids"]
 
 
-def test_early_opportunity_survives_terminal_market_withdrawal() -> None:
-    """有 19:00 报价的键即使终盘底表缺失，也进入权威 Early 候选池。"""
-    terminal = pd.DataFrame([
-        {"match_id": 1001, "pair_id": "1001_corner_asian", "market_key": "corner_asian", "side_tag": "home", "market": "全场让角", "mcat": "corner", "kind": "hcap", "pool_tag": "Real_Asian", "is_half": 0, "is_star": 0, "line": -1.0},
-        {"match_id": 1002, "pair_id": "1002_corner_line", "market_key": "corner_line", "side_tag": "over", "market": "全场大小角", "mcat": "corner", "kind": "total", "pool_tag": "Real_Asian", "is_half": 0, "is_star": 0, "line": 9.5},
+def test_early_builder_nonempty_spine_replays_only_schedule_and_preserves_ev11(tmp_path: Path, monkeypatch) -> None:
+    """非空同联赛 spine 会走 as-of 重放；只修目标队赛程列，不改 EV11 公式列。"""
+    db_path = tmp_path / "schedule.sqlite3"
+    conn = sqlite3.connect(db_path)
+    try:
+        conn.execute("CREATE TABLE fixtures (fixture_id INTEGER PRIMARY KEY, kickoff_utc TEXT, status TEXT, home_team TEXT, away_team TEXT)")
+        conn.executemany("INSERT INTO fixtures VALUES (?, ?, ?, ?, ?)", [
+            (61, "2025-03-31T15:00:00Z", "finished", "Arsenal", "Tottenham"),
+            (62, "2025-03-18T15:00:00Z", "finished", "Chelsea", "Everton"),
+            (70, "2025-04-01T09:00:00Z", "finished", "Arsenal", "Brighton"),
+            (80, "2025-04-01T10:00:00Z", "finished", "Liverpool", "Newcastle"),
+            (90, "2025-04-01T15:00:00Z", "scheduled", "Arsenal", "Chelsea"),
+        ])
+        conn.commit()
+    finally:
+        conn.close()
+
+    spine = pd.DataFrame([
+        {"fixture_id": 61, "league": "英超", "season": "2024-25", "kickoff_utc": "2025-03-31T15:00:00Z", "status": "finished", "norm_home": "Arsenal", "norm_away": "Tottenham"},
+        {"fixture_id": 62, "league": "英超", "season": "2024-25", "kickoff_utc": "2025-03-18T15:00:00Z", "status": "finished", "norm_home": "Chelsea", "norm_away": "Everton"},
+        {"fixture_id": 70, "league": "英超", "season": "2024-25", "kickoff_utc": "2025-04-01T09:00:00Z", "status": "finished", "norm_home": "Arsenal", "norm_away": "Brighton"},
+        {"fixture_id": 80, "league": "英超", "season": "2024-25", "kickoff_utc": "2025-04-01T10:00:00Z", "status": "finished", "norm_home": "Liverpool", "norm_away": "Newcastle"},
+        {"fixture_id": 90, "league": "英超", "season": "2024-25", "kickoff_utc": "2025-04-01T15:00:00Z", "status": "scheduled", "norm_home": "Arsenal", "norm_away": "Chelsea"},
     ])
-    opening = pd.DataFrame([
-        {"match_id": 1002, "market_key": "corner_asian", "side_tag": "home", "recorded_at": pd.Timestamp("2025-04-01T10:55:00Z"), "opening_line": -0.5},
+    markets = [
+        ("asian_handicap", "hcap", "home", 0), ("asian_handicap", "hcap", "away", 0),
+        ("goal_line", "total", "over", 0), ("goal_line", "total", "under", 0),
+        ("goal_line_half", "total", "over", 1), ("goal_line_half", "total", "under", 1),
+        ("home_goal_ft", "team_total", "over", 0), ("home_goal_ft", "team_total", "under", 0),
+        ("away_goal_ft", "team_total", "over", 0), ("away_goal_ft", "team_total", "under", 0),
+    ]
+    base = pd.DataFrame([
+        {"match_id": 90, "pair_id": f"90_{market}_{side}", "league": "英超", "season": "2024-25",
+         "kickoff_utc": "2025-04-01T15:00:00Z", "home_team": "Arsenal", "away_team": "Chelsea",
+         "market_key": market, "mcat": "goal", "kind": kind, "side_tag": side,
+         "is_half": half, "is_star": 0, "pool_tag": "Real_Asian", "market": market,
+         "line": 2.5, "ev11_rate_edge": 10.5, "ev11_r5_edge": -3.25,
+         "rest_days_dir": 99.0, "games_7d_dir": 99.0, "games_14d_dir": 99.0,
+         "unit": 1.0}
+        for market, kind, side, half in markets
     ])
-    expanded = _expand_opening_candidates(terminal, opening)
-    opportunity = expanded.loc[(expanded.match_id == 1002) & (expanded.market_key == "corner_asian") & (expanded.side_tag == "home")]
-    assert len(opportunity) == 1
-    assert bool(opportunity.iloc[0]["_opening_candidate_added"])
-    assert opportunity.iloc[0]["pair_id"] == "1002_corner_asian_early1900"
-    quoted = opportunity.merge(opening, on=["match_id", "market_key", "side_tag"], validate="one_to_one")
-    assert quoted.iloc[0]["recorded_at"] == pd.Timestamp("2025-04-01T10:55:00Z")
-    assert float(quoted.iloc[0]["opening_line"]) == -0.5
+
+    monkeypatch.setattr(early_mod, "_opening_source", lambda conn, matches: pd.DataFrame())
+    monkeypatch.setattr(early_mod, "_opening_lookup", lambda source: pd.DataFrame([
+        {"match_id": 90, "market_key": market, "side_tag": side, "recorded_at": "2025-04-01T10:55:00Z"}
+        for market, _, side, _ in markets
+    ]))
+    def opening_frame(frame, lookup, actual):
+        out = frame.copy()
+        out["opening_covered"] = True
+        out["price_origin"] = "observed"
+        out["quote_time"] = pd.Timestamp("2025-04-01T10:55:00Z")
+        return out, {"rows": len(out)}
+    monkeypatch.setattr(early_mod, "_opening_frame", opening_frame)
+    monkeypatch.setattr(early_mod, "_load_match_teams_and_actuals", lambda *args: ({90: ("Arsenal", "Chelsea")}, {}))
+    monkeypatch.setattr(early_mod, "build_multi_season_state", lambda replay, db_path: pd.DataFrame([
+        {"fixture_id": 90, "home_pts": 1.0, "away_pts": 0.0, "rank_diff": 1.0, "home_gap_rel": -4.0,
+         "away_gap_rel": -5.0, "home_gap_euro": 3.0, "away_gap_euro": 4.0, "home_slow_xg": 1.2,
+         "away_slow_xg": 0.8, "home_fast_r5_xg": 1.1, "away_fast_r5_xg": 0.9}
+    ]))
+    monkeypatch.setattr(early_mod, "compute_match_referee_features", lambda replay, db_path: pd.DataFrame([
+        {"fixture_id": 90, "ref_eff_cards_bayes": 4.0, "ref_cards_r5": 4.0, "ref_cards_r10": 4.0,
+         "ref_cards_std": 1.8, "ref_red_rate": 0.12, "ref_home_card_bias": 0.0, "ref_fouls_bayes": 23.0}
+    ]))
+    monkeypatch.setattr(early_mod, "_read_ev11_metrics", lambda spine, db_path: {})
+    monkeypatch.setattr(early_mod, "_legacy_rates", lambda spine, targets, metrics: pd.DataFrame([
+        {"home_goal": 1.4, "away_goal": 0.8, "home_corner": 5.0, "away_corner": 4.0,
+         "home_card": 2.0, "away_card": 2.0}
+    ], index=targets.index))
+    monkeypatch.setattr(early_mod, "_sos_team_means", lambda spine, metrics, targets, category, actuals: pd.DataFrame(
+        {"sos_home": [1.3], "sos_away": [1.2]}, index=targets.index
+    ))
+    monkeypatch.setattr(early_mod, "_target_history", lambda *args: None)
+    monkeypatch.setattr(early_mod, "_opening_labels", lambda *args: None)
+    monkeypatch.setattr(early_mod, "set_process_priority_windows", lambda *args: None)
+
+    out = build_early1900_dataset(base, early_out=None, main_db=db_path, spine=spine)
+    assert out["ev11_rate_edge"].eq(10.5).all()
+    assert out["ev11_r5_edge"].eq(-3.25).all()
+    # 19:00 之后 150 分钟才成熟的 Arsenal 比赛 70 不计入，历史赛程因此为主 1/1/1、客 14/0/1。
+    expected = {
+        ("asian_handicap", "home"): (-13.0, 1.0, 0.0), ("asian_handicap", "away"): (13.0, -1.0, 0.0),
+        ("goal_line", "over"): (15.0, 1.0, 2.0), ("goal_line", "under"): (-15.0, -1.0, -2.0),
+        ("goal_line_half", "over"): (15.0, 1.0, 2.0), ("goal_line_half", "under"): (-15.0, -1.0, -2.0),
+        ("home_goal_ft", "over"): (1.0, 1.0, 1.0), ("home_goal_ft", "under"): (-1.0, -1.0, -1.0),
+        ("away_goal_ft", "over"): (14.0, 0.0, 1.0), ("away_goal_ft", "under"): (-14.0, 0.0, -1.0),
+    }
+    for (market, side), values in expected.items():
+        row = out.loc[out["market_key"].eq(market) & out["side_tag"].eq(side)].iloc[0]
+        assert np.allclose([row["rest_days_dir"], row["games_7d_dir"], row["games_14d_dir"]], values)
 
 
-def test_early_future_terminal_append_does_not_change_opening_candidate_keys() -> None:
-    """只追加未来终盘市场行不会改变以既有 19:00 lookup 为准的候选键。"""
-    terminal = pd.DataFrame([
-        {"match_id": 1002, "pair_id": "1002_corner_line", "market_key": "corner_line", "side_tag": "over", "market": "全场大小角", "mcat": "corner", "kind": "total", "pool_tag": "Real_Asian", "is_half": 0, "is_star": 0, "line": 9.5},
-        {"match_id": 1003, "pair_id": "1003_corner_asian", "market_key": "corner_asian", "side_tag": "home", "market": "全场让角", "mcat": "corner", "kind": "hcap", "pool_tag": "Real_Asian", "is_half": 0, "is_star": 0, "line": -1.0},
-    ])
-    opening = pd.DataFrame([{"match_id": 1002, "market_key": "corner_asian", "side_tag": "home"}])
-    first = _expand_opening_candidates(terminal, opening)
-    later_terminal = pd.concat([terminal, pd.DataFrame([{"match_id": 1004, "pair_id": "1004_goal_line", "market_key": "goal_line", "side_tag": "over", "market": "全场大小球", "mcat": "goal", "kind": "total", "pool_tag": "Real_Asian", "is_half": 0, "is_star": 0, "line": 2.5}])], ignore_index=True)
-    second = _expand_opening_candidates(later_terminal, opening)
-    keys = ["match_id", "market_key", "side_tag"]
-    first_keys = first.loc[first.match_id.eq(1002), keys].sort_values(keys).reset_index(drop=True)
-    second_keys = second.loc[second.match_id.eq(1002), keys].sort_values(keys).reset_index(drop=True)
-    pd.testing.assert_frame_equal(first_keys, second_keys)
+def test_schedule_repair_normalizes_unmapped_teams_and_preserves_label_boundaries(tmp_path: Path) -> None:
+    """未映射队名按 loose_key 匹配，并保留晚熟、盘口侧与缺失半场比分边界。"""
+    def make_db(path: Path, add_away_history: bool) -> None:
+        conn = sqlite3.connect(path)
+        try:
+            conn.execute(
+                "CREATE TABLE fixtures (fixture_id INTEGER PRIMARY KEY, kickoff_utc TEXT, status TEXT, home_team TEXT, away_team TEXT)"
+            )
+            rows = [
+                (11, "2025-03-20T15:00:00Z", "finished", "AC Ajaccio", "Nice"),
+                (12, "2025-03-31T15:00:00Z", "finished", "Salernitana", "Lecce"),
+                # 两场都在 19:00 截点后成熟，不能进入目标赛程。
+                (70, "2025-04-01T09:00:00Z", "finished", "AC Ajaccio", "Brest"),
+                (71, "2025-04-01T09:00:00Z", "finished", "Salernitana", "Torino"),
+            ]
+            if add_away_history:
+                rows.append((13, "2025-03-29T15:00:00Z", "finished", "Salernitana", "Udinese"))
+            conn.executemany("INSERT INTO fixtures VALUES (?, ?, ?, ?, ?)", rows)
+            conn.commit()
+        finally:
+            conn.close()
+
+    spine = pd.DataFrame([{
+        "fixture_id": 90, "kickoff_utc": "2025-04-01T15:00:00Z",
+        "norm_home": "ajaccio", "norm_away": "salernitana",
+    }])
+    markets = [
+        ("asian_handicap", "hcap", "home"), ("asian_handicap", "hcap", "away"),
+        ("home_goal_ft", "team_total", "over"), ("away_goal_ft", "team_total", "over"),
+    ]
+    out = pd.DataFrame([{
+        "match_id": 90, "opening_covered": True, "cutoff_1900_utc": "2025-04-01T11:00:00Z",
+        "kickoff_utc": "2025-04-01T15:00:00Z", "market_key": market,
+        "kind": kind, "side_tag": side,
+    } for market, kind, side in markets])
+
+    first_db, changed_away_db = tmp_path / "teams.sqlite3", tmp_path / "teams_changed.sqlite3"
+    make_db(first_db, add_away_history=False)
+    make_db(changed_away_db, add_away_history=True)
+    changed = early_mod._repair_schedule_asof(out.copy(), spine, first_db)
+    repaired = out.copy()
+    early_mod._repair_schedule_asof(repaired, spine, first_db)
+    changed_away = out.copy()
+    early_mod._repair_schedule_asof(changed_away, spine, changed_away_db)
+
+    assert changed.tolist() == [90]
+    cols = ["rest_days_dir", "games_7d_dir", "games_14d_dir"]
+    hcap_home, hcap_away = repaired.iloc[0][cols].to_numpy(float), repaired.iloc[1][cols].to_numpy(float)
+    assert np.allclose(hcap_home, -hcap_away)
+    # 增加 Salernitana 的赛程只改变客队分量，不得渗入主队 team_total。
+    assert np.allclose(repaired.iloc[2][cols].to_numpy(float), changed_away.iloc[2][cols].to_numpy(float))
+    assert not np.allclose(repaired.iloc[3][cols].to_numpy(float), changed_away.iloc[3][cols].to_numpy(float))
+    # 主队自己的单队盘 7 日计数为 0；09:00 开赛的晚熟比赛不得混入。
+    assert repaired.iloc[2]["games_7d_dir"] == 0.0
+
+    half_row = pd.DataFrame([{
+        "match_id": 90, "opening_covered": True, "kind": "total", "market_key": "goal_line_half",
+        "side_tag": "over", "line": 0.5, "hk_odds": 0.9, "is_star": False, "mcat": "goal", "is_half": 1,
+    }])
+    results = pd.DataFrame([{
+        "hg_h1": np.nan, "ag_h1": np.nan, "hg": 2.0, "ag": 1.0,
+        "hc_h1": np.nan, "ac_h1": np.nan, "hc": 4.0, "ac": 3.0, "hec": 2.0, "aec": 1.0,
+    }], index=pd.Index([90]))
+    early_mod._opening_labels(half_row, results)
+    assert pd.isna(half_row.loc[0, "unit"])
+    assert pd.isna(half_row.loc[0, "y_unb"])
 
 
 def test_train_prob_head_fails_loud_without_native_j1_oof(tmp_path: Path) -> None:
