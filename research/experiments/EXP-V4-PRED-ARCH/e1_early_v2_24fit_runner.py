@@ -170,7 +170,11 @@ def inputs(path, g, cfg):
 
 def low_priority():
     if os.name == "nt":
-        if not ctypes.windll.kernel32.SetPriorityClass(ctypes.windll.kernel32.GetCurrentProcess(), 0x4000):
+        k32 = ctypes.windll.kernel32
+        k32.GetCurrentProcess.restype = ctypes.c_void_p
+        k32.SetPriorityClass.argtypes = [ctypes.c_void_p, ctypes.c_uint32]
+        k32.SetPriorityClass.restype = ctypes.c_int
+        if not k32.SetPriorityClass(k32.GetCurrentProcess(), 0x4000):
             raise OSError("cannot set BELOW_NORMAL_PRIORITY_CLASS")
 
 

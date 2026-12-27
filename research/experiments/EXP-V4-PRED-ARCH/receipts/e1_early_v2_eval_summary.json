@@ -1,0 +1,909 @@
+﻿{
+  "arms": {
+    "new43F_B04_B": {
+      "full": {
+        "rows": 37540,
+        "fixtures": 1049,
+        "LL": 0.917658239530354,
+        "RPS": 0.23570561488039754,
+        "ECE": 0.012110479247187462,
+        "rank_ic": {
+          "all": 0.057135959820489905,
+          "card": 0.09688853291156395,
+          "corner": 0.06331983489399558,
+          "goal": 0.02965889311500103
+        }
+      },
+      "fifa_active": {
+        "rows": 10826,
+        "fixtures": 330,
+        "LL": 0.9200230515753417,
+        "RPS": 0.23583114498067975,
+        "ECE": 0.018804973316469995,
+        "rank_ic": {
+          "all": 0.048145968014456905,
+          "card": 0.08261603015816807,
+          "corner": 0.0364815343571814,
+          "goal": 0.03593205463610605
+        }
+      },
+      "seasons": {
+        "2023-24": {
+          "rows": 13476,
+          "fixtures": 340,
+          "LL": 0.9110624929894613,
+          "RPS": 0.23656765996932452,
+          "ECE": 0.013278076540340715,
+          "rank_ic": {
+            "all": 0.06071488896497328,
+            "card": 0.15872803747358813,
+            "corner": 0.024749899469205264,
+            "goal": 0.047602391458858105
+          }
+        },
+        "2024-25": {
+          "rows": 14252,
+          "fixtures": 358,
+          "LL": 0.9188477374824209,
+          "RPS": 0.2355417778006876,
+          "ECE": 0.009084347573204093,
+          "rank_ic": {
+            "all": 0.07455311247359048,
+            "card": 0.12132545778473518,
+            "corner": 0.10546587929216523,
+            "goal": 0.009476485268125938
+          }
+        },
+        "2025-26": {
+          "rows": 9812,
+          "fixtures": 351,
+          "LL": 0.9249892174728953,
+          "RPS": 0.2347596391814213,
+          "ECE": 0.022000404333102845,
+          "rank_ic": {
+            "all": 0.024359204010968288,
+            "card": 0.0017071861877986116,
+            "corner": 0.04511035265253925,
+            "goal": 0.031237737623118014
+          }
+        }
+      },
+      "selection_diagnostics": {
+        "per_window_top25": {
+          "picks": 263,
+          "unit": 41.0,
+          "water": 9.137500000000001
+        },
+        "early_batch_positive_ev_cap8": {
+          "picks": 533,
+          "unit": 69.0,
+          "water": 7.7765
+        }
+      }
+    },
+    "new43F_B04_C_xgb": {
+      "full": {
+        "rows": 37540,
+        "fixtures": 1049,
+        "LL": 0.9199015218053841,
+        "RPS": 0.23546603977472805,
+        "ECE": 0.0070799681037271465,
+        "rank_ic": {
+          "all": 0.05463355878736027,
+          "card": 0.10319342829787383,
+          "corner": 0.07536734692892061,
+          "goal": 0.015039944811451308
+        }
+      },
+      "fifa_active": {
+        "rows": 10826,
+        "fixtures": 330,
+        "LL": 0.9214893407570223,
+        "RPS": 0.2356313324562402,
+        "ECE": 0.010807918803709108,
+        "rank_ic": {
+          "all": 0.04082569167714913,
+          "card": 0.0732875944875914,
+          "corner": 0.05513486805827702,
+          "goal": 0.01808911959804407
+        }
+      },
+      "seasons": {
+        "2023-24": {
+          "rows": 13476,
+          "fixtures": 340,
+          "LL": 0.913420996366741,
+          "RPS": 0.236040800001777,
+          "ECE": 0.007829372452254938,
+          "rank_ic": {
+            "all": 0.06425591011559867,
+            "card": 0.174939192175883,
+            "corner": 0.04390924469738196,
+            "goal": 0.03361344846528094
+          }
+        },
+        "2024-25": {
+          "rows": 14252,
+          "fixtures": 358,
+          "LL": 0.9214954851974576,
+          "RPS": 0.2356804964987931,
+          "ECE": 0.0076346999512306845,
+          "rank_ic": {
+            "all": 0.06599197325690398,
+            "card": 0.12088084584723202,
+            "corner": 0.10887110314208173,
+            "goal": -0.011921346936407073
+          }
+        },
+        "2025-26": {
+          "rows": 9812,
+          "fixtures": 351,
+          "LL": 0.9264867638098001,
+          "RPS": 0.23436515248864112,
+          "ECE": 0.01251380807806263,
+          "rank_ic": {
+            "all": 0.023269665650548815,
+            "card": 0.006948434519693562,
+            "corner": 0.06270201795407984,
+            "goal": 0.024403042879067957
+          }
+        }
+      },
+      "selection_diagnostics": {
+        "per_window_top25": {
+          "picks": 263,
+          "unit": 37.0,
+          "water": 5.755999999999999
+        },
+        "early_batch_positive_ev_cap8": {
+          "picks": 533,
+          "unit": 60.0,
+          "water": -0.9035000000000046
+        }
+      }
+    },
+    "new43F_DUAL": {
+      "full": {
+        "rows": 37540,
+        "fixtures": 1049,
+        "LL": 0.9175799508640067,
+        "RPS": 0.23537790656154772,
+        "ECE": 0.007330386589529346,
+        "rank_ic": {
+          "all": 0.05778666510290604,
+          "card": 0.1026203358859792,
+          "corner": 0.07117730346090442,
+          "goal": 0.023415770364620763
+        }
+      },
+      "fifa_active": {
+        "rows": 10826,
+        "fixtures": 330,
+        "LL": 0.9194502564291588,
+        "RPS": 0.2355013049749211,
+        "ECE": 0.010653647605387433,
+        "rank_ic": {
+          "all": 0.04627308679132712,
+          "card": 0.08090843594665466,
+          "corner": 0.046688806788762326,
+          "goal": 0.028392490707612413
+        }
+      },
+      "seasons": {
+        "2023-24": {
+          "rows": 13476,
+          "fixtures": 340,
+          "LL": 0.910842270884601,
+          "RPS": 0.23604014154627564,
+          "ECE": 0.007469246985493681,
+          "rank_ic": {
+            "all": 0.06481162649193764,
+            "card": 0.17112112027590465,
+            "corner": 0.03538475076941526,
+            "goal": 0.042602033436919866
+          }
+        },
+        "2024-25": {
+          "rows": 14252,
+          "fixtures": 358,
+          "LL": 0.9190782867846806,
+          "RPS": 0.23543602533277874,
+          "ECE": 0.003908518888030155,
+          "rank_ic": {
+            "all": 0.07244536230896478,
+            "card": 0.1233165179839764,
+            "corner": 0.11000810363727495,
+            "goal": -0.0005435776486768266
+          }
+        },
+        "2025-26": {
+          "rows": 9812,
+          "fixtures": 351,
+          "LL": 0.9246572737197984,
+          "RPS": 0.23438396165920583,
+          "ECE": 0.014253445173442876,
+          "rank_ic": {
+            "all": 0.024456926169303846,
+            "card": 0.005083841719776353,
+            "corner": 0.05388361568242592,
+            "goal": 0.028215275735385122
+          }
+        }
+      },
+      "selection_diagnostics": {
+        "per_window_top25": {
+          "picks": 263,
+          "unit": 34.5,
+          "water": 2.9934999999999987
+        },
+        "early_batch_positive_ev_cap8": {
+          "picks": 533,
+          "unit": 62.0,
+          "water": 0.8180000000000018
+        }
+      }
+    },
+    "new37F_B04_B": {
+      "full": {
+        "rows": 37540,
+        "fixtures": 1049,
+        "LL": 0.9173166735963488,
+        "RPS": 0.2355098031441102,
+        "ECE": 0.013935225700936762,
+        "rank_ic": {
+          "all": 0.06165624431827225,
+          "card": 0.09664269580079952,
+          "corner": 0.06831023477547181,
+          "goal": 0.036829037356200967
+        }
+      },
+      "fifa_active": {
+        "rows": 10826,
+        "fixtures": 330,
+        "LL": 0.9177819274715932,
+        "RPS": 0.23494359526053804,
+        "ECE": 0.012723152177094424,
+        "rank_ic": {
+          "all": 0.06756430587789991,
+          "card": 0.09294321941471825,
+          "corner": 0.06148325386288283,
+          "goal": 0.05676637781115704
+        }
+      },
+      "seasons": {
+        "2023-24": {
+          "rows": 13476,
+          "fixtures": 340,
+          "LL": 0.9109604301297699,
+          "RPS": 0.23637588504096874,
+          "ECE": 0.015459892331154756,
+          "rank_ic": {
+            "all": 0.06547681637513623,
+            "card": 0.15426941576617387,
+            "corner": 0.03555285806352285,
+            "goal": 0.051923937482046253
+          }
+        },
+        "2024-25": {
+          "rows": 14252,
+          "fixtures": 358,
+          "LL": 0.9187977544573332,
+          "RPS": 0.2355990474151886,
+          "ECE": 0.013113737618354987,
+          "rank_ic": {
+            "all": 0.0715193094186343,
+            "card": 0.11396916637558088,
+            "corner": 0.10286710959536491,
+            "goal": 0.00879705517919305
+          }
+        },
+        "2025-26": {
+          "rows": 9812,
+          "fixtures": 351,
+          "LL": 0.9238951868989237,
+          "RPS": 0.23419068074363372,
+          "ECE": 0.016140918900675906,
+          "rank_ic": {
+            "all": 0.04043851911424493,
+            "card": 0.016156759323104126,
+            "corner": 0.058410178846847786,
+            "goal": 0.048768945980748254
+          }
+        }
+      },
+      "selection_diagnostics": {
+        "per_window_top25": {
+          "picks": 263,
+          "unit": 34.0,
+          "water": 4.273000000000001
+        },
+        "early_batch_positive_ev_cap8": {
+          "picks": 533,
+          "unit": 63.0,
+          "water": 3.946500000000002
+        }
+      }
+    },
+    "new37F_B04_C_xgb": {
+      "full": {
+        "rows": 37540,
+        "fixtures": 1049,
+        "LL": 0.9199955605099178,
+        "RPS": 0.23548776024249413,
+        "ECE": 0.007872719524254878,
+        "rank_ic": {
+          "all": 0.05407314150704244,
+          "card": 0.10524931910606512,
+          "corner": 0.07616199580553903,
+          "goal": 0.01190578532128687
+        }
+      },
+      "fifa_active": {
+        "rows": 10826,
+        "fixtures": 330,
+        "LL": 0.9207536109384235,
+        "RPS": 0.235327710241237,
+        "ECE": 0.01078837298946618,
+        "rank_ic": {
+          "all": 0.04952971892749545,
+          "card": 0.08153311998551639,
+          "corner": 0.07356893614989969,
+          "goal": 0.02016485864557158
+        }
+      },
+      "seasons": {
+        "2023-24": {
+          "rows": 13476,
+          "fixtures": 340,
+          "LL": 0.9136033900605754,
+          "RPS": 0.23606064610851563,
+          "ECE": 0.00741076570735819,
+          "rank_ic": {
+            "all": 0.06399262565695825,
+            "card": 0.17700869556213417,
+            "corner": 0.04801923045954347,
+            "goal": 0.02690874400282639
+          }
+        },
+        "2024-25": {
+          "rows": 14252,
+          "fixtures": 358,
+          "LL": 0.9218599250600675,
+          "RPS": 0.2358512675061779,
+          "ECE": 0.009564787753158364,
+          "rank_ic": {
+            "all": 0.06175742231401506,
+            "card": 0.1235126506475953,
+            "corner": 0.1030682153201281,
+            "goal": -0.017875180101671797
+          }
+        },
+        "2025-26": {
+          "rows": 9812,
+          "fixtures": 351,
+          "LL": 0.9260666943670925,
+          "RPS": 0.2341729502697539,
+          "ECE": 0.012231945880439894,
+          "rank_ic": {
+            "all": 0.0280999530590123,
+            "card": 0.009459601097844009,
+            "corner": 0.07457905524788401,
+            "goal": 0.02734836038371431
+          }
+        }
+      },
+      "selection_diagnostics": {
+        "per_window_top25": {
+          "picks": 263,
+          "unit": 40.5,
+          "water": 8.1775
+        },
+        "early_batch_positive_ev_cap8": {
+          "picks": 533,
+          "unit": 66.5,
+          "water": 4.108000000000001
+        }
+      }
+    },
+    "new37F_DUAL": {
+      "full": {
+        "rows": 37540,
+        "fixtures": 1049,
+        "LL": 0.9174707529805336,
+        "RPS": 0.2352910068360418,
+        "ECE": 0.007630408192956137,
+        "rank_ic": {
+          "all": 0.05989335111497719,
+          "card": 0.10329270652933321,
+          "corner": 0.07412868236925031,
+          "goal": 0.026058350099245606
+        }
+      },
+      "fifa_active": {
+        "rows": 10826,
+        "fixtures": 330,
+        "LL": 0.9181105960876376,
+        "RPS": 0.23493468880127513,
+        "ECE": 0.010870676197633683,
+        "rank_ic": {
+          "all": 0.06068624496282959,
+          "card": 0.08913455390391824,
+          "corner": 0.06923169787702278,
+          "goal": 0.040545760692477284
+        }
+      },
+      "seasons": {
+        "2023-24": {
+          "rows": 13476,
+          "fixtures": 340,
+          "LL": 0.910888776635199,
+          "RPS": 0.23594459876838828,
+          "ECE": 0.011187643630491743,
+          "rank_ic": {
+            "all": 0.06709425243400703,
+            "card": 0.16953009850106673,
+            "corner": 0.042665912672494394,
+            "goal": 0.04250691529185183
+          }
+        },
+        "2024-25": {
+          "rows": 14252,
+          "fixtures": 358,
+          "LL": 0.919237267568151,
+          "RPS": 0.23554995020102673,
+          "ECE": 0.00963721064025979,
+          "rank_ic": {
+            "all": 0.0686313639192909,
+            "card": 0.12108524344471755,
+            "corner": 0.1054445931806181,
+            "goal": -0.0038402441240087885
+          }
+        },
+        "2025-26": {
+          "rows": 9812,
+          "fixtures": 351,
+          "LL": 0.923944697877293,
+          "RPS": 0.2340172333221745,
+          "ECE": 0.01345031876884632,
+          "rank_ic": {
+            "all": 0.03556972979996904,
+            "card": 0.013729821404658577,
+            "corner": 0.06841845153148696,
+            "goal": 0.03918518200336212
+          }
+        }
+      },
+      "selection_diagnostics": {
+        "per_window_top25": {
+          "picks": 263,
+          "unit": 32.5,
+          "water": 0.8715000000000002
+        },
+        "early_batch_positive_ev_cap8": {
+          "picks": 533,
+          "unit": 72.5,
+          "water": 9.563999999999998
+        }
+      }
+    }
+  },
+  "paired_new43_minus_new37": [
+    {
+      "recipe": "B04_B",
+      "metric": "five_state_ll",
+      "delta_b_minus_a": 0.0003415659340052848,
+      "ci95_low": -0.000465684495941384,
+      "ci95_high": 0.00109459517733589,
+      "p_two_sided": 0.3808095952023988,
+      "point_vs_ci_diagnostic": {
+        "inside": true,
+        "relation": "inside"
+      },
+      "sampling": {
+        "method": "paired_daily_difference_circular_block_bootstrap",
+        "block_days": 7,
+        "windows": [
+          {
+            "window": "2023-24_2023-11",
+            "calendar_days": 31,
+            "days_with_any_rows": 12,
+            "empty_calendar_days": 19,
+            "block_length": 7,
+            "draw_days_per_replicate": 31
+          },
+          {
+            "window": "2023-24_2024-04",
+            "calendar_days": 31,
+            "days_with_any_rows": 23,
+            "empty_calendar_days": 8,
+            "block_length": 7,
+            "draw_days_per_replicate": 31
+          },
+          {
+            "window": "2024-25_2025-02",
+            "calendar_days": 29,
+            "days_with_any_rows": 21,
+            "empty_calendar_days": 8,
+            "block_length": 7,
+            "draw_days_per_replicate": 29
+          },
+          {
+            "window": "2024-25_2025-03",
+            "calendar_days": 32,
+            "days_with_any_rows": 15,
+            "empty_calendar_days": 17,
+            "block_length": 7,
+            "draw_days_per_replicate": 32
+          },
+          {
+            "window": "2025-26_2025-10",
+            "calendar_days": 32,
+            "days_with_any_rows": 15,
+            "empty_calendar_days": 17,
+            "block_length": 7,
+            "draw_days_per_replicate": 32
+          },
+          {
+            "window": "2025-26_2025-11",
+            "calendar_days": 31,
+            "days_with_any_rows": 13,
+            "empty_calendar_days": 18,
+            "block_length": 7,
+            "draw_days_per_replicate": 31
+          }
+        ],
+        "window_boundary_rule": "每窗独立抽样，不跨窗拼接"
+      },
+      "p_holm_adjusted": 1.0
+    },
+    {
+      "recipe": "B04_B",
+      "metric": "five_state_rps",
+      "delta_b_minus_a": 0.0001958117362873416,
+      "ci95_low": -0.00011021820439411892,
+      "ci95_high": 0.0005201847370369043,
+      "p_two_sided": 0.21689155422288856,
+      "point_vs_ci_diagnostic": {
+        "inside": true,
+        "relation": "inside"
+      },
+      "sampling": {
+        "method": "paired_daily_difference_circular_block_bootstrap",
+        "block_days": 7,
+        "windows": [
+          {
+            "window": "2023-24_2023-11",
+            "calendar_days": 31,
+            "days_with_any_rows": 12,
+            "empty_calendar_days": 19,
+            "block_length": 7,
+            "draw_days_per_replicate": 31
+          },
+          {
+            "window": "2023-24_2024-04",
+            "calendar_days": 31,
+            "days_with_any_rows": 23,
+            "empty_calendar_days": 8,
+            "block_length": 7,
+            "draw_days_per_replicate": 31
+          },
+          {
+            "window": "2024-25_2025-02",
+            "calendar_days": 29,
+            "days_with_any_rows": 21,
+            "empty_calendar_days": 8,
+            "block_length": 7,
+            "draw_days_per_replicate": 29
+          },
+          {
+            "window": "2024-25_2025-03",
+            "calendar_days": 32,
+            "days_with_any_rows": 15,
+            "empty_calendar_days": 17,
+            "block_length": 7,
+            "draw_days_per_replicate": 32
+          },
+          {
+            "window": "2025-26_2025-10",
+            "calendar_days": 32,
+            "days_with_any_rows": 15,
+            "empty_calendar_days": 17,
+            "block_length": 7,
+            "draw_days_per_replicate": 32
+          },
+          {
+            "window": "2025-26_2025-11",
+            "calendar_days": 31,
+            "days_with_any_rows": 13,
+            "empty_calendar_days": 18,
+            "block_length": 7,
+            "draw_days_per_replicate": 31
+          }
+        ],
+        "window_boundary_rule": "每窗独立抽样，不跨窗拼接"
+      },
+      "p_holm_adjusted": 1.0
+    },
+    {
+      "recipe": "B04_C_xgb",
+      "metric": "five_state_ll",
+      "delta_b_minus_a": -9.403870453342435e-05,
+      "ci95_low": -0.0005353720486078396,
+      "ci95_high": 0.00033420244102014366,
+      "p_two_sided": 0.6816591704147926,
+      "point_vs_ci_diagnostic": {
+        "inside": true,
+        "relation": "inside"
+      },
+      "sampling": {
+        "method": "paired_daily_difference_circular_block_bootstrap",
+        "block_days": 7,
+        "windows": [
+          {
+            "window": "2023-24_2023-11",
+            "calendar_days": 31,
+            "days_with_any_rows": 12,
+            "empty_calendar_days": 19,
+            "block_length": 7,
+            "draw_days_per_replicate": 31
+          },
+          {
+            "window": "2023-24_2024-04",
+            "calendar_days": 31,
+            "days_with_any_rows": 23,
+            "empty_calendar_days": 8,
+            "block_length": 7,
+            "draw_days_per_replicate": 31
+          },
+          {
+            "window": "2024-25_2025-02",
+            "calendar_days": 29,
+            "days_with_any_rows": 21,
+            "empty_calendar_days": 8,
+            "block_length": 7,
+            "draw_days_per_replicate": 29
+          },
+          {
+            "window": "2024-25_2025-03",
+            "calendar_days": 32,
+            "days_with_any_rows": 15,
+            "empty_calendar_days": 17,
+            "block_length": 7,
+            "draw_days_per_replicate": 32
+          },
+          {
+            "window": "2025-26_2025-10",
+            "calendar_days": 32,
+            "days_with_any_rows": 15,
+            "empty_calendar_days": 17,
+            "block_length": 7,
+            "draw_days_per_replicate": 32
+          },
+          {
+            "window": "2025-26_2025-11",
+            "calendar_days": 31,
+            "days_with_any_rows": 13,
+            "empty_calendar_days": 18,
+            "block_length": 7,
+            "draw_days_per_replicate": 31
+          }
+        ],
+        "window_boundary_rule": "每窗独立抽样，不跨窗拼接"
+      },
+      "p_holm_adjusted": 1.0
+    },
+    {
+      "recipe": "B04_C_xgb",
+      "metric": "five_state_rps",
+      "delta_b_minus_a": -2.172046776602061e-05,
+      "ci95_low": -0.0001630676244827188,
+      "ci95_high": 0.000124282835626784,
+      "p_two_sided": 0.7726136931534233,
+      "point_vs_ci_diagnostic": {
+        "inside": true,
+        "relation": "inside"
+      },
+      "sampling": {
+        "method": "paired_daily_difference_circular_block_bootstrap",
+        "block_days": 7,
+        "windows": [
+          {
+            "window": "2023-24_2023-11",
+            "calendar_days": 31,
+            "days_with_any_rows": 12,
+            "empty_calendar_days": 19,
+            "block_length": 7,
+            "draw_days_per_replicate": 31
+          },
+          {
+            "window": "2023-24_2024-04",
+            "calendar_days": 31,
+            "days_with_any_rows": 23,
+            "empty_calendar_days": 8,
+            "block_length": 7,
+            "draw_days_per_replicate": 31
+          },
+          {
+            "window": "2024-25_2025-02",
+            "calendar_days": 29,
+            "days_with_any_rows": 21,
+            "empty_calendar_days": 8,
+            "block_length": 7,
+            "draw_days_per_replicate": 29
+          },
+          {
+            "window": "2024-25_2025-03",
+            "calendar_days": 32,
+            "days_with_any_rows": 15,
+            "empty_calendar_days": 17,
+            "block_length": 7,
+            "draw_days_per_replicate": 32
+          },
+          {
+            "window": "2025-26_2025-10",
+            "calendar_days": 32,
+            "days_with_any_rows": 15,
+            "empty_calendar_days": 17,
+            "block_length": 7,
+            "draw_days_per_replicate": 32
+          },
+          {
+            "window": "2025-26_2025-11",
+            "calendar_days": 31,
+            "days_with_any_rows": 13,
+            "empty_calendar_days": 18,
+            "block_length": 7,
+            "draw_days_per_replicate": 31
+          }
+        ],
+        "window_boundary_rule": "每窗独立抽样，不跨窗拼接"
+      },
+      "p_holm_adjusted": 1.0
+    },
+    {
+      "recipe": "DUAL",
+      "metric": "five_state_ll",
+      "delta_b_minus_a": 0.00010919788347315443,
+      "ci95_low": -0.00043472838125960435,
+      "ci95_high": 0.0006188369173288819,
+      "p_two_sided": 0.6836581709145427,
+      "point_vs_ci_diagnostic": {
+        "inside": true,
+        "relation": "inside"
+      },
+      "sampling": {
+        "method": "paired_daily_difference_circular_block_bootstrap",
+        "block_days": 7,
+        "windows": [
+          {
+            "window": "2023-24_2023-11",
+            "calendar_days": 31,
+            "days_with_any_rows": 12,
+            "empty_calendar_days": 19,
+            "block_length": 7,
+            "draw_days_per_replicate": 31
+          },
+          {
+            "window": "2023-24_2024-04",
+            "calendar_days": 31,
+            "days_with_any_rows": 23,
+            "empty_calendar_days": 8,
+            "block_length": 7,
+            "draw_days_per_replicate": 31
+          },
+          {
+            "window": "2024-25_2025-02",
+            "calendar_days": 29,
+            "days_with_any_rows": 21,
+            "empty_calendar_days": 8,
+            "block_length": 7,
+            "draw_days_per_replicate": 29
+          },
+          {
+            "window": "2024-25_2025-03",
+            "calendar_days": 32,
+            "days_with_any_rows": 15,
+            "empty_calendar_days": 17,
+            "block_length": 7,
+            "draw_days_per_replicate": 32
+          },
+          {
+            "window": "2025-26_2025-10",
+            "calendar_days": 32,
+            "days_with_any_rows": 15,
+            "empty_calendar_days": 17,
+            "block_length": 7,
+            "draw_days_per_replicate": 32
+          },
+          {
+            "window": "2025-26_2025-11",
+            "calendar_days": 31,
+            "days_with_any_rows": 13,
+            "empty_calendar_days": 18,
+            "block_length": 7,
+            "draw_days_per_replicate": 31
+          }
+        ],
+        "window_boundary_rule": "每窗独立抽样，不跨窗拼接"
+      },
+      "p_holm_adjusted": 1.0
+    },
+    {
+      "recipe": "DUAL",
+      "metric": "five_state_rps",
+      "delta_b_minus_a": 8.689972550590646e-05,
+      "ci95_low": -0.00012416140655992211,
+      "ci95_high": 0.00030077706648227857,
+      "p_two_sided": 0.4207896051974013,
+      "point_vs_ci_diagnostic": {
+        "inside": true,
+        "relation": "inside"
+      },
+      "sampling": {
+        "method": "paired_daily_difference_circular_block_bootstrap",
+        "block_days": 7,
+        "windows": [
+          {
+            "window": "2023-24_2023-11",
+            "calendar_days": 31,
+            "days_with_any_rows": 12,
+            "empty_calendar_days": 19,
+            "block_length": 7,
+            "draw_days_per_replicate": 31
+          },
+          {
+            "window": "2023-24_2024-04",
+            "calendar_days": 31,
+            "days_with_any_rows": 23,
+            "empty_calendar_days": 8,
+            "block_length": 7,
+            "draw_days_per_replicate": 31
+          },
+          {
+            "window": "2024-25_2025-02",
+            "calendar_days": 29,
+            "days_with_any_rows": 21,
+            "empty_calendar_days": 8,
+            "block_length": 7,
+            "draw_days_per_replicate": 29
+          },
+          {
+            "window": "2024-25_2025-03",
+            "calendar_days": 32,
+            "days_with_any_rows": 15,
+            "empty_calendar_days": 17,
+            "block_length": 7,
+            "draw_days_per_replicate": 32
+          },
+          {
+            "window": "2025-26_2025-10",
+            "calendar_days": 32,
+            "days_with_any_rows": 15,
+            "empty_calendar_days": 17,
+            "block_length": 7,
+            "draw_days_per_replicate": 32
+          },
+          {
+            "window": "2025-26_2025-11",
+            "calendar_days": 31,
+            "days_with_any_rows": 13,
+            "empty_calendar_days": 18,
+            "block_length": 7,
+            "draw_days_per_replicate": 31
+          }
+        ],
+        "window_boundary_rule": "每窗独立抽样，不跨窗拼接"
+      },
+      "p_holm_adjusted": 1.0
+    }
+  ],
+  "windows": [
+    "2023-24_2023-11",
+    "2023-24_2024-04",
+    "2024-25_2025-02",
+    "2024-25_2025-03",
+    "2025-26_2025-10",
+    "2025-26_2025-11"
+  ],
+  "notes": "同一新表；DUAL 为等权合法五态（0 fit）；ECE=top-label 10 bins。单批固定阈值不是有历史 q25 的产品收益。"
+}

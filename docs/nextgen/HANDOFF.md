@@ -5,8 +5,12 @@
 
 M3-D0 本机回执在 `artifacts/m3_d0_clean/`，包括 D01–D08 全局质量矩阵、独立 RB v1 清洗包、隔离账本和既有 OOF 候选池对照。复跑入口为 `python -B -u -m scripts.audit_m3_d0`。盘口规则与 Live 历史代理限制见 [M3-D0 研究发现](FINDINGS.md#m3-d0-原始质量与-rb-v1-候选清洗)。
 
-## 当前多线收官进展（2026-12-27 17:55）
+## 当前多线收官进展（2026-12-27 18:38）
 
+- **V4 Agent B Early Contract V2 独立验收（E0）与 24-fit 科学评估（E1）（`research/v34-h2h-advantage-decomposition`，详见[Early V2 E0/E1 报告](evidence/research/20261227_v4_early_contract_v2_e0_e1_report.md)，实耗 `24 fits`，累计 `99 / 116 fits`，余 `17 fits`，E2 `HOLD`）**：
+  - **E0 独立门禁 `PASS`（0 fits）**：针对 Agent A `a4c2e2e` 签发的新表 `big5_early_dev_43f_v2.parquet`（`250,024 × 144`，SHA `4c13f4ca...`，`2026-27 == 0`）完成 5 份新旧 Parquet 原字节验签、5 列权威零漂移、FIFA 414 行恢复且 `0` 成熟时间违例、128 键零入池、31 窗合同一致及逐列版本差异量化（区分版本变化与特征消融，旧 Early OOF 不可复用为新结果）；非偷看锁定 6 个代表窗（37,540 行 / 1,049 场，其中 5 窗含 330 场 FIFA 活跃赛）。
+  - **E1 24-fit 配对评估（24/24 `VERIFIED`，`max_warm_cold=0.0` / `max_cold_oof=0.0` / `max_illegal=0.0`）**：6 项预注册 `new43F − new37F` 配对检验（LL/RPS × 7 日块 Bootstrap `B=2000` + Holm）全部不显著（`p_holm = 1.0`）；且 `new37F_DUAL` 在全池（LL `0.91747` / RPS `0.23529` / all_IC `0.05989`）、FIFA 活跃子集（all_IC `0.06069` vs `0.04627`）及 2025-26 季（all_IC `0.03557` vs `0.02446`）均不劣于甚至略胜 `new43F_DUAL`。
+  - **裁决与建议**：**`HOLD / SKIP E2`（省下 12 fits，保留剩余 17 fits）**；Early V2 基座收敛至零外部 FIFA 维护依赖的 **`new37F + DUAL`（`B04_B + B04_C_xgb`）**；3 张 300 DPI 图表与 24 份冷载模型落盘于 `artifacts/m4_pred_arch/`。
 - **V4 Agent B Stage-3 Live 零训练收敛、V3.4 统一归因与 Early 合同验收及最小训练计划（`research/v34-h2h-advantage-decomposition`，详见[Stage-3 收口总报告](evidence/research/20261227_v4_pred_arch_stage3_live_convergence_and_early_plan.md)，`0` 新增预测模型训练，剩余预算 `41 / 116 fits`）**：
   - **3.1 DUAL 融合优势归因**：全量 29 臂 / 49 路权威因果回放坐实 `DUAL_eq` 领先主源自 **LGBM(理论先验) + XGB(历史频数先验) 异构互补**而非堆种子数——严格等容量 `M=4` 下 `DUAL_2p2` 比 `LGBM_4s` 显著多赚 **`+48.65w`（`p=0.028`）**、MaxDD 降 **`-12.63w`**；完整 `DUAL_eq` 显著优于 `XGB_5s`（`+60.72w, p=0.004`）。
   - **3.2 冻结 `DUAL_eq` 轻度先验收缩（0%–15%）**：5%/10%/15% 虽显著降 LL/ECE，但推高 `goal` 占比并致在线实水在 5%/10% 显著下滑 **`-19.88w` (`p=0.005`) / `-20.46w` (`p=0.049`)**、最差季从 `+25.92w` 暴跌至 `+5.94 ~ +10.23w` → **`RETIRE` 静态收缩，保持 `0%` 原版 `DUAL_eq`**。

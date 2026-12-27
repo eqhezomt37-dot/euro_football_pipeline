@@ -3,6 +3,14 @@
 这里保留会改变下一次实验设计的判断。完整原始记录见[证据索引](evidence/README.md)，当前可执行的下一步见 [HANDOFF](HANDOFF.md)。
 每项结论只对原来的市场池、时钟、来源和分母有效。复现、预测提升、产品采用是三种不同结论。
 
+## V4 Agent B Early Contract V2 独立验收（E0）与 24-fit 评估发现（E1）（2026-12-27）
+
+限独立研究分支 `research/v34-h2h-advantage-decomposition` Early Contract V2 新表（`big5_early_dev_43f_v2.parquet`，SHA `4c13f4ca...`，`250,024` 行，`2026-27` 严格 `0` 行）6 个非偷看代表窗（`37,540` 行 / `1,049` 场，24/24 fits `VERIFIED`，冷载差 `0.0`，无缓存单测 `10 passed`）；完整回执与图表见 [Early V2 E0/E1 报告](evidence/research/20261227_v4_early_contract_v2_e0_e1_report.md)。
+
+- **严格无泄露 6 列（FIFA 4 列 + 教练 2 列）在 Early V2 上无统计显著增益，推荐收敛至 `new37F + DUAL`**：同表严格配对评估下，6 项预注册 `new43F − new37F` 检验（LL/RPS × 窗内 7 日循环块 `B=2000` + Holm）全部不显著（`p_holm = 1.0`）；`new37F_DUAL` 在全池（LL `0.91747` / RPS `0.23529` / all_IC `0.05989`）、FIFA 活跃子集（330 场，all_IC `0.06069` vs `0.04627`）及 2025-26 季（all_IC `0.03557` vs `0.02446`）均不劣于甚至略胜 `new43F_DUAL`。
+- **异构 `DUAL` 优势在 Early V2 稳定复现，旧 Early OOF 不可跨版本混用**：零新增拟合的等权合法五态 `DUAL`（`B04_B + B04_C_xgb`）在 `new37F` / `new43F` 上均取得最优全池 RPS 与低 ECE；E0 逐列核验明确区分了版本更新（`tgt_*` 4 列、裁判 6 列、xG 2 列、教练 2 列、FIFA 414 行）与特征消融，旧 Early OOF 不可复用为新 43F/37F 结果。
+- **预算纪律与 E2 裁决**：累计已耗 `99 / 116 fits`（余 `17 fits`）；鉴于 `new43F` 未见增量且在 FIFA 活跃子集呈轻度过拟合，建议 **`HOLD / SKIP E2`**（保留 12 fits 不花），后续如需 Early 生产级 31 窗因果 `select_v4_online` 验收，优先只针对 `new37F` 申请专项预算。
+
 ## V4 Agent B Stage-3 Live 零训练收敛与 Early 合同裁决发现（2026-12-27）
 
 限独立研究分支 `research/v34-h2h-advantage-decomposition` Live 54F 31 Dev 窗全样本（`184,534` 行 / `5,247` 场，0 新增训练，`2026-27` 严格 `0` 行，无缓存测试 `5 passed`）；完整证据与图表见 [Stage-3 收口总报告](evidence/research/20261227_v4_pred_arch_stage3_live_convergence_and_early_plan.md)。
