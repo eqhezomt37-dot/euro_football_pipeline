@@ -1,0 +1,110 @@
+﻿{
+  "status": "DIAGNOSTIC_ONLY",
+  "new_fits": 0,
+  "inputs": {
+    "v4_early": {
+      "rows": 182644,
+      "path": "D:\\euro_football_pipeline_v34_h2h\\artifacts\\m3_v34_h2h\\cache\\v4_early_dual_oof.parquet",
+      "label_exactly_ko_plus_150m": 182644
+    },
+    "v34_early": {
+      "rows": 182688,
+      "path": "D:\\euro_football_pipeline_v34_h2h\\artifacts\\m3_v34_h2h\\cache\\v34_early_full_oof.parquet"
+    },
+    "v4_live_j1": {
+      "rows": 207972,
+      "path": "D:\\euro_football_pipeline_v34_h2h\\artifacts\\m3_v34_h2h\\cache\\v4_live_j1_dual_oof.parquet"
+    },
+    "v34_live_j1": {
+      "rows": 206412,
+      "path": "D:\\euro_football_pipeline_v34_h2h\\artifacts\\m3_v34_h2h\\cache\\v34_live_j1_full_oof.parquet"
+    },
+    "v4_live_t20": {
+      "rows": 184534,
+      "path": "D:\\euro_football_pipeline_v34_h2h\\artifacts\\m3_v34_h2h\\cache\\v4_live_t20_dual_oof.parquet",
+      "label_exactly_ko_plus_150m": 184534
+    },
+    "S_blend50": {
+      "rows": 184534,
+      "path": "D:\\euro_football_pipeline\\artifacts\\m4_pred_arch\\p6_s_31w_runs\\big5_live\\big5_live_S_31w_seed42_oof.parquet"
+    },
+    "Early_ds": {
+      "rows": 250024,
+      "path": "D:\\euro_football_pipeline\\artifacts\\v4_early_contract_v2\\big5_early_dev_43f_v2.parquet",
+      "seasons": [
+        "2022-23",
+        "2023-24",
+        "2024-25",
+        "2025-26"
+      ]
+    },
+    "T20_ds": {
+      "rows": 252708,
+      "path": "D:\\euro_football_pipeline\\artifacts\\m3_final_val\\t20_pack\\big5_live_dev_clean.parquet",
+      "seasons": [
+        "2022-23",
+        "2023-24",
+        "2024-25",
+        "2025-26"
+      ]
+    }
+  },
+  "common_pool": {
+    "Early": {
+      "v34": 182688,
+      "v4": 182644,
+      "key_intersection": 182644,
+      "quote_truth_metadata_excluded": 0,
+      "common": 182644
+    },
+    "J1": {
+      "v34": 206412,
+      "v4": 207972,
+      "key_intersection": 206334,
+      "quote_truth_metadata_excluded": 0,
+      "common": 206334
+    }
+  },
+  "blocked": [
+    "V3.4 strict T-20: no per-fold weights; J1 is not T-20"
+  ],
+  "policy_source": "D:\\euro_football_pipeline\\products\\policy.py",
+  "policy_sha256": "97070488ac506dc844d5916d63ede5e115a22d7a51eb2773a11abb705e6f45e2",
+  "counts": {
+    "r1_membership": 31,
+    "r2_corr": 216,
+    "r2_views": 140,
+    "r2_lovo": 20,
+    "r2_c": 12,
+    "r1_coverage": 252,
+    "r1_tails": 234,
+    "r1_monotonicity": 36,
+    "r1_errors": 648,
+    "r3_market": 72,
+    "r3_reliability": 1350,
+    "r4_fixture": 24,
+    "r4_market": 14,
+    "r5_mirror": 12,
+    "r5_season": 36,
+    "r5_bootstrap": 24
+  },
+  "bootstrap_replicates": 2000,
+  "clocks": {
+    "Early": "19:00",
+    "J1": "historical closing proxy, not T-20",
+    "T20": "strict T-20"
+  },
+  "definitions": {
+    "coverage": "ceil(pct × native row count or fixture count); no water gate; score desc then contract key",
+    "risk": "pick-level chronological kickoff/key; zero-origin cumulative water drawdown; push breaks losing streak",
+    "membership": "formal V3.4 and full-pool V4 P19 (J1 historical comparator); identical key and quote only. C excludes same-fixture replacements",
+    "r2_topk": "post-hoc global K=714/1382; HK>=.76; at most one per fixture; slice after global selection",
+    "r3": "native V4 pool per clock; within-slice EV rank deciles; score ties split deterministically",
+    "r2_c": "V3.4 selected fixture not selected by V4 and positive unit; z computed in same-clock common pool",
+    "r4": "ICC(1), unequal-size one-way random effects; legal-uniform LL share log(n_legal), all-five-uniform share equals row share",
+    "r5": "full V4 clock pool; keep unpaired/support mismatch untouched; P19 cap5 .25 mature expanding, water .70/.60 for history AND execution",
+    "maturity": "label_available_at may be a historical KO+150-minute proxy, not independently observed first publication",
+    "mirror_score": "original and unpaired keep stored EV bits; projected pairs use signed Pwin-Ploss+0.5*(Phalfwin-Phalfloss)",
+    "bootstrap": "mirror minus original, 7-day circular sales-day blocks in the full UTC validation month (previous sale date through month-end); seed42. Pointwise nominal two-sided tests; no post-hoc promotion"
+  }
+}

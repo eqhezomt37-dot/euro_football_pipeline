@@ -1,0 +1,204 @@
+﻿{
+  "early_P19_g0.70": {
+    "c_total_n": 324,
+    "c_total_v34_unit": 71.5,
+    "c_total_v34_water": 38.883,
+    "gates": {
+      "3b_blocked_by_q25_threshold": {
+        "n": 109,
+        "share": 0.3364,
+        "v34_unit_total": 21.0,
+        "v34_unit_per_pick": 0.1927,
+        "v34_water_total": 10.299,
+        "v34_water_per_pick": 0.0945,
+        "v34_unbeaten_rate": 0.6422,
+        "card_share": 0.945
+      },
+      "4_blocked_by_daily_cap_rank": {
+        "n": 215,
+        "share": 0.6636,
+        "v34_unit_total": 50.5,
+        "v34_unit_per_pick": 0.2349,
+        "v34_water_total": 28.584,
+        "v34_water_per_pick": 0.1329,
+        "v34_unbeaten_rate": 0.6605,
+        "card_share": 0.9349
+      }
+    }
+  },
+  "early_P11_g0.65": {
+    "c_total_n": 415,
+    "c_total_v34_unit": 94.5,
+    "c_total_v34_water": 52.142,
+    "gates": {
+      "3b_blocked_by_q25_threshold": {
+        "n": 107,
+        "share": 0.2578,
+        "v34_unit_total": 22.5,
+        "v34_unit_per_pick": 0.2103,
+        "v34_water_total": 11.48,
+        "v34_water_per_pick": 0.1073,
+        "v34_unbeaten_rate": 0.6449,
+        "card_share": 0.9346
+      },
+      "4_blocked_by_daily_cap_rank": {
+        "n": 308,
+        "share": 0.7422,
+        "v34_unit_total": 72.0,
+        "v34_unit_per_pick": 0.2338,
+        "v34_water_total": 40.662,
+        "v34_water_per_pick": 0.132,
+        "v34_unbeaten_rate": 0.6591,
+        "card_share": 0.9156
+      }
+    }
+  },
+  "live_j1_P19_g0.60": {
+    "c_total_n": 784,
+    "c_total_v34_unit": 180.0,
+    "c_total_v34_water": 103.105,
+    "gates": {
+      "3b_blocked_by_q25_threshold": {
+        "n": 250,
+        "share": 0.3189,
+        "v34_unit_total": 43.5,
+        "v34_unit_per_pick": 0.174,
+        "v34_water_total": 21.737,
+        "v34_water_per_pick": 0.0869,
+        "v34_unbeaten_rate": 0.66,
+        "card_share": 0.588
+      },
+      "4a_blocked_by_earlier_wave_cap_exhausted": {
+        "n": 485,
+        "share": 0.6186,
+        "v34_unit_total": 126.0,
+        "v34_unit_per_pick": 0.2598,
+        "v34_water_total": 75.768,
+        "v34_water_per_pick": 0.1562,
+        "v34_unbeaten_rate": 0.6598,
+        "card_share": 0.5897
+      },
+      "4b_blocked_by_same_wave_rank_cap": {
+        "n": 49,
+        "share": 0.0625,
+        "v34_unit_total": 10.5,
+        "v34_unit_per_pick": 0.2143,
+        "v34_water_total": 5.599,
+        "v34_water_per_pick": 0.1143,
+        "v34_unbeaten_rate": 0.6327,
+        "card_share": 0.5306
+      }
+    }
+  },
+  "live_t20_P19_g0.60_cross_clock": {
+    "c_total_n": 798,
+    "c_total_v34_unit": 198.5,
+    "c_total_v34_water": 117.939,
+    "gates": {
+      "3b_blocked_by_q25_threshold": {
+        "n": 294,
+        "share": 0.3684,
+        "v34_unit_total": 66.5,
+        "v34_unit_per_pick": 0.2262,
+        "v34_water_total": 38.298,
+        "v34_water_per_pick": 0.1303,
+        "v34_unbeaten_rate": 0.6701,
+        "card_share": 0.4966
+      },
+      "4a_blocked_by_earlier_wave_cap_exhausted": {
+        "n": 461,
+        "share": 0.5777,
+        "v34_unit_total": 121.0,
+        "v34_unit_per_pick": 0.2625,
+        "v34_water_total": 73.233,
+        "v34_water_per_pick": 0.1589,
+        "v34_unbeaten_rate": 0.6594,
+        "card_share": 0.6247
+      },
+      "4b_blocked_by_same_wave_rank_cap": {
+        "n": 43,
+        "share": 0.0539,
+        "v34_unit_total": 11.0,
+        "v34_unit_per_pick": 0.2558,
+        "v34_water_total": 6.409,
+        "v34_water_per_pick": 0.149,
+        "v34_unbeaten_rate": 0.6744,
+        "card_share": 0.5581
+      }
+    }
+  },
+  "live_t20_P11_g0.60_cross_clock": {
+    "c_total_n": 957,
+    "c_total_v34_unit": 243.5,
+    "c_total_v34_water": 146.88,
+    "gates": {
+      "3b_blocked_by_q25_threshold": {
+        "n": 294,
+        "share": 0.3072,
+        "v34_unit_total": 66.5,
+        "v34_unit_per_pick": 0.2262,
+        "v34_water_total": 38.298,
+        "v34_water_per_pick": 0.1303,
+        "v34_unbeaten_rate": 0.6701,
+        "card_share": 0.4966
+      },
+      "4a_blocked_by_earlier_wave_cap_exhausted": {
+        "n": 584,
+        "share": 0.6102,
+        "v34_unit_total": 172.5,
+        "v34_unit_per_pick": 0.2954,
+        "v34_water_total": 110.191,
+        "v34_water_per_pick": 0.1887,
+        "v34_unbeaten_rate": 0.6798,
+        "card_share": 0.6199
+      },
+      "4b_blocked_by_same_wave_rank_cap": {
+        "n": 79,
+        "share": 0.0825,
+        "v34_unit_total": 4.5,
+        "v34_unit_per_pick": 0.057,
+        "v34_water_total": -1.609,
+        "v34_water_per_pick": -0.0204,
+        "v34_unbeaten_rate": 0.6076,
+        "card_share": 0.5823
+      }
+    }
+  },
+  "live_t20_P19_g0.76_cross_clock": {
+    "c_total_n": 771,
+    "c_total_v34_unit": 200.0,
+    "c_total_v34_water": 121.501,
+    "gates": {
+      "3b_blocked_by_q25_threshold": {
+        "n": 278,
+        "share": 0.3606,
+        "v34_unit_total": 52.5,
+        "v34_unit_per_pick": 0.1888,
+        "v34_water_total": 26.232,
+        "v34_water_per_pick": 0.0944,
+        "v34_unbeaten_rate": 0.6547,
+        "card_share": 0.4604
+      },
+      "4a_blocked_by_earlier_wave_cap_exhausted": {
+        "n": 469,
+        "share": 0.6083,
+        "v34_unit_total": 139.5,
+        "v34_unit_per_pick": 0.2974,
+        "v34_water_total": 89.701,
+        "v34_water_per_pick": 0.1913,
+        "v34_unbeaten_rate": 0.6759,
+        "card_share": 0.6269
+      },
+      "4b_blocked_by_same_wave_rank_cap": {
+        "n": 24,
+        "share": 0.0311,
+        "v34_unit_total": 8.0,
+        "v34_unit_per_pick": 0.3333,
+        "v34_water_total": 5.568,
+        "v34_water_per_pick": 0.232,
+        "v34_unbeaten_rate": 0.75,
+        "card_share": 0.5833
+      }
+    }
+  }
+}

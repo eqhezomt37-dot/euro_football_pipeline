@@ -3,13 +3,22 @@
 这里保留会改变下一次实验设计的判断。完整原始记录见[证据索引](evidence/README.md)，当前可执行的下一步见 [HANDOFF](HANDOFF.md)。
 每项结论只对原来的市场池、时钟、来源和分母有效。复现、预测提升、产品采用是三种不同结论。
 
+## V4 Agent B Stage-4 Champion Advantage Attribution 现役优势归因发现（2026-12-27）
+
+限独立研究分支 `research/v34-h2h-advantage-decomposition` 31 Dev 窗全量缓存（Early `182,644`、Live J1 `206,334`、Live T-20 `184,534` 行，0 新增预测模型训练，`2026-27` 严格 `0` 行，无缓存测试 `6 passed`）；完整证据与 10 张 300 DPI 图索引见 [Stage-4 终局科研报告](evidence/research/20261227_v4_stage4_champion_advantage_attribution.md)。
+
+- **V4 主要输在极高分尖端（Top 1%–5%）而非全池能力**：同钟覆盖率曲线证实，V3.4 在 Top 1%–5% 优势明显（J1 `V34_FULL` Top 5% `67.43% / +31.11w` vs `DUAL_eq 61.69% / +25.04w`），但放宽至 Top 10%–20% 时同钟 `DUAL_eq` 已反超 `V34_FULL`（J1 Top 20% `+99.20w` vs `+82.51w`）；T20 `DUAL_eq` 高分错误高度集中在主让 `home`（输单率 `49.11%`）与半球盘 `half`（`44.68%`）。
+- **V3.4 真正护城河是「市场分域 + 非树平滑族」，而非 6 视角堆叠**：`L6d/L6c/L7d` 残差相关高达 `0.981–0.991`、错误 Jaccard `0.756–0.797` 极度冗余；全局 `L1c` 在双轨 LOVO 中均为净负贡献（去掉 `L1c` 实水反增 Early `+13.69w` / J1 `+8.11w`）；在 V3.4 独有盈利单（C 类）上，分域视角 Top-5% 命中 `93%–100%`（vs `L1c 38%–62%`），且非树家族 `fam_linkern` 在 J1 Top-1382 独立拿下 `+116.71w`（领先树族 `+42.12w`）。
+- **V4 训练损失存在显著市场梯度倒挂（45% 进球 vs 20% 牌盘）**：合约行等权下每场权重 `10–40` 行（`4.0×` 差），最低 IC 的进球盘占损失 `45.0%`、派生盘占 `52.8%`，而最高 IC 的黄金牌盘仅占 `19.9%`；分市场建模（`L3c`）从源头阻断了该梯度淹没。
+- **零参数概率镜像投影改善全池与 Top-5%，但不可仅凭全池 LL 晋级**：6/6 组全池 LL/RPS 均显著改善（`p=0.001`）且 Top-5% 实水大涨（T20 `DUAL_eq +29.04w`、`XGB +67.22w`），但权威 `select_v4_online` 下 T20 `DUAL_eq` 仅微增 `+3.78w (p=0.81)` 而 Early `DUAL_eq` 显著回落 `-39.11w (p=0.013)`；列为 `CONDITIONAL` 概率输出合同选项。
+
 ## V4 Agent B Early Contract V2 独立验收（E0）与 24-fit 评估发现（E1）（2026-12-27）
 
 限独立研究分支 `research/v34-h2h-advantage-decomposition` Early Contract V2 新表（`big5_early_dev_43f_v2.parquet`，SHA `4c13f4ca...`，`250,024` 行，`2026-27` 严格 `0` 行）6 个非偷看代表窗（`37,540` 行 / `1,049` 场，24/24 fits `VERIFIED`，冷载差 `0.0`，无缓存单测 `10 passed`）；完整回执与图表见 [Early V2 E0/E1 报告](evidence/research/20261227_v4_early_contract_v2_e0_e1_report.md)。
 
-- **严格无泄露 6 列（FIFA 4 列 + 教练 2 列）在 Early V2 上无统计显著增益，推荐收敛至 `new37F + DUAL`**：同表严格配对评估下，6 项预注册 `new43F − new37F` 检验（LL/RPS × 窗内 7 日循环块 `B=2000` + Holm）全部不显著（`p_holm = 1.0`）；`new37F_DUAL` 在全池（LL `0.91747` / RPS `0.23529` / all_IC `0.05989`）、FIFA 活跃子集（330 场，all_IC `0.06069` vs `0.04627`）及 2025-26 季（all_IC `0.03557` vs `0.02446`）均不劣于甚至略胜 `new43F_DUAL`。
+- **严格无泄露 6 列（FIFA 4 列 + 教练 2 列）在 6 窗单种子消融中未见统计显著增益，`new37F + DUAL` 列为优先研究候选，`new43F` 保留有效对照**：同表严格配对评估下，6 项预注册 `new43F − new37F` 检验（LL/RPS × 窗内 7 日循环块 `B=2000` + Holm）全部不显著（`p_holm = 1.0`）；`new37F_DUAL` 在全池（LL `0.91747` / RPS `0.23529` / all_IC `0.05989`）、FIFA 活跃子集（330 场，all_IC `0.06069` vs `0.04627`）及 2025-26 季（all_IC `0.03557` vs `0.02446`）均不劣于甚至略胜 `new43F_DUAL`。但六窗、单种子、整体六列消融与非因果批选诊断不足以证明六列永久无效，**不永久淘汰 `new43F`，六列特征计算能力继续保留，Early 生产合同不变**。
 - **异构 `DUAL` 优势在 Early V2 稳定复现，旧 Early OOF 不可跨版本混用**：零新增拟合的等权合法五态 `DUAL`（`B04_B + B04_C_xgb`）在 `new37F` / `new43F` 上均取得最优全池 RPS 与低 ECE；E0 逐列核验明确区分了版本更新（`tgt_*` 4 列、裁判 6 列、xG 2 列、教练 2 列、FIFA 414 行）与特征消融，旧 Early OOF 不可复用为新 43F/37F 结果。
-- **预算纪律与 E2 裁决**：累计已耗 `99 / 116 fits`（余 `17 fits`）；鉴于 `new43F` 未见增量且在 FIFA 活跃子集呈轻度过拟合，建议 **`HOLD / SKIP E2`**（保留 12 fits 不花），后续如需 Early 生产级 31 窗因果 `select_v4_online` 验收，优先只针对 `new37F` 申请专项预算。
+- **预算纪律与 E2 裁决**：累计已耗 `99 / 116 fits`（余 `17 fits` 全冻结）；**E2 维持 `HOLD`**，待后续整体架构研究（Stage-4）完成后再统筹决定剩余预算用途。
 
 ## V4 Agent B Stage-3 Live 零训练收敛与 Early 合同裁决发现（2026-12-27）
 

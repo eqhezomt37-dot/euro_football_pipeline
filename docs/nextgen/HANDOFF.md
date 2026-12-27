@@ -5,12 +5,17 @@
 
 M3-D0 本机回执在 `artifacts/m3_d0_clean/`，包括 D01–D08 全局质量矩阵、独立 RB v1 清洗包、隔离账本和既有 OOF 候选池对照。复跑入口为 `python -B -u -m scripts.audit_m3_d0`。盘口规则与 Live 历史代理限制见 [M3-D0 研究发现](FINDINGS.md#m3-d0-原始质量与-rb-v1-候选清洗)。
 
-## 当前多线收官进展（2026-12-27 18:38）
+## 当前多线收官进展（2026-12-27 21:35）
 
+- **V4 Agent B Stage-4 Champion Advantage Attribution 现役优势归因与预测架构再审视（`research/v34-h2h-advantage-decomposition`，详见[Stage-4 终局科研报告](evidence/research/20261227_v4_stage4_champion_advantage_attribution.md)，`0` 新增预测模型拟合，累计 `99 / 116 fits`，余 `17 fits` 全冻结，E2 `HOLD`）**：
+  - **R1 高分区错位坐实**：V4 并非整体预测能力不足，而是主要输在极高分尖端（Top 1%–5%，T20 `DUAL_eq` Top 1% 53 单 `49.06% / -8.43w`，高分输单集中在 `home` 让球 `49.11%` 与半球盘 `half 44.68%`）；放宽至 Top 10%–20% 时同钟 `DUAL_eq` 已追平并反超 `V34_FULL`（J1 Top 20% `+99.20w` vs `+82.51w`）。
+  - **R2 六视角源码+零训练归因破案**：`L6d/L6c/L7d` 高度冗余（预测相关 `0.962–0.980`、残差相关 `0.981–0.991`、错误 Jaccard `0.756–0.797`）；全局 `L1c` 在双轨 LOVO 中净负贡献（**删 `L1c` 反增实水 Early `+13.69w` / J1 `+8.11w`**）；真正优势源自市场分域（C 类独有好单 Top-5% 命中 `93%–100%` vs `L1c 38%–62%`，J1 删 `L3c` 暴跌 `-29.70w`）与非树家族异构互补（`fam_linkern` J1 Top-1382 `+116.71w`，领先树族 `+42.12w`）。
+  - **R4 隐含权重与 R5.1 镜像投影**：Dev 训练表每场 `10–40` 行（`max:min = 4.0×`），进球盘占训练损失 `45.0%`、派生盘占 `52.8%`，黄金牌盘仅占 `19.9%`（严重梯度倒挂）；零参数镜像投影在 6/6 组全池 LL/RPS 严格显著改善（`p=0.001`）且 Top-5% 实水大涨，但权威在线选单分化（T20 `DUAL_eq +3.78w p=0.81`，Early `DUAL_eq -39.11w p=0.013`），列为 `CONDITIONAL` 合同选项。
+  - **外部 8 篇权威文献与 10 图交付**：完成 SPO+ / P-Norm Push / Sports Calibration / Unified Diversity / Selective Calibration / Dixon-Coles / Sample Uniqueness / Multicalibration 核验映射；17 份 CSV + 10 张 300 DPI 中文图（`charts_stage4_attrib/S4_01..S4_10`）与 `tests_s4_champion_attribution.py`（`6 passed`）全部落地；提交剩余 `17 fits` 分配建议（优先 0-fit 选择性质量门 + 6–12 fits `L3c` 分市场合法五态单因素对照），暂不执行。
 - **V4 Agent B Early Contract V2 独立验收（E0）与 24-fit 科学评估（E1）（`research/v34-h2h-advantage-decomposition`，详见[Early V2 E0/E1 报告](evidence/research/20261227_v4_early_contract_v2_e0_e1_report.md)，实耗 `24 fits`，累计 `99 / 116 fits`，余 `17 fits`，E2 `HOLD`）**：
   - **E0 独立门禁 `PASS`（0 fits）**：针对 Agent A `a4c2e2e` 签发的新表 `big5_early_dev_43f_v2.parquet`（`250,024 × 144`，SHA `4c13f4ca...`，`2026-27 == 0`）完成 5 份新旧 Parquet 原字节验签、5 列权威零漂移、FIFA 414 行恢复且 `0` 成熟时间违例、128 键零入池、31 窗合同一致及逐列版本差异量化（区分版本变化与特征消融，旧 Early OOF 不可复用为新结果）；非偷看锁定 6 个代表窗（37,540 行 / 1,049 场，其中 5 窗含 330 场 FIFA 活跃赛）。
   - **E1 24-fit 配对评估（24/24 `VERIFIED`，`max_warm_cold=0.0` / `max_cold_oof=0.0` / `max_illegal=0.0`）**：6 项预注册 `new43F − new37F` 配对检验（LL/RPS × 7 日块 Bootstrap `B=2000` + Holm）全部不显著（`p_holm = 1.0`）；且 `new37F_DUAL` 在全池（LL `0.91747` / RPS `0.23529` / all_IC `0.05989`）、FIFA 活跃子集（all_IC `0.06069` vs `0.04627`）及 2025-26 季（all_IC `0.03557` vs `0.02446`）均不劣于甚至略胜 `new43F_DUAL`。
-  - **裁决与建议**：**`HOLD / SKIP E2`（省下 12 fits，保留剩余 17 fits）**；Early V2 基座收敛至零外部 FIFA 维护依赖的 **`new37F + DUAL`（`B04_B + B04_C_xgb`）**；3 张 300 DPI 图表与 24 份冷载模型落盘于 `artifacts/m4_pred_arch/`。
+  - **裁决与边界**：**E2 维持 `HOLD`（保留剩余 `17 fits`）**；**`new37F + DUAL`（`B04_B + B04_C_xgb`）列为优先研究候选，`new43F` 保留为有效对照、不永久淘汰，六列特征计算能力继续保留，Early 生产合同不变**（六窗、单种子、整体消融与非因果批选诊断不足以证明六列永久无效或支持改生产数据依赖）；3 张 300 DPI 图表与 24 份冷载模型落盘于 `artifacts/m4_pred_arch/`。
 - **V4 Agent B Stage-3 Live 零训练收敛、V3.4 统一归因与 Early 合同验收及最小训练计划（`research/v34-h2h-advantage-decomposition`，详见[Stage-3 收口总报告](evidence/research/20261227_v4_pred_arch_stage3_live_convergence_and_early_plan.md)，`0` 新增预测模型训练，剩余预算 `41 / 116 fits`）**：
   - **3.1 DUAL 融合优势归因**：全量 29 臂 / 49 路权威因果回放坐实 `DUAL_eq` 领先主源自 **LGBM(理论先验) + XGB(历史频数先验) 异构互补**而非堆种子数——严格等容量 `M=4` 下 `DUAL_2p2` 比 `LGBM_4s` 显著多赚 **`+48.65w`（`p=0.028`）**、MaxDD 降 **`-12.63w`**；完整 `DUAL_eq` 显著优于 `XGB_5s`（`+60.72w, p=0.004`）。
   - **3.2 冻结 `DUAL_eq` 轻度先验收缩（0%–15%）**：5%/10%/15% 虽显著降 LL/ECE，但推高 `goal` 占比并致在线实水在 5%/10% 显著下滑 **`-19.88w` (`p=0.005`) / `-20.46w` (`p=0.049`)**、最差季从 `+25.92w` 暴跌至 `+5.94 ~ +10.23w` → **`RETIRE` 静态收缩，保持 `0%` 原版 `DUAL_eq`**。

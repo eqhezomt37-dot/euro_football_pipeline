@@ -89,6 +89,8 @@
 | `EXP-V4-PRED-ARCH-HANDOVER-P0P6` | 2026-12-27 | `big5_live_t20_6win` | `verified_clean` / `E2` | `supported` | `IMPROVES` / `NOT_TESTED` / `RESEARCH_ONLY` | 1045 | 67.56 |  | [摘要](../nextgen/evidence/research/20261227_v4_predictive_architecture_handover_p0_p6_closure.md) |
 | `EXP-V4-PRED-ARCH-STAGE2-P4P6L7` | 2026-12-27 | `big5_live_t20_31win` | `verified_clean` / `E2` | `supported` | `IMPROVES` / `NOT_TESTED` / `RESEARCH_ONLY` | 184534 | 60.30 | 5.54 | [摘要](../nextgen/evidence/research/20261227_v4_pred_arch_stage2_p4_p6_s31w_and_stat_audit.md) |
 | `EXP-V4-REGIME-ADAPTATION-RA` | 2026-12-27 | `big5_live_t20_31win` | `verified_clean` / `E2` | `inconclusive` | `NO_MATERIAL_GAIN` / `NOT_TESTED` / `RESEARCH_ONLY` | 184534 | 58.53 | 3.08 | [摘要](../nextgen/evidence/research/20261227_v4_regime_adaptation_ra0_ra6_report.md) |
+| `EXP-V4-EARLY-CONTRACT-V2-E0-E1` | 2026-12-27 | `big5_early_v2_6win` | `verified_clean` / `E2` | `inconclusive` | `NO_MATERIAL_GAIN` / `NOT_TESTED` / `RESEARCH_ONLY` | 37540 | 59.89 | 1.79 | [摘要](../nextgen/evidence/research/20261227_v4_early_contract_v2_e0_e1_report.md) |
+| `EXP-V4-STAGE4-CHAMPION-ATTRIB` | 2026-12-27 | `big5_early_live_31win` | `verified_clean` / `E2` | `supported` | `DIAGNOSTIC_COMPLETE` / `NOT_TESTED` / `RESEARCH_ONLY` | 184534 | 60.30 | 5.54 | [摘要](../nextgen/evidence/research/20261227_v4_stage4_champion_advantage_attribution.md) |
 
 ## 发现索引
 

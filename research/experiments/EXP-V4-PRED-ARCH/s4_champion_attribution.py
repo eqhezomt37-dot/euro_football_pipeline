@@ -94,9 +94,20 @@ def read_one(path, *, training=False):
 
 
 def valid_mask(mask):
-    if not pd.api.types.is_integer_dtype(mask.dtype) or mask.isna().any() or not mask.between(1, 31).all():
+    if mask.isna().any():
         raise ValueError("invalid legal bitmask")
-    return ((mask.to_numpy(dtype=np.int64)[:, None] >> np.arange(5)) & 1).astype(bool)
+    if pd.api.types.is_float_dtype(mask.dtype):
+        vals = mask.to_numpy(dtype=np.float64)
+        if not np.isfinite(vals).all() or not np.all(vals == np.floor(vals)):
+            raise ValueError("invalid legal bitmask")
+        ints = vals.astype(np.int64)
+    elif pd.api.types.is_integer_dtype(mask.dtype):
+        ints = mask.to_numpy(dtype=np.int64)
+    else:
+        raise ValueError("invalid legal bitmask")
+    if (ints < 1).any() or (ints > 31).any():
+        raise ValueError("invalid legal bitmask")
+    return ((ints[:, None] >> np.arange(5)) & 1).astype(bool)
 
 
 def prob(df, suffix):
@@ -333,7 +344,14 @@ def policy_picks(df, score, clock, policy, model):
         c[name]=pd.to_datetime(c[name],utc=True,errors="raise").astype("datetime64[ns, UTC]")
     planned=((c.kickoff_utc-pd.Timedelta(hours=4)).dt.normalize()+pd.Timedelta(hours=11) if clock=="Early"
              else c.kickoff_utc-pd.Timedelta(minutes=20))
-    if not c.decision_at.eq(planned).all() or not c.decision_at.lt(c.kickoff_utc).all():
+    if not c.decision_at.eq(planned).all():
+        raise ValueError(f"{clock}: cache timestamps do not represent the strict planned clock")
+    if clock == "Early":
+        # 剔除 19:00 BJT 前已开球的夏令时早开球（如 18:30 BJT），避免已开球比赛进入早盘选单
+        keep = c.decision_at.lt(c.kickoff_utc)
+        c = c.loc[keep].copy()
+        score = np.asarray(score)[keep.to_numpy()]
+    elif not c.decision_at.lt(c.kickoff_utc).all():
         raise ValueError(f"{clock}: cache timestamps do not represent the strict planned clock")
     c["eligible"]=c.legal_mask.gt(0)
     c["opportunity_key"]=(c.market_key.astype(str)+"|"+c.kind.astype(str)+"|"+c.side_tag.astype(str)+"|"
