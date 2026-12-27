@@ -653,3 +653,76 @@ def test_wave_slots_are_anchored_and_scoped(tmp_path, monkeypatch):
     assert run(240) == "success"
     assert run(241) == "skipped"
     assert [json.loads(scope) for scope in scopes] == [{"3080329803": "英超"}] * 4
+
+
+def test_fifa_low_peak_opt_in_keeps_last_good(tmp_path, monkeypatch):
+    import csv
+    from app import check_freshness as fresh
+
+    monkeypatch.setattr(scheduler, 'ROOT', tmp_path)
+    monkeypatch.delenv('CLOUD_FIFA_SYNC', raising=False)
+    monkeypatch.setenv('CLOUD_FIFA_SYNC_COMMAND', '["configured", "{output}"]')
+    now = datetime(2025, 6, 12, tzinfo=scheduler.BJT)
+    assert scheduler._refresh_fifa(now) is None and not list(tmp_path.iterdir())
+    cal = tmp_path / fresh.FIFA_CALENDAR
+    cal.parent.mkdir(parents=True)
+    cal.write_text('赛季,开始日期,结束日期\n2024-25,2025-03-01,2025-03-10\n2024-25,2025-06-01,2025-06-10\n2025-26,2025-10-01,2025-10-10\n', encoding='utf-8-sig')
+    target = tmp_path / fresh.FIFA_TABLE
+    target.parent.mkdir(parents=True)
+    march = {**dict.fromkeys(fresh.FIFA_REQUIRED, '0'), '赛季': '2024-25', '球队': '甲队', '窗口开始日期': '2025-03-01',
+             '窗口结束日期': '2025-03-10', '最晚国脚出场UTC': ''}
+    june = {**march, '窗口开始日期': '2025-06-01', '窗口结束日期': '2025-06-10'}
+
+    def write(path, rows):
+        with path.open('w', encoding='utf-8-sig', newline='') as handle:
+            writer = csv.DictWriter(handle, fresh.FIFA_REQUIRED)
+            writer.writeheader()
+            writer.writerows(rows)
+
+    march_b = {**march, '球队': '乙队'}
+    june_b = {**june, '球队': '乙队'}
+    write(target, [march, march_b])
+    original = target.read_bytes()
+    monkeypatch.setenv('CLOUD_FIFA_SYNC', '1')
+    monkeypatch.delenv('CLOUD_FIFA_SYNC_COMMAND')
+    assert scheduler._refresh_fifa(now)['status'] == 'STALE' and target.read_bytes() == original
+    monkeypatch.setenv('CLOUD_FIFA_SYNC_COMMAND', '["configured", "{output}"]')
+    for outcome in ('error', 'stale', 'partial', 'new_window_partial', 'ok'):
+        def producer(argv, **kwargs):
+            stage = scheduler.Path(argv[1])
+            assert stage != target and target.parent in stage.parents and target.read_bytes() == original
+            assert kwargs['shell'] is False and 0 < kwargs['timeout'] <= 60
+            if outcome == 'error':
+                stage.write_bytes(b'truncated')
+                raise scheduler.subprocess.CalledProcessError(1, argv)
+            rows = {'stale': [march, march_b], 'partial': [june, june_b],
+                    'new_window_partial': [march, march_b, june], 'ok': [march, march_b, june, june_b]}
+            write(stage, rows[outcome])
+
+        monkeypatch.setattr(scheduler.subprocess, 'run', producer)
+        report = scheduler._refresh_fifa(now)
+        if outcome != 'ok':
+            assert report['status'] in ('STALE', 'UNKNOWN') and report['action'] == 'kept_previous'
+            assert target.read_bytes() == original
+            if outcome == 'new_window_partial':
+                assert report['status'] == 'UNKNOWN' and report['missing_previous_teams'] == 1
+        else:
+            assert report['status'] == 'OK' and report['action'] == 'replaced'
+            assert fresh.check_fifa_freshness(tmp_path, now_utc=now)['rows'] == 4
+            assert report['roster_coverage'] == 'PREVIOUS_WINDOW_LOWER_BOUND'
+        assert list(target.parent.iterdir()) == [target]
+
+
+def test_backup_records_fifa_warning_without_failing_core(tmp_path, monkeypatch):
+    """健康检查本身不可用也必须留下 UNKNOWN，绝不阻塞既有低峰与五线排程。"""
+    state_path = tmp_path / 'scheduler.json'
+    monkeypatch.setattr(scheduler, 'backup_database', lambda *_: 'backed up')
+    monkeypatch.setattr(scheduler, '_refresh_upstream_context_tables', lambda: {})
+    monkeypatch.setattr(scheduler, '_refresh_fifa', lambda _: (_ for _ in ()).throw(OSError('read failed')))
+    monkeypatch.setattr(scheduler.subprocess, 'run', lambda *args, **kwargs: None)
+    job = {'job_key': 'backup:2025-06-11', 'kind': 'backup'}
+    outcome = scheduler.run_job(job, date(2025, 6, 11), tmp_path / 'main', tmp_path / 'backups', state_path,
+                                tmp_path / 'lock', now=datetime(2025, 6, 12, 8, tzinfo=scheduler.BJT))
+    saved = json.loads(state_path.read_text(encoding='utf-8'))['jobs'][job['job_key']]
+    assert outcome == 'success' and saved['status'] == 'success'
+    assert saved['upstream']['FIFA国脚损耗']['status'] == 'UNKNOWN'

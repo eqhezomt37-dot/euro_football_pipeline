@@ -98,7 +98,8 @@ def _v2_layout(root: Path, now: datetime, prod: str | None = None):
     for role in ('prod', 'shadow'):
         run_id = f'{role}-run'
         package_path = root / 'model' / 'artifacts' / 'runs' / run_id / 'model_package.joblib'
-        save_v2_model_package({'engine': 'v2'}, {'canonical_id': model_ids[role], 'run_id': run_id}, package_path)
+        save_v2_model_package({'engine': 'v2'}, {'canonical_id': model_ids[role], 'run_id': run_id,
+                                                 'trained_at_utc': now.isoformat()}, package_path)
         packages[role] = {
             'canonical_id': model_ids[role], 'run_id': run_id,
             'package_path': package_path.relative_to(root).as_posix(),
@@ -275,7 +276,17 @@ def test_strict_and_check_v2_run_together_without_v1_weights(tmp_path, monkeypat
     assert '[STRICT PASS]' in output
 
 
-def test_strict_passes_when_all_gates_healthy(tmp_path, monkeypatch, capsys):
+@pytest.fixture
+def isolated_strict_prod(tmp_path, monkeypatch):
+    """只替换部署指针的来源；沿用真包读取、身份、SHA 和训练时点校验。"""
+    from functools import partial
+    from model.registry.deployment import load_active_deployment
+    _v2_layout(tmp_path, datetime(2026, 11, 24, tzinfo=timezone.utc))
+    active = {**load_active_deployment(tmp_path), '_project_root': str(tmp_path)}
+    monkeypatch.setattr(freshness, 'resolve_deployed_package', partial(freshness.resolve_deployed_package, active=active))
+
+
+def test_strict_passes_when_all_gates_healthy(tmp_path, monkeypatch, capsys, isolated_strict_prod):
     db_path = tmp_path / 'test.sqlite3'
     out_dir = tmp_path / 'output'
     now_iso = '2026-11-24T10:00:00+00:00'
@@ -360,7 +371,7 @@ def test_default_mode_without_strict_keeps_zero_exit(tmp_path, monkeypatch):
 
 
 @pytest.mark.slow
-def test_strict_rejects_empty_schedule_invalid_and_stale_odds_and_lineup_status(tmp_path, monkeypatch, capsys):
+def test_strict_rejects_empty_schedule_invalid_and_stale_odds_and_lineup_status(tmp_path, monkeypatch, capsys, isolated_strict_prod):
     import json
     monkeypatch.setattr(freshness, 'OUT', tmp_path / 'output')
 
@@ -422,3 +433,48 @@ def test_strict_rejects_empty_schedule_invalid_and_stale_odds_and_lineup_status(
     out = capsys.readouterr().out
     assert '阵容快照单边确认' in out
     conn.close()
+
+
+def test_fifa_shadow_health_requires_current_window_and_checks_timestamps(tmp_path):
+    import csv
+    cal = tmp_path / freshness.FIFA_CALENDAR
+    cal.parent.mkdir(parents=True)
+    cal.write_text('赛季,开始日期,结束日期\n2024-25,2025-03-01,2025-03-10\n2024-25,2025-06-01,2025-06-10\n2025-26,2025-10-01,2025-10-10\n',
+                   encoding='utf-8-sig')
+    path = tmp_path / freshness.FIFA_TABLE
+    path.parent.mkdir(parents=True)
+    now = datetime(2025, 6, 15, tzinfo=timezone.utc)
+
+    def check():
+        return freshness.check_fifa_freshness(tmp_path, now_utc=now)
+
+    def write(rows, fields=freshness.FIFA_REQUIRED):
+        with path.open('w', encoding='utf-8-sig', newline='') as out:
+            writer = csv.DictWriter(out, fieldnames=fields, extrasaction='ignore')
+            writer.writeheader()
+            writer.writerows(rows)
+
+    old = {**dict.fromkeys(freshness.FIFA_REQUIRED, '0'), '赛季': '2024-25', '球队': '甲队', '窗口开始日期': '2025-03-01',
+           '窗口结束日期': '2025-03-10', '最晚国脚出场UTC': ''}
+    row = {**old, '窗口开始日期': '2025-06-01', '窗口结束日期': '2025-06-10',
+           'FIFA窗口国脚累计分钟': '90', '最晚国脚出场UTC': '2025-06-09T12:00:00Z'}
+    assert check()['status'] == 'UNKNOWN'  # 缺文件并非零负荷。
+    write([old])
+    stale = check()
+    assert (stale['status'], stale['latest_window_end'], stale['expected_window_end']) == (
+        'STALE', '2025-03-10', '2025-06-10')
+    write([old, row])
+    ok = check()
+    assert (ok['status'], ok['rows'], ok['missing_utc_rate']) == ('OK', 2, 0.5)
+    expired_calendar = freshness.check_fifa_freshness(tmp_path, now_utc=datetime(2026, 1, 1, tzinfo=timezone.utc))
+    assert expired_calendar['status'] == 'UNKNOWN' and '日历覆盖范围' in expired_calendar['reason']
+    write([row], fields=freshness.FIFA_REQUIRED[:-1])
+    assert check()['status'] == 'UNKNOWN' and '最晚国脚出场UTC' in check()['reason']
+    for stamp in ['bad', '2025-06-11T00:00:00', '2025-06-20T00:00:00Z']:
+        write([{**row, '最晚国脚出场UTC': stamp}])
+        bad = check()
+        assert bad['status'] == 'UNKNOWN' and bad['invalid_utc'] == 1
+    write([{**row, '最晚国脚出场UTC': ''}])
+    assert check()['missing_with_load'] == 1 and check()['status'] == 'UNKNOWN'
+    write([{**row, 'FIFA窗口国脚累计分钟': 'NaN'}])
+    assert check()['status'] == 'UNKNOWN'

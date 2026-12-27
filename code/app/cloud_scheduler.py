@@ -14,7 +14,7 @@ import smtplib
 import sqlite3
 import subprocess
 import sys
-from tempfile import TemporaryFile
+from tempfile import TemporaryDirectory, TemporaryFile
 import time as clock
 
 if __package__ in (None, ""):
@@ -558,6 +558,47 @@ def command_for(kind: str, target_day: date, job: dict) -> list[str]:
     return rendered
 
 
+def _refresh_fifa(now):
+    """仅用于 08:00 维护台账；显式开启，可选 JSON argv 必须将完整 CSV 写到 {output}。"""
+    if os.getenv("CLOUD_FIFA_SYNC", "").strip().lower() not in ("1", "true", "yes"):
+        return None
+    from app.check_freshness import FIFA_TABLE, check_fifa_freshness
+
+    target = ROOT / FIFA_TABLE
+    previous_keys, next_keys = set(), set()
+    current = check_fifa_freshness(ROOT, now_utc=now, _keys=previous_keys)
+    raw = os.getenv("CLOUD_FIFA_SYNC_COMMAND", "").strip()
+    if not raw:
+        return {**current, "action": "health_only"}
+    try:
+        argv = json.loads(raw)
+        if (not isinstance(argv, list) or not argv or not all(isinstance(x, str) and x for x in argv)
+                or "{output}" not in argv[1:]):
+            raise ValueError('CLOUD_FIFA_SYNC_COMMAND 必须是含独立 "{output}" 参数的 JSON argv')
+        # 同目录的临时产物通过全部检查后才替换；一次有界尝试，下个维护周期可安全再试。
+        target.parent.mkdir(parents=True, exist_ok=True)
+        with TemporaryDirectory(prefix=".fifa-", dir=target.parent) as temp:
+            stage = Path(temp) / target.name
+            subprocess.run([str(stage) if x == "{output}" else x for x in argv], cwd=ROOT,
+                           env=build_subprocess_env(), check=True, timeout=60, shell=False)
+            if stage.is_symlink() or not stage.is_file():
+                raise ValueError("生成器未写入普通临时 CSV")
+            checked = check_fifa_freshness(ROOT, csv_path=stage, now_utc=now, _keys=next_keys)
+            if checked["status"] != "OK":
+                return {**checked, "action": "kept_previous", "previous_status": current["status"]}
+            if not previous_keys <= next_keys:
+                raise ValueError("同步表遗漏已归档的球队/窗口，未替换历史资产")
+            if target.exists():
+                stage.chmod(target.stat().st_mode & 0o777)
+            os.replace(stage, target)
+        return {**checked, "action": "replaced"}
+    except (OSError, ValueError, subprocess.SubprocessError) as exc:
+        detail = type(exc).__name__ if isinstance(exc, subprocess.SubprocessError) else str(exc)
+        return {**current, "status": "STALE" if current["status"] == "STALE" else "UNKNOWN",
+                "reason": f"FIFA 同步未换代：{detail}", "action": "kept_previous",
+                "previous_status": current["status"]}
+
+
 def _refresh_upstream_context_tables() -> dict:
     """重试执行 6 项低峰上游任务，并返回逐项状态供备份台账和邮件汇总。"""
     labels = ("ESPN上下文", "PitchAPI进阶裁判", "Football-Data赛果犯规", "ClubElo俱乐部评分",
@@ -712,6 +753,14 @@ def run_job(job: dict, target_day: date, db_path: Path, backup_dir: Path,
                 result = backup_database(db_path, backup_dir, int(os.getenv("CLOUD_BACKUP_KEEP_DAYS", "7")))
                 print(f"SQLite 备份完成：{result}")
                 upstream_summary = _refresh_upstream_context_tables()
+                # FIFA 旁路只影响 V4 Shadow 的健康状态；失败也不得改变五线任务或备份结果。
+                try:
+                    fifa = _refresh_fifa(now)
+                except Exception as exc:
+                    fifa = {"status": "UNKNOWN", "reason": type(exc).__name__}
+                if fifa is not None:
+                    upstream_summary["FIFA国脚损耗"] = fifa
+                    print("[fifa-shadow] " + json.dumps(fifa, ensure_ascii=False), flush=True)
                 failed_upstream = {name: info for name, info in upstream_summary.items()
                                    if info.get("status") == "failed"}
                 if failed_upstream:

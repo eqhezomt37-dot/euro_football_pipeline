@@ -15,6 +15,8 @@ if _CODE_DIR not in _sys.path:
     _sys.path.insert(0, _CODE_DIR)
 
 import argparse
+import csv
+import math
 import json
 import sqlite3
 from datetime import date, datetime, time, timedelta, timezone
@@ -426,6 +428,101 @@ def check_v2_deployment_freshness(project_root: _Path, *, now_utc: datetime | No
             'active': active, 'dataset_age_days': dataset_age_days}
 
 
+# 独立的 V4 Shadow 预检；不加入现役五线的 --strict 门禁。
+FIFA_TABLE = _Path("output/分析基础/球队FIFA国脚损耗.csv")
+FIFA_CALENDAR = _Path("data/reference/FIFA国际比赛日窗口.csv")
+FIFA_LOAD_FIELDS = ("FIFA窗口征召人数", "FIFA窗口出场人数", "FIFA窗口主力出场人数",
+                    "FIFA窗口跨洲出场人数", "FIFA窗口国脚累计分钟", "FIFA窗口主力累计分钟")
+FIFA_REQUIRED = ("赛季", "窗口名称", "窗口开始日期", "窗口结束日期", "联赛", "标准球队ID", "ESPN球队ID",
+                 "球队", "球队英文名", *FIFA_LOAD_FIELDS, "最晚国脚出场UTC")
+
+
+def check_fifa_freshness(root, *, csv_path=None, now_utc=None, _keys=None):
+    """以国际比赛日历而非文件 mtime 判断窗口滞后；没有证据绝不报 OK。"""
+    now = now_utc if now_utc is not None else datetime.now(timezone.utc)
+    report = {"status": "UNKNOWN", "reason": "", "expected_window_end": None, "latest_window_end": None,
+              "roster_coverage": "UNKNOWN", "missing_previous_teams": None,
+              "rows": 0, "missing_utc": 0, "missing_utc_rate": None, "invalid_utc": 0, "missing_with_load": 0}
+    try:
+        if now.utcoffset() is None:
+            raise ValueError("检查时钟缺时区")
+        today = now.astimezone(timezone.utc).date()
+        with (_Path(root) / FIFA_CALENDAR).open(encoding="utf-8-sig", newline="") as handle:
+            windows = {(date.fromisoformat(row["开始日期"]), date.fromisoformat(row["结束日期"])): row["赛季"]
+                       for row in csv.DictReader(handle)}
+        if any(begin > end for begin, end in windows):
+            raise ValueError("FIFA 日历窗口倒置")
+        closed = {window for window in windows if window[1] < today}
+        if not closed:
+            raise ValueError("日历没有已结束的窗口")
+        if today > max(end for _, end in windows):
+            raise ValueError("检查日期已超出 FIFA 日历覆盖范围，请先核对后续窗口")
+        expected = max(end for _, end in closed)
+        report["expected_window_end"] = expected.isoformat()
+        observed = set()
+        path = _Path(csv_path) if csv_path is not None else _Path(root) / FIFA_TABLE
+        seen = _keys if _keys is not None else set()
+        with path.open(encoding="utf-8-sig", newline="") as handle:
+            reader = csv.DictReader(handle, strict=True)
+            fields = reader.fieldnames or []
+            missing = set(FIFA_REQUIRED) - set(fields)
+            if missing or len(fields) != len(set(fields)):
+                raise ValueError(f"FIFA 缺列或列名重复：{sorted(missing)}")
+            for row in reader:
+                window = (date.fromisoformat(row["窗口开始日期"]), date.fromisoformat(row["窗口结束日期"]))
+                if window not in windows or window[0] > today or row["赛季"] != windows[window]:
+                    raise ValueError(f"未知或尚未开始的窗口：{window}")
+                # 消费端按赛季、中文队名取窗；不在维护层再发明一套数字 ID 映射。
+                key = (window, (row["赛季"] or "").strip(), (row["球队"] or "").strip())
+                if not all(key) or key in seen:
+                    raise ValueError("球队/赛季/窗口身份缺失或重复")
+                seen.add(key)
+                observed.add(window)
+                counts = [float(row[name]) for name in FIFA_LOAD_FIELDS]
+                if not all(math.isfinite(n) and n >= 0 for n in counts):
+                    raise ValueError("负荷缺失、非有限或为负数")
+                report["rows"] += 1
+                raw = row["最晚国脚出场UTC"]
+                if raw is None:
+                    raise ValueError("数据行截断")
+                if not raw.strip():
+                    report["missing_utc"] += 1
+                    report["missing_with_load"] += int(any(counts))
+                    continue
+                try:
+                    stamp = datetime.fromisoformat(raw.strip().replace("Z", "+00:00"))
+                    if stamp.utcoffset() is None or stamp > now:
+                        raise ValueError("无时区或未来时刻")
+                except ValueError:
+                    report["invalid_utc"] += 1
+        if not observed:
+            raise ValueError("FIFA 表为空")
+        report["latest_window_end"] = max(end for _, end in observed).isoformat()
+        report["missing_utc_rate"] = report["missing_utc"] / report["rows"]
+        if report["invalid_utc"] or report["missing_with_load"]:
+            raise ValueError("最晚国脚出场UTC 非法或有负荷但缺戳")
+        if not all(window in observed for window in closed if window[1] == expected):
+            report.update(status="STALE", reason="缺少最近已结束的 FIFA 窗口")
+        else:
+            # 仅把同季前一窗的实测球队当作覆盖下界；不能据此宣称本窗阵容齐全。
+            for latest in (w for w in closed if w[1] == expected):
+                prior = max((w for w in closed if w[1] < expected and windows[w] == windows[latest]),
+                            key=lambda w: w[1], default=None)
+                if prior is not None:
+                    if prior not in observed:
+                        raise ValueError("缺同赛季前一窗，无法核对球队覆盖下界")
+                    previous_teams = {team for w, _, team in seen if w == prior}
+                    current_teams = {team for w, _, team in seen if w == latest}
+                    report["missing_previous_teams"] = len(previous_teams - current_teams)
+                    if report["missing_previous_teams"]:
+                        raise ValueError("最新窗口缺同季上窗已观测球队，需核对，不将缺供视作 0")
+                    report["roster_coverage"] = "PREVIOUS_WINDOW_LOWER_BOUND"
+            report.update(status="OK", reason="最近闭窗已覆盖且时间戳检查通过")
+    except (OSError, UnicodeError, csv.Error, KeyError, TypeError, ValueError) as exc:
+        report["reason"] = str(exc)
+    return report
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description='检查数据新鲜度与当日比赛资料')
     parser.add_argument('--date', help='北京时间推测销售日 YYYY-MM-DD，默认今天')
@@ -441,7 +538,14 @@ def main(argv=None):
                         help=f'--strict 赛前盘口快照最大允许滞后小时数（默认 {DEFAULT_MAX_ODDS_AGE_HOURS:g}）')
     parser.add_argument('--allow-empty-schedule', action='store_true',
                         help='确认目标销售日为休赛日无 5Dollar 赛程时允许通过 --strict')
+    parser.add_argument('--fifa-shadow', action='store_true', help='独立检查 FIFA CSV 与日历，不读数据库')
     args = parser.parse_args(argv)
+    if args.fifa_shadow:
+        if args.strict or args.check_v2:
+            parser.error('--fifa-shadow 不与现役门禁合并使用')
+        health = check_fifa_freshness(ROOT)
+        print(json.dumps(health, ensure_ascii=False))
+        return int(health['status'] != 'OK')
     v2_result = None
     if args.check_v2:
         result = check_v2_deployment_freshness(ROOT)
