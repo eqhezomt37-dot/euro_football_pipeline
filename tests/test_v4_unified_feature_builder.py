@@ -333,6 +333,7 @@ def test_event_exports_preserve_missing_facts_red_cutoff_and_season_fallback():
     assert history["goal"] == (2., 1.3, 2., 1.3, 1., 1., .45, .45, 1.3, 1.3, False)
 
 
+@pytest.mark.slow
 def test_v3_pure_imports_do_not_require_nextgen_polars():
     import os
     import subprocess

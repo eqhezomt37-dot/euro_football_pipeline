@@ -4,6 +4,8 @@ from dataclasses import replace
 import numpy as np
 import pytest
 
+pytestmark = pytest.mark.research
+
 from infrastructure.contracts import digest_json
 from legacy.m3_finalist_gate import BIG5_SCOPE, JC, WW, ZC, GatePlan, Metrics, ScreenReceipt, SeasonUse, ThresholdLock
 from legacy.m3_11_finalist_freeze import PairedRow, Result, ScopeRow, SeedRun, SliceLimit, freeze_finalist, scope_sha256

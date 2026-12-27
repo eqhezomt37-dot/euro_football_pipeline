@@ -1,0 +1,547 @@
+﻿{
+  "task": "TEST-PERF",
+  "date": "2026-12-27",
+  "branch": "refactor/v4-clean-architecture",
+  "before": {
+    "test_files": 167,
+    "test_cases": 2719,
+    "raw_full_pytest_result": "HANG_OOM (>824s at 98%, single worker RSS >20.5 GiB due to test_v4_assets.py double read_bytes on 10.25 GiB artifacts/)",
+    "post_oom_bomb_fix_full_wall_sec": 110.1,
+    "post_oom_bomb_fix_peak_rss_mib": 3095.3,
+    "serial_per_file_sum_sec": 1091.07,
+    "top20_slow_files_cold": [
+      {
+        "file": "test_m3_batch4_runner.py",
+        "sec": 34.23,
+        "cases": 40
+      },
+      {
+        "file": "test_v35_core_refactor_suite.py",
+        "sec": 29.81,
+        "cases": 6
+      },
+      {
+        "file": "test_freshness.py",
+        "sec": 24.11,
+        "cases": 18
+      },
+      {
+        "file": "test_eval_m3_batch3.py",
+        "sec": 18.12,
+        "cases": 10
+      },
+      {
+        "file": "test_architecture_health.py",
+        "sec": 18.02,
+        "cases": 3
+      },
+      {
+        "file": "test_registry_and_cleanup.py",
+        "sec": 16.49,
+        "cases": 10
+      },
+      {
+        "file": "test_m3_batch3_runner.py",
+        "sec": 16.17,
+        "cases": 3
+      },
+      {
+        "file": "test_v4_shadow_and_rollback_contract.py",
+        "sec": 15.49,
+        "cases": 19
+      },
+      {
+        "file": "test_modelscope_studio.py",
+        "sec": 15.41,
+        "cases": 94
+      },
+      {
+        "file": "test_m3_zero_retrain_b2.py",
+        "sec": 14.49,
+        "cases": 8
+      },
+      {
+        "file": "test_engine_exact_reuse.py",
+        "sec": 13.88,
+        "cases": 7
+      },
+      {
+        "file": "test_m3_history_memory.py",
+        "sec": 13.68,
+        "cases": 13
+      },
+      {
+        "file": "test_v4_m06_hotpath_wiring.py",
+        "sec": 13.66,
+        "cases": 9
+      },
+      {
+        "file": "test_architecture_fitness.py",
+        "sec": 13.14,
+        "cases": 11
+      },
+      {
+        "file": "test_kaggle_m3_batch_runner.py",
+        "sec": 12.91,
+        "cases": 6
+      },
+      {
+        "file": "test_v4_runner.py",
+        "sec": 12.33,
+        "cases": 21
+      },
+      {
+        "file": "test_kaggle_m3_six_cell_map.py",
+        "sec": 12.1,
+        "cases": 20
+      },
+      {
+        "file": "test_plot_m3_batch4_charts.py",
+        "sec": 11.4,
+        "cases": 5
+      },
+      {
+        "file": "test_predict_addons.py",
+        "sec": 11.32,
+        "cases": 19
+      },
+      {
+        "file": "test_ckpt_only_parity.py",
+        "sec": 11.21,
+        "cases": 3
+      }
+    ]
+  },
+  "after": {
+    "test_files": 136,
+    "deleted_files": 31,
+    "deleted_cases": 562,
+    "full_cases": 2110,
+    "fast_cases": 1869,
+    "research_cases": 47,
+    "total_active_cases_full_plus_research": 2157,
+    "fast_wall_sec_calm": 30.29,
+    "fast_pytest_sec_calm": 27.76,
+    "fast_wall_sec_contended": 39.63,
+    "fast_pytest_sec_contended": 36.23,
+    "fast_peak_rss_mib": 2044.3,
+    "full_wall_sec": 47.47,
+    "full_pytest_sec": 44.88,
+    "full_peak_rss_mib": 2545.9,
+    "research_wall_sec": 20.65,
+    "research_pytest_sec": 18.01,
+    "research_peak_rss_mib": 1914.7,
+    "arch_gate_wall_sec": 15.25,
+    "arch_gate_passed": 14,
+    "sync_docs_rc": 0,
+    "residual_cache_dirs": [],
+    "skipped_or_xfailed_added": 0,
+    "top20_slow_cases_full": [
+      {
+        "sec": 17.0,
+        "phase": "call",
+        "nodeid": "tests/test_v35_core_refactor_suite.py::test_v2_engine_window_parallel_equivalence_and_single_seed_early_stop"
+      },
+      {
+        "sec": 8.34,
+        "phase": "call",
+        "nodeid": "tests/test_architecture_fitness.py::test_repository_fitness"
+      },
+      {
+        "sec": 5.56,
+        "phase": "call",
+        "nodeid": "tests/test_v4_m06_hotpath_wiring.py::test_periodic_restart_replays_and_seals_only_with_real_maturity"
+      },
+      {
+        "sec": 4.89,
+        "phase": "call",
+        "nodeid": "tests/test_v32_online_parity.py::test_unscheduled_online_match_computes_nonzero_s_tier_features"
+      },
+      {
+        "sec": 3.83,
+        "phase": "call",
+        "nodeid": "tests/test_v4_unified_feature_builder.py::test_v3_pure_imports_do_not_require_nextgen_polars"
+      },
+      {
+        "sec": 3.24,
+        "phase": "call",
+        "nodeid": "tests/test_ckpt_only_parity.py::test_state_only_matches_full_through_append_rollback_and_noop"
+      },
+      {
+        "sec": 3.08,
+        "phase": "call",
+        "nodeid": "tests/test_v35_core_refactor_suite.py::test_free_explore_nested_adapt_placebo_and_8line_card"
+      },
+      {
+        "sec": 2.58,
+        "phase": "call",
+        "nodeid": "tests/test_v4_features_asof_batch.py::test_synthetic_timing_and_equivalence"
+      },
+      {
+        "sec": 2.48,
+        "phase": "call",
+        "nodeid": "tests/test_modelscope_studio.py::test_scheduler_timeout_reports_once_and_keeps_next_job"
+      },
+      {
+        "sec": 2.32,
+        "phase": "call",
+        "nodeid": "tests/test_v4_assets.py::V4AssetsTest::test_asset_root_cli_reads_external_assets_without_workspace_changes"
+      },
+      {
+        "sec": 2.32,
+        "phase": "call",
+        "nodeid": "tests/test_predict_addons.py::test_zc_oof_thresholds_no_in_sample_or_future_leakage"
+      },
+      {
+        "sec": 2.16,
+        "phase": "call",
+        "nodeid": "tests/test_engine_exact_reuse.py::test_v24_two_seed_exact_outputs_and_deterministic_reuse"
+      },
+      {
+        "sec": 1.84,
+        "phase": "call",
+        "nodeid": "tests/test_v4_fast_bootstrap.py::test_large_synthetic_equivalence_and_timing"
+      },
+      {
+        "sec": 1.74,
+        "phase": "call",
+        "nodeid": "tests/test_v35_research_reset_contracts.py::test_t09_placebo_preserves_full_match_vector_and_family_selection"
+      },
+      {
+        "sec": 1.73,
+        "phase": "call",
+        "nodeid": "tests/test_freshness.py::test_strict_rejects_empty_schedule_invalid_and_stale_odds_and_lineup_status"
+      },
+      {
+        "sec": 1.59,
+        "phase": "call",
+        "nodeid": "tests/test_v4_m1_eval_manifest_policy.py::test_day_bootstrap_speed_and_equivalence"
+      },
+      {
+        "sec": 1.57,
+        "phase": "call",
+        "nodeid": "tests/test_modelscope_studio.py::test_local_settle_slot_and_finished_pick_sidecar"
+      },
+      {
+        "sec": 1.57,
+        "phase": "call",
+        "nodeid": "tests/test_decision_invariants.py::test_no_new_history_execution_or_unapproved_runtime_edges"
+      },
+      {
+        "sec": 1.56,
+        "phase": "call",
+        "nodeid": "tests/test_registry_and_cleanup.py::test_cleanup_defaults_to_preview"
+      },
+      {
+        "sec": 1.43,
+        "phase": "call",
+        "nodeid": "tests/test_v4_adapt.py::V4AdaptTest::test_reference_scores_and_labels_do_not_change_dev"
+      }
+    ]
+  },
+  "improvements": {
+    "files_delta": "167 -> 136 (-31, -18.6%)",
+    "full_speedup_vs_oom_hang": ">17.4x (>824s hang -> 47.47s wall / 44.88s pytest)",
+    "full_speedup_vs_post_bomb_fix": 2.32,
+    "peak_rss_reduction_vs_oom_bomb_pct": 87.9,
+    "peak_rss_reduction_vs_post_bomb_fix_pct": 17.7
+  },
+  "recommended_concurrency": {
+    "xdist": "-p no:cacheprovider -n auto --dist worksteal (cap 6 workers via tests/conftest.py; override with PYTEST_WORKERS)",
+    "blas_omp_env": "OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 NUMEXPR_NUM_THREADS=1",
+    "hypothesis_profile": "default max_examples=20 derandomize=True (HYPOTHESIS_PROFILE=ci uses max_examples=100)"
+  },
+  "tiers": {
+    "FAST": "python -B -m pytest -q -m \"not slow and not research\"",
+    "FULL": "python -B -m pytest -q",
+    "RESEARCH": "python -B -m pytest -q -m research"
+  },
+  "real_compute_optimizations": [
+    {
+      "file": "tests/test_v4_assets.py",
+      "change": "metadata (st_size, st_mtime_ns) snapshot + in-process CLI instead of double read_bytes() on 10.25 GiB artifacts/",
+      "impact": "eliminates 20.5 GiB OOM bomb and >824s hang"
+    },
+    {
+      "file": "tests/test_architecture_health.py",
+      "change": "CLI smoke on lightweight temp fixture repo; full-repo AST scan stays in test_architecture_fitness.py",
+      "impact": "18.02s -> 0.21s"
+    },
+    {
+      "file": "tests/test_registry_and_cleanup.py",
+      "change": "in-process cleanup_main() and train/backtest main() instead of repeated Python subprocesses",
+      "impact": "16.49s -> <2s"
+    },
+    {
+      "file": "tests/test_freshness.py",
+      "change": "reuse captured check_v2_deployment_freshness + in-memory sqlite stub in CLI check",
+      "impact": "24.11s -> ~3s"
+    },
+    {
+      "file": "tests/test_v4_shadow_and_rollback_contract.py",
+      "change": "merge on/off archive benchmark in-process with 4 synthetic fixtures (8 candidates) keeping wall & RSS bounds",
+      "impact": "15.49s -> 0.79s"
+    },
+    {
+      "file": "tests/test_engine_exact_reuse.py",
+      "change": "num_boost_round=3 and 2 views for bit-exact reuse parity without quality eval overhead",
+      "impact": "13.88s -> 2.16s"
+    },
+    {
+      "file": "tests/test_v35_core_refactor_suite.py",
+      "change": "16 matches / 4 rounds / 2 windows preserving real ProcessPoolExecutor(workers=2) + _init_window_worker parity; workers=1 for early_stop_gate only",
+      "impact": "29.81s -> 17.00s (true multiprocessing preserved)"
+    },
+    {
+      "file": "tests/conftest.py",
+      "change": "force BLAS/OMP=1, Hypothesis default max_examples=20 (CI=100), cap xdist workers at 6",
+      "impact": "eliminates thread oversubscription and cuts property test runtime"
+    }
+  ],
+  "research_tier_files": [
+    "tests/test_kaggle_m3_six_cell_map.py",
+    "tests/test_v40_card_count.py",
+    "tests/test_v4_m2_baseline_lock.py",
+    "tests/test_v4_m3_11_finalist_freeze.py"
+  ],
+  "slow_tier_files_and_functions": {
+    "whole_files_integration_e2e_property": [
+      "tests/test_ckpt_only_parity.py",
+      "tests/test_modelscope_studio.py",
+      "tests/test_predict_addons.py",
+      "tests/test_property_model_invariants.py",
+      "tests/test_property_ops_invariants.py",
+      "tests/test_v32_online_parity.py",
+      "tests/test_v4_m06_hotpath_wiring.py",
+      "tests/test_v4_runner.py"
+    ],
+    "specific_heavy_functions_only": [
+      "tests/test_architecture_fitness.py::test_repository_fitness",
+      "tests/test_freshness.py::test_cli_end_to_end_smoke (line 362)",
+      "tests/test_v35_core_refactor_suite.py::test_free_explore_nested_adapt_placebo_and_8line_card",
+      "tests/test_v35_core_refactor_suite.py::test_v2_engine_window_parallel_equivalence_and_single_seed_early_stop",
+      "tests/test_v4_unified_feature_builder.py::test_v3_pure_imports_do_not_require_nextgen_polars",
+      "tests/test_v4_features_asof_batch.py::test_synthetic_timing_and_equivalence",
+      "tests/test_v4_fast_bootstrap.py::test_large_synthetic_equivalence_and_timing"
+    ]
+  },
+  "deleted_tests_ledger": [
+    {
+      "path": "tests/test_eval_m3_batch3.py",
+      "category": "archived_batch3_batch4_oneoff",
+      "before_sec": 18.12,
+      "before_cases": 10,
+      "reason": "对应已封存 M3 Batch 1-4 一次性实验运行器/评估/出图脚本，无现役与 V4 公共主干回归价值"
+    },
+    {
+      "path": "tests/test_eval_m3_batch4.py",
+      "category": "archived_batch3_batch4_oneoff",
+      "before_sec": 9.18,
+      "before_cases": 23,
+      "reason": "对应已封存 M3 Batch 1-4 一次性实验运行器/评估/出图脚本，无现役与 V4 公共主干回归价值"
+    },
+    {
+      "path": "tests/test_eval_m3_batch_contract.py",
+      "category": "archived_batch3_batch4_oneoff",
+      "before_sec": 7.0,
+      "before_cases": 12,
+      "reason": "对应已封存 M3 Batch 1-4 一次性实验运行器/评估/出图脚本，无现役与 V4 公共主干回归价值"
+    },
+    {
+      "path": "tests/test_kaggle_m3_batch_runner.py",
+      "category": "archived_batch3_batch4_oneoff",
+      "before_sec": 12.91,
+      "before_cases": 6,
+      "reason": "对应已封存 M3 Batch 1-4 一次性实验运行器/评估/出图脚本，无现役与 V4 公共主干回归价值"
+    },
+    {
+      "path": "tests/test_m3_batch3_prev_evidence.py",
+      "category": "archived_batch3_batch4_oneoff",
+      "before_sec": 5.94,
+      "before_cases": 5,
+      "reason": "对应已封存 M3 Batch 1-4 一次性实验运行器/评估/出图脚本，无现役与 V4 公共主干回归价值"
+    },
+    {
+      "path": "tests/test_m3_batch3_product.py",
+      "category": "archived_batch3_batch4_oneoff",
+      "before_sec": 7.54,
+      "before_cases": 6,
+      "reason": "对应已封存 M3 Batch 1-4 一次性实验运行器/评估/出图脚本，无现役与 V4 公共主干回归价值"
+    },
+    {
+      "path": "tests/test_m3_batch3_runner.py",
+      "category": "archived_batch3_batch4_oneoff",
+      "before_sec": 16.17,
+      "before_cases": 3,
+      "reason": "对应已封存 M3 Batch 1-4 一次性实验运行器/评估/出图脚本，无现役与 V4 公共主干回归价值"
+    },
+    {
+      "path": "tests/test_m3_batch3_water_audit.py",
+      "category": "archived_batch3_batch4_oneoff",
+      "before_sec": 5.78,
+      "before_cases": 4,
+      "reason": "对应已封存 M3 Batch 1-4 一次性实验运行器/评估/出图脚本，无现役与 V4 公共主干回归价值"
+    },
+    {
+      "path": "tests/test_m3_batch4_runner.py",
+      "category": "archived_batch3_batch4_oneoff",
+      "before_sec": 34.23,
+      "before_cases": 40,
+      "reason": "对应已封存 M3 Batch 1-4 一次性实验运行器/评估/出图脚本，无现役与 V4 公共主干回归价值"
+    },
+    {
+      "path": "tests/test_m3_batch4_ticks_audit.py",
+      "category": "archived_batch3_batch4_oneoff",
+      "before_sec": 4.23,
+      "before_cases": 2,
+      "reason": "对应已封存 M3 Batch 1-4 一次性实验运行器/评估/出图脚本，无现役与 V4 公共主干回归价值"
+    },
+    {
+      "path": "tests/test_m3_batch4_zero_retrain.py",
+      "category": "archived_batch3_batch4_oneoff",
+      "before_sec": 5.92,
+      "before_cases": 10,
+      "reason": "对应已封存 M3 Batch 1-4 一次性实验运行器/评估/出图脚本，无现役与 V4 公共主干回归价值"
+    },
+    {
+      "path": "tests/test_m3_history_memory.py",
+      "category": "archived_batch3_batch4_oneoff",
+      "before_sec": 13.68,
+      "before_cases": 13,
+      "reason": "对应已封存 M3 Batch 1-4 一次性实验运行器/评估/出图脚本，无现役与 V4 公共主干回归价值"
+    },
+    {
+      "path": "tests/test_m3_zero_retrain_b2.py",
+      "category": "archived_batch3_batch4_oneoff",
+      "before_sec": 14.49,
+      "before_cases": 8,
+      "reason": "对应已封存 M3 Batch 1-4 一次性实验运行器/评估/出图脚本，无现役与 V4 公共主干回归价值"
+    },
+    {
+      "path": "tests/test_plot_m3_batch4_charts.py",
+      "category": "archived_batch3_batch4_oneoff",
+      "before_sec": 11.4,
+      "before_cases": 5,
+      "reason": "对应已封存 M3 Batch 1-4 一次性实验运行器/评估/出图脚本，无现役与 V4 公共主干回归价值"
+    },
+    {
+      "path": "tests/test_v4_m3_03_ablation_runner.py",
+      "category": "retired_legacy_m3_module",
+      "before_sec": 5.38,
+      "before_cases": 7,
+      "reason": "对应已退役旧 legacy.m3_* 一次性研究阶段模块，核心通用合同已收敛至现行核心测试"
+    },
+    {
+      "path": "tests/test_v4_m3_03_feature_ablation.py",
+      "category": "retired_legacy_m3_module",
+      "before_sec": 3.56,
+      "before_cases": 31,
+      "reason": "对应已退役旧 legacy.m3_* 一次性研究阶段模块，核心通用合同已收敛至现行核心测试"
+    },
+    {
+      "path": "tests/test_v4_m3_04_window_runner.py",
+      "category": "retired_legacy_m3_module",
+      "before_sec": 3.33,
+      "before_cases": 16,
+      "reason": "对应已退役旧 legacy.m3_* 一次性研究阶段模块，核心通用合同已收敛至现行核心测试"
+    },
+    {
+      "path": "tests/test_v4_m3_05_expanded_and_history_runner.py",
+      "category": "retired_legacy_m3_module",
+      "before_sec": 4.15,
+      "before_cases": 5,
+      "reason": "对应已退役旧 legacy.m3_* 一次性研究阶段模块，核心通用合同已收敛至现行核心测试"
+    },
+    {
+      "path": "tests/test_v4_m3_06_t20_compare.py",
+      "category": "retired_legacy_m3_module",
+      "before_sec": 3.12,
+      "before_cases": 26,
+      "reason": "对应已退役旧 legacy.m3_* 一次性研究阶段模块，核心通用合同已收敛至现行核心测试"
+    },
+    {
+      "path": "tests/test_v4_m3_07_calibration_sweep.py",
+      "category": "retired_legacy_m3_module",
+      "before_sec": 5.22,
+      "before_cases": 18,
+      "reason": "对应已退役旧 legacy.m3_* 一次性研究阶段模块，核心通用合同已收敛至现行核心测试"
+    },
+    {
+      "path": "tests/test_v4_m3_08_policy_sweep.py",
+      "category": "retired_legacy_m3_module",
+      "before_sec": 3.39,
+      "before_cases": 17,
+      "reason": "对应已退役旧 legacy.m3_* 一次性研究阶段模块，核心通用合同已收敛至现行核心测试"
+    },
+    {
+      "path": "tests/test_v4_m3_09_early_live_contract.py",
+      "category": "retired_legacy_m3_module",
+      "before_sec": 3.32,
+      "before_cases": 21,
+      "reason": "对应已退役旧 legacy.m3_* 一次性研究阶段模块，核心通用合同已收敛至现行核心测试"
+    },
+    {
+      "path": "tests/test_v4_m3_10_real_ticket_contract.py",
+      "category": "retired_legacy_m3_module",
+      "before_sec": 4.94,
+      "before_cases": 24,
+      "reason": "对应已退役旧 legacy.m3_* 一次性研究阶段模块，核心通用合同已收敛至现行核心测试"
+    },
+    {
+      "path": "tests/test_v4_m3_arch_feature_specs.py",
+      "category": "retired_legacy_m3_module",
+      "before_sec": 2.99,
+      "before_cases": 20,
+      "reason": "对应已退役旧 legacy.m3_* 一次性研究阶段模块，核心通用合同已收敛至现行核心测试"
+    },
+    {
+      "path": "tests/test_v4_m3_eval_cards.py",
+      "category": "retired_legacy_m3_module",
+      "before_sec": 5.16,
+      "before_cases": 30,
+      "reason": "对应已退役旧 legacy.m3_* 一次性研究阶段模块，核心通用合同已收敛至现行核心测试"
+    },
+    {
+      "path": "tests/test_v4_m3_eval_fast.py",
+      "category": "retired_legacy_m3_module",
+      "before_sec": 5.61,
+      "before_cases": 15,
+      "reason": "对应已退役旧 legacy.m3_* 一次性研究阶段模块，核心通用合同已收敛至现行核心测试"
+    },
+    {
+      "path": "tests/test_v4_m3_finalist_gate.py",
+      "category": "retired_legacy_m3_module",
+      "before_sec": 3.16,
+      "before_cases": 63,
+      "reason": "对应已退役旧 legacy.m3_* 一次性研究阶段模块，核心通用合同已收敛至现行核心测试"
+    },
+    {
+      "path": "tests/test_v4_m3_postprocess.py",
+      "category": "retired_legacy_m3_module",
+      "before_sec": 4.68,
+      "before_cases": 20,
+      "reason": "对应已退役旧 legacy.m3_* 一次性研究阶段模块，核心通用合同已收敛至现行核心测试"
+    },
+    {
+      "path": "tests/test_v4_m3_protocol.py",
+      "category": "retired_legacy_m3_module",
+      "before_sec": 2.97,
+      "before_cases": 52,
+      "reason": "对应已退役旧 legacy.m3_* 一次性研究阶段模块，核心通用合同已收敛至现行核心测试"
+    },
+    {
+      "path": "tests/test_v4_m3_schedule_utils.py",
+      "category": "retired_legacy_m3_module",
+      "before_sec": 3.23,
+      "before_cases": 29,
+      "reason": "对应已退役旧 legacy.m3_* 一次性研究阶段模块，核心通用合同已收敛至现行核心测试"
+    },
+    {
+      "path": "tests/test_v4_m3_wave_spec.py",
+      "category": "retired_legacy_m3_module",
+      "before_sec": 3.12,
+      "before_cases": 21,
+      "reason": "对应已退役旧 legacy.m3_* 一次性研究阶段模块，核心通用合同已收敛至现行核心测试"
+    }
+  ]
+}

@@ -4,7 +4,7 @@
 
 KEEP＝可继承此条事实或合同；CONDITIONAL＝仅在所列分母/时点/协议成立；REVOKED＝撤销指定结论，不删除其收据；DIAGNOSTIC_ONLY＝仅用于诊断或追溯。
 
-62 份日期证据分属 [data](data/)、[engineering](engineering/)、[baseline](baseline/) 和 [research](research/)；下表按原阶段保留各条证据的适用边界。
+63 份日期证据分属 [data](data/)、[engineering](engineering/)、[baseline](baseline/) 和 [research](research/)；下表按原阶段保留各条证据的适用边界。
 
 ## M0 · 冻结盘点与数据覆盖
 
@@ -69,6 +69,7 @@ KEEP＝可继承此条事实或合同；CONDITIONAL＝仅在所列分母/时点/
 | [20261226_v4_agent_b_research_interface.md](research/20261226_v4_agent_b_research_interface.md) | V4 面向 Agent B 的稳定研究接口与冻结共同评估协议合同（OOF Schema、唯一在线选择器调用、`history_binding` 与四类版本身份） | KEEP | 供 Agent B 预测架构研究直接复用，无需复制策略代码；不覆盖历史 Release，不授权自动晋级。 |
 | [20261227_early_asof_contract_closure.md](research/20261227_early_asof_contract_closure.md) | `EARLY-ASOF-CONTRACT-CLOSURE` Early 5 列 19:00 因果遗漏与终盘左连生存者偏差量化、最小充分修复与旧资产 `SUPERSEDED` 清单 | REVOKED | **部分核心结论已由下方 `20261227_prod_evidence_audit.md` 推翻并纠偏**：`84b817f` 的 27%–59% 数值变化中 99.58%–100.00% 系其自身 4 处公式/符号/触发器 Bug，124/128 键系半场脏比分而非终盘撤盘；原报告对旧 Early 底表的 `SUPERSEDED` 标记已撤销，旧 `test_architecture_fitness` 报错亦已过期。保留原收据仅作追溯。 |
 | [20261227_prod_evidence_audit.md](engineering/20261227_prod_evidence_audit.md) | `PROD-EVIDENCE-AUDIT` 与 `EARLY-ASOF-RECONCILIATION` 生产实证审计、Early 11 列逐列裁决、128 键三层分账、五线 21.7 天健康与最小修复闭环（含 12 张 300 DPI 图表） | KEEP | 只读实盘证据 + 0-fit 三方重放（`2026-27` 严禁用于训练/选参/晋级）；恢复 `big5_v32_early1900_dataset.parquet` 与 `big5_early_dev_clean.parquet` 为有效基座；6 列恢复运维/入模与 Shadow/Champion 晋级仍待 Owner 审批。 |
+| [20261227_v4_test_perf_cleanup.md](engineering/20261227_v4_test_perf_cleanup.md) | `TEST-PERF` V4 测试体系清理、20.5 GiB OOM 炸弹根除、真实降算力与三层测试（FAST/FULL/RESEARCH）验收报告 | KEEP | 同口径实测 `FULL` `47.47s`（2,110 passed）、峰值 RSS `-87.9%`、`167 → 136` 文件、0 skip/xfail、0 业务改动。 |
 
 ## 历史 M3 · 候选与失效裁决
 

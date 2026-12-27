@@ -2,6 +2,9 @@
 from __future__ import annotations
 
 from datetime import date
+import pytest
+
+pytestmark = pytest.mark.slow
 
 from model.pipelines import predict_addons as mod
 

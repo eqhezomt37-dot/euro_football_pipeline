@@ -11,6 +11,8 @@
   - **E3 128 键核验与三层隔离**：124/128（96.9%）非终盘撤盘，系 5Dollar 重复/VAR 进球污染半场比分被 `_clean_half_label` 依法过滤（经查主库 18 场/106 键在 `fixture_events.period_score`、余 3 场/18 键在 `fd_matches` 有官方半场比分）；`_expand_opening_candidates` 把 FT 模板错抄进 H1（26/26 `home_goal_h1` 误抄 `away_goal_ft`）已移除，线上 `v2_prematch` 天然无终盘左连偏差。
   - **E4 五线 21.7 天实盘健康与 `811c0cb` P1 最小修复**：深圳 ECS（21.7 天、28,977 行日志）确认 **P0=`0`**，Big5 Early `22/22`、Live `77/79`（仅 12-06 2 败）、WW `10/10`、JC `10/10`、ZC `132/132`、ModelScope `295` 次 `Commit succeeded`，去重 45 波次真实同波 E2E 延迟 P50 `133.0s` / P95 `196.8s`；同步最小修复 `products/policy.py` 与 `verification/v4_inference_bundle.py` 的 3 处 P1 边界缺陷（空池/取消盘水门不崩溃、移除 `history_model_id` 自比较、允许 `early_batch <= 19:00` 兼容 `18:55` 生产触发）。
   - **诚实分维状态**：生产健康与因果核验 **`PASS（P0=0）`**｜Early 37F 研究基座 **`VALID / UNBLOCKED`**（可放行 Agent B 已批准 42 fits）｜Early 6 列恢复运维与入模 **`待 Owner 审批`**｜Shadow 接线前待补 F14 消费与 3 列 `float64` 齐平｜隔离私库 **`BLOCKED`**｜2C2G 实机/Shadow/Champion 晋级维持 **`HOLD`**。
+- **TEST-PERF V4 测试体系清理与提速闭环（已收官，回执 `research/experiments/EXP-V4-TEST-PERF/receipts/test_perf_summary.json`，详见 [TEST-PERF 验收报告](evidence/engineering/20261227_v4_test_perf_cleanup.md)）**：
+  - 根除 `tests/test_v4_assets.py` 双次全量读取 10.25 GiB `artifacts/` 引发的 **20.5 GiB OOM 炸弹**与 >824s 卡死；安全删除 31 个已退役 `legacy.m3_*` / Batch 1–4 一次性研究测试文件（`167 → 136` 文件，`-6,670` 行），通过真实降算力（进程内调用、缩小合成面板并保留双窗真多进程池、`BLAS/OMP=1`、Hypothesis 默认 `20` 样本、`worksteal` 封顶 6 worker）将 `FULL` 压至 **`47.47s`（pytest `44.88s`，2,110 passed，峰值 RSS `2,545.9 MiB` / `-87.9%`）**，`FAST` 覆盖 `1,869` 条核心测试（`27.76s–36.23s`），`RESEARCH` 独立分层（`47 passed / 18.01s`），0 skip/xfail、0 缓存残留。
 
 ## 当前最新收官进展（2026-12-27 · V4 决策合同终态收敛与 Early As-Of 专项，历史记录）
 

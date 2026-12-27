@@ -9,6 +9,8 @@ import numpy as np
 import pandas as pd
 import pytest
 
+pytestmark = pytest.mark.research
+
 ROOT = Path(__file__).resolve().parents[1]
 V40_DIR = ROOT / "research" / "experiments" / "EXP-V40-CARD-COUNT"
 if str(V40_DIR) not in sys.path:

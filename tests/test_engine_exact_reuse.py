@@ -60,11 +60,23 @@ def _patch_features(monkeypatch):
 
 def test_v24_two_seed_exact_outputs_and_deterministic_reuse(monkeypatch, tmp_path):
     _patch_features(monkeypatch)
-    train, valid = _frame(44), _frame(12, start=10000, shuffle=True)
+    # 缩小树轮数和合成样本；该测试比较复用前后逐位结果，不评估模型质量。
+    lgb_train, xgb_train = v2_engine.lgb.train, v2_engine.xgb.train
+
+    def fast_lgb(*args, **kwargs):
+        return lgb_train(*args, **{**kwargs, "num_boost_round": 3})
+
+    def fast_xgb(*args, **kwargs):
+        return xgb_train(*args, **{**kwargs, "num_boost_round": 3})
+
+    monkeypatch.setattr(v2_engine.lgb, "train", fast_lgb)
+    monkeypatch.setattr(v2_engine.xgb, "train", fast_xgb)
+    train, valid = _frame(32), _frame(4, start=10000, shuffle=True)
     # 覆盖缺边合法语义，并确认超过 2 行的非法重复 pair_id 会被 fail-closed 拦截。
     valid_missing_side = valid.iloc[:-1].reset_index(drop=True)
     valid_dup = pd.concat([valid_missing_side, valid.iloc[[0]]], ignore_index=True)
     spec = _spec()
+    spec = SimpleNamespace(**{**vars(spec), "views": ("L6d", "L7d")})
     disk = CacheStore(tmp_path / "cache")
     fitted = v2_engine.fit_v2_spec_bundle(train, spec, disk_cache=disk, resource_mode="eco", n_jobs=1,
                                           group_workers=1, return_cal_artifacts=True)

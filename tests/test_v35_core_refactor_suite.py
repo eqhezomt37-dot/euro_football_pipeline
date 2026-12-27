@@ -104,6 +104,7 @@ def test_selector_split_tiers_exact_parity_with_picks_common():
     assert len(r1) == len(r2) and len(w1) == len(w2)
 
 
+@pytest.mark.slow
 def test_free_explore_nested_adapt_placebo_and_8line_card():
     """验证自由探索、A/B 等预算嵌套前向适配、8 行极简裁决单及噪声信号安慰剂防作弊。"""
     panel = _make_oof_panel(n_matches_per_season=140, signal_boost=0.0)
@@ -254,6 +255,7 @@ class _MiniV35Spec:
     skew_jitter_sigma: float = 0.0
 
 
+@pytest.mark.slow
 def test_v2_engine_window_parallel_equivalence_and_single_seed_early_stop(tmp_path):
     """验证窗口级多进程并行（workers=2）与单进程数值等价，以及多 seed 下首 seed=42 早停生效。"""
     from model.core.feature_sets import get_feature_set
@@ -264,8 +266,8 @@ def test_v2_engine_window_parallel_equivalence_and_single_seed_early_stop(tmp_pa
 
     rng = np.random.default_rng(7)
     rows = []
-    # 构造 40 场对称双边样本（每场 2 行），确保含完整特征列
-    for m_idx in range(40):
+    # 用 16 场 4 轮对称双边样本构造 2 个独立验证窗，确保 workers=2 真实进入 ProcessPoolExecutor 而非单窗短路。
+    for m_idx in range(16):
         mid = np.int64(3_500_000_000 + m_idx)
         rr = float(1 + m_idx // 4)
         latent = float(rng.normal(0.0, 1.0))
@@ -306,11 +308,11 @@ def test_v2_engine_window_parallel_equivalence_and_single_seed_early_stop(tmp_pa
     ds_path = tmp_path / "mini_v35.parquet"
     df.to_parquet(ds_path, index=False)
 
-    # 2 个独立验证窗口，训练行与验证行严格分离
-    w1_tr = np.where(df["rel_round"].to_numpy() <= 6)[0]
-    w1_va = np.where((df["rel_round"].to_numpy() > 6) & (df["rel_round"].to_numpy() <= 8))[0]
-    w2_tr = np.where(df["rel_round"].to_numpy() <= 8)[0]
-    w2_va = np.where(df["rel_round"].to_numpy() > 8)[0]
+    # 2 个独立验证窗（len(tasks)==2），保证 workers=2 真实触发 ProcessPoolExecutor 与 _init_window_worker。
+    w1_tr = np.where(df["rel_round"].to_numpy() <= 2)[0]
+    w1_va = np.where(df["rel_round"].to_numpy() == 3)[0]
+    w2_tr = np.where(df["rel_round"].to_numpy() <= 3)[0]
+    w2_va = np.where(df["rel_round"].to_numpy() == 4)[0]
     windows = [
         {"window_id": "w1", "tr_idx": w1_tr, "va_idx": w1_va},
         {"window_id": "w2", "tr_idx": w2_tr, "va_idx": w2_va},
@@ -335,7 +337,7 @@ def test_v2_engine_window_parallel_equivalence_and_single_seed_early_stop(tmp_pa
         windows=windows,
         spec=spec,
         dataset_path=ds_path,
-        workers=2,
+        workers=1,
         fit_ref_scales=False,
         early_stop_gate=lambda _first_map: False,
     )

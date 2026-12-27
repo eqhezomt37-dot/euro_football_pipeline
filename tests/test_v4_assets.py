@@ -2,9 +2,11 @@
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import json
-import subprocess
 import sys
 import unittest
+import pytest
+from contextlib import redirect_stdout
+from io import StringIO
 
 from infrastructure.assets import baseline_oof_paths
 from infrastructure.assets import inspect_assets
@@ -92,23 +94,29 @@ class V4AssetsTest(unittest.TestCase):
         self._fixtures(("early",), tuple(f"w{i:02}" for i in range(1, 37)))
         active_path = ROOT / "model/registry/deployments/active.json"
         plan_path = ROOT / "configs/plans/architecture_screen.json"
-        before = {path: path.read_bytes() for path in (active_path, plan_path)}
+        # 元数据快照可证明文件未新增、删除、改大小或改写，同时避免把大型资产读入内存。
+        before = {path: (path.stat().st_size, path.stat().st_mtime_ns)
+                  for path in (active_path, plan_path)}
         output_root = ROOT / "artifacts"
-        output_before = ({path.relative_to(ROOT): path.read_bytes()
+        output_before = ({path.relative_to(ROOT): (path.stat().st_size, path.stat().st_mtime_ns)
                           for path in output_root.rglob("*") if path.is_file()}
                          if output_root.exists() else None)
-        result = subprocess.run(
-            [sys.executable, "-B", "-m", "football_cli", "assets", "--track", "early",
-             "--asset-root", str(self.root)],
-            cwd=ROOT, capture_output=True, text=True, encoding="utf-8", check=False,
-        )
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        report = json.loads(result.stdout)
+        import football_cli
+        original_argv = sys.argv
+        output = StringIO()
+        try:
+            sys.argv = ["football_cli", "assets", "--track", "early", "--asset-root", str(self.root)]
+            with redirect_stdout(output):
+                football_cli.main()
+        finally:
+            sys.argv = original_argv
+        report = json.loads(output.getvalue())
         self.assertEqual(report["status"], "PRESENCE_PRECHECK_ONLY")
         self.assertEqual(report["tracks"][0]["dataset"]["path"],
                          "model/artifacts/datasets/big5_v32_early1900_dataset.parquet")
-        self.assertEqual({path: path.read_bytes() for path in before}, before)
-        after_output = ({path.relative_to(ROOT): path.read_bytes()
+        self.assertEqual({path: (path.stat().st_size, path.stat().st_mtime_ns)
+                          for path in before}, before)
+        after_output = ({path.relative_to(ROOT): (path.stat().st_size, path.stat().st_mtime_ns)
                          for path in output_root.rglob("*") if path.is_file()}
                         if output_root.exists() else None)
         self.assertEqual(after_output, output_before)

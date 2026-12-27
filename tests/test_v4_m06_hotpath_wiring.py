@@ -4,6 +4,9 @@ from datetime import date, datetime, timezone
 from hashlib import sha256
 
 import pandas as pd
+import pytest
+
+pytestmark = pytest.mark.slow
 
 from model.pipelines import predict_daily as daily
 from app import local_auto_refresh as refresh, publish_to_modelscope as pub

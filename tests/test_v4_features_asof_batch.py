@@ -140,6 +140,7 @@ def test_reject_or_preserve_bad_request():
         build_asof_features_batch(f, requests=[(LARGE, START.replace(tzinfo=None))])
 
 
+@pytest.mark.slow
 def test_synthetic_timing_and_equivalence():
     n = 380
     rng = Random(1219)

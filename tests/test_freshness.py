@@ -5,6 +5,7 @@ import sys
 import sqlite3
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
+import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'code'))
 from app import check_freshness as freshness
@@ -123,6 +124,7 @@ def test_v2_freshness_passes_with_active_pointer_and_fresh_dataset(tmp_path):
 
 
 def test_v3_single_track_freshness_checks_only_prod_and_v3_dataset(tmp_path, monkeypatch, capsys):
+    from contextlib import nullcontext
     from model.core.serving import save_v2_model_package
 
     # 使用当前 UTC 时间，避免随日历推移超过 7 天新鲜度阈值导致假失败。
@@ -146,13 +148,31 @@ def test_v3_single_track_freshness_checks_only_prod_and_v3_dataset(tmp_path, mon
         }},
     }), encoding='utf-8')
 
-    result = freshness.check_v2_deployment_freshness(tmp_path, now_utc=now)
+    # 同一次主检查结果同时核对命令输出，避免 CLI 测试重复扫描锁定文件。
+    reports = {}
+    original_check = freshness.check_v2_deployment_freshness
 
+    def capture_check(*args, **kwargs):
+        reports['result'] = original_check(*args, **kwargs)
+        return reports['result']
+
+    monkeypatch.setattr(freshness, 'check_v2_deployment_freshness', capture_check)
+    monkeypatch.setattr(freshness, 'ROOT', tmp_path)
+    # CLI 主函数的 V2 检查只需验证数据集与锁包；旁边的大底表汇总使用空桩，避免读本机主库。
+    monkeypatch.setattr(freshness, 'connect', lambda **_kwargs: nullcontext(sqlite3.connect(':memory:')))
+    monkeypatch.setattr(freshness, 'dataset_times', lambda _conn: [])
+    monkeypatch.setattr(freshness, 'report_day', lambda *_args, **_kwargs: None)
+    class FixedDatetime(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return now.astimezone(tz) if tz is not None else now.replace(tzinfo=None)
+
+    monkeypatch.setattr(freshness, 'datetime', FixedDatetime)
+    assert freshness.main(['--check-v2']) == 0
+    result = reports['result']
     assert result['ok'] is True
     assert result['dataset_age_days'] == 0
     assert not any('shadow' in error or 'rollback_target' in error for error in result['errors'])
-    monkeypatch.setattr(freshness, 'ROOT', tmp_path)
-    assert freshness.main(['--check-v2']) == 0
     assert 'V2 部署新鲜度检查：通过' in capsys.readouterr().out
 
 
@@ -339,6 +359,7 @@ def test_default_mode_without_strict_keeps_zero_exit(tmp_path, monkeypatch):
     assert freshness.main(['--date', '2026-11-24']) == 0
 
 
+@pytest.mark.slow
 def test_strict_rejects_empty_schedule_invalid_and_stale_odds_and_lineup_status(tmp_path, monkeypatch, capsys):
     import json
     monkeypatch.setattr(freshness, 'OUT', tmp_path / 'output')

@@ -11,6 +11,10 @@ from model.pipelines.predict_daily import (
     _format_prematch_diagnostics,
     _select_track_deployment,
 )
+
+pytestmark = pytest.mark.slow
+
+
 def test_event_feature_entry_rejects_missing_required_fields():
     # 明确在线入口的最小行合同，避免缺字段时静默生成全零特征。
     with np.testing.assert_raises_regex(ValueError, "缺少字段"):

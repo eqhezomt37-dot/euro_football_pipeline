@@ -10,6 +10,8 @@ import numpy as np
 import pandas as pd
 import pytest
 
+pytestmark = pytest.mark.research
+
 from bases.research_base import CONFIG_PATH, load_research_base
 from dataprep.odds_expand import ALL_20_MARKETS
 from scripts import kaggle_m3_six_cell_map as runner

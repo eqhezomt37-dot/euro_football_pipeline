@@ -12,6 +12,8 @@ from types import SimpleNamespace
 import pandas as pd
 import pytest
 
+pytestmark = pytest.mark.slow
+
 from app import cloud_scheduler, local_auto_refresh, predictions, publish_to_modelscope as publisher
 from ingest import sync_presnap
 

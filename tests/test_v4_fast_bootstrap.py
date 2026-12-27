@@ -147,6 +147,7 @@ def test_invalid_sampling_settings(settings):
         paired_cluster_bootstrap([1, 2], [[0, 0], [0, 1]], **settings)
 
 
+@pytest.mark.slow
 def test_large_synthetic_equivalence_and_timing():
     rng = np.random.default_rng(20261220)
     clusters, rows_per_cluster, draws = 1536, 16, 2000

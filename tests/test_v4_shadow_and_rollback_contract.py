@@ -3,7 +3,6 @@ from copy import deepcopy
 from hashlib import sha256
 import json
 import os
-import subprocess
 import sys
 from time import perf_counter
 from pathlib import Path
@@ -201,8 +200,8 @@ def test_rollback_rejects_invalid_record_without_pointer_write(tmp_path, field, 
     assert (store.targets_path.read_bytes(), record_path.read_bytes()) == before
 
 
-def _isolated_wave(root):
-    """分别在新解释器中跑相同的候选→正式选单→模拟远端；统计边界不含训练与网络。"""
+def _isolated_wave(root, *, archive_enabled):
+    """用独立目录依次跑归档开关两态；统计边界不含训练与网络。"""
     import pandas as pd
     import numpy as np
     from app import local_auto_refresh as refresh
@@ -211,9 +210,10 @@ def _isolated_wave(root):
     from test_v4_m06_hotpath_wiring import ASOF, DAY as sale_day, frames
 
     base = frames()[0]
+    # 4 场合成输入足以覆盖选单、归档与发布；RSS/wall 上界仍按整段工作负载检查。
     scored = pd.concat([base.assign(match_id=np.int64(2**34 + i), fixture_id=np.int64(2**34 + i),
                                     matchup=f"A{i} vs B{i}", pair_id=f"p{i}")
-                        for i in range(32)], ignore_index=True)
+                        for i in range(4)], ignore_index=True)
     scored["_score_row_id"] = np.arange(len(scored), dtype=np.int64)
     formal, selected = scored.iloc[::2].copy(), scored.iloc[::8].copy()
     feed = {"current_sales_date": str(sale_day), "picks": [
@@ -223,6 +223,13 @@ def _isolated_wave(root):
            "scheduled_at": ASOF.isoformat(), "executed_at": ASOF.isoformat(), "data_asof": ASOF.isoformat()}
     remote = {}
     with pytest.MonkeyPatch.context() as m:
+        m.delenv("MODELSCOPE_TOKEN", raising=False)
+        if archive_enabled:
+            m.setenv("V4_M06_ARCHIVE_ROOT", str(root / "archive"))
+            m.setenv("V4_M06_ARCHIVE_SPOOL", str(root / "spool"))
+        else:
+            m.delenv("V4_M06_ARCHIVE_ROOT", raising=False)
+            m.delenv("V4_M06_ARCHIVE_SPOOL", raising=False)
         m.setattr(pub, "SNAPSHOTS", root / "snapshots")
         m.setattr(lane_pointers, "_utc_now_iso", lambda: ASOF.isoformat())
         m.setattr(pub, "_remote_feed_sha", lambda: remote.get("sha"))
@@ -258,38 +265,30 @@ def _isolated_wave(root):
     else:
         import resource
         rss = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss * (1 if sys.platform == "darwin" else 1024)
-    print(json.dumps({"seconds": seconds, "peak_rss_bytes": rss, "feed_sha": remote["sha"]}))
+    return {"seconds": seconds, "peak_rss_bytes": rss, "feed_sha": remote["sha"]}
 
 
 def test_archive_on_off_isolated_wall_and_peak_rss(tmp_path):
-    repo = Path(__file__).resolve().parents[1]
     reports = {}
     for mode in ("off", "on"):
         folder = tmp_path / mode
         folder.mkdir()
-        env = {**os.environ, "PYTHONDONTWRITEBYTECODE": "1",
-               "PYTHONPATH": os.pathsep.join(str(x) for x in [repo, repo / "code", repo / "tests"])}
-        for var in ("MODELSCOPE_TOKEN", "V4_M06_ARCHIVE_ROOT", "V4_M06_ARCHIVE_SPOOL"):
-            env.pop(var, None)
-        archive = folder / "archive"
-        if mode == "on":
-            env.update(V4_M06_ARCHIVE_ROOT=str(archive), V4_M06_ARCHIVE_SPOOL=str(folder/"spool"))
-        started = perf_counter()
-        cp = subprocess.run([sys.executable, "-B", __file__, str(folder)], cwd=repo, env=env,
-                            capture_output=True, text=True, timeout=90)
-        assert cp.returncode == 0, cp.stderr + cp.stdout
-        reports[mode] = {**json.loads(cp.stdout.splitlines()[-1]), "process_seconds": perf_counter() - started}
-        if mode == "on":
-            stored = archive / sha256(b"shadow-benchmark").hexdigest()
-            read = lambda event: json.loads((stored / (event + ".json")).read_bytes())["record"]["payload"]
-            assert [len(read(s)["rows"]) for s in ("candidates", "eligible", "ranking", "selected")] == [64, 32, 32, 8]
-            assert read("publication")["remote_sha256"] == reports[mode]["feed_sha"]
-        else:
-            assert not archive.exists()
+        reports[mode] = _isolated_wave(folder, archive_enabled=mode == "on")
+    stored = tmp_path / "on" / "archive" / sha256(b"shadow-benchmark").hexdigest()
+    read = lambda event: json.loads((stored / (event + ".json")).read_bytes())["record"]["payload"]
+    assert [len(read(s)["rows"]) for s in ("candidates", "eligible", "ranking", "selected")] == [8, 4, 4, 1]
+    assert read("publication")["remote_sha256"] == reports["on"]["feed_sha"]
+    assert not (tmp_path / "off" / "archive").exists()
     assert reports["off"]["feed_sha"] == reports["on"]["feed_sha"]
-    assert all(r["seconds"] > 0 and r["peak_rss_bytes"] > 0 for r in reports.values())
-    print("M06 isolated synthetic 64 candidates:", json.dumps(reports))
+    assert all(0 < r["seconds"] < 15.0 and 0 < r["peak_rss_bytes"] < 1024 ** 3 for r in reports.values())
+    print("M06 isolated synthetic 8 candidates:", json.dumps(reports))
 
 
 if __name__ == "__main__":
-    _isolated_wave(Path(sys.argv[1]))
+    root = Path(sys.argv[1])
+    reports = {}
+    for mode in ("off", "on"):
+        folder = root / mode
+        folder.mkdir()
+        reports[mode] = _isolated_wave(folder, archive_enabled=mode == "on")
+    print(json.dumps(reports))

@@ -30,7 +30,8 @@
 - 长期科学研究原则（S01–S08）、量质拆解公式与六层评价体系（L0–L5）以[模型评估与实验规范](../模型评估与实验规范.md#6-科学研究原则s01s08与六层评价体系l0l5)为唯一权威合同；禁止未经验证直接篡改冻结输出、用探索性 OOF 最优冒充独立确认，或跳过基线敏感度测量直接叠加强抗噪假设。
 - **工程收敛与科研资产保护硬约束（M3-C0）**：实验轮次不是公共能力的实现边界，新增前必须先查找现有权威实现并证明必要性，删除前必须证明安全性，完成后验证收敛性；技术债务棘轮只减不增，禁止通过重命名、放宽断言或扩大排除绕过架构门禁；`research/` 科研资产按 `ACTIVE/KNOWLEDGE/EVIDENCE/REPRODUCIBLE/REDUNDANT/TEMPORARY/UNKNOWN` 保护（`UNKNOWN` 默认禁删，严禁批量删迁）。
 - **新增公共代码准入 8 问**：新增公共训练/评价/特征/结算能力前须确认：① 现有权威实现位置；② 无法直接复用的原因；③ 能否小幅扩展现有实现；④ 新代码的独立业务职责；⑤ 是否新增执行入口；⑥ 是否新增依赖方向；⑦ 哪些旧代码/测试可同步退役；⑧ 如何以真实数据证明行为零漂移。
-- **跨会话永久无损性能默认行为**：`pytest.ini` 已默认启用自适应并行与无缓存（`-p no:cacheprovider -n auto --dist worksteal`，需串行时显式加 `-n 0`）；`tests/conftest.py` 自动启用无字节码与单线程 BLAS/OMP 锁（`PYTEST_WORKERS` 可覆写 worker 数）；`kaggle_m3_batch4_runner.py` 启用内容寻址原子磁盘缓存（`M3_BATCH4_CACHE_DIR`）与 5-seed `DMatrix` 复用；特征/评价侧优先 Parquet 按需读列与向量化，所有提速须以真实冷/热缓存 benchmark 与 `0.0` 数值漂移验收为准。
+- **测试三层入口**：FAST 为 `python -B -m pytest -q -m "not slow and not research"`；FULL 默认入口为 `python -B -m pytest -q`（自动排除 `research`）；RESEARCH 为 `python -B -m pytest -q -m research`。pytest 默认无缓存并用 `-n auto --dist worksteal`，worker 最多 6 个；`PYTEST_WORKERS` 可覆写。
+- **单线程计算护栏**：`tests/conftest.py` 强制设置 `OMP_NUM_THREADS`、`OPENBLAS_NUM_THREADS`、`MKL_NUM_THREADS`、`NUMEXPR_NUM_THREADS` 为 `1`；本机全仓验证优先保持默认 `worksteal` 与最多 6 个 worker。
 
 ## 交接
 

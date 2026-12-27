@@ -11,6 +11,8 @@ import subprocess
 import tokenize
 from urllib.parse import unquote, urlsplit
 
+import pytest
+
 
 ROOT = Path(__file__).resolve().parents[1]
 LAYERS = ("infrastructure", "dataprep", "prediction", "products", "bases", "verification", "release")
@@ -289,6 +291,7 @@ def inspect_fitness(root, *, files=None, health_files=(), base=None):
             "python_stats": python_stats}
 
 
+@pytest.mark.slow
 def test_repository_fitness():
     report = inspect_fitness(ROOT)
     assert not report["errors"], "\n".join(report["errors"])

@@ -14,6 +14,8 @@ import numpy as np
 import pandas as pd
 import pytest
 
+pytestmark = pytest.mark.slow
+
 from core.common import FIVEDOLLAR_LEAGUES
 from core.settlement import LABELS, SCORE_UNIT, settle, settle_corner_handicap
 from model.features import v32_new_features as events

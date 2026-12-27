@@ -16,27 +16,35 @@ def run(root, *args):
 
 
 def test_real_repository_json(tmp_path):
+    """在轻量临时仓库验 CLI 输出；真实仓库全树扫描由 fitness 测试单独验一次。"""
+    from test_architecture_fitness import _fixture
+
+    _fixture(tmp_path)
+    for directory in ("legacy", "research", "model", "tests", "code"):
+        (tmp_path / directory).mkdir(exist_ok=True)
+        (tmp_path / directory / "sample.py").write_text("VALUE = 1\n", encoding="utf-8")
+    (tmp_path / "tests" / "test_one.py").write_text("def test_one():\n    assert True\n", encoding="utf-8")
+    for i in range(10):
+        (tmp_path / "scripts" / f"sample_{i}.py").write_text("VALUE = 1\n", encoding="utf-8")
     output = tmp_path / "health.json"
-    before = {p for name in ("__pycache__", ".pytest_cache") for p in ROOT.rglob(name)}
-    proc = run(ROOT, "--strict", "--json-out", output)
+    proc = run(tmp_path, "--strict", "--json-out", output)
     assert proc.returncode == 0, proc.stderr.decode()
     raw = output.read_bytes()
     assert raw.startswith(codecs.BOM_UTF8)
     data = json.loads(raw)
     assert not data["gate_errors"] and "subprocess" in data["limitations"]
     assert {"research", "legacy", "code", "tests"} <= data["files_by_top_dir"].keys()
-    assert all(data["python_loc"][k] > 0 for k in ("core", "scripts", "production", "legacy", "research", "tests"))
-    assert data["test_files"] > 0 and data["test_tree_loc"] == data["python_loc"]["tests"]
+    assert all(data["python_loc"][k] > 0 for k in ("core", "scripts", "legacy", "research", "tests"))
+    assert data["test_files"] == 1 and data["test_tree_loc"] == data["python_loc"]["tests"]
     assert data["markdown_files"] > 0
     for key, metric in (("largest_python_files", "loc"), ("static_local_fanout", "modules")):
         rows = data[key]
         assert len(rows) == 10 and rows == sorted(rows, key=lambda r: (-r[metric], r["path"]))
-        assert all((ROOT / row["path"]).is_file() for row in rows)
+        assert all((tmp_path / row["path"]).is_file() for row in rows)
     for k, v in data["debt_by_kind"].items():
         assert v["actual"] <= v["registered"]
         if k in ("scripts_train", "scripts_eval"):
             assert data["m3_entrypoints"][k] == v["actual"]
-    assert {p for name in ("__pycache__", ".pytest_cache") for p in ROOT.rglob(name)} == before
 
 
 def test_virtual_repo_and_strict_failure(tmp_path):

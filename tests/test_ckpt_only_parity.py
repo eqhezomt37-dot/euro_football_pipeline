@@ -10,6 +10,8 @@ import numpy as np
 import pandas as pd
 import pytest
 
+pytestmark = pytest.mark.slow
+
 from model.features import build_big5_v2 as builder, v32_new_features as events
 from model.features.v2_prematch import build_v2_prematch_rows
 from test_match_spine import _create_mock_db

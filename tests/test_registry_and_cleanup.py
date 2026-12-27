@@ -2,7 +2,9 @@ import json
 import os
 import subprocess
 import sys
+from contextlib import redirect_stdout
 from datetime import datetime, timedelta
+from io import StringIO
 from pathlib import Path
 
 import pytest
@@ -22,6 +24,16 @@ from model.registry import (
 )
 from model.configs import V24_LIVE_CLEAN, get_spec, verify_alias_roundtrip
 from model.core.cache_store import CacheLease
+from app.cleanup_runtime import main as cleanup_main
+
+
+def _cleanup(root, *arguments):
+    """在当前 pytest 进程执行清理 CLI 的主函数，避免反复导入 NumPy/Pandas。"""
+    output = StringIO()
+    with redirect_stdout(output):
+        result = cleanup_main(["--root", str(root), *arguments])
+    assert result == 0
+    return result, output.getvalue()
 
 
 def test_long_model_ids_and_aliases():
@@ -60,7 +72,7 @@ def test_deprecated_champion_aliases_are_rejected(alias):
         get_spec(alias)
 
 
-def test_recipe_status_and_prototype_cli_rejection():
+def test_recipe_status_and_prototype_cli_rejection(monkeypatch, capsys):
     """原型配方能查询生命周期，但训练和回测入口在执行前明确拒绝。"""
     prototype = next(model_id for model_id, recipe in MODEL_RECIPES.items() if recipe.recipe_id == "dist_challenger")
     assert prototype in STANDARD_MODEL_IDS
@@ -68,14 +80,14 @@ def test_recipe_status_and_prototype_cli_rejection():
     with pytest.raises(ValueError, match="当前状态为 prototype"):
         ensure_model_capability("dist_challenger")
 
-    root = Path(__file__).resolve().parents[1]
-    for module in ("model.pipelines.train", "model.pipelines.backtest"):
-        result = subprocess.run(
-            [sys.executable, "-B", "-m", module, "--config", "dist_challenger"],
-            cwd=root, capture_output=True, text=True,
-        )
-        assert result.returncode != 0
-        assert "当前状态为 prototype" in result.stderr
+    from model.pipelines import backtest, train
+
+    for module in (train, backtest):
+        monkeypatch.setattr(sys, "argv", [module.__name__, "--config", "dist_challenger"])
+        with pytest.raises(SystemExit) as result:
+            module.main()
+        assert result.value.code == 2
+        assert "当前状态为 prototype" in capsys.readouterr().err
 
 
 def test_manifest_is_immutable_and_pointers_are_atomic(tmp_path):
@@ -111,12 +123,10 @@ def test_cleanup_dry_run_and_apply_only_remove_expired_files(tmp_path):
     old_time = (datetime.now().astimezone() - timedelta(days=30)).timestamp()
     os.utime(old_log, (old_time, old_time))
     os.utime(recent_log, None)
-    script = Path(__file__).resolve().parents[1] / "code" / "app" / "cleanup_runtime.py"
-    common = [sys.executable, "-B", str(script), "--root", str(root), "--keep-days", "14"]
-    dry_run = subprocess.run(common + ["--dry-run"], check=True, capture_output=True, text=True)
-    assert "old.log" in dry_run.stdout
+    _, dry_run = _cleanup(root, "--keep-days", "14", "--dry-run")
+    assert "old.log" in dry_run
     assert old_log.exists()
-    subprocess.run(common + ["--apply"], check=True, capture_output=True, text=True)
+    _cleanup(root, "--keep-days", "14", "--apply")
     assert not old_log.exists()
     assert all(path.exists() for path in (recent_log, protected_db, protected_v1, protected_weight))
 
@@ -136,10 +146,8 @@ def test_cleanup_preserves_run_artifacts_and_active_leases(tmp_path):
     old = (datetime.now().astimezone() - timedelta(days=30)).timestamp()
     for path in (run_file, leased_file, temp_file):
         os.utime(path, (old, old))
-    script = Path(__file__).resolve().parents[1] / "code" / "app" / "cleanup_runtime.py"
-    common = [sys.executable, "-B", str(script), "--root", str(root), "--keep-days", "14", "--apply"]
     with CacheLease(root / "model" / "artifacts" / "cache", "active-test", [leased_file]):
-        subprocess.run(common, check=True, capture_output=True, text=True)
+        _cleanup(root, "--keep-days", "14", "--apply")
         assert leased_file.exists()
     assert run_file.exists()
     assert not temp_file.exists()
@@ -172,15 +180,11 @@ def test_cleanup_never_removes_builder_checkpoints_and_removes_node_pairs(tmp_pa
     old = (datetime.now().astimezone() - timedelta(days=30)).timestamp()
     for path in (checkpoint, manifest, pair_joblib, pair_json, orphan):
         os.utime(path, (old, old))
-    script = Path(__file__).resolve().parents[1] / "code" / "app" / "cleanup_runtime.py"
-    result = subprocess.run(
-        [sys.executable, "-B", str(script), "--root", str(root), "--keep-days", "14", "--apply"],
-        check=True, capture_output=True, text=True,
-    )
+    _, output = _cleanup(root, "--keep-days", "14", "--apply")
     assert checkpoint.exists() and manifest.exists()
     assert not pair_joblib.exists() and not pair_json.exists()
     assert orphan.exists()
-    assert "字节" in result.stdout
+    assert "字节" in output
 
 
 def test_cleanup_node_cache_budget_removes_oldest_pairs(tmp_path):
@@ -194,10 +198,6 @@ def test_cleanup_node_cache_budget_removes_oldest_pairs(tmp_path):
     old = (datetime.now().astimezone() - timedelta(days=5)).timestamp()
     for path in old_pair:
         os.utime(path, (old, old))
-    script = Path(__file__).resolve().parents[1] / "code" / "app" / "cleanup_runtime.py"
-    result = subprocess.run(
-        [sys.executable, "-B", str(script), "--root", str(root), "--max-node-cache-gb", "0", "--dry-run"],
-        check=True, capture_output=True, text=True,
-    )
-    assert all(str(path) in result.stdout for path in old_pair + new_pair)
+    _, output = _cleanup(root, "--max-node-cache-gb", "0", "--dry-run")
+    assert all(str(path) in output for path in old_pair + new_pair)
     assert all(path.exists() for path in old_pair + new_pair)
