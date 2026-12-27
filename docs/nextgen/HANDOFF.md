@@ -3,6 +3,15 @@
 这是 V4 当前进度的唯一入口。上半场工程收敛、M2 五线历史复刻、Research Base v1 冻结、M3 全系列科研（首轮 12 格、Batch 1–4、M3-T/T2、M3-MIC、M3-FINAL-CONVERGENCE/VALIDATION、M3-S）及 **V4 LAST-MILE 在线决策科学终局研究与生产工程闭环**均已完成；当前处于 **M4 生产实机验收前准备阶段（非发布切流）**。
 现役 V3.4、`main`（`6f711fa`）、`active.json` 和生产部署保持冻结；线上实际运行状态查[根交接](../../HANDOFF.md)。
 
+## 当前最新收官进展（2026-12-27 · Early 数据合同终局与发布工程 W1–W2 收口）
+
+- **Early 43F 数据合同终局与发布工程 W1–W2 闭环（已收官，远端轻量审查包 `research/experiments/EXP-V4-EARLY-CONTRACT-V2/receipts/`，详见 [Early 合同终局与发布工程收口报告](evidence/engineering/20261227_early_contract_v2_and_release_closure.md)）**：
+  - **`P1-Early-01` 权威公式收口（`8690e01`）**：在 `model/features/v2_loaders.py` 唯一收敛 `target_market_stats` 与 `recent_total_history`，`early1900_builder.py` 改用未裁剪原始底表合法市场桶 + `HistoryEventBuffer`（`ready_at <= cutoff_1900_utc`）对全部 `opening_covered` 行统一重算 `tgt_*` 4 列，彻底消除未来终盘变线分支依赖，现役默认路径零数值漂移。
+  - **Owner 拍板恢复 Early 六列（完整 43F 基座 + 同表 37F 消融对照，0 fits）**：FIFA 4 列在 `v2_loaders.py` / `build_big5_v2.py` 落地 `最晚国脚出场UTC + 150m <= decision_cutoff_utc` 严格护栏（纯征召 0 出场豁免，拉丁队名 `loose_key` 兜底找回 `AC Ajaccio / Salernitana` 414 行真实负荷，`code/app/check_freshness.py --fifa-shadow` 本机实测 **`OK`**，`cloud_scheduler.py` 新增默认关闭低峰原子换代钩子）；教练/连续性 2 列落地联赛当地日历 `start_date < cutoff_date` 与同日双教练冲突转 `NaN` 护栏（覆盖 4 场同日上任与 `tm_club_id=1038` 5 例重叠）。
+  - **独立版本化 43F 资产签发（旧冻结资产 SHA 逐字节未变）**：生成 `artifacts/v4_early_contract_v2/big5_early_dev_43f_v2.parquet`（`250,024 × 144`，SHA `4c13f4ca...`，`2026-27 == 0`，覆盖键与旧 Dev `250,024/250,024` 100% 对齐，修复 5 列 `0` 漂移，同表有序 37F 投影即公平消融对照）；128 键维持 `e3_128_keys_full_audit.csv` 三层隔离；正式交付 Agent B 独立验收并重新核定 Early 训练预算（不机械沿用旧 42 fits）。
+  - **发布工程 W1–W2 收口（`ac6b724` / `1583234` / `4385c1e` / `66c76c1` / `76c1c02`）**：落地两阶段冻包验签（`verify_bundle_assets_stage1/stage2`、真实 `f14_dev_frozen_v1` 校验与 6 项独立 `history_binding`）、`products/policy.py` `P1-Policy-01/02` 闭环、`run_a4_three_layer_aa.py` 不可变升版 `P1-Release-01`（禁覆写旧 `v3_contract`）、以及 `v32_new_features.py` / `v2_prematch.py` 冻结 F14 在线消费 + 3 列 S-tier 无损 `float32 -> float64` 齐平（已通过本机真实 `f14_dev_frozen_20260701.json` 验签，现役无参 V3.4 零漂移）。
+  - **诚实分维状态**：Early 43F/37F 数据合同与 `P1-Early-01` **`DONE / VERIFIED`**｜F14 消费 / S-tier 齐平 / Policy & Release P1 **`DONE / VERIFIED`**｜Agent B 独立验收与重定 Early 训练计划 **`PENDING_AGENT_B`**｜隔离私有验证库 & 2C2G 实机压测 **`BLOCKED`**｜正式 Shadow / M0.06 开启 / Champion 晋级维持 **`HOLD（待 Owner 授权）`**。
+
 ## 当前最新收官进展（2026-12-27 · PROD-EVIDENCE-AUDIT 生产实证审计与 Early As-Of 对账闭环）
 
 - **PROD-EVIDENCE-AUDIT 与 EARLY-ASOF-RECONCILIATION 闭环（已收官，远端轻量审查包 `research/experiments/EXP-V4-PROD-EVIDENCE-AUDIT/receipts/`，12 张 300 DPI 图表见本机 `artifacts/v4_prod_evidence_audit/charts/`，详见 [生产实证审计与 Early 对账报告](evidence/engineering/20261227_prod_evidence_audit.md)）**：

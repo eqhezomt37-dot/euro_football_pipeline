@@ -1,0 +1,13 @@
+﻿{
+  "status": "OK",
+  "reason": "最近闭窗已覆盖且时间戳检查通过",
+  "expected_window_end": "2026-11-17",
+  "latest_window_end": "2026-11-17",
+  "roster_coverage": "PREVIOUS_WINDOW_LOWER_BOUND",
+  "missing_previous_teams": 0,
+  "rows": 4998,
+  "missing_utc": 1199,
+  "missing_utc_rate": 0.23989595838335334,
+  "invalid_utc": 0,
+  "missing_with_load": 0
+}

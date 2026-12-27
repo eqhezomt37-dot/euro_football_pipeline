@@ -3,6 +3,14 @@
 这里保留会改变下一次实验设计的判断。完整原始记录见[证据索引](evidence/README.md)，当前可执行的下一步见 [HANDOFF](HANDOFF.md)。
 每项结论只对原来的市场池、时钟、来源和分母有效。复现、预测提升、产品采用是三种不同结论。
 
+## V4 Early 数据合同终局（`P1-Early-01` + 43F 恢复）与发布工程收口（2026-12-27）
+
+基于 `refactor/v4-clean-architecture` W1–W2 闭环、本机 385.3s 零拟合全量实证（`250,024` 共同覆盖键，`2026-27 == 0`）与真实冻结资产验签；完整合同与差异归因见 [Early 合同终局与发布工程收口报告](evidence/engineering/20261227_early_contract_v2_and_release_closure.md) 及 `research/experiments/EXP-V4-EARLY-CONTRACT-V2/receipts/`。
+
+- **`P1-Early-01` 唯一权威公式定稿**：`tgt_*` 4 列唯一权威口径为 `build_big5_v2` / `v2_prematch` 的合法可结算市场历史桶语义（绝不能简单将旧 `_target_history` 的 `changed` 改为 `covered`，否则会混入无历史可结算盘口场次）。已收敛共享纯函数 `v2_loaders.py:target_market_stats` 与 `recent_total_history`，对全部 `opening_covered` 行走统一 19:00 `HistoryEventBuffer` 路径，彻底消除对未来终盘变线的分支依赖（实值变化 `4.12%–4.18%`，固定 19:00 输入改终盘反事实差严格 `0.0`）。
+- **Early 43F 恢复与历史复用边界**：新签发独立版本化基座 `big5_early_dev_43f_v2.parquet`（SHA `4c13f4ca...`，同表有序 37F 投影即公平对照，旧冻结表原字节保留）。全表核验确认：修复 5 列 `0` 漂移；FIFA 4 列在纯征召 0 出场豁免与 `loose_key` 兜底后找回 `414` 行真实负荷且 `0` 时点违规（`--fifa-shadow` 实测 `OK`）；教练/连续性 2 列严格 `start_date < cutoff_date` 消歧并吸收主库已补 `2021-22` 暖机核心阵容；裁判 6 列继承最新终盘底表补库更新。因 `tgt_*`、6 列与裁判底座均更新，旧 Early OOF 仅作历史敏感性对照，新 43F/37F 训练预算须由 Agent B 独立验收后重定；Live / WW / JC / ZC / Champion 无需连带重训。
+- **S-tier 精度真相与 F14 冻结消费定稿**：本机全量核验确认 `big5_v32_s_tier_live_cols.parquet`（310,744 行）与 `big5_live_dev_clean.parquet`（276,152 行）三列底层 `100%` 为 `Float32` 精度（与 `float32 → float64` 差严格 `0.0`）；V4 显式冻结模式已完成 Stage-1 验签字节直连消费与边界无损升型 `float64`，通过本机真实 `f14_dev_frozen_20260701.json` 验签且现役无参 V3.4 零漂移。
+
 ## V4 生产实证审计与 Early As-Of 对账纠偏（2026-12-27）
 
 基于深圳 ECS 21.7 天只读实盘证据（28,977 行日志、45 去重波次、90 场 Early 实盘特征快照、ModelScope 实时读回）、本机只读主库 250,032 共同键三方重放及与 Agent B `679911d` 独立交叉对账（`0` 次训练、`2026-27` 仅用于工程可靠性与可得性审计）；完整证据见 [生产实证审计与 Early 对账报告](evidence/engineering/20261227_prod_evidence_audit.md) 与 `research/experiments/EXP-V4-PROD-EVIDENCE-AUDIT/receipts/`。
