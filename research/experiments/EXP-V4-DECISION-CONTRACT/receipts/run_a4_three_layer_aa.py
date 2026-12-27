@@ -1,9 +1,12 @@
 """V4 A4：31 窗 OOF 三层逐行 A/A 与 Release 冷加载确定性回执。"""
 from __future__ import annotations
 
+import argparse
 import hashlib
 import importlib.util
 import json
+import os
+import re
 import sys
 import tempfile
 import time
@@ -32,40 +35,71 @@ def import_file(name: str, path: Path):
     return module
 
 
-def write_new(path: Path, value: dict) -> str:
-    raw = json.dumps(value, ensure_ascii=False, indent=2).encode("utf-8")
-    if path.exists():
-        old_raw = path.read_bytes()
-        if old_raw == raw:
-            return hashlib.sha256(raw).hexdigest()
-        old = json.loads(old_raw.decode("utf-8"))
-        if "strategy" in value and "strategy" in old:
-            old_strategy, new_strategy = dict(old["strategy"]), dict(value["strategy"])
-            old_sha = old_strategy.pop("implementation_sha256", None)
-            new_sha = new_strategy.pop("implementation_sha256", None)
-            safe_refresh = (old.get("lane") == value.get("lane")
-                            and old.get("model_asset_id") == value.get("model_asset_id")
-                            and old_strategy == new_strategy and old_sha is not None and new_sha is not None)
-        else:
-            old_release, new_release = dict(old), dict(value)
-            old_recipe, new_recipe = dict(old_release.get("recipe", {})), dict(new_release.get("recipe", {}))
-            old_release["recipe"], new_release["recipe"] = {}, {}
-            old_recipe.pop("sha256", None); new_recipe.pop("sha256", None)
-            safe_refresh = old_release == new_release and old_recipe == new_recipe
-        if not safe_refresh:
-            raise FileExistsError(f"refusing to replace different versioned asset: {path}")
-        path.write_bytes(raw)
-        return hashlib.sha256(raw).hexdigest()
-    with path.open("xb") as stream:
-        stream.write(raw)
+DEFAULT_RELEASE_TAG = "w2_contract_v4"
+
+
+def write_new(path: Path, value: dict | bytes) -> str:
+    """先写完整临时文件再原子占位；即使两个签发进程同时进入也不覆盖先到者。"""
+    raw = value if isinstance(value, bytes) else json.dumps(
+        value, ensure_ascii=False, indent=2, allow_nan=False).encode("utf-8")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if not path.exists():
+        with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as tmp:
+            name = Path(tmp.name)
+            try:
+                tmp.write(raw)
+            except BaseException:
+                tmp.close()
+                name.unlink(missing_ok=True)
+                raise
+        try:
+            try:
+                os.link(name, path)
+            except FileExistsError:
+                pass  # 并发签发完成；下方逐字节校验。
+        finally:
+            name.unlink()
+    if path.is_symlink() or path.read_bytes() != raw:
+        raise FileExistsError(f"refusing to replace different versioned asset: {path}")
     return hashlib.sha256(raw).hexdigest()
 
 
-def freeze_releases() -> dict:
-    implementation_sha = sha256(POLICY_PATH)
+def version_directory(output_dir: Path, release_tag: str) -> Path:
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}", release_tag) or release_tag.lower() == "v3_contract":
+        raise ValueError("release-tag must be a new, single-component version")
+    root = output_dir.resolve()
+    dest = root / release_tag
+    if dest.is_symlink() or dest.resolve().is_relative_to(TRACK_F.resolve()) or TRACK_F.resolve().is_relative_to(dest.resolve()):
+        raise ValueError("new release must be separate from frozen model assets")
+    return dest
+
+
+def freeze_releases(version: Path, release_tag: str) -> dict:
+    if version_directory(version.parent, release_tag) != version.resolve():
+        raise ValueError("release directory must match release-tag")
+    selector_bytes = POLICY_PATH.read_bytes()
+    implementation_sha = hashlib.sha256(selector_bytes).hexdigest()
     model_path = TRACK_F / "model_manifest.json"
-    if sha256(model_path) != MODEL_ID:
+    model_bytes = model_path.read_bytes()
+    if hashlib.sha256(model_bytes).hexdigest() != MODEL_ID:
         raise ValueError("shared model_asset_id does not match frozen model manifest")
+    # Loader 禁止 ../ 或外部符号链接：只镜像清单点名的原始字节，不重序列化权重。
+    a = json.loads(model_bytes)["frozen_learned_assets"]
+    refs = [*a["model_weights"].values(), *a["feature_generators"].values(),
+            *(a[k]["asset"] for k in ("learned_prior", "calibrator") if a[k]["enabled"])]
+    for ref in refs:
+        name = Path(ref["path"])
+        if name.is_absolute() or ".." in name.parts or not (TRACK_F / name).resolve().is_relative_to(TRACK_F.resolve()):
+            raise ValueError("external frozen asset path")
+        dest = version / name
+        if dest.resolve() != version.resolve() / name:
+            raise ValueError("symlink in versioned asset path")
+        blob = (TRACK_F / name).read_bytes()
+        if hashlib.sha256(blob).hexdigest() != ref["sha256"]:
+            raise ValueError(f"frozen asset digest mismatch: {name}")
+        write_new(dest, blob)
+    write_new(version / model_path.name, model_bytes)
+    write_new(version / "selector.py", selector_bytes)
     binding = {
         "model_recipe_id": "track-f-live-model-20261226",
         "feature_contract_id": "track-f-live-feature-schema-v1",
@@ -76,8 +110,8 @@ def freeze_releases() -> dict:
     }
     assets = {}
     for policy_id, cap in (("P19", 5), ("P11", 3)):
-        recipe_name = f"recipe_live_{policy_id.lower()}_g060_v3_contract.json"
-        release_name = f"release_live_{policy_id.lower()}_g060_v3_contract.json"
+        recipe_name = f"recipe_live_{policy_id.lower()}_g060_{release_tag}.json"
+        release_name = f"release_live_{policy_id.lower()}_g060_{release_tag}.json"
         recipe = {
             "lane": "live", "model_asset_id": MODEL_ID,
             "strategy": {
@@ -91,17 +125,17 @@ def freeze_releases() -> dict:
                 "warmup_action": "ev_only", "score_semantics": "EV_unit",
                 "budget_clock": "live_t_minus_20",
                 "tie_break": [["ev_unit", "desc"], ["match_id", "asc"],
-                              ["market_key", "asc"], ["side_tag", "asc"]],
+                              ["opportunity_key", "asc"]],
                 "history_binding": dict(binding), "implementation_sha256": implementation_sha,
             },
         }
-        recipe_sha = write_new(TRACK_F / recipe_name, recipe)
+        recipe_sha = write_new(version / recipe_name, recipe)
         release = {"lane": "live", "model": {"path": model_path.name, "sha256": MODEL_ID},
                    "recipe": {"path": recipe_name, "sha256": recipe_sha}}
-        release_sha = write_new(TRACK_F / release_name, release)
-        assets[policy_id] = {"recipe_path": str((TRACK_F / recipe_name).relative_to(ROOT)).replace("\\", "/"),
+        release_sha = write_new(version / release_name, release)
+        assets[policy_id] = {"recipe_path": recipe_name,
                              "recipe_sha256": recipe_sha,
-                             "release_path": str((TRACK_F / release_name).relative_to(ROOT)).replace("\\", "/"),
+                             "release_path": release_name,
                              "release_sha256": release_sha, "implementation_sha256": implementation_sha,
                              "model_asset_id": MODEL_ID, "cap": cap}
     return assets
@@ -192,32 +226,34 @@ def compare_case(a1, policy, frame, track, *, exec_gate, hist_gate, cap, release
             "reference": reference}
 
 
-def load_release(path: Path, *, cap: int, strategy_sha: str):
-    from verification.v4_inference_bundle import load_candidate_lane, strategy_recipe_to_online_kwargs
-    release_sha = sha256(path)
-    model_manifest = json.loads((TRACK_F / "model_manifest.json").read_text(encoding="utf-8"))
+def load_release(path: Path, *, release_sha: str, cap: int, strategy_sha: str):
+    from verification.v4_inference_bundle import verify_candidate_lane_stage1, strategy_recipe_to_online_kwargs
+    model_bytes = (path.parent / "model_manifest.json").read_bytes()
+    if hashlib.sha256(model_bytes).hexdigest() != MODEL_ID:
+        raise ValueError("unexpected frozen model manifest")
+    model_manifest = json.loads(model_bytes)
     weights = model_manifest["frozen_learned_assets"]["model_weights"]
     expected = [(key, value["sha256"]) for key, value in weights.items()]
-    schema = model_manifest["frozen_learned_assets"]["feature_schema"]
-    features = pd.DataFrame({name: pd.Series(dtype=dtype) for name, dtype in schema})
     provenance = model_manifest["frozen_learned_assets"]["provenance"]
     snap = {"lane": "live", "snapshot_sha256": "a" * 64,
             "asof_utc": "2026-12-01T10:50:00Z", "available_at_utc": "2026-12-01T10:55:00Z"}
-    loaded = load_candidate_lane(
+    # A4 只证明资产身份和回放确定性；固定回放上下文不是独立的 Stage 2 特征来源。
+    loaded = verify_candidate_lane_stage1(
         path, release_id=release_sha, lane="live", expected_members=expected,
-        selector_bytes=POLICY_PATH.read_bytes(), code_commit=provenance["code_commit"],
-        source_data_sha256=provenance["source_data_sha256"], features=features,
+        selector_bytes=(path.parent / "selector.py").read_bytes(), code_commit=provenance["code_commit"],
+        source_data_sha256=provenance["source_data_sha256"],
         decision_at_utc="2026-12-01T11:00:00Z", dynamic_causal_state=snap,
         realtime_decision_input=dict(snap, snapshot_sha256="b" * 64),
     )
     kwargs = strategy_recipe_to_online_kwargs(loaded["strategy"])
-    if kwargs["cap"] != cap or loaded["strategy"]["implementation_sha256"] != strategy_sha:
+    if (loaded["model_asset_id"] != MODEL_ID or kwargs["cap"] != cap
+            or loaded["strategy"]["implementation_sha256"] != strategy_sha):
         raise ValueError("new Release strategy did not bind expected cap / implementation")
     return loaded, kwargs
 
 
 def cold_weight_aa(loaded, frame, fit):
-    """复用原 A/A 同口径末 30 销售日，冷加载 10 个成员并跑完整 v3 Release 选单。"""
+    """复用原 A/A 同口径末 30 销售日，冷加载 10 个成员并跑完整版本化 Release 选单。"""
     import lightgbm as lgb
     import xgboost as xgb
     from verification.v4_inference_bundle import strategy_recipe_to_online_kwargs
@@ -250,36 +286,27 @@ def cold_weight_aa(loaded, frame, fit):
     lgb_margin = fit._margin_theory(enriched, mask)
     xgb_margin = fit._margin_hist_prior(mask, prior)
     dmatrix = xgb.DMatrix(matrix, base_margin=xgb_margin, nthread=1, feature_names=columns)
-    members = loaded["model"]["model_weights"]
-    cache_path = Path(tempfile.gettempdir()) / f"a4_live_10model_30d_{MODEL_ID[:12]}_{src_sha[:12]}.npz"
-    if cache_path.is_file():
-        with np.load(cache_path) as cached:
-            warm_dual, cold_dual = cached["warm_dual"], cached["cold_dual"]
-        if warm_dual.shape != (len(enriched), 5) or cold_dual.shape != warm_dual.shape:
-            raise ValueError("temporary A4 model cache shape mismatch")
-        print("[A4 B2/3] 复用本机临时全量预测缓存。", flush=True)
-    else:
-        warm_b = np.zeros((len(enriched), 5), dtype=np.float64)
-        warm_c = np.zeros_like(warm_b)
-        cold_b = np.zeros_like(warm_b)
-        cold_c = np.zeros_like(warm_b)
-        seeds = (42, 2024, 7, 100, 2025)
-        for i, seed in enumerate(seeds, 1):
-            key_b, key_c = f"b04b_lgbm_seed_{seed}", f"b04c_xgb_seed_{seed}"
-            warm_lgb = lgb.Booster(model_str=(TRACK_F / f"{key_b}.txt").read_text(encoding="utf-8"))
-            warm_xgb = xgb.Booster(); warm_xgb.load_model(bytearray((TRACK_F / f"{key_c}.json").read_bytes()))
-            cold_lgb = lgb.Booster(model_str=loaded["verified_bytes"]["model_weights"][key_b].decode("utf-8"))
-            cold_xgb = xgb.Booster(); cold_xgb.load_model(bytearray(loaded["verified_bytes"]["model_weights"][key_c]))
-            for model, target, margin in ((warm_lgb, warm_b, lgb_margin), (cold_lgb, cold_b, lgb_margin)):
-                raw_margin = np.asarray(model.predict(matrix, raw_score=True, num_threads=1), dtype=np.float64) + margin
-                target += base._restrict(fit.softmax(raw_margin, axis=1), mask)
-            for model, target in ((warm_xgb, warm_c), (cold_xgb, cold_c)):
-                raw_margin = np.asarray(model.predict(dmatrix, output_margin=True), dtype=np.float64)
-                target += base._restrict(fit.softmax(raw_margin, axis=1), mask)
-            print(f"[A4 B2/3] 完成 {i}/5 seed 对", flush=True)
-        warm_dual = 0.5 * (warm_b + warm_c) / len(seeds)
-        cold_dual = 0.5 * (cold_b + cold_c) / len(seeds)
-        np.savez_compressed(cache_path, warm_dual=warm_dual, cold_dual=cold_dual)
+    # 不接受跨运行预测缓存作为本次冷加载 A/A 的证据。
+    warm_b = np.zeros((len(enriched), 5), dtype=np.float64)
+    warm_c = np.zeros_like(warm_b)
+    cold_b = np.zeros_like(warm_b)
+    cold_c = np.zeros_like(warm_b)
+    seeds = (42, 2024, 7, 100, 2025)
+    for i, seed in enumerate(seeds, 1):
+        key_b, key_c = f"b04b_lgbm_seed_{seed}", f"b04c_xgb_seed_{seed}"
+        warm_lgb = lgb.Booster(model_str=(TRACK_F / f"{key_b}.txt").read_text(encoding="utf-8"))
+        warm_xgb = xgb.Booster(); warm_xgb.load_model(bytearray((TRACK_F / f"{key_c}.json").read_bytes()))
+        cold_lgb = lgb.Booster(model_str=loaded["verified_bytes"]["model_weights"][key_b].decode("utf-8"))
+        cold_xgb = xgb.Booster(); cold_xgb.load_model(bytearray(loaded["verified_bytes"]["model_weights"][key_c]))
+        for model, target, margin in ((warm_lgb, warm_b, lgb_margin), (cold_lgb, cold_b, lgb_margin)):
+            raw_margin = np.asarray(model.predict(matrix, raw_score=True, num_threads=1), dtype=np.float64) + margin
+            target += base._restrict(fit.softmax(raw_margin, axis=1), mask)
+        for model, target in ((warm_xgb, warm_c), (cold_xgb, cold_c)):
+            raw_margin = np.asarray(model.predict(dmatrix, output_margin=True), dtype=np.float64)
+            target += base._restrict(fit.softmax(raw_margin, axis=1), mask)
+        print(f"[A4 B2/3] 完成 {i}/5 seed 对", flush=True)
+    warm_dual = 0.5 * (warm_b + warm_c) / len(seeds)
+    cold_dual = 0.5 * (cold_b + cold_c) / len(seeds)
     max_prob_diff = float(np.max(np.abs(warm_dual - cold_dual)))
     odds = enriched.hk_odds.to_numpy(dtype=np.float64)
     payoff = np.column_stack((-np.ones(len(odds)), -np.full(len(odds), 0.5), np.zeros(len(odds)),
@@ -331,10 +358,15 @@ def cold_weight_aa(loaded, frame, fit):
             "history_receipt_wave_count": len(cold_receipt["waves"])}
 
 
-def main() -> None:
+def main(argv=None) -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--release-tag", default=DEFAULT_RELEASE_TAG)
+    parser.add_argument("--output-dir", type=Path, default=OUT / "versions",
+                        help="版本根目录；Release、模型镜像及回执写入其下的独立 release-tag 子目录")
+    args = parser.parse_args(argv)
+    version = version_directory(args.output_dir, args.release_tag)
     started = time.perf_counter()
-    OUT.mkdir(parents=True, exist_ok=True)
-    assets = freeze_releases()
+    assets = freeze_releases(version, args.release_tag)
     a1 = import_file("a1_a2_contract_study_for_a4", OUT / "run_a1_a2_contract_study.py")
     policy = import_file("v4_policy_for_a4", POLICY_PATH)
     print("[A4 A1/4] 读取冻结 31 窗 Dev OOF…", flush=True)
@@ -361,13 +393,15 @@ def main() -> None:
         print(f"[A4 A2/4] {name}: rows={record['n_research']}, waves={record['waves_operator']}, keys/q PASS", flush=True)
 
     print("[A4 A3/4] 通过 Release Loader 验签新 P19 / P11 配方…", flush=True)
-    loaded_p19, kwargs_p19 = load_release(TRACK_F / "release_live_p19_g060_v3_contract.json",
+    loaded_p19, kwargs_p19 = load_release(version / assets["P19"]["release_path"],
+                                          release_sha=assets["P19"]["release_sha256"],
                                           cap=5, strategy_sha=assets["P19"]["implementation_sha256"])
-    loaded_p11, kwargs_p11 = load_release(TRACK_F / "release_live_p11_g060_v3_contract.json",
+    loaded_p11, kwargs_p11 = load_release(version / assets["P11"]["release_path"],
+                                          release_sha=assets["P11"]["release_sha256"],
                                           cap=3, strategy_sha=assets["P11"]["implementation_sha256"])
     release_case = compare_case(a1, policy, frames["live"], "live", exec_gate=.60,
                                 hist_gate=.60, cap=5, release_kwargs=kwargs_p19)
-    release_case["case"] = "live_g060_v3_release_loader"
+    release_case["case"] = f"live_g060_{args.release_tag}_release_loader"
     checks.append(release_case)
     if (not release_case["selected_keys_equal"] or release_case["max_q_threshold_abs_diff"] > 1e-12
             or release_case["waves_research"] != release_case["waves_operator"]):
@@ -407,7 +441,8 @@ def main() -> None:
     layer_b = cold_weight_aa(loaded_p19, frames["live"], fit)
     summary = {
         "protocol": "A4 three-layer row-level A/A", "dev_seasons": DEV_SEASONS,
-        "dev_window_count": 31, "generated_at_local": pd.Timestamp.now(tz="Asia/Shanghai").isoformat(),
+        "dev_window_count": 31, "release_tag": args.release_tag,
+        "stage2_independent_feature_observations": "NOT_EVALUATED",
         "release_assets": assets,
         "layer_a": {"status": "PASS_ZERO_DRIFT", "cases": [
             {k: v for k, v in record.items() if k not in ("history_receipts", "selected", "reference")}
@@ -423,12 +458,11 @@ def main() -> None:
             "water_decoupling_history_sha_diff_total": sum(x["sha_diff"] for x in decouple_diffs),
             "water_decoupling_max_q_diff": max((x["q_diff"] for x in decouple_diffs), default=0.0)},
         "layer_b": layer_b,
-        "elapsed_sec": round(time.perf_counter() - started, 2),
         "notes": ["31 窗逐窗模型权重 roster 不齐；层次 B 明确是既有 10-model Live 冻结权重冷加载确定性 A/A，不代表完整逐窗模型权重复现。"],
     }
-    path = OUT / "a4_three_layer_aa_summary.json"
-    path.write_text(json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8-sig")
-    print(f"[A4 完成] {summary['elapsed_sec']}s; A={summary['layer_a']['status']}; B={layer_b['status']}; {path}", flush=True)
+    path = version / "a4_three_layer_aa_summary.json"
+    write_new(path, json.dumps(summary, ensure_ascii=False, indent=2, allow_nan=False).encode("utf-8-sig"))
+    print(f"[A4 完成] {time.perf_counter() - started:.2f}s; A={summary['layer_a']['status']}; B={layer_b['status']}; {path}", flush=True)
 
 
 if __name__ == "__main__":
