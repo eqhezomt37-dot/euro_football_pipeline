@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import argparse
 from collections import defaultdict, deque
+from datetime import datetime, timezone
 import hashlib
 import json
 import math
@@ -293,6 +294,77 @@ def _extract_opening_multi(odds_json: str) -> dict[str, tuple[float | None, floa
     return out
 
 
+def _frozen_f14(raw: bytes) -> dict:
+    """调用方传 Stage-1 已验签的原字节；不从文件、旧缓存或在线数据另取参数。"""
+    from infrastructure.contracts import STRESS_SEASON, _parse_json
+
+    if not isinstance(raw, bytes):
+        raise ValueError("frozen F14 requires verified bytes")
+    doc = _parse_json(raw)
+    p = doc.get("parameters")
+    fields = {"schema_ver", "cutoff_utc", "cutoff_ns", "max_ready_ns", "l2", "half_life_days",
+              "buffer_sec", "lg_to_i", "tm_to_i", "params_by_cat", "team_name_to_id"}
+    if set(doc) != {"fit_cutoff_utc", "parameters"} or not isinstance(p, dict) or set(p) != fields:
+        raise ValueError("invalid frozen F14 schema")
+
+    def utc_ns(value):
+        if not isinstance(value, str):
+            raise ValueError("explicit UTC F14 cutoff required")
+        dt = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        if dt.utcoffset() != timezone.utc.utcoffset(dt):
+            raise ValueError("explicit UTC F14 cutoff required")
+        return pd.Timestamp(value).value
+
+    def finite(x):
+        try:
+            return type(x) in (float, int) and math.isfinite(x)
+        except OverflowError:
+            return False
+
+    ns = utc_ns(doc["fit_cutoff_utc"])
+    if (p["schema_ver"] != "f14_dev_frozen_v1" or utc_ns(p["cutoff_utc"]) != ns
+            or type(p["cutoff_ns"]) is not int or p["cutoff_ns"] != ns
+            or type(p["max_ready_ns"]) is not int or not 0 < p["max_ready_ns"] <= ns
+            or ns >= pd.Timestamp(f"{STRESS_SEASON[:4]}-07-01T00:00Z").value
+            or any(not finite(p[k]) or p[k] < 0 for k in ("l2", "half_life_days", "buffer_sec"))
+            or p["half_life_days"] == 0):
+        raise ValueError("invalid frozen F14 version, fit clock or settings")
+    aliases = p["team_name_to_id"]
+    if not isinstance(aliases, dict) or any(
+        not name.strip() or not ((type(tid) is int and tid >= 0) or (isinstance(tid, str) and tid.strip()))
+        for name, tid in aliases.items()
+    ):
+        raise ValueError("invalid frozen F14 team identity map")
+    for index in (p["lg_to_i"], p["tm_to_i"]):
+        if (not isinstance(index, dict) or not index or any(not k.strip() or type(i) is not int for k, i in index.items())
+                or set(index.values()) != set(range(len(index)))):
+            raise ValueError("invalid frozen F14 index")
+    cats = p["params_by_cat"]
+    if not isinstance(cats, dict) or set(cats) != {"goal", "corner", "card"}:
+        raise ValueError("invalid frozen F14 categories")
+    sizes = [len(p["lg_to_i"])] * 2 + [len(p["tm_to_i"])] * 2
+    for vectors in cats.values():
+        if (not isinstance(vectors, list) or len(vectors) != 4 or
+            any(not isinstance(v, list) or len(v) != n or not all(map(finite, v)) for v, n in zip(vectors, sizes))):
+            raise ValueError("invalid frozen F14 dimensions or values")
+    return p
+
+
+def _frozen_team_index(p: dict, league: str, canonical: str, raw_id: object, name: object) -> int | None:
+    if (pd.isna(raw_id) or not str(raw_id).strip()) and (pd.isna(name) or not str(name).strip()):
+        raise ValueError("missing frozen F14 team identity")
+    index, aliases = p["tm_to_i"], p["team_name_to_id"]
+    for identity in (canonical, raw_id):
+        if identity is not None and str(identity) in index:
+            return index[str(identity)]
+    # 优先联赛限定名；兼容冻结资产中唯一的直接队名。新队仍为零攻防偏置。
+    name = str(name or "").strip()
+    for key in (f"{league}|{name}", name):
+        if name and key in aliases:
+            return index.get(str(aliases[key]))
+    return None
+
+
 def build_s_tier_features(
     dataset_path: Path | pd.DataFrame,
     out_path: Path | None = None,
@@ -300,11 +372,21 @@ def build_s_tier_features(
     db_path: Path = DB_PATH,
     include_live_xi: bool = False,
     as_of_utc: object | dict[int, object] | None = None,
-    event_edge_only: bool = False,
+    event_edge_only: bool | None = None,
     addon_features: bool = False,
+    frozen_f14_bytes: bytes | None = None,
+    s_tier_dtype: str = "float32",
     _use_edge_cache: bool = True,
 ) -> Path | pd.DataFrame:
     """严格因果构造 S 级旁路特征；离线可按 match_id 传入各场决策时点。"""
+    if s_tier_dtype not in ("float32", "float64"):
+        raise ValueError("s_tier_dtype must be float32 or float64")
+    frozen = _frozen_f14(frozen_f14_bytes) if frozen_f14_bytes is not None else None
+    # 不指定时旧调用仍产出完整投影；冻结调用只计算有冻结参数/动态状态合同的事件特征。
+    if event_edge_only is None:
+        event_edge_only = frozen is not None
+    if frozen is not None and not event_edge_only:
+        raise ValueError("frozen F14 requires event_edge_only; no online fitting of F08")
     # 使用球队对照/别名表的稳定规范主键聚合历史，表变更时旧缓存自动失效。
     alias_hash = _team_ref_hash()
     disp = load_display_names()
@@ -342,6 +424,12 @@ def build_s_tier_features(
         cols_read = cols_need + [c for c in ready_cols if c in parquet_cols]
         df = pd.read_parquet(dataset_path, columns=cols_read, use_threads=False)
     df["match_id"] = pd.to_numeric(df["match_id"], errors="raise").astype(np.int64)
+    if frozen is not None and not df.empty:
+        if as_of_utc is None or (isinstance(as_of_utc, dict) and not set(df["match_id"]).issubset(as_of_utc)):
+            raise ValueError("explicit as-of required for each frozen F14 target")
+        clocks = as_of_utc.values() if isinstance(as_of_utc, dict) else (as_of_utc,)
+        if any(pd.isna(pd.Timestamp(t)) or pd.Timestamp(t).tzinfo is None for t in clocks):
+            raise ValueError("timezone-aware as-of required for frozen F14")
     as_of_ts = None
     as_of_sec = None
     as_of_by_match: dict[int, int] | None = None
@@ -375,7 +463,7 @@ def build_s_tier_features(
     db_file = Path(db_path)
     is_large_db = db_file.stat().st_size >= 1024 * 1024
     can_use_edge_cache = (
-        _use_edge_cache
+        frozen is None and _use_edge_cache
         and event_edge_only
         and not include_live_xi
         and is_large_db
@@ -383,6 +471,8 @@ def build_s_tier_features(
         and not any(any(pd.notna(v) for v in meta.values()) for meta in ready_meta_by_match.values())
     )
     min_decision_ns = min(decision_by_match.values(), default=0)
+    if frozen is not None and decision_by_match and frozen["cutoff_ns"] >= min_decision_ns:
+        raise ValueError("frozen F14 must precede every decision")
     edge_cache_hit = None
     target_league_ids: set[str] = {str(FIVEDOLLAR_LEAGUES[league]) for league in BIG5_LEAGUES}
     conn = open_readonly_db(db_file)
@@ -423,7 +513,8 @@ def build_s_tier_features(
                 edge_cache_hit = None
 
         # 目标场次元数据（兼容尚未完赛或全部样本）
-        target_fix: dict[int, tuple] = {}
+        target_fix: dict[int, dict] = {}
+        frozen_team_inputs = {}
         all_fix: list[dict] = []
         # 维护历史 (league_id, 队名/规范队名/松散键) -> team_id，供未进 fixtures 表的在线未开赛场次精准对齐。
         team_name_to_id: dict[tuple[str, str], str] = dict(edge_cache_hit["team_name_to_id"]) if edge_cache_hit else {}
@@ -490,6 +581,8 @@ def build_s_tier_features(
                         team_name_to_id[(lg_str, lk)] = tid
                 if fid in mid_set:
                     target_fix[fid] = rec
+                    if frozen is not None:
+                        frozen_team_inputs[fid] = (r[4], r[5], r[6], r[7])
 
         # 补充未在 finished 中（或走缓存快路径时）的目标场次
         missing_fids = mid_set - set(target_fix.keys())
@@ -510,6 +603,8 @@ def build_s_tier_features(
                     "hid": _canon(lg_str, r[4], r[5]), "aid": _canon(lg_str, r[6], r[7]),
                     "hg": None, "ag": None, "hc": None, "ac": None, "hk": None, "ak": None,
                 }
+                if frozen is not None:
+                    frozen_team_inputs[fid] = (r[4], r[5], r[6], r[7])
                 if edge_cache_hit is None:
                     # 将未完赛目标插入决策时点：只投影特征，不吸收目标赛果。
                     target_timeline = dict(target_fix[fid])
@@ -548,6 +643,10 @@ def build_s_tier_features(
                 }
                 target_timeline = dict(target_fix[fid])
                 all_fix.append(target_timeline)
+                if frozen is not None:
+                    frozen_team_inputs[fid] = (None, row.home_team, None, row.away_team)
+        if frozen is not None and mid_set != target_fix.keys():
+            raise ValueError("missing frozen S-tier target fixture identity")
         all_fix.sort(key=lambda item: (item["ko_sec"], item["fid"]))
 
         # 读取所有相关场次的分钟级事件流（供 F09 使用；命中只读缓存时完全跳过 7,676 场 JSON 解析）
@@ -730,13 +829,15 @@ def build_s_tier_features(
         if not needed_cutoffs.issubset(fit_cache.keys()):
             return build_s_tier_features(
                 dataset_path, out_path, db_path=db_path, include_live_xi=include_live_xi,
-                as_of_utc=as_of_utc, event_edge_only=event_edge_only, addon_features=addon_features, _use_edge_cache=False,
+                as_of_utc=as_of_utc, event_edge_only=event_edge_only, addon_features=addon_features,
+                s_tier_dtype=s_tier_dtype, _use_edge_cache=False,
             )
     for decision_ns, fid in targets_by_decision:
         r = target_fix[fid]
         # 月初冻结口径仍有效，跨月 T-20 只可向前收紧训练截止时间。
         cutoff_ns = min(month_starts[r["month"]], decision_ns)
-        cached = fit_cache.get(cutoff_ns)
+        cached = ((frozen["params_by_cat"], frozen["lg_to_i"], frozen["tm_to_i"])
+                  if frozen is not None else fit_cache.get(cutoff_ns))
         if cached is None:
             hist_recs = [item for item in all_fix if item["finished"] and item["ready_ns"] <= cutoff_ns]
             params_by_cat = {}
@@ -766,6 +867,11 @@ def build_s_tier_features(
         li = lg_to_i.get(r["lg"])
         hi = tm_to_i.get(r["hid"])
         ai = tm_to_i.get(r["aid"])
+        if frozen is not None:
+            hid, home, aid, away = frozen_team_inputs[fid]
+            # 待开赛行的 F09 可按当前历史识别队名；F14 只用冻结身份/规范 ID。
+            hi = _frozen_team_index(frozen, r["lg"], _canon(r["lg"], hid, home), hid, home)
+            ai = _frozen_team_index(frozen, r["lg"], _canon(r["lg"], aid, away), aid, away)
         m_out: dict[str, tuple[float, float, float, float]] = {}
         for cat in ("goal", "corner", "card"):
             mu, eta, alpha, beta = params_by_cat[cat]
@@ -775,9 +881,16 @@ def build_s_tier_features(
             aa = float(alpha[ai]) if ai is not None else 0.0
             bh = float(beta[hi]) if hi is not None else 0.0
             ba = float(beta[ai]) if ai is not None else 0.0
-            lam_h = max(0.05, math.exp(league_home_mu + ah + ba) - 0.5)
-            lam_a = max(0.05, math.exp(league_mu + aa + bh) - 0.5)
+            try:
+                lam_h = max(0.05, math.exp(league_home_mu + ah + ba) - 0.5)
+                lam_a = max(0.05, math.exp(league_mu + aa + bh) - 0.5)
+            except OverflowError as exc:
+                if frozen is None:
+                    raise
+                raise ValueError("invalid frozen F14 projection overflow") from exc
             m_out[cat] = (lam_h, lam_a, ah - aa, ba + bh)
+            if frozen is not None and not all(map(math.isfinite, m_out[cat])):
+                raise ValueError("non-finite frozen F14 projection")
         f14_match[fid] = m_out
 
     # 若本次为大库临场冷构建且所有目标决策均晚于全部已完赛历史，原子落盘轻量状态供同日后续临场波次秒读。
@@ -997,6 +1110,10 @@ def build_s_tier_features(
         is_home_tt = mk.startswith("home_")
         is_away_tt = mk.startswith("away_")
 
+        if frozen is not None and (mc not in cat_keys or not math.isfinite(eff)
+                                  or kd not in ("hcap", "total", "team_total")
+                                  or (kd == "team_total" and not (is_home_tt or is_away_tt))):
+            raise ValueError(f"missing or invalid frozen S-tier projection input for fixture {fid}")
         # F09 比分状态期望投影
         f9 = f09_match.get(fid)
         if f9 and mc in f9 and math.isfinite(eff):
@@ -1116,6 +1233,10 @@ def build_s_tier_features(
             "live_xi_card_impact": live_k_imp,
         })
 
+    # 历史训练值先按 float32 落位；仅在 V4 指定的输出边界无损升型。
+    if s_tier_dtype == "float64":
+        for key in EVENT_EDGE_COLUMNS:
+            out_dict[key] = out_dict[key].astype(np.float64)
     out_df = pd.DataFrame(out_dict)
     if out_path is None:
         return out_df
@@ -1130,6 +1251,8 @@ def compute_event_edge_features(
     *,
     db_path: Path = DB_PATH,
     as_of_utc: object | dict[int, object] | None = None,
+    frozen_f14_bytes: bytes | None = None,
+    s_tier_dtype: str = "float32",
 ) -> pd.DataFrame:
     """为在线或离线目标行计算三项因果 F09/F14 特征，返回顺序与输入一致。"""
     result = build_s_tier_features(
@@ -1138,7 +1261,7 @@ def compute_event_edge_features(
         db_path=db_path,
         include_live_xi=False,
         as_of_utc=as_of_utc,
-        event_edge_only=True,
+        event_edge_only=True, frozen_f14_bytes=frozen_f14_bytes, s_tier_dtype=s_tier_dtype,
     )
     return result.loc[:, EVENT_EDGE_COLUMNS]
 
