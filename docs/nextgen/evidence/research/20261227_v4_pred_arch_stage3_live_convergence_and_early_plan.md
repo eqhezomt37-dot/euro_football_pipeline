@@ -76,11 +76,11 @@
 | **4. 跨市场标尺及排序** | `EV_unit` 是统一可解释绝对标尺，但高 EV 宽桶中 Live `goal`（尤其 `goal_half`）三季均显著高估，而跨市场相对负差仅首季显著；L7 证实非对称尺度漂移可直接改写市场占比 `+19pp`。 | 同市场同线型/同 EV 分层核查尾部校准优于机械配额。 | 不存在跨季恒定的市场惩罚系数；不可用手工配额或禁牌替代标尺治理。 |
 | **5. 策略竞争与风险控制** | 逐波因果下 `g0.76` 相对 `g0.60` 的 `-44.47w` 亏损，头号主因是 `q25` 阈值下移（`-59.47w`），解耦水门后 `cap5_q25_g76_locked` 达 `+117.68w / MaxDD 16.51w`；压 `Cap` 截断晚波远差于提 `q`。 | 固定历史水门与执行水门各自职责是最便宜的高杠杆方向。 | 不应因 31 Dev 窗回看收益再做一轮无节制 `q/Cap` 搜参；须在未见独立期验证。 |
 
-### 对旧 Stage-2 / RA 报告的 3 项独立红队登记（0-fit 口径纠偏）
+### 对旧 Stage-2 / RA 报告的 3 项独立红队纠偏（均已 0-fit 闭环）
 
-1. **`P1-S3-01`**：`p6_s31w_fast_parallel_eval.py:198` 未将 `DUAL_eq` 纳入配对检验列表却宣称“显著领先 ~49w”；本轮 3.1 已补齐全量等容量与完整 `DUAL_eq` 的配对 Bootstrap CI。
-2. **`P1-S3-02`**：`ra_regime_adaptation_audit.py:162-170` 调用 `select_v4_online` 漏传 `history_water_min / exec_water_min`（默认 `None`，而 P6 传双 `0.60`），且 `A` 概率指标回读未 mirror 原始列，导致 RA 报告中 `A_prior30` 相对 `A` 方向与 P6 完全反转（`-13.88w` vs `+9.67w`）；后续复算 RA 必须先统一双 `0.60` 水门与口径。
-3. **`P1-S3-03`**：RA 报告的 ECE（不败 ECE）与 MaxDD（无零起点纯 Unit）和 P6 报告的 ECE（五态最高类）与 MaxDD（含零起点实水）口径不同，严禁跨报告并列比对（本轮 Stage-3 已统一双报 `MaxDD_U / MaxDD_W` 含零起点及 `ECE_unb`）。
+1. **`P1-S3-01`（已闭环）**：`p6_s31w_fast_parallel_eval.py:198` 未将 `DUAL_eq` 纳入配对检验列表却宣称“显著领先 ~49w”；本轮 3.1 已补齐全量等容量与完整 `DUAL_eq` 的配对 Bootstrap CI。
+2. **`P1-S3-02`（已 0-fit 修复复算闭环）**：`ra_regime_adaptation_audit.py:162-170` 曾漏传 `history_water_min=0.60, exec_water_min=0.60` 且 `RA2_A` 回读未 mirror 原始列；现已补齐双 `0.60` 水门、显式非负截断与全臂统一最终概率评估并完成 0-fit 复算（`RA2_A` 达三季全正 `+59.60w`，`RA2_D` 由原 `+1.06w` 转为 `-8.47w`，95% CI `[-43.04, +26.43]`），与 P6/Stage-3 结论彻底一致。
+3. **`P1-S3-03`（已统一闭环）**：已在 `ra_regime_adaptation_audit.py` 与 Stage-3 脚本中统一输出含 0 起点 `MaxDD_W / MaxDD_U` 双报及 `ECE_unb`，消除跨报告口径混比。
 
 ---
 

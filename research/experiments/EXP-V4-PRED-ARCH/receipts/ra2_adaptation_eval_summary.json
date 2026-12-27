@@ -16,8 +16,20 @@
       "RA2_D": 75039
     },
     "maturity": "select_v4_online mature_only; ready=max(label_available_at,kickoff+150m); history is strictly before decision_at",
-    "selector": "select_v4_online live_wave, cap=5, hard_cap=5, ev_min=.02, prior_positive_ev_q25, wave_fixture_best, expanding",
-    "policy_sha256": "c73016da36ffda7c9279329dbea229c8621a2d29d9a14b519cb562dad90abf60",
+    "selector": {
+      "function": "select_v4_online",
+      "mode": "live_wave",
+      "cap": 5,
+      "hard_cap": 5,
+      "ev_min": 0.02,
+      "q25_mode": "prior_positive_ev_q25",
+      "history_unit": "wave_fixture_best",
+      "history_scope": "expanding",
+      "history_maturity": "mature_only",
+      "history_water_min": 0.6,
+      "exec_water_min": 0.6
+    },
+    "policy_sha256": "97070488ac506dc844d5916d63ede5e115a22d7a51eb2773a11abb705e6f45e2",
     "static_prior": "market prior from frozen pFL_mkt..pFW_mkt; fixed convex weights 0.15 and 0.30",
     "dynamic_prior": "fixture-deduplicated mcat x direction empirical five-state prior, Dirichlet-like 200-fixture shrink toward market prior, then 20% fusion into A",
     "calibration": "fixture-deduplicated mcat x direction online probability residual correction, L2 anchor 200, legal-mask projection; calibration update count is separate from predictor fits"
@@ -38,52 +50,50 @@
   "arms": {
     "RA2_A": {
       "probability": {
-        "n": 184534,
-        "five_state_logloss": 0.9213171959456099,
-        "rps": 0.2358622654161489,
-        "brier_unb": 0.2418375145466829,
-        "ece_unb_10": 0.011981812674432386,
-        "mean_actual_unit": 0.0,
-        "mean_ev_unit": 0.00011682557149137096,
-        "mean_actual_minus_ev": -0.00011682557149137096
+        "five_state_logloss": 0.9208775635382277,
+        "rps": 0.2357496681639253,
+        "brier_unb": 0.24171585509351337,
+        "ece_unb_10": 0.011766133668419103
       },
       "policy": {
-        "n": 1833,
-        "nonloss_rate": 0.5842880523731587,
-        "unit": 268.5,
-        "water_unit": 54.235,
-        "water_per_pick": 0.02958810692853246,
-        "max_drawdown": 14.0,
+        "n": 1832,
+        "nonloss_rate": 0.5835152838427947,
+        "unit": 272.5,
+        "water_unit": 59.601,
+        "water_per_pick": 0.03253329694323144,
+        "max_drawdown": 27.480999999999987,
+        "max_drawdown_unit": 14.0,
+        "max_drawdown_water": 27.480999999999987,
         "longest_losing_streak": 7,
         "seasons": [
           {
             "season": "2023-24",
-            "n": 625,
+            "n": 624,
             "unit": 103.5,
-            "water_unit": 32.423,
-            "nonloss_rate": 0.5968
+            "water_unit": 32.6925,
+            "nonloss_rate": 0.5961538461538461
           },
           {
             "season": "2024-25",
-            "n": 626,
-            "unit": 96.5,
-            "water_unit": 23.3225,
-            "nonloss_rate": 0.5894568690095847
+            "n": 625,
+            "unit": 98.0,
+            "water_unit": 25.4355,
+            "nonloss_rate": 0.5888
           },
           {
             "season": "2025-26",
-            "n": 582,
-            "unit": 68.5,
-            "water_unit": -1.5104999999999977,
-            "nonloss_rate": 0.5652920962199313
+            "n": 583,
+            "unit": 71.0,
+            "water_unit": 1.473000000000002,
+            "nonloss_rate": 0.5643224699828473
           }
         ],
         "market_share": {
-          "card": 0.3862520458265139,
-          "corner": 0.3606110201854883,
-          "goal": 0.2531369339879978
+          "card": 0.3913755458515284,
+          "corner": 0.3635371179039301,
+          "goal": 0.2450873362445415
         },
-        "same_direction_share": 0.7163120567375887
+        "same_direction_share": 0.7145196506550219
       },
       "policy_waves": 3190
     },
@@ -92,45 +102,47 @@
         "five_state_logloss": 0.9194370261292687,
         "rps": 0.2353626653472061,
         "brier_unb": 0.24131315424875707,
-        "ece_unb_10": 0.0072084918744338275
+        "ece_unb_10": 0.007208491874433847
       },
       "policy": {
         "n": 1836,
-        "nonloss_rate": 0.585511982570806,
-        "unit": 276.0,
-        "water_unit": 48.578,
-        "water_per_pick": 0.02645860566448802,
-        "max_drawdown": 18.0,
+        "nonloss_rate": 0.5833333333333334,
+        "unit": 277.5,
+        "water_unit": 52.1405,
+        "water_per_pick": 0.028398965141612203,
+        "max_drawdown": 32.606,
+        "max_drawdown_unit": 20.5,
+        "max_drawdown_water": 32.606,
         "longest_losing_streak": 7,
         "seasons": [
           {
             "season": "2023-24",
-            "n": 629,
+            "n": 628,
             "unit": 105.5,
-            "water_unit": 30.871000000000002,
-            "nonloss_rate": 0.5961844197138315
+            "water_unit": 31.140500000000003,
+            "nonloss_rate": 0.5955414012738853
           },
           {
             "season": "2024-25",
             "n": 622,
-            "unit": 102.0,
-            "water_unit": 23.284,
-            "nonloss_rate": 0.5964630225080386
+            "unit": 97.5,
+            "water_unit": 20.174500000000002,
+            "nonloss_rate": 0.5884244372990354
           },
           {
             "season": "2025-26",
-            "n": 585,
-            "unit": 68.5,
-            "water_unit": -5.576999999999997,
-            "nonloss_rate": 0.5623931623931624
+            "n": 586,
+            "unit": 74.5,
+            "water_unit": 0.8255000000000015,
+            "nonloss_rate": 0.5648464163822525
           }
         ],
         "market_share": {
-          "card": 0.3741830065359477,
-          "corner": 0.3355119825708061,
-          "goal": 0.2903050108932462
+          "card": 0.3818082788671024,
+          "corner": 0.33986928104575165,
+          "goal": 0.27832244008714596
         },
-        "same_direction_share": 0.7058823529411765
+        "same_direction_share": 0.7037037037037037
       },
       "policy_waves": 3190
     },
@@ -138,93 +150,97 @@
       "probability": {
         "five_state_logloss": 0.9183536099799018,
         "rps": 0.235074727768383,
-        "brier_unb": 0.24101299486825664,
-        "ece_unb_10": 0.004132316737672748
+        "brier_unb": 0.24101299486825659,
+        "ece_unb_10": 0.0041323167376728824
       },
       "policy": {
-        "n": 1853,
-        "nonloss_rate": 0.5871559633027523,
-        "unit": 284.5,
-        "water_unit": 40.3585,
-        "water_per_pick": 0.02178008634646519,
-        "max_drawdown": 13.5,
+        "n": 1857,
+        "nonloss_rate": 0.5826602046311254,
+        "unit": 283.0,
+        "water_unit": 41.165000000000006,
+        "water_per_pick": 0.02216747442110932,
+        "max_drawdown": 32.21899999999998,
+        "max_drawdown_unit": 15.0,
+        "max_drawdown_water": 32.21899999999998,
         "longest_losing_streak": 8,
         "seasons": [
           {
             "season": "2023-24",
-            "n": 633,
-            "unit": 106.0,
-            "water_unit": 27.631,
-            "nonloss_rate": 0.5955766192733017
+            "n": 634,
+            "unit": 109.0,
+            "water_unit": 30.273000000000003,
+            "nonloss_rate": 0.5962145110410094
           },
           {
             "season": "2024-25",
             "n": 631,
-            "unit": 97.0,
-            "water_unit": 13.313500000000001,
-            "nonloss_rate": 0.5911251980982567
+            "unit": 96.0,
+            "water_unit": 13.3605,
+            "nonloss_rate": 0.5863708399366085
           },
           {
             "season": "2025-26",
-            "n": 589,
-            "unit": 81.5,
-            "water_unit": -0.5859999999999976,
-            "nonloss_rate": 0.5738539898132428
+            "n": 592,
+            "unit": 78.0,
+            "water_unit": -2.468499999999998,
+            "nonloss_rate": 0.5641891891891891
           }
         ],
         "market_share": {
-          "card": 0.3545601726929304,
-          "goal": 0.3410685375067458,
-          "corner": 0.3043712898003238
+          "card": 0.3613354873451804,
+          "goal": 0.3295638126009693,
+          "corner": 0.3091007000538503
         },
-        "same_direction_share": 0.6994063680518079
+        "same_direction_share": 0.6968228325255789
       },
       "policy_waves": 3190
     },
     "RA2_C": {
       "probability": {
         "five_state_logloss": 0.9213735673411698,
-        "rps": 0.23554314085154854,
+        "rps": 0.23554314085154848,
         "brier_unb": 0.24146434162199013,
-        "ece_unb_10": 0.004116880621517765
+        "ece_unb_10": 0.004116880621516217
       },
       "policy": {
-        "n": 1854,
-        "nonloss_rate": 0.5528586839266451,
-        "unit": 263.5,
-        "water_unit": 43.45100000000001,
-        "water_per_pick": 0.023436353829557718,
-        "max_drawdown": 13.0,
+        "n": 1855,
+        "nonloss_rate": 0.5520215633423181,
+        "unit": 262.0,
+        "water_unit": 42.67,
+        "water_per_pick": 0.023002695417789758,
+        "max_drawdown": 30.040999999999997,
+        "max_drawdown_unit": 13.0,
+        "max_drawdown_water": 30.040999999999997,
         "longest_losing_streak": 9,
         "seasons": [
           {
             "season": "2023-24",
             "n": 632,
-            "unit": 85.5,
-            "water_unit": 13.902,
+            "unit": 86.0,
+            "water_unit": 14.5555,
             "nonloss_rate": 0.5617088607594937
           },
           {
             "season": "2024-25",
             "n": 635,
-            "unit": 98.5,
-            "water_unit": 21.8245,
-            "nonloss_rate": 0.5606299212598426
+            "unit": 96.5,
+            "water_unit": 20.3745,
+            "nonloss_rate": 0.5590551181102362
           },
           {
             "season": "2025-26",
-            "n": 587,
+            "n": 588,
             "unit": 79.5,
-            "water_unit": 7.724500000000003,
-            "nonloss_rate": 0.534923339011925
+            "water_unit": 7.740000000000002,
+            "nonloss_rate": 0.5340136054421769
           }
         ],
         "market_share": {
-          "goal": 0.37540453074433655,
-          "card": 0.3365695792880259,
-          "corner": 0.28802588996763756
+          "goal": 0.3757412398921833,
+          "card": 0.3363881401617251,
+          "corner": 0.28787061994609164
         },
-        "same_direction_share": 0.6040992448759439
+        "same_direction_share": 0.6032345013477088
       },
       "policy_waves": 3190
     },
@@ -233,55 +249,57 @@
         "five_state_logloss": 0.9213455993708114,
         "rps": 0.2359345330792708,
         "brier_unb": 0.24191438751895686,
-        "ece_unb_10": 0.013592185159264015
+        "ece_unb_10": 0.01359218515926415
       },
       "policy": {
-        "n": 1794,
-        "nonloss_rate": 0.5852842809364549,
-        "unit": 264.0,
-        "water_unit": 55.29,
-        "water_per_pick": 0.030819397993311036,
-        "max_drawdown": 14.5,
+        "n": 1795,
+        "nonloss_rate": 0.581058495821727,
+        "unit": 257.5,
+        "water_unit": 51.13200000000001,
+        "water_per_pick": 0.028485793871866304,
+        "max_drawdown": 21.888500000000008,
+        "max_drawdown_unit": 13.5,
+        "max_drawdown_water": 21.888500000000008,
         "longest_losing_streak": 8,
         "seasons": [
           {
             "season": "2023-24",
-            "n": 624,
+            "n": 625,
             "unit": 86.0,
-            "water_unit": 19.1305,
-            "nonloss_rate": 0.5769230769230769
+            "water_unit": 19.173000000000002,
+            "nonloss_rate": 0.576
           },
           {
             "season": "2024-25",
-            "n": 612,
-            "unit": 90.0,
-            "water_unit": 19.3865,
-            "nonloss_rate": 0.5931372549019608
+            "n": 611,
+            "unit": 88.0,
+            "water_unit": 18.580000000000002,
+            "nonloss_rate": 0.5891980360065466
           },
           {
             "season": "2025-26",
-            "n": 558,
-            "unit": 88.0,
-            "water_unit": 16.773000000000003,
-            "nonloss_rate": 0.5860215053763441
+            "n": 559,
+            "unit": 83.5,
+            "water_unit": 13.379000000000001,
+            "nonloss_rate": 0.5778175313059034
           }
         ],
         "market_share": {
-          "corner": 0.37068004459308806,
-          "card": 0.3528428093645485,
-          "goal": 0.27647714604236345
+          "corner": 0.3743732590529248,
+          "card": 0.35821727019498606,
+          "goal": 0.26740947075208915
         },
-        "same_direction_share": 0.7212931995540691
+        "same_direction_share": 0.7186629526462396
       },
       "policy_waves": 3190
     }
   },
   "paired_7day_block_bootstrap": {
     "A_prior15": {
-      "delta_water_unit": -5.657000000000018,
+      "delta_water_unit": -7.460499999999996,
       "ci95": [
-        -30.390300000000007,
-        21.919012500000004
+        -32.60961250000001,
+        20.161649999999952
       ],
       "B": 2000,
       "block_days": 7,
@@ -441,8 +459,8 @@
           {
             "window": "2024-25_2025-03",
             "calendar_days": 31,
-            "days_with_any_rows": 15,
-            "empty_calendar_days": 16,
+            "days_with_any_rows": 14,
+            "empty_calendar_days": 17,
             "block_length": 7,
             "draw_days_per_replicate": 31
           },
@@ -546,17 +564,17 @@
         "shared_indices_across_arms": true,
         "window_boundary_rule": "每窗独立抽样，不跨窗拼接",
         "natural_sample_sizes": {
-          "a": 1833,
+          "a": 1832,
           "b": 1836,
-          "difference_b_minus_a": 3
+          "difference_b_minus_a": 4
         }
       }
     },
     "A_prior30": {
-      "delta_water_unit": -13.876499999999993,
+      "delta_water_unit": -18.435999999999986,
       "ci95": [
-        -50.152275,
-        24.1460749999999
+        -55.421775,
+        19.847074999999965
       ],
       "B": 2000,
       "block_days": 7,
@@ -821,17 +839,17 @@
         "shared_indices_across_arms": true,
         "window_boundary_rule": "每窗独立抽样，不跨窗拼接",
         "natural_sample_sizes": {
-          "a": 1833,
-          "b": 1853,
-          "difference_b_minus_a": 20
+          "a": 1832,
+          "b": 1857,
+          "difference_b_minus_a": 25
         }
       }
     },
     "RA2_C": {
-      "delta_water_unit": -10.784000000000006,
+      "delta_water_unit": -16.93099999999999,
       "ci95": [
-        -49.38210000000001,
-        26.96653750000001
+        -53.4428875,
+        20.59233749999997
       ],
       "B": 2000,
       "block_days": 7,
@@ -991,8 +1009,8 @@
           {
             "window": "2024-25_2025-03",
             "calendar_days": 31,
-            "days_with_any_rows": 15,
-            "empty_calendar_days": 16,
+            "days_with_any_rows": 14,
+            "empty_calendar_days": 17,
             "block_length": 7,
             "draw_days_per_replicate": 31
           },
@@ -1096,17 +1114,17 @@
         "shared_indices_across_arms": true,
         "window_boundary_rule": "每窗独立抽样，不跨窗拼接",
         "natural_sample_sizes": {
-          "a": 1833,
-          "b": 1854,
-          "difference_b_minus_a": 21
+          "a": 1832,
+          "b": 1855,
+          "difference_b_minus_a": 23
         }
       }
     },
     "RA2_D": {
-      "delta_water_unit": 1.0549999999999784,
+      "delta_water_unit": -8.468999999999994,
       "ci95": [
-        -33.5705875,
-        34.2794625
+        -43.0434375,
+        26.42531249999999
       ],
       "B": 2000,
       "block_days": 7,
@@ -1266,8 +1284,8 @@
           {
             "window": "2024-25_2025-03",
             "calendar_days": 31,
-            "days_with_any_rows": 15,
-            "empty_calendar_days": 16,
+            "days_with_any_rows": 14,
+            "empty_calendar_days": 17,
             "block_length": 7,
             "draw_days_per_replicate": 31
           },
@@ -1371,9 +1389,9 @@
         "shared_indices_across_arms": true,
         "window_boundary_rule": "每窗独立抽样，不跨窗拼接",
         "natural_sample_sizes": {
-          "a": 1833,
-          "b": 1794,
-          "difference_b_minus_a": -39
+          "a": 1832,
+          "b": 1795,
+          "difference_b_minus_a": -37
         }
       }
     }

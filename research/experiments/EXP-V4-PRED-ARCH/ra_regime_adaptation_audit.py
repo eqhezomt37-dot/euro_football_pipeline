@@ -79,6 +79,20 @@ def score(d, cols):
             "mean_ev_unit": float((q @ UNITS).mean()), "mean_actual_minus_ev": float(d.unit.mean()-(q @ UNITS).mean())}
 
 
+def score_probabilities(d, probabilities):
+    """统一评估各臂最终（含 mirror）五态概率的四项质量指标。"""
+    q = np.clip(np.asarray(probabilities, dtype=float), 1e-15, 1.)
+    yidx = np.argmin(np.abs(d.unit.to_numpy(float)[:, None] - UNITS), axis=1)
+    one = np.eye(5)[yidx]
+    cdf, cy = np.cumsum(q, axis=1)[:, :4], np.cumsum(one, axis=1)[:, :4]
+    p_unb = q[:, 2:].sum(axis=1)
+    y_unb = d.y_unb.to_numpy(float)
+    return {"five_state_logloss": float(-np.log(q[np.arange(len(q)), yidx]).mean()),
+            "rps": float(np.mean(np.sum((cdf - cy) ** 2, axis=1) / 4)),
+            "brier_unb": float(np.mean((p_unb - y_unb) ** 2)),
+            "ece_unb_10": ece(p_unb, y_unb)}
+
+
 def mature_history(history: pd.DataFrame, decision_at) -> pd.DataFrame:
     """保守的时点过滤：标签成熟时刻不晚于当前决策时钟。"""
     at = pd.to_datetime(decision_at, utc=True)
@@ -91,12 +105,11 @@ def legal_probs(probabilities, legal_mask):
     q = np.asarray(probabilities, dtype=float).copy(); mask = np.asarray(legal_mask, dtype=bool)
     if q.shape != mask.shape or q.ndim != 2 or q.shape[1] != 5 or np.any(~np.isfinite(q)):
         raise ValueError("five-state probabilities and mask must be finite matching matrices")
+    q = np.maximum(q, 0.0)
     q[~mask] = 0.
-    sums = q.sum(axis=1)
+    sums = np.fromiter((math.fsum(row) for row in q), dtype=float, count=len(q))
     if np.any(sums <= 0): raise ValueError("each row needs positive legal probability mass")
-    unchanged = mask.all(axis=1)
     q /= sums[:, None]
-    q[unchanged] = np.asarray(probabilities, dtype=float)[unchanged]
     return q
 
 
@@ -167,17 +180,22 @@ def policy_replay(frame, probs, policy):
     x = x.loc[np.isfinite(x.ev_unit)].copy()
     selected, meta = policy.select_v4_online(x, mode="live_wave", cap=5, hard_cap=5, ev_min=.02,
         q25_mode="prior_positive_ev_q25", q_quantile=.25, history_maturity="mature_only",
-        history_unit="wave_fixture_best", history_scope="expanding", warmup_action="ev_only")
+        history_unit="wave_fixture_best", history_scope="expanding", warmup_action="ev_only",
+        history_water_min=0.60, exec_water_min=0.60)
     selected = selected.copy()
     selected["water_unit"] = np.where(selected.unit.gt(0), selected.unit*selected.hk_odds, selected.unit)
     return selected, meta
 
 
 def product_metrics(selected):
-    if selected.empty: return {"n":0,"nonloss_rate":None,"unit":0.,"water_unit":0.,"max_drawdown":0.,"longest_losing_streak":0}
-    s=selected.sort_values(["decision_at","match_id"],kind="stable").copy(); cum=s.unit.cumsum(); dd=cum-cum.cummax(); streak=best=0
+    if selected.empty: return {"n":0,"nonloss_rate":None,"unit":0.,"water_unit":0.,"max_drawdown":0.,"max_drawdown_unit":0.,"max_drawdown_water":0.,"longest_losing_streak":0}
+    s=selected.sort_values(["decision_at","match_id"],kind="stable").copy()
+    unit_cum=s.unit.to_numpy(float).cumsum(); water_cum=s.water_unit.to_numpy(float).cumsum()
+    unit_peak=np.maximum.accumulate(np.r_[0.,unit_cum]); water_peak=np.maximum.accumulate(np.r_[0.,water_cum])
+    max_drawdown_unit=float(np.max(unit_peak[1:]-unit_cum))
+    max_drawdown_water=float(np.max(water_peak[1:]-water_cum)); streak=best=0
     for v in s.unit.to_numpy(float): streak=streak+1 if v<0 else 0; best=max(best,streak)
-    return {"n":len(s),"nonloss_rate":float(s.unit.ge(0).mean()),"unit":float(s.unit.sum()),"water_unit":float(s.water_unit.sum()),"water_per_pick":float(s.water_unit.mean()),"max_drawdown":float(-dd.min()),"longest_losing_streak":int(best),"seasons":s.groupby("season").agg(n=("unit","size"),unit=("unit","sum"),water_unit=("water_unit","sum"),nonloss_rate=("unit",lambda z:z.ge(0).mean())).reset_index().to_dict("records"),"market_share":(s.mcat.value_counts(normalize=True).to_dict()),"same_direction_share":float(s.direction.value_counts(normalize=True).max())}
+    return {"n":len(s),"nonloss_rate":float(s.unit.ge(0).mean()),"unit":float(s.unit.sum()),"water_unit":float(s.water_unit.sum()),"water_per_pick":float(s.water_unit.mean()),"max_drawdown":max_drawdown_water,"max_drawdown_unit":max_drawdown_unit,"max_drawdown_water":max_drawdown_water,"longest_losing_streak":int(best),"seasons":s.groupby("season").agg(n=("unit","size"),unit=("unit","sum"),water_unit=("water_unit","sum"),nonloss_rate=("unit",lambda z:z.ge(0).mean())).reset_index().to_dict("records"),"market_share":(s.mcat.value_counts(normalize=True).to_dict()),"same_direction_share":float(s.direction.value_counts(normalize=True).max())}
 
 
 def block_ci(a, b, B=2000, seed=42):
@@ -317,9 +335,9 @@ def main():
     for name,q in arms.items():
         selected[name],policy_metas[name]=policy_replay(d,q,policy)
         selected[name]["sales_day"]=selected[name].decision_at.sub(pd.Timedelta(hours=4)).dt.strftime("%Y-%m-%d")
-        replay[name]={"probability":score(d, ["p_loss_seed_42","p_half_loss_seed_42","p_push_seed_42","p_half_win_seed_42","p_win_seed_42"]) if name=="RA2_A" else {"five_state_logloss":float(-np.log(np.clip(q[np.arange(len(q)),np.argmin(np.abs(d.unit.to_numpy(float)[:,None]-UNITS),axis=1)],1e-15,1)).mean()),"rps":float(np.mean(np.sum((np.cumsum(q,axis=1)[:,:4]-np.cumsum(np.eye(5)[np.argmin(np.abs(d.unit.to_numpy(float)[:,None]-UNITS),axis=1)],axis=1)[:,:4])**2,axis=1)/4)),"brier_unb":float(np.mean((q[:,2:].sum(axis=1)-d.y_unb.to_numpy(float))**2)),"ece_unb_10":ece(q[:,2:].sum(axis=1),d.y_unb.to_numpy(float))},"policy":product_metrics(selected[name]),"policy_waves":len(policy_metas[name]["waves"])}
+        replay[name]={"probability":score_probabilities(d,q),"policy":product_metrics(selected[name]),"policy_waves":len(policy_metas[name]["waves"])}
     paired_ci={name:block_ci(selected["RA2_A"],selected[name]) for name in arms if name!="RA2_A"}
-    ra2={"protocol":{"evaluation":"Dev 31-window OOF policy replay","rows":len(d),"unique_fixtures":int(d.match_id.nunique()),"windows":int(d.window_id.nunique()),"2026_27_rows":rows_2627,"prediction_model_fits":0,"lightweight_calibration_fits":int(calibration_updates),"decision_waves":int(d.decision_at.nunique()),"paired_contracts_mirrored_per_arm":mirror_pairs,"maturity":"select_v4_online mature_only; ready=max(label_available_at,kickoff+150m); history is strictly before decision_at","selector":"select_v4_online live_wave, cap=5, hard_cap=5, ev_min=.02, prior_positive_ev_q25, wave_fixture_best, expanding","policy_sha256":digest(policy_path),"static_prior":"market prior from frozen pFL_mkt..pFW_mkt; fixed convex weights 0.15 and 0.30","dynamic_prior":"fixture-deduplicated mcat x direction empirical five-state prior, Dirichlet-like 200-fixture shrink toward market prior, then 20% fusion into A","calibration":"fixture-deduplicated mcat x direction online probability residual correction, L2 anchor 200, legal-mask projection; calibration update count is separate from predictor fits"},"reference_metrics":{"A_5seed_probability":score(d,P),"policy_replay":"not separately run; 5-seed frozen probability shown as reference only"},"arms":replay,"paired_7day_block_bootstrap":paired_ci,"architecture_verdict":{"RA2_A":"KEEP as frozen reference","A_prior15":"CONDITIONAL static baseline","A_prior30":"CONDITIONAL static baseline","RA2_C":"HOLD pending external confirmation","RA2_D":"HOLD pending robustness and external confirmation","RA2_E":"CONDITIONAL read-only monitoring only"},"limitations":["RA2_B independent fixture-clustered residual increment regression and detector false-alarm study remain HOLD.","Dynamic C/D corrections are research-only and not production recommendations.","A/B/C/D policy comparison uses the same complete frozen OOF pool; it is not M0.06 production-wave evidence."]}
+    ra2={"protocol":{"evaluation":"Dev 31-window OOF policy replay","rows":len(d),"unique_fixtures":int(d.match_id.nunique()),"windows":int(d.window_id.nunique()),"2026_27_rows":rows_2627,"prediction_model_fits":0,"lightweight_calibration_fits":int(calibration_updates),"decision_waves":int(d.decision_at.nunique()),"paired_contracts_mirrored_per_arm":mirror_pairs,"maturity":"select_v4_online mature_only; ready=max(label_available_at,kickoff+150m); history is strictly before decision_at","selector":{"function":"select_v4_online","mode":"live_wave","cap":5,"hard_cap":5,"ev_min":0.02,"q25_mode":"prior_positive_ev_q25","history_unit":"wave_fixture_best","history_scope":"expanding","history_maturity":"mature_only","history_water_min":0.60,"exec_water_min":0.60},"policy_sha256":digest(policy_path),"static_prior":"market prior from frozen pFL_mkt..pFW_mkt; fixed convex weights 0.15 and 0.30","dynamic_prior":"fixture-deduplicated mcat x direction empirical five-state prior, Dirichlet-like 200-fixture shrink toward market prior, then 20% fusion into A","calibration":"fixture-deduplicated mcat x direction online probability residual correction, L2 anchor 200, legal-mask projection; calibration update count is separate from predictor fits"},"reference_metrics":{"A_5seed_probability":score(d,P),"policy_replay":"not separately run; 5-seed frozen probability shown as reference only"},"arms":replay,"paired_7day_block_bootstrap":paired_ci,"architecture_verdict":{"RA2_A":"KEEP as frozen reference","A_prior15":"CONDITIONAL static baseline","A_prior30":"CONDITIONAL static baseline","RA2_C":"HOLD pending external confirmation","RA2_D":"HOLD pending robustness and external confirmation","RA2_E":"CONDITIONAL read-only monitoring only"},"limitations":["RA2_B independent fixture-clustered residual increment regression and detector false-alarm study remain HOLD.","Dynamic C/D corrections are research-only and not production recommendations.","A/B/C/D policy comparison uses the same complete frozen OOF pool; it is not M0.06 production-wave evidence."]}
     dump(OUT/"ra2_adaptation_eval_summary.json",ra2)
 
     m006={"status":"PARTIAL","source_files":["D:/euro_football_pipeline/verification/m06_candidate_archiver.py","D:/euro_football_pipeline/code/app/publish_to_modelscope.py","D:/euro_football_pipeline/code/app/local_auto_refresh.py","docs/nextgen/evidence/engineering/20261219_m06_production_aa.md","docs/nextgen/evidence/engineering/20261226_m4_release_readiness_audit.md"],"items":[

@@ -207,7 +207,7 @@
     }
   },
   "monthly_detail": {
-    "path": "D:\\euro_football_pipeline\\artifacts\\m4_pred_arch\\ra_cache\\ra1_monthly_market_origin.csv",
+    "path": "D:\\euro_football_pipeline_v34_h2h\\research\\experiments\\EXP-V4-PRED-ARCH\\receipts\\ra_cache\\ra1_monthly_market_origin.csv",
     "sha256": "9e9c29e0930b506c5bc7cc70449493a7a2f8d28e924dbe429ce1b9a4e73a954e",
     "rows": 177
   },
