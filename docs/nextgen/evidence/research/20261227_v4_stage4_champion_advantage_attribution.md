@@ -150,20 +150,24 @@
 
 ---
 
-## 八、10 张真实数据 300 DPI 中文图表索引
+## 八、核心科研图表与底层持久化数据索引
 
-全部图表均基于本机真实只读缓存计算生成（`new_fits=0`，`2026-27 == 0`），位于 `D:\euro_football_pipeline_v34_h2h\artifacts\m4_pred_arch\charts_stage4_attrib\`：
+遵循「数据持久化，图表临时化，结论可追溯」规范：10 张本地复核 PNG 仅留存于 `.gitignore` 路径 `artifacts/m4_pred_arch/charts_stage4_attrib/`（**不提交至 GitHub**）；全部底层持久化数据（17 份 CSV + 3 份 JSON，含总索引 [`chart_data_index.json`](../../../../research/experiments/EXP-V4-PRED-ARCH/receipts/stage4_champion_attrib/chart_data_index.json) 与元信息 [`s4_summary.json`](../../../../research/experiments/EXP-V4-PRED-ARCH/receipts/stage4_champion_attrib/s4_summary.json)，均满足 `new_fits=0`、`2026-27 == 0`）已提交至 `research/experiments/EXP-V4-PRED-ARCH/receipts/stage4_champion_attrib/`，外部科研顾问可直接独立分析并按 [`s4_plot_champion_attribution.py`](../../../../research/experiments/EXP-V4-PRED-ARCH/s4_plot_champion_attribution.py) 完整重绘：
 
-1. `S4_01_coverage_unbeaten_curve.png` — V3.4 / V4 覆盖率—不败率曲线（Early 同钟、Live J1 同钟、Live T-20）。
-2. `S4_02_coverage_water_and_dd_curve.png` — 覆盖率—单手实水与 0-起点累计最大回撤曲线。
-3. `S4_03_v34_six_views_corr_heatmap.png` — V3.4 六视角预测 Spearman、标准化残差 Pearson 与 Top-5% 错误 Jaccard 三联热力图。
-4. `S4_04_v34_views_market_season_matrix.png` — 各视角及家族在球/角/牌及 3 季的 Rank IC 与 Top-K 能力矩阵。
-5. `S4_05_market_high_ev_reliability.png` — 分市场（球/角/牌 × 原生/派生）高分区 EV 可靠性曲线。
-6. `S4_06_v34_unique_winners_funnel.png` — V3.4 独有优质机会（C 类盈利单）的视角来源与 V4 拦截损失漏斗。
-7. `S4_07_fixture_candidates_and_implicit_weights.png` — 同场候选行数分布（10–40）与市场/原生派生隐含训练权重分布。
-8. `S4_08_pred_policy_2x2_matrix.png` — 预测 × 策略 2×2 交叉对照矩阵（Live T-20 缺失项明确标为 `BLOCKED`）。
-9. `S4_09_v34_v4_gap_attribution.png` — V3.4 / V4 差距归因图（严格区分已识别条件差值、交互项与未识别/资产缺失差距，不伪造加法瀑布图）。
-10. `S4_10_arch_capability_and_priority_matrix.png` — 预测架构能力矩阵与后续研究优先级。
+| 图表编号 | 图表主题（本地临时 PNG 不入库） | GitHub 持久化底层数据 | 核心维度 / 样本量与口径说明 |
+|---|---|---|---|
+| `S4_01` | V3.4 / V4 覆盖率—不败率曲线 | `r1_coverage.csv`, `s4_summary.json` | `clock × model × dedup × coverage_pct`；含 `denominator`/`n`；无水门纯模型排序，不混 J1/T-20 |
+| `S4_02` | 覆盖率—单手实水与最大回撤曲线 | `r1_coverage.csv`, `s4_summary.json` | `dedup=after`；含 `n`、`water_per_pick`、`maxdd_w`（0 起点）、`longest_loss` |
+| `S4_03` | 六视角预测、残差与高分错误相关性热力图 | `r2_corr.csv`, `s4_summary.json` | Early/J1 同钟共同池；含 `n` 及 Top-5% 输单 Jaccard `intersection_n`/`union_n` |
+| `S4_04` | 各视角及家族在球/角/牌及各赛季能力矩阵 | `r2_views.csv`, `s4_summary.json` | 10 视角/家族 × 市场/赛季；含全池 `n` 与全局 Top-K `selected_n`、Rank IC、单手实水 |
+| `S4_05` | 分市场（球/角/牌 × 原生/派生）高分区 EV 可靠性 | `r3_reliability.csv`, `s4_summary.json` | `DUAL_eq` `mcat × is_star × 10 bin`；每桶含 `n`、`mean_ev`、`avg_unit`、`unbeaten` |
+| `S4_06` | V3.4 独有优质机会来源与 V4 拦截损失漏斗 | `r2_c.csv`, `r2_rejection.json`, `r1_membership.csv` | 左：C 类盈利单（`n`、`mean_z`、`top5_rate`）；右：H04 全部 C 类首个拦截关口（`c_total_n`、各关 `n`/`share`） |
+| `S4_07` | 同场候选行数与市场/原生派生隐含训练权重 | `r4_fixture.csv`, `r4_market.csv`, `s4_summary.json` | Early/T-20 Dev 训练全表；含 `n_fixtures`（7,009 / 7,066）、`n_rows`、分位、`row_share`/`loss_share` |
+| `S4_08` | 预测 × 策略 2×2 交叉对照矩阵 | `r3_factorial.csv`, `s4_summary.json` | Early/J1 同钟 4 格（48 项指标含 `n`/`water_total`/`max_dd_water`）；Live T-20 显式标 `BLOCKED` |
+| `S4_09` | V3.4 / V4 差距归因图 | `r3_factorial.csv`, `s4_summary.json` | 由 A/B/C/D 导出条件差值与交互项，显式标出 T-20 与内部机制未识别项，不造加法瀑布图 |
+| `S4_10` | 预测架构能力矩阵与后续研究优先级 | `chart_data_index.json`, `r1_coverage.csv`, `r2_views.csv`, `r3_reliability.csv`, `r4_fixture.csv`, `r5_mirror.csv`, `r5_bootstrap.csv` | 结构化读数落盘于 `chart_data_index.json`；R5 附 7 日循环块 Bootstrap 95% CI 与双侧 p 值（`B=2000`） |
+
+> 补充持久化诊断表（同目录，共 8 份）：`r1_errors.csv`（648 行高分输单切片）、`r1_monotonicity.csv`（36 行）、`r1_tails.csv`（234 行）、`r2_lovo.csv`（20 行）、`r3_market.csv`（72 行）、`r5_mirror.csv`（12 行）、`r5_season.csv`（36 行）、`r5_bootstrap.csv`（24 行）。
 
 ---
 

@@ -1,0 +1,234 @@
+{
+  "schema_version": "1.0",
+  "experiment_id": "EXP-V4-PRED-ARCH-STAGE4",
+  "policy": "数据持久化，图表临时化，结论可追溯（PNG 仅本地 artifacts/ 临时留存不入 GitHub；所有图表均由本目录轻量 CSV/JSON 独立可重绘）",
+  "new_fits": 0,
+  "exposed_season_2026_27_rows": 0,
+  "receipt_dir": "research/experiments/EXP-V4-PRED-ARCH/receipts/stage4_champion_attrib",
+  "plot_script": "research/experiments/EXP-V4-PRED-ARCH/s4_plot_champion_attribution.py",
+  "local_chart_dir_gitignored": "artifacts/m4_pred_arch/charts_stage4_attrib/",
+  "metadata_file": "s4_summary.json",
+  "charts": [
+    {
+      "chart_id": "S4_01",
+      "stem": "S4_01_coverage_unbeaten_curve",
+      "title": "V3.4 / V4 覆盖率—不败率曲线",
+      "reproducible_from_github": true,
+      "data_files": ["r1_coverage.csv", "s4_summary.json"],
+      "group_dims": ["clock", "model", "dedup", "coverage_pct"],
+      "sample_size_cols": ["denominator", "n"],
+      "key_value_cols": ["unbeaten", "unit", "water"],
+      "ci_status": "描述性覆盖率前沿，不含 CI；统计显著性检验见 r5_bootstrap.csv 与历史 Stage-2/3 回执",
+      "clocks": ["Early", "J1", "T20"],
+      "definition": "无水门纯模型排序；coverage_pct ∈ {0.5, 1, 2, 5, 10, 20, 100}；before=按合约行，after=每场保留最高分 1 手；严禁混合 J1 与 T20。"
+    },
+    {
+      "chart_id": "S4_02",
+      "stem": "S4_02_coverage_water_and_dd_curve",
+      "title": "覆盖率—单手实水与最大回撤曲线",
+      "reproducible_from_github": true,
+      "data_files": ["r1_coverage.csv", "s4_summary.json"],
+      "group_dims": ["clock", "model", "dedup=after", "coverage_pct"],
+      "sample_size_cols": ["denominator", "n"],
+      "key_value_cols": ["water_per_pick", "maxdd_w", "longest_loss"],
+      "ci_status": "描述性前沿与风险路径，不含 CI",
+      "clocks": ["Early", "J1", "T20"],
+      "definition": "同场去重后（dedup=after），按开赛时间与合约键排序，0 起点累计实水最大回撤（maxdd_w），走水打断连黑。"
+    },
+    {
+      "chart_id": "S4_03",
+      "stem": "S4_03_v34_six_views_corr_heatmap",
+      "title": "V3.4 六视角预测、残差与高分错误相关性热力图",
+      "reproducible_from_github": true,
+      "data_files": ["r2_corr.csv", "s4_summary.json"],
+      "group_dims": ["clock", "metric", "view_a", "view_b"],
+      "sample_size_cols": ["n", "intersection_n", "union_n"],
+      "key_value_cols": ["value"],
+      "ci_status": "全共同池确定性相关性矩阵（Early n=182,644；J1 n=206,334），不含 CI",
+      "clocks": ["Early", "J1"],
+      "definition": "两套同钟共同池上六视角（L6d/L6c/L3c/L7d/Lfh/L1c）的预测 Spearman、标准化残差 Pearson 与 Top-5% 输单集合 Jaccard（含交并集样本量）。"
+    },
+    {
+      "chart_id": "S4_04",
+      "stem": "S4_04_v34_views_market_season_matrix",
+      "title": "各视角及家族在球/角/牌及各赛季的能力矩阵",
+      "reproducible_from_github": true,
+      "data_files": ["r2_views.csv", "s4_summary.json"],
+      "group_dims": ["clock", "model", "dimension", "category"],
+      "sample_size_cols": ["n", "selected_n"],
+      "key_value_cols": ["ic", "unit", "water", "water_per_pick"],
+      "ci_status": "事后等量 Top-K（Early K=714，J1 K=1382，HK>=0.76，同场最多 1 手）诊断，不含 CI；不可冒充在线策略",
+      "clocks": ["Early", "J1"],
+      "definition": "左：全池 Rank IC；右：全局 Top-K 入选后再按市场/赛季切片的单手实水（water / selected_n）。"
+    },
+    {
+      "chart_id": "S4_05",
+      "stem": "S4_05_market_high_ev_reliability",
+      "title": "分市场（球/角/牌 × 原生/派生）高分区 EV 可靠性曲线",
+      "reproducible_from_github": true,
+      "data_files": ["r3_reliability.csv", "s4_summary.json"],
+      "group_dims": ["clock", "model=DUAL_eq", "dimension=mcat+is_star", "mcat", "is_star", "bin"],
+      "sample_size_cols": ["n"],
+      "key_value_cols": ["mean_ev", "avg_unit", "unbeaten", "water_per_pick"],
+      "ci_status": "分桶均值可靠性诊断，每桶给出真实样本量 n；未附桶内 CI",
+      "clocks": ["Early", "J1", "T20"],
+      "definition": "各时钟原生 V4 候选池内，按 mcat × is_star 分层后对 EV_unit 做 10 等分桶，比较预测均值 mean_ev 与实际均值 avg_unit。"
+    },
+    {
+      "chart_id": "S4_06",
+      "stem": "S4_06_v34_unique_winners_funnel",
+      "title": "V3.4 独有优质机会来源与 V4 拦截损失漏斗",
+      "reproducible_from_github": true,
+      "data_files": ["r2_c.csv", "r2_rejection.json", "r1_membership.csv", "s4_summary.json"],
+      "group_dims": ["clock", "view", "gate_name", "group"],
+      "sample_size_cols": ["n", "c_total_n"],
+      "key_value_cols": ["mean_z", "top5_rate", "share", "v34_unit_total", "v34_water_total", "v34_unbeaten_rate", "card_share"],
+      "ci_status": "确定性集合拆解与拦截计数，不含 CI",
+      "clocks": ["Early", "J1"],
+      "definition": "左：仅 V3.4 选中的盈利单（C 类 unit>0）在六视角中的均值 z 与进 Top-5% 比例；右：历史 H04 全部 C 类独有单（含输单）在 V4 规则链的首个拦截关口计数。"
+    },
+    {
+      "chart_id": "S4_07",
+      "stem": "S4_07_fixture_candidates_and_implicit_weights",
+      "title": "同场候选行数分布与市场/原生派生隐含训练权重分布",
+      "reproducible_from_github": true,
+      "data_files": ["r4_fixture.csv", "r4_market.csv", "s4_summary.json"],
+      "group_dims": ["clock", "metric", "dimension", "category"],
+      "sample_size_cols": ["n_fixtures", "n_rows", "n"],
+      "key_value_cols": ["value", "row_share", "loss_share", "uniform_all5_loss_share"],
+      "ci_status": "Dev 训练全表精确枚举统计，不含抽样 CI",
+      "clocks": ["Early", "T20"],
+      "definition": "左：单场候选合约行数分位（min/p10..max，含总场数 n_fixtures 与总行数 n_rows）；右：按 mcat 与 is_star 的合约行占比及均匀合法五态基线损失占比 log(n_legal)。"
+    },
+    {
+      "chart_id": "S4_08",
+      "stem": "S4_08_pred_policy_2x2_matrix",
+      "title": "预测 × 策略 2×2 交叉对照矩阵",
+      "reproducible_from_github": true,
+      "data_files": ["r3_factorial.csv", "s4_summary.json"],
+      "group_dims": ["track", "cell", "model", "policy"],
+      "sample_size_cols": ["n", "unique_matches", "active_sales_days"],
+      "key_value_cols": ["water_total", "water_per_pick", "unit_total", "unbeaten_rate", "max_dd_water"],
+      "ci_status": "转存历史 H02 同钟 2×2 自然选单点估计；Live T-20 因 V3.4 缺逐窗权重显式标 BLOCKED",
+      "clocks": ["Early", "J1"],
+      "blocked_clocks": ["T20 (V3.4 strict T-20: no per-fold weights; J1 is not T-20)"],
+      "definition": "同钟共同池自然选单 A(旧×旧)、B(旧×新)、C(新×旧，因果频率适配)、D(新×新)。"
+    },
+    {
+      "chart_id": "S4_09",
+      "stem": "S4_09_v34_v4_gap_attribution",
+      "title": "V3.4 / V4 差距归因图",
+      "reproducible_from_github": true,
+      "data_files": ["r3_factorial.csv", "s4_summary.json"],
+      "group_dims": ["track", "cell"],
+      "sample_size_cols": ["n"],
+      "key_value_cols": ["water_total"],
+      "ci_status": "条件差值拆解（C-A、B-A、D-C-B+A、D-A），明确标注 T-20 与内部机制未识别项，不构造加法瀑布图",
+      "clocks": ["Early", "J1"],
+      "blocked_clocks": ["T20"],
+      "definition": "由 r3_factorial.csv 四格 water_total 直接导出条件差值与交互项，非独立因果贡献。"
+    },
+    {
+      "chart_id": "S4_10",
+      "stem": "S4_10_arch_capability_and_priority_matrix",
+      "title": "预测架构能力矩阵与后续研究优先级",
+      "reproducible_from_github": true,
+      "data_files": ["r1_coverage.csv", "r2_views.csv", "r3_reliability.csv", "r4_fixture.csv", "r5_mirror.csv", "r5_bootstrap.csv", "s4_summary.json"],
+      "group_dims": ["domain", "clock", "model"],
+      "sample_size_cols": ["n"],
+      "key_value_cols": ["unbeaten", "ic", "max_abs_ev_gap", "top10_share", "ll", "delta", "low", "high", "p"],
+      "ci_status": "R5 镜像投影含 7 日循环块 Bootstrap 95% CI 与双侧 p 值（B=2000，r5_bootstrap.csv）；其余为描述性读数",
+      "clocks": ["J1", "T20"],
+      "structured_rows": [
+        {
+          "domain": "R1 · 高分辨识",
+          "metric_spec": "T-20 / DUAL_eq / 去重后 Top 5% 不败率",
+          "source_file": "r1_coverage.csv",
+          "n": 263,
+          "value": 0.6349809885931559,
+          "next_step": "先锁共同分母，再比较尾部质量"
+        },
+        {
+          "domain": "R2 · 互补性",
+          "metric_spec": "J1 / L6d / 牌盘 Rank IC",
+          "source_file": "r2_views.csv",
+          "n": 40170,
+          "selected_n": 892,
+          "value": 0.0917714394358031,
+          "next_step": "按市场、赛季检查反号与失效"
+        },
+        {
+          "domain": "R3 · 跨市场标尺",
+          "metric_spec": "T-20 / DUAL_eq mcat×is_star 分桶最大绝对 EV 偏差（corner 原生 bin=1）",
+          "source_file": "r3_reliability.csv",
+          "n": 2757,
+          "value": 0.102262839766064,
+          "next_step": "复核样本量、分桶支持与尾端偏差"
+        },
+        {
+          "domain": "R4 · 行权重",
+          "metric_spec": "T-20 / 候选数最高一成比赛的行份额（n_fixtures=7066, n_rows=252708）",
+          "source_file": "r4_fixture.csv",
+          "n": 7066,
+          "value": 0.1119078145527644,
+          "next_step": "先诊断隐含比赛权重，不重赋权"
+        },
+        {
+          "domain": "R5 · 对偶投影",
+          "metric_spec": "T-20 / DUAL_eq 镜像前→后全池 LL（7 日块 Bootstrap B=2000）",
+          "source_file": "r5_mirror.csv + r5_bootstrap.csv",
+          "n": 184534,
+          "value_before": 0.919909246037796,
+          "value_after": 0.919759753395005,
+          "delta": -0.000149492642791,
+          "ci95": [-0.0001601960903317, -0.0001391740752785],
+          "p_value": 0.000999500249875,
+          "next_step": "先看合法性、配对区间及业务指标"
+        }
+      ],
+      "definition": "汇总 R1–R5 关键读数与下一步动作；仅作诊断索引，不代表生产晋级，本阶段 0 fits，剩余 17 fits 冻结。"
+    }
+  ],
+  "supplementary_receipts": [
+    {
+      "file": "r1_errors.csv",
+      "rows": 648,
+      "purpose": "Top 2%/5%/10%/20% 高分输单按市场/方向/盘型/赛季/联赛切片画像（含 n、loss_n、loss_rate）"
+    },
+    {
+      "file": "r1_monotonicity.csv",
+      "rows": 36,
+      "purpose": "各模型跨时钟十等分单调性（nonempty_bins、downward_steps、top_minus_bottom）"
+    },
+    {
+      "file": "r1_tails.csv",
+      "rows": 234,
+      "purpose": "十等分与尾部 bin 的不败率、纯 unit、实水与回撤明细"
+    },
+    {
+      "file": "r2_lovo.csv",
+      "rows": 20,
+      "purpose": "Early/J1 六视角 Leave-One-View-Out 与家族子集实水/unit 差值"
+    },
+    {
+      "file": "r3_market.csv",
+      "rows": 72,
+      "purpose": "分市场与原生/派生的 EV 分位数（p10..p99）、IC、不败率与单手实水分布"
+    },
+    {
+      "file": "r5_mirror.csv",
+      "rows": 12,
+      "purpose": "Early/T20 × B04_B/XGB/DUAL_eq 镜像前后全池概率质量、在线选单与 Top-5% 实水明细"
+    },
+    {
+      "file": "r5_season.csv",
+      "rows": 36,
+      "purpose": "镜像前后分赛季（2023-24/2024-25/2025-26）实水与 unit 稳定性明细"
+    },
+    {
+      "file": "r5_bootstrap.csv",
+      "rows": 24,
+      "purpose": "镜像减原版 7 日循环块 Bootstrap（B=2000，seed42）点估计、95% CI 与双侧 p 值"
+    }
+  ]
+}
