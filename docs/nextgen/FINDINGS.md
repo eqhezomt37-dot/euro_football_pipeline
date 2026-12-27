@@ -3,6 +3,15 @@
 这里保留会改变下一次实验设计的判断。完整原始记录见[证据索引](evidence/README.md)，当前可执行的下一步见 [HANDOFF](HANDOFF.md)。
 每项结论只对原来的市场池、时钟、来源和分母有效。复现、预测提升、产品采用是三种不同结论。
 
+## V4 Agent B Stage-5A 底层科学架构深度审视与独立专家会审（2026-12-27）
+
+限独立研究分支 `research/v34-h2h-advantage-decomposition`（`0` 新增预测模型训练，累计 `99 / 116 fits`，余 `17 fits` 全冻结，E2 `HOLD`，`2026-27` 严格 `0` 行，遵循「数据持久化，图表临时化，结论可追溯」，0 张 PNG 入库）；由 Dot 两轮独立专家会审（第一轮 4 组 11 个 `GPT-6.2 Astra Ultra` 物理隔离专家 E1–E10 + 第二轮 3 轨交叉质疑 `S5A-R2-CROSS`）、Codex 本地 0-fit 实证（C1–C6，对角权威重放误差 `0.0`）及外部独立科学审计交叉印证；完整裁决、11 列失败归因矩阵与方案 A/B/C 对比见 [Stage-5A 底层科学架构审视报告](evidence/research/20261227_v4_stage5a_scientific_architecture_review.md) 与 [`stage5a_evidence_index.json`](../../research/experiments/EXP-V4-PRED-ARCH/receipts/stage5a_arch_review/stage5a_evidence_index.json)。
+
+- **底层工程方向与合法五态输出合同基本正确，核心病灶是「分布质量、唯一 `EV_unit` 排序与产品目标过早绑定」及深树尖端过度自信**：源码还原（`6f711fa:model/core/v2_engine.py:337–397`）证实 V3.4 树实为 `max_depth=3, num_leaves=7, 90–100r, alpha=4, lambda=25`（回归 `Unit` / 二分类 `UNB`），而 V4 为 `depth=6, leaves=31, 400r, lambda=5` 多分类五态；剔除双边镜像反号对后，单边市场内同场 `ICC` 实为强正 `0.210–0.242`（单边有效样本量缩至 Early `58,167` / T-20 `59,011`），叠加深树容量导致 T-20 `DUAL_eq` 去重 Top 1%（53 单）预测 `+0.399` 实际 `-0.057`（过度自信 `+0.455`，`-0.159w/p`），而第 54–263 名达 `+0.317u / +0.175w/p / 67.14%`。
+- **外部独立审计补齐三大关键事实**：① 旧 Early 原生策略两代赢盘率几乎一致（V3.4 `58.40%` vs V4 `58.45%`），不败率差 `+3.90pp` 几乎全由走盘率（`7.14%` vs `3.20%`）解释；② 固定同场同观测盘口同报价纯判方向，V3.4 仅领先旧 Early `+0.80pp`，Live J1（`+0.38pp`）与新 Early 6 窗（`+0.30–0.57pp`）均跨零；③ 严格 T-20 账面 `+102.37w` 中 **`66.35%`（`+67.93w`）来自模型推算报价**，观测报价子集仅 `+34.45w` 且日末回撤达 **`31.13w`**（整体 `18.37w`）。同时无约束按 `P(unb)` 排序虽推高不败率至 `71.6%–78%` 但实水归零或转负。
+- **多项历史过强断言正式撤销与勘误（反例证伪闭环）**：① C6 证实全池“低分歧 Q1 最差”系市场构成混杂（辛普森悖论），切入 `card` 内部后 Early/T-20 均为低分歧显著优于高分歧，禁做无条件分歧拒单；② C6 镜像 2×2 证实 LL/RPS 必降属凸性恒等式，Early 暴跌 `-39.11w` 中 `92.1%`（`-36.03w`）直接来自镜像改变当前排序分换掉 280 单，正式停止无条件镜像后处理；③ 撤销 Stage-4 “45% 进球均匀熵证实梯度倒挂”“H02 两钟交互均显著”“仅缺 L3c+非树”“6 窗 3 市场只需 6–12 fits（实为 18 fits）”及 `Walsh & Joshi 2024` 未勘误 `+34.69%` ROI（2025 官方勘误实为 `-9.77%`）；④ 撤销 RA “仅 2 次真实漂移且 1 月延迟”（查出 `cooldown_until` 跨市场共享 Bug）；⑤ 撤销 `DUAL` 纯异构已证业务显著（等容量 9 重 Holm `p=0.224`），保留为强组合基线。
+- **下一步最小行动建议（全部 `HOLD` 待 Owner 授权）**：先零训练执行 **Z1（0 fits，观测价主账受约束同场替换）**；若批准动用少量预算，最多执行 2 项 6-fit 单变量实验（合计 `12 fits ≤ 17 fits`，留 `5 fits` 缓冲）：**优先 1 `S5A-CAPACITY-1`（6 fits，Live T-20 6 窗浅树强正则 `depth 6→3, leaves 31→7, lambda 5→25`）**、**优先 2 `E-dir`（6 fits，Early 新 37F 同先验同树参直接 Unit 残差对照）**；淘汰重复训练牌盘单域头（`S_card_expert` 已 31 窗落盘可 0-fit 复用）。
+
 ## V4 Agent B Stage-4 Champion Advantage Attribution 现役优势归因发现（2026-12-27）
 
 限独立研究分支 `research/v34-h2h-advantage-decomposition` 31 Dev 窗全量缓存（Early `182,644`、Live J1 `206,334`、Live T-20 `184,534` 行，0 新增预测模型训练，`2026-27` 严格 `0` 行，无缓存测试 `6 passed`）；完整证据与 10 张 300 DPI 图索引见 [Stage-4 终局科研报告](evidence/research/20261227_v4_stage4_champion_advantage_attribution.md)。

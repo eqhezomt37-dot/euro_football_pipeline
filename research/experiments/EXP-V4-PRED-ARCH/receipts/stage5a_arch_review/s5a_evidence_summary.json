@@ -1,0 +1,236 @@
+﻿{
+  "status": "PASS",
+  "new_fits": 0,
+  "new_calibration_fits": 0,
+  "new_strategy_fits": 0,
+  "exposure_2026_27_rows": 0,
+  "match_id_dtype": "int64",
+  "csv_encoding": "utf-8-sig",
+  "inputs": {
+    "V4_Early": {
+      "rows": 182644,
+      "match_id_dtype": "int64",
+      "seasons": [
+        "2023-24",
+        "2024-25",
+        "2025-26"
+      ]
+    },
+    "V4_J1": {
+      "rows": 207972,
+      "match_id_dtype": "int64",
+      "seasons": [
+        "2023-24",
+        "2024-25",
+        "2025-26"
+      ]
+    },
+    "V4_T20": {
+      "rows": 184534,
+      "match_id_dtype": "int64",
+      "seasons": [
+        "2023-24",
+        "2024-25",
+        "2025-26"
+      ]
+    },
+    "V34_Early": {
+      "rows": 182688,
+      "match_id_dtype": "int64",
+      "seasons": [
+        "2023-24",
+        "2024-25",
+        "2025-26"
+      ]
+    },
+    "V34_J1": {
+      "rows": 206412,
+      "match_id_dtype": "int64",
+      "seasons": [
+        "2023-24",
+        "2024-25",
+        "2025-26"
+      ]
+    },
+    "Dev_Early": {
+      "rows": 250024,
+      "match_id_dtype": "int64",
+      "seasons": [
+        "2022-23",
+        "2023-24",
+        "2024-25",
+        "2025-26"
+      ]
+    },
+    "Dev_T20": {
+      "rows": 252708,
+      "match_id_dtype": "int64",
+      "seasons": [
+        "2022-23",
+        "2023-24",
+        "2024-25",
+        "2025-26"
+      ]
+    }
+  },
+  "receipts": {
+    "c1_effective_sample_size.csv": {
+      "path": "D:\\euro_football_pipeline_v34_h2h\\research\\experiments\\EXP-V4-PRED-ARCH\\receipts\\stage5a_arch_review\\c1_effective_sample_size.csv",
+      "rows": 24,
+      "columns": [
+        "dataset",
+        "group",
+        "side",
+        "n_rows",
+        "n_fixtures",
+        "m_bar",
+        "icc1",
+        "n_eff"
+      ]
+    },
+    "c2_fusion_compression_and_disagreement.csv": {
+      "path": "D:\\euro_football_pipeline_v34_h2h\\research\\experiments\\EXP-V4-PRED-ARCH\\receipts\\stage5a_arch_review\\c2_fusion_compression_and_disagreement.csv",
+      "rows": 58,
+      "columns": [
+        "clock",
+        "scope",
+        "model",
+        "p90",
+        "p95",
+        "p99",
+        "max",
+        "std",
+        "dual_to_mean_component_p90",
+        "dual_to_mean_component_p95",
+        "dual_to_mean_component_p99",
+        "top_pct",
+        "bin",
+        "n",
+        "unbeaten",
+        "avg_unit",
+        "water_per_pick",
+        "maxdd_w",
+        "unit_per_pick",
+        "mean_disagreement"
+      ]
+    },
+    "c3_tail_overconfidence.csv": {
+      "path": "D:\\euro_football_pipeline_v34_h2h\\research\\experiments\\EXP-V4-PRED-ARCH\\receipts\\stage5a_arch_review\\c3_tail_overconfidence.csv",
+      "rows": 141,
+      "columns": [
+        "clock",
+        "model",
+        "top_pct",
+        "dedup",
+        "n",
+        "mean_ev",
+        "avg_unit",
+        "overconfidence_gap",
+        "unbeaten",
+        "water_per_pick",
+        "scope",
+        "maxdd_w"
+      ]
+    },
+    "c4_five_state_decomposition.csv": {
+      "path": "D:\\euro_football_pipeline_v34_h2h\\research\\experiments\\EXP-V4-PRED-ARCH\\receipts\\stage5a_arch_review\\c4_five_state_decomposition.csv",
+      "rows": 208,
+      "columns": [
+        "clock",
+        "scope",
+        "model",
+        "n",
+        "real_FL",
+        "real_HL",
+        "real_P",
+        "real_HW",
+        "real_FW",
+        "pred_FL",
+        "pred_HL",
+        "pred_P",
+        "pred_HW",
+        "pred_FW",
+        "LL_5",
+        "LL_unb",
+        "LL_conditional",
+        "fine_share",
+        "top_pct",
+        "score",
+        "unbeaten",
+        "avg_unit",
+        "water_per_pick",
+        "maxdd_w"
+      ]
+    },
+    "c5_v34_vs_v4_source_spec.json": {
+      "path": "D:\\euro_football_pipeline_v34_h2h\\research\\experiments\\EXP-V4-PRED-ARCH\\receipts\\stage5a_arch_review\\c5_v34_vs_v4_source_spec.json",
+      "citations": 19
+    }
+  },
+  "elapsed_seconds": 49.63,
+  "checks": {
+    "all_inputs_int64": true,
+    "all_inputs_2026_27_zero": true,
+    "csv_bom": true,
+    "csv_numeric_no_nan": true,
+    "png_files": 0
+  },
+  "c6": {
+    "status": "PASS",
+    "new_fits": 0,
+    "new_calibration_fits": 0,
+    "new_strategy_fits": 0,
+    "policy_source": "D:\\euro_football_pipeline\\products\\policy.py",
+    "receipts": {
+      "c6_disagreement_confounding.csv": {
+        "path": "D:\\euro_football_pipeline_v34_h2h\\research\\experiments\\EXP-V4-PRED-ARCH\\receipts\\stage5a_arch_review\\c6_disagreement_confounding.csv",
+        "rows": 32,
+        "columns": [
+          "clock",
+          "top_pct",
+          "scope",
+          "bin",
+          "n",
+          "goal_share",
+          "corner_share",
+          "card_share",
+          "half_share",
+          "whole_share",
+          "quarter_share",
+          "mean_hk_odds",
+          "mean_ev_unit",
+          "unbeaten",
+          "water_per_pick"
+        ]
+      },
+      "c6_mirror_2x2_decomposition.csv": {
+        "path": "D:\\euro_football_pipeline_v34_h2h\\research\\experiments\\EXP-V4-PRED-ARCH\\receipts\\stage5a_arch_review\\c6_mirror_2x2_decomposition.csv",
+        "rows": 8,
+        "columns": [
+          "clock",
+          "water_gate",
+          "current_score",
+          "history_q25",
+          "picks",
+          "unbeaten",
+          "unit",
+          "water",
+          "water_per_pick",
+          "maxdd_w",
+          "switch_in",
+          "switch_out",
+          "net_water_diff"
+        ]
+      }
+    },
+    "checks": {
+      "all_inputs_int64": true,
+      "all_inputs_2026_27_zero": true,
+      "csv_bom": true,
+      "csv_nan": false,
+      "png_files": 0,
+      "r5_diagonal_picks_water_error_zero_at_1e-12": true
+    },
+    "elapsed_seconds": 188.18
+  }
+}

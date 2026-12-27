@@ -5,8 +5,13 @@
 
 M3-D0 本机回执在 `artifacts/m3_d0_clean/`，包括 D01–D08 全局质量矩阵、独立 RB v1 清洗包、隔离账本和既有 OOF 候选池对照。复跑入口为 `python -B -u -m scripts.audit_m3_d0`。盘口规则与 Live 历史代理限制见 [M3-D0 研究发现](FINDINGS.md#m3-d0-原始质量与-rb-v1-候选清洗)。
 
-## 当前多线收官进展（2026-12-27 21:35）
+## 当前多线收官进展（2026-12-27 22:30）
 
+- **V4 Agent B Stage-5A 底层科学架构深度审视与独立专家会审（`research/v34-h2h-advantage-decomposition`，详见[Stage-5A 终局审视报告](evidence/research/20261227_v4_stage5a_scientific_architecture_review.md)，`0` 新增训练，累计 `99 / 116 fits`，余 `17 fits` 全冻结，E2 `HOLD`，0 张 PNG 入库）**：
+  - **三方独立交叉会审闭环**：组织 Dot 两轮独立专家会审（第一轮 4 组 11 个物理隔离 `GPT-6.2 Astra Ultra` 子代理 E1–E10 + 第二轮 3 轨交叉质疑 `S5A-R2-CROSS`）、Codex 本地 0-fit 实证 C1–C6（`s5a_zero_fit_evidence.py`，对角重放误差 `0.0`）及外部独立科学审计交叉印证；全部轻数据持久化于 `receipts/stage5a_arch_review/`（含 `stage5a_evidence_index.json`）。
+  - **总裁决与核心纠偏**：保留 V4 数据合同、合法五态输出与唯一权威选择器，**不推倒重来**；确认三大实证根因——① 旧 Early 两代赢盘率几乎相同（`58.40% vs 58.45%`），不败差主源于走盘率（`7.14% vs 3.20%`）；② 深树容量（`depth=6/leaves=31/400r` vs V3.4 `depth=3/leaves=7/lambda=25`）叠加单边高相关样本塌缩（`ICC=0.21–0.24`，有效样本 `~5.9万`）致 T-20 Top 1% 严重过度自信（`+0.399` vs `-0.057`）；③ 严格 T-20 账面收益 `66.35%` 来自推算报价，观测报价子集回撤达 `31.13w`。
+  - **反例证伪与撤销清单**：C6 证实全池低分歧最差系辛普森悖论（牌盘内部低分歧反胜高分歧）、Early 镜像 `-39.11w` 中 `92.1%` 来自当前排序分换单；正式撤销 RA 2 次漂移旧断言（查出跨市场共享冷却 Bug）、R4 均匀熵即梯度倒挂、DUAL 纯异构显著（Holm `p=0.224`）及 `L3c` 6–12 fits 误算（实为 18 fits）。
+  - **下一步建议（全部 `HOLD`）**：优先 0-fit 执行 **Z1（观测价主账受约束同场替换）**；训练候选最多 2 项共 `12 fits`（留 `5 fits` 缓冲）——**优先 1 `S5A-CAPACITY-1`（6 fits，Live 6 窗浅树强正则）**、**优先 2 `E-dir`（6 fits，Early 37F 直接 Unit 残差）**；淘汰重复训练牌盘单域头（复用既有 P6 `S_card_expert`）。
 - **V4 Agent B Stage-4 Champion Advantage Attribution 现役优势归因与预测架构再审视（`research/v34-h2h-advantage-decomposition`，详见[Stage-4 终局科研报告](evidence/research/20261227_v4_stage4_champion_advantage_attribution.md)，`0` 新增预测模型拟合，累计 `99 / 116 fits`，余 `17 fits` 全冻结，E2 `HOLD`）**：
   - **R1 高分区错位坐实**：V4 并非整体预测能力不足，而是主要输在极高分尖端（Top 1%–5%，T20 `DUAL_eq` Top 1% 53 单 `49.06% / -8.43w`，高分输单集中在 `home` 让球 `49.11%` 与半球盘 `half 44.68%`）；放宽至 Top 10%–20% 时同钟 `DUAL_eq` 已追平并反超 `V34_FULL`（J1 Top 20% `+99.20w` vs `+82.51w`）。
   - **R2 六视角源码+零训练归因破案**：`L6d/L6c/L7d` 高度冗余（预测相关 `0.962–0.980`、残差相关 `0.981–0.991`、错误 Jaccard `0.756–0.797`）；全局 `L1c` 在双轨 LOVO 中净负贡献（**删 `L1c` 反增实水 Early `+13.69w` / J1 `+8.11w`**）；真正优势源自市场分域（C 类独有好单 Top-5% 命中 `93%–100%` vs `L1c 38%–62%`，J1 删 `L3c` 暴跌 `-29.70w`）与非树家族异构互补（`fam_linkern` J1 Top-1382 `+116.71w`，领先树族 `+42.12w`）。
