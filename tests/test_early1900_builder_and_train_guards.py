@@ -336,6 +336,25 @@ def test_schedule_repair_normalizes_unmapped_teams_and_preserves_label_boundarie
     # 主队自己的单队盘 7 日计数为 0；09:00 开赛的晚熟比赛不得混入。
     assert repaired.iloc[2]["games_7d_dir"] == 0.0
 
+    # 中文标准名（match_spine._norm_team 真实输出）不得被 loose_key 折成空串。
+    cn_db = tmp_path / "cn_teams.sqlite3"
+    conn = sqlite3.connect(cn_db)
+    try:
+        conn.execute("CREATE TABLE fixtures (fixture_id INTEGER PRIMARY KEY, kickoff_utc TEXT, status TEXT, home_team TEXT, away_team TEXT)")
+        conn.executemany("INSERT INTO fixtures VALUES (?, ?, ?, ?, ?)", [
+            (21, "2025-03-31T15:00:00Z", "finished", "Arsenal", "Chelsea"),
+            (72, "2025-04-01T09:00:00Z", "finished", "Arsenal", "Brighton"),
+        ])
+        conn.commit()
+    finally:
+        conn.close()
+    cn_spine = pd.DataFrame([{"fixture_id": 91, "kickoff_utc": "2025-04-01T15:00:00Z", "norm_home": "阿森纳", "norm_away": "切尔西"}])
+    cn_out = pd.DataFrame([{"match_id": 91, "opening_covered": True, "cutoff_1900_utc": "2025-04-01T11:00:00Z",
+                            "kickoff_utc": "2025-04-01T15:00:00Z", "market_key": "home_goal_ft", "kind": "team_total", "side_tag": "over"}])
+    assert early_mod._repair_schedule_asof(cn_out, cn_spine, cn_db).tolist() == [91]
+    assert np.isclose(float(cn_out.loc[0, "rest_days_dir"]), 1.0)
+    assert np.isclose(float(cn_out.loc[0, "games_7d_dir"]), 1.0)
+
     half_row = pd.DataFrame([{
         "match_id": 90, "opening_covered": True, "kind": "total", "market_key": "goal_line_half",
         "side_tag": "over", "line": 0.5, "hk_odds": 0.9, "is_star": False, "mcat": "goal", "is_half": 1,

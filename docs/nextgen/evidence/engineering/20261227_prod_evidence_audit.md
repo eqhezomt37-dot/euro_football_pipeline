@@ -140,9 +140,22 @@
 
 ---
 
-## 六、专项 D0：独立红队审查与跨模型复核汇总
+## 六、专项 D0：独立红队审查与 Dot（`GPT-6.2 Astra Ultra`）真实终审复核
 
-> **通道透明说明**：首轮 `PROD-EVIDENCE-AUDIT` 期间 Gmail API 连续两次返回 `502 Backend error (i/o timeout)` 导致云端 Dot 未连通，遂按 §8 规范先由两路独立只读红队子代理完成全量源码与证据盲审，并与 Agent B `679911d` 形成三方独立交叉验证；Gmail 通道随后恢复，本次最小修复推送至 GitHub 后将立即把原修复 diff、Agent B 证据、本次修复 commit 与生产案例实发云端 **Dot（`GPT-6.2 Astra Ultra`）** 做最终独立审查（不虚构任何 Dot 回复）。
+> **双阶段复核说明**：首轮因 Gmail API 两次返回 `502 (i/o timeout)`，先由两路独立只读红队子代理完成全量盲审；`7f8670a` 推送后 Gmail 通道恢复，已实发云端 **Dot（`GPT-6.2 Astra Ultra` × 2 原生子代理，`0` 二级代理，`Task-ID: V4-EARLY-RECON-AUDIT-20261227`）** 完成独立只读终审（回信线程 `1a2b6806941495f2`），以下逐项给出「Dot 发现 → 主代理本机实证复核 → 最终裁决」。
+
+### 6.1 Dot（`GPT-6.2 Astra Ultra`）真实终审发现 → 主代理实证复核 → 最终裁决
+
+| Dot 编号 | Dot 独立发现（文件与行号） | 主代理本机实证复核 | 最终裁决与动作 |
+| --- | --- | --- | --- |
+| **Dot P2-A1（实锤新引入 Bug）** | `early1900_builder.py:836-841` 对已是中文标准名的 `target.norm_home`（如 `"阿森纳"`）因 `translate_name(s)==s` 落入 `else loose_key(s)`，而 `loose_key` 只保留 ASCII 会把中文折成空串 `""` | **100% 实证实锤**：本机直测 `"阿森纳" -> ''`、`"皇家马德里" -> ''` | **立即最小修复**：新增 `_schedule_team_key`（含非 ASCII 中文直接保留、英文译中文失败再回退 `loose_key`）并补 `"阿森纳"/"切尔西"` 回归断言（`6 passed in 3.95s`） |
+| **Dot P1-Early-01（历史旧债）** | `early1900_builder.py:1089-1092` 仅在未来终盘变线（`closing != opening`）时重算 `tgt_margin_mean / tgt_margin_sharpe / tgt_unit_mean / tgt_vs_hist_gap`，而 `_target_history` 与 `build_big5_v2` 继承的历史母集口径可能不同 | **本机 3 季 Dev 零-fit 反事实实测**（`159,442` 同线行强制重算）：4 列分别有 **`21,299 (13.36%) / 21,590 (13.54%) / 20,604 (12.92%) / 21,299 (13.36%)`** 行存在差异（均差 `0.050–0.107`，P95 `0.118–0.368`，`nan_mask_changed=0`；底层历史本身严格 `<=19:00`） | **采纳并如实披露，交 Owner/Agent B 拍板**：不静默改写冻结 `big5_early_dev_clean.parquet`；若追求 37 列 0 终盘分支依赖，仅需 1 行改 `changed = covered` 并版本化新 Early 表后再跑 42 fits；若接受现存轻度母集分支差异，可直接放行原 37F 机制筛选 |
+| **Dot P1-Release-01** | 修改 `products/policy.py` 后字节 SHA 变更，重跑旧 `run_a4_three_layer_aa.py` 可能覆盖原 `v3_contract` Release 目录 | **证实**：`a4_three_layer_aa_summary.json` 确绑定旧 `d4fc1706...` | **采纳为硬纪律**：绝不原路径重跑/覆写旧 Release，下次授权签发时独立升版并做两版冷加载与回滚对照 |
+| **Dot P1-Policy-01 / P1-Policy-02** | ① `early_batch <= planned` 若同日混入不同时刻（`18:55` vs `18:59`）会被拆成两波；② 非空独立 `history` 完全缺失 `model_id/model_recipe_id` 列且未传 `history_model_id` 时仍可进入 `q25` | **证实属 V4 未接入前的 Shadow 前置契约**（现役生产未用 V4，A4 走 `history=None` 自滚） | **采纳并排入 Shadow 接线前置清单**（与 F14 消费、3 列 `float64` 齐平及 `tie_break` 校验一并闭环，本轮不扩 scope） |
+| **Dot 证据精度修正（3 处）** | ① `build_big5_v2.py` 本轮已改 SQL 状态过滤，仅修改前与 `main` 一致；② 教练 `sd < k_date` 系待批建议尚未落地；③ `e3_128_keys_full_audit.csv` 的 `odds`/`all20_legal` 须结合 Agent B CSV 交叉确认 | **全部核实准确** | **采纳**：已在正文严格限定表述，不夸大覆盖或已落地范围 |
+| **Dot 总裁决与排除项** | 确认撤销 `84b817f` 漂移正确、不重造 128 键特征工厂、现役 V3.4 在观测范围内无 P0、停止对 `settlement`/WW/JC/ZC/共同公式做推测性重构 | **双方完全一致** | **定稿执行** |
+
+### 6.2 双路本地红队子代理初审汇总（与 Agent B `679911d` 交叉核验）
 
 | 编号 | 红队独立挑战点（文件与行号） | 主代理实证复核结果 | 最终裁决与动作 |
 | --- | --- | --- | --- |

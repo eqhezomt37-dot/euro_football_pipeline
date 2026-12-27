@@ -801,6 +801,16 @@ def _repair_schedule_asof(out: pd.DataFrame, spine: pd.DataFrame, main_db: Path)
     if targets.empty:
         return pd.Series(dtype="int64")
 
+    def _schedule_team_key(raw_team) -> str:
+        """与 match_spine._norm_team 对齐：已是中文标准名直接保留，英文先译中文再回退 loose_key。"""
+        raw_name = str(raw_team or "").strip()
+        if not raw_name:
+            return ""
+        if any(ord(ch) > 127 for ch in raw_name):
+            return raw_name
+        cn = translate_name(raw_name)
+        return cn if (cn and cn != raw_name) else loose_key(raw_name)
+
     schedule_by_team: dict[str, list[tuple[pd.Timestamp, pd.Timestamp]]] = {}
     with closing(open_readonly_db(main_db)) as conn:
         rows = conn.execute(
@@ -813,10 +823,8 @@ def _repair_schedule_asof(out: pd.DataFrame, spine: pd.DataFrame, main_db: Path)
             continue
         ready = kickoff + _BUFFER
         for raw_team in (home_raw, away_raw):
-            if raw_team:
-                raw_name = str(raw_team)
-                cn = translate_name(raw_name)
-                team_key = cn if (cn and cn != raw_name) else loose_key(raw_name)
+            team_key = _schedule_team_key(raw_team)
+            if team_key:
                 schedule_by_team.setdefault(team_key, []).append((kickoff, ready))
     for games in schedule_by_team.values():
         games.sort(key=lambda item: item[0])
@@ -828,17 +836,10 @@ def _repair_schedule_asof(out: pd.DataFrame, spine: pd.DataFrame, main_db: Path)
         if pd.isna(cutoff) or pd.isna(target_kickoff):
             continue
         own_teams = (target.norm_home, target.norm_away)
-
-        def team_key(raw_team) -> str:
-            """与 match_spine._norm_team 一致：中文标准名优先，其余回退 loose_key。"""
-            raw_name = str(raw_team)
-            cn = translate_name(raw_name)
-            return cn if (cn and cn != raw_name) else loose_key(raw_name)
-
         late_own_finish = any(
             cutoff < ready <= target_kickoff and kickoff < target_kickoff
             for team_name in own_teams if pd.notna(team_name)
-            for kickoff, ready in schedule_by_team.get(team_key(team_name), ())
+            for kickoff, ready in schedule_by_team.get(_schedule_team_key(team_name), ())
         )
         if not late_own_finish:
             continue
@@ -846,7 +847,7 @@ def _repair_schedule_asof(out: pd.DataFrame, spine: pd.DataFrame, main_db: Path)
         decision_asof = cutoff - _BUFFER
         team_schedule = []
         for team_name in own_teams:
-            norm_name = team_key(team_name) if pd.notna(team_name) else ""
+            norm_name = _schedule_team_key(team_name) if pd.notna(team_name) else ""
             games = schedule_by_team.get(norm_name, ())
             dates = [kickoff.to_pydatetime() for kickoff, _ in games]
             schedule = [(kickoff.to_pydatetime(), "league") for kickoff, _ in games]
