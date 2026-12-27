@@ -416,3 +416,61 @@ def test_retrain_monthly_includes_dataset_rebuilds_by_default() -> None:
 
     addons = [" ".join(cmd) for _, cmd in retrain_monthly.build_commands("20270104", addons_only=True)]
     assert len(addons) == 1 and "predict_addons" in addons[0]
+
+
+def test_target_history_same_opening_different_close_uses_only_mature_market_records(tmp_path):
+    """两队曾直接对阵；最后三场分别缺该盘/尚未成熟/缺比分，不能挤掉合法 tail(15)。"""
+    db = tmp_path / "history.sqlite3"
+    _make_tiny_main_db(db)
+    fixture = 1001
+    policy = {"league": "英超", "season": "2026-27", "pool_tag": "Real_Asian", "is_half": 0, "is_star": 0,
+              "mcat": "corner", "market": "全场大小角", "home_team": "Arsenal", "away_team": "Chelsea",
+              "eff_line": 10.0, "hk_odds": 0.95, "water_edge_eff": 0.0, "ev11_rate_edge": 0.0,
+              "tgt_margin_mean": 71.0, "tgt_margin_sharpe": 72.0, "tgt_unit_mean": 73.0, "tgt_vs_hist_gap": 74.0,
+              "line_adv": 0.0, "unit": 1.0}
+    rows = []
+    with sqlite3.connect(db) as conn:
+        for day in range(1, 21):
+            ko = f"2026-10-{day:02}T15:00:00Z"
+            # 18 有赛果却只有另一市场；19 的标签在当前决策后 1 秒才可用；20 缺真实赛果。
+            col = None if day == 20 else day
+            conn.execute("INSERT INTO fixtures VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                         (day, "英超", "2026-27", ko, "finished", "Arsenal", "Chelsea", 2, 1,
+                          col, 0, 0, 0, 0, 0, "{}"))
+            market, kind, sides = ("corner_asian", "hcap", ("home", "away")) if day == 18 else (
+                "corner_line", "total", ("over", "under"))
+            for side in sides:
+                rows.append(dict(policy, match_id=day, pair_id=f"{day}_{market}", market_key=market, side_tag=side,
+                                 kind=kind, kickoff_utc=ko, line=10.0, label_available_at=(
+                                     "2026-11-01T11:00:01Z" if day == 19 else None)))
+    for side in ("over", "under"):
+        rows.append(dict(policy, match_id=fixture, pair_id="1001_corner_line", market_key="corner_line",
+                         side_tag=side, kind="total", kickoff_utc="2026-11-01T15:00:00Z", line=9.5))
+    base = pd.DataFrame(rows)
+    assert base["match_id"].dtype == np.dtype("int64")
+    a = build_early1900_dataset(base, early_out=None, main_db=db, spine=pd.DataFrame())
+    base.loc[base.match_id.eq(fixture), ["line", "eff_line", "hk_odds"]] = [14.0, 14.1, 0.70]
+    b = build_early1900_dataset(base, early_out=None, main_db=db, spine=pd.DataFrame())
+    cols = list(early_mod.TARGET_STATS)
+    x, y = [frame.loc[frame.match_id.eq(fixture)].set_index("side_tag")[cols] for frame in (a, b)]
+    pd.testing.assert_frame_equal(x, y, check_exact=True)
+    # 窗内 3..17 的 15 场，同场不计两次；目标 9.5，历史线 10。
+    actual = np.arange(3.0, 18.0)
+    for side, sign in (("over", 1.0), ("under", -1.0)):
+        expected = [0.5*sign, 0.5*sign / (actual.std() + 0.5), sign / 19.0, 0.5*sign]
+        np.testing.assert_allclose(x.loc[side], expected, atol=1e-15, rtol=0)
+
+
+def test_strict_six_overlay_rejects_wrong_clock_and_preserves_other_features():
+    keys = dict(match_id=np.int64(961813975), market_key="goal_line", side_tag="over")
+    now = pd.Timestamp("2025-04-01 11:00Z")
+    out = pd.DataFrame([{**keys, "cutoff_1900_utc": now, "opening_covered": True, "line": 2.25,
+                         "ev11_rate_edge": 9.5, **{c: 0.0 for c in early_mod._STRICT_SIX}}])
+    strict = pd.DataFrame([{**keys, "line": 2.5, "six_feature_cutoff_utc": now,
+                            "ev11_rate_edge": -1.5, **{c: float(i) for i, c in enumerate(early_mod._STRICT_SIX)}}])
+    early_mod._apply_strict_six(out, strict)
+    assert list(out.loc[0, list(early_mod._STRICT_SIX)]) == list(range(6))
+    assert out.loc[0, "ev11_rate_edge"] == 9.5 and out.loc[0, "line"] == 2.25
+    strict["six_feature_cutoff_utc"] += pd.Timedelta(seconds=1)
+    with pytest.raises(ValueError, match="截点"):
+        early_mod._apply_strict_six(out, strict)

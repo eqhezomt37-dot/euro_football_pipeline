@@ -39,6 +39,7 @@ from model.features.history_buffer import HistoryEventBuffer
 from model.features.match_spine import build_match_spine, open_readonly_db
 from model.features.multi_season_state import build_multi_season_state
 from model.features.v2_loaders import (
+    _strict_utc, coach_cutoff_day, coach_projection, fifa_window_features, fifa_window_row, select_active_coach_asof, target_market_stats, recent_total_history,
     _db_stat_fingerprint, _id_batches,
     _bayes,
     _ewm_unit,
@@ -919,7 +920,7 @@ def _load_checkpoint(path: Path | str) -> dict[str, Any]:
 
 
 def _load_fifa_windows(
-    target_teams: set[str], target_cn_names: set[str], csv_path: Path | str = FIFA_CSV,
+    target_teams: set[str], target_cn_names: set[str], csv_path: Path | str = FIFA_CSV, *, calendar=None,
 ) -> dict[tuple[str, str], list[dict[str, Any]]]:
     """按中文队名与规范化赛季加载目标球队 FIFA 窗口，保持与训练端的键一致。"""
     fifa_by_team_ssn: dict[tuple[str, str], list[dict[str, Any]]] = defaultdict(list)
@@ -932,6 +933,8 @@ def _load_fifa_windows(
             team_raw = str(row.get("球队") or "").strip()
             if end_dt is None or not team_raw:
                 continue
+            if calendar is not None:
+                calendar[normalize_season(row.get("赛季"))].add(end_dt)
             team_lk = loose_key(team_raw)
             translated_team = str(translate_name(team_raw) or team_raw).strip()
             # 纯中文名的 loose_key 会变成空串；空键不能当成匹配项。
@@ -944,13 +947,7 @@ def _load_fifa_windows(
                 continue
             # 训练底表以标准中文队名建键；兼容可翻译的英文输入时也归一到同一中文键。
             team_key = team_raw if team_raw in target_cn_names else translated_team
-            fifa_by_team_ssn[(team_key, normalize_season(row.get("赛季")))].append({
-                "end_dt": end_dt,
-                "callups": _sf(row.get("FIFA窗口征召人数")) or 0.0,
-                "starters": _sf(row.get("FIFA窗口主力出场人数")) or 0.0,
-                "longhaul": _sf(row.get("FIFA窗口跨洲出场人数")) or 0.0,
-                "mins": _sf(row.get("FIFA窗口国脚累计分钟")) or 0.0,
-            })
+            fifa_by_team_ssn[(team_key, normalize_season(row.get("赛季")))].append(fifa_window_row(row, end_dt))
     return fifa_by_team_ssn
 
 
@@ -959,19 +956,11 @@ def _fifa_window_features(
     team_name: str,
     season: str,
     kickoff_dt: datetime,
+    decision_cutoff_utc=None, *, season_window_ends=(),
 ) -> tuple[float, float, float, float]:
-    """返回国际比赛日结束后 14 天内的 FIFA 负荷四维特征。"""
-    for window in fifa_by_team_ssn.get((team_name, season), ()):
-        end_dt = window["end_dt"]
-        if end_dt.tzinfo is None and kickoff_dt.tzinfo:
-            end_dt = end_dt.replace(tzinfo=kickoff_dt.tzinfo)
-        days_since = (kickoff_dt - end_dt).total_seconds() / 86400.0
-        if 0.5 <= days_since <= 14.0:
-            return (
-                window["callups"], window["starters"], window["longhaul"],
-                window["mins"] / 1000.0,
-            )
-    return (0.0, 0.0, 0.0, 0.0)
+    """保留旧入口；显式传入截点时才启用成熟性拒收。"""
+    return fifa_window_features(fifa_by_team_ssn.get((team_name, season), ()), kickoff_dt, decision_cutoff_utc,
+                                season_window_ends=season_window_ends)
 
 
 def build_v2_prematch_rows(
@@ -986,6 +975,7 @@ def build_v2_prematch_rows(
     kappa_profile: Mapping[str, float] | str | None = None,
     include_event_edges: bool = True,
     addon_features: bool = False,
+    strict_early_1900: bool = False,
 ) -> pd.DataFrame:
     """基于滚动状态和赛前快照构表；显式 profile 会贯穿所有等效线与派生线计算。"""
     if not matches:
@@ -1005,7 +995,21 @@ def build_v2_prematch_rows(
     if not ckpt_file.is_file():
         raise FileNotFoundError(f"找不到 V2 滚动状态检查点：{ckpt_file}，请先运行 build_big5_v2.py 构建底表。")
 
+    if strict_early_1900 and (track != "early" or as_of_utc is None):
+        raise ValueError("严格 Early 模式要求显式提供 Early 决策截点")
+    if strict_early_1900:
+        decision = _strict_utc(as_of_utc)
+        for match in matches:
+            ko = _strict_utc(match["kickoff_utc"])
+            sale_start = (ko - pd.Timedelta(hours=4)).floor("D") + pd.Timedelta(hours=4)
+            planned = sale_start + pd.Timedelta(hours=7)
+            if not sale_start <= decision <= planned <= ko:
+                raise ValueError("严格 Early 仅允许同一销售日已知、未过 19:00 的赛前截点")
+    if strict_early_1900 and not FIFA_CSV.is_file():
+        raise FileNotFoundError(FIFA_CSV)
     raw_ckpt = _load_checkpoint(ckpt_file)
+    if bool(raw_ckpt.get("strict_early_1900", False)) != strict_early_1900:
+        raise ValueError("Early 43F 严格教练/历史合同与滚动检查点不匹配")
     min_ko_dt = min(_utc(m.get("kickoff_utc")) for m in matches if _utc(m.get("kickoff_utc")) is not None)
     decision_cutoff = min(_utc(as_of_utc) or min_ko_dt, min_ko_dt)
     state = _restore_and_flush_state(raw_ckpt, decision_cutoff.isoformat())
@@ -1181,7 +1185,8 @@ def build_v2_prematch_rows(
         if r.espn_athlete_id and r.tm_player_id
     } if not links_df.empty else {}
 
-    fifa_by_team_ssn = _load_fifa_windows(target_teams, target_cn_names)
+    fifa_calendar = defaultdict(set)
+    fifa_by_team_ssn = _load_fifa_windows(target_teams, target_cn_names, FIFA_CSV, calendar=fifa_calendar)
 
     tm_val_by_player: dict[str, list[tuple[str, float]]] = defaultdict(list)
     for (pid, year), value in tm_val_season_map.items():
@@ -1249,6 +1254,7 @@ def build_v2_prematch_rows(
         rel_round = int((k_dt - first_dt).days // 7) if first_dt else 0
         ssn_round = int((k_dt - season_start_dt[ssn]).days // 7) + 1 if ssn in season_start_dt else 1
         k_date_str = k_utc[:10]
+        strict_clock = decision_cutoff if strict_early_1900 else None
 
         odds_json = m.get("odds_json") or snap_odds_map.get(int(m["snapshot_id"])) if m.get("snapshot_id") else m.get("odds_json")
         if not isinstance(odds_json, dict) or not odds_json:
@@ -1278,7 +1284,10 @@ def build_v2_prematch_rows(
                 or tm_club_by_loose.get(loose_key(raw_nm), "")
             )
             c_id = ""
-            if cid_tm and cid_tm in coach_tenures:
+            if strict_clock is not None:
+                day = coach_cutoff_day(k_dt, strict_clock, lg)
+                c_id = select_active_coach_asof(coach_tenures.get(cid_tm, ()), day)
+            elif cid_tm and cid_tm in coach_tenures:
                 for coid, _, sd, ed in coach_tenures[cid_tm]:
                     if sd <= k_date_str <= ed:
                         c_id = coid
@@ -1291,6 +1300,8 @@ def build_v2_prematch_rows(
             cont_w[side] = same_c * ret_ratio if prev_core else 0.0
             if c_id:
                 new_coach_w5[side] = 1.0 if coach_games_cnt.get((lg, tname, c_id), 0) < 5 else 0.0
+            elif strict_clock is not None:
+                cont_w[side] = new_coach_w5[side] = np.nan
 
         # TM 伤停折损
         tm_inj = {"home": 0.0, "away": 0.0}
@@ -1360,7 +1371,8 @@ def build_v2_prematch_rows(
             sched_f[side] = compute_schedule_load(
                 sched_list, sched_dates, k_dt, schedule_cutoff
             )
-            fifa_f[side] = _fifa_window_features(fifa_by_team_ssn, tname, ssn, k_dt)
+            fifa_f[side] = _fifa_window_features(fifa_by_team_ssn, tname, ssn, k_dt, strict_clock,
+                                                 season_window_ends=fifa_calendar[ssn])
 
         # 1x2 隐含概率与跨市场等效线
         cl_1x2 = (odds_json.get("1x2") or {}).get("closing") or (odds_json.get("1x2") or {}).get("opening") or {}
@@ -1478,12 +1490,12 @@ def build_v2_prematch_rows(
                     h2_raw = mkt_hist_ssn[(lg, ssn, at, f"{m_key}:{side_1}")]
                     h1 = h1_raw + h2_raw
                     if feature_version == "v3":
-                        h1 = sorted({x[5]: x for x in h1}.values(), key=lambda x: (x[4], x[5]))[-15:]
+                        h1 = recent_total_history(h1_raw, h2_raw)
                     h2_a = mkt_hist_ssn[(lg, ssn, ht, f"{m_key}:{side_2}")]
                     h2_b = mkt_hist_ssn[(lg, ssn, at, f"{m_key}:{side_2}")]
                     h2 = h2_a + h2_b
                     if feature_version == "v3":
-                        h2 = sorted({x[5]: x for x in h2}.values(), key=lambda x: (x[4], x[5]))[-15:]
+                        h2 = recent_total_history(h2_a, h2_b)
 
             (ev_h_all, ev_a_all, ev_h_r5, ev_a_r5, late_h, late_a,
              h1_rat_h, h1_rat_a, sos_h, sos_a, has_ev_hist) = match_history[mcat]
@@ -1531,24 +1543,13 @@ def build_v2_prematch_rows(
                 ha_u = _bayes(sum(1 for r in ha_seq if r in UNB_SET), len(ha_seq), 0.55, 4.0)
 
                 ms_hist = [(x[2] + x[1]) if kind == "hcap" else ((1.0 if s_tag == "over" else -1.0) * (x[2] - x[1])) for x in hist_s]
-                ms_tgt = [(x[2] + ln_s) if kind == "hcap" else ((1.0 if s_tag == "over" else -1.0) * (x[2] - ln_s)) for x in hist_s]
                 m_mean = float(_py_mean(ms_hist)) if ms_hist else 0.0
                 m_std = float(_py_std(ms_hist)) if ms_hist else 1.0
-                t_mean = float(_py_mean(ms_tgt)) if ms_tgt else 0.0
-                t_std = float(_py_std(ms_tgt)) if ms_tgt else 1.0
                 hl_avg = float(_py_mean([x[1] for x in hist_s])) if hist_s else ln_s
                 line_adv = (ln_s - hl_avg) if kind == "hcap" else (sgn * (hl_avg - ln_s))
 
-                if hist_s:
-                    ln_s_q = round(ln_s * 4.0) / 4.0
-                    t_units = []
-                    for hx in hist_s:
-                        r_t = _quarter_settle(hx[2], -ln_s_q, "over") if kind == "hcap" else _quarter_settle(hx[2], ln_s_q, "over" if s_tag == "over" else "under")
-                        if r_t:
-                            t_units.append(SCORE_UNIT[r_t])
-                    tgt_unit_m = (sum(t_units) / (len(t_units) + 4.0)) if t_units else 0.0
-                else:
-                    tgt_unit_m = ewm_u
+                tgt = target_market_stats(hist_s, kind, s_tag, ln_s, hist_mean=m_mean,
+                                          fallback_unit=ewm_u, settle_btts=True)
 
                 mkt_water_skew = ((p_main_dv - 0.5) if idx_s == 0 else (0.5 - p_main_dv)) if p_main_dv is not None else 0.0
                 if kind == "hcap":
@@ -1589,6 +1590,9 @@ def build_v2_prematch_rows(
                         "box_h": bx_h, "box_a": bx_a,
                     })
                 h_sign, a_sign = side_features["h_sign"], side_features["a_sign"]
+                if strict_early_1900:
+                    new_coach = coach_projection(new_coach_w5["home"], new_coach_w5["away"], h_sign, a_sign)
+                    continuity = coach_projection(cont_w["home"], cont_w["away"], h_sign, a_sign)
                 is_h_tt = kind == "team_total" and m_key.startswith("home_")
                 team_dir = dir_sign if is_h_tt else -dir_sign
                 prev_u_h, prev_u_a = _team_prior_values(
@@ -1656,11 +1660,11 @@ def build_v2_prematch_rows(
                     "margin_mean": m_mean,
                     "margin_sharpe": m_mean / (m_std + 0.5),
                     "margin_r3": float(_py_mean(ms_hist[-3:])) if ms_hist[-3:] else 0.0,
-                    "tgt_margin_mean": t_mean,
-                    "tgt_margin_sharpe": t_mean / (t_std + 0.5),
+                    "tgt_margin_mean": tgt["tgt_margin_mean"],
+                    "tgt_margin_sharpe": tgt["tgt_margin_sharpe"],
                     "line_adv": line_adv,
-                    "tgt_unit_mean": tgt_unit_m,
-                    "tgt_vs_hist_gap": t_mean - m_mean,
+                    "tgt_unit_mean": tgt["tgt_unit_mean"],
+                    "tgt_vs_hist_gap": tgt["tgt_vs_hist_gap"],
                     "water_edge_eff": water_edge,
                     "mkt_water_skew": mkt_water_skew,
                     "imp_1x2_h_prob": np.nan if missing_1x2 else dir_sign * imp_1x2_h,
@@ -1702,8 +1706,8 @@ def build_v2_prematch_rows(
                     "ref_home_bias_dir": team_dir * ref_hb if kind == "team_total" else dir_sign * ref_hb,
                     "ref_fouls_bayes": dir_sign * ref_fb if has_ref_fouls else np.nan,
                     "card_ref_inter": (dir_sign * (ref_cb - 4.0)) if mcat == "card" and has_ref_cards else (np.nan if mcat == "card" else 0.0),
-                    "new_coach_w5_dir": h_sign * new_coach_w5["home"] + a_sign * new_coach_w5["away"],
-                    "continuity_w_dir": (h_sign * cont_w["home"] + a_sign * cont_w["away"])
+                    "new_coach_w5_dir": new_coach if strict_early_1900 else h_sign * new_coach_w5["home"] + a_sign * new_coach_w5["away"],
+                    "continuity_w_dir": (continuity if strict_early_1900 else h_sign * cont_w["home"] + a_sign * cont_w["away"])
                     if team_prev_core_xi.get((lg, ht)) or team_prev_core_xi.get((lg, at)) else np.nan,
                     "tm_injury_loss_dir": h_sign * tm_inj["home"] + a_sign * tm_inj["away"],
                     "tm_fresh_injury_dir": h_sign * tm_fresh["home"] + a_sign * tm_fresh["away"],
@@ -1724,7 +1728,7 @@ def build_v2_prematch_rows(
     rows_df = pd.DataFrame(rows_out)
     if not rows_df.empty:
         event_features = ("state_adj_event_edge", "state_adj_corner_shift", "ad_event_edge")
-        if include_event_edges:
+        if include_event_edges and not strict_early_1900:
             # V3.2 F09/F14 只从 mode=ro 主库读取成熟历史，并复用离线旁路表计算入口。
             from model.features.v32_new_features import build_s_tier_features, compute_event_edge_features
 

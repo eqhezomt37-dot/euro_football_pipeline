@@ -57,7 +57,7 @@ from model.features.context_align import (
     compute_absence_decay,
     compute_match_referee_features,
 )
-from model.features.match_spine import _parse_duplicate_api_ids, build_match_spine, open_readonly_db
+from model.features.match_spine import build_match_spine, open_readonly_db
 from model.features.multi_season_state import build_multi_season_state
 from model.features.history_buffer import HistoryEventBuffer, compute_ready_at
 from model.features.water_lines import (
@@ -74,6 +74,7 @@ from model.features.water_lines import (
 )
 from model.pipelines.paths import cache_path, dataset_path
 from model.features.v2_loaders import (
+    EARLY_GUARDED_COLUMNS, coach_cutoff_day, coach_projection, fifa_window_features, fifa_window_row, select_active_coach_asof, target_market_stats, recent_total_history, load_settlement_events,
     _bayes, _db_stat_fingerprint, _ewm_unit, _extract_11v11_metrics, _fast_loads,
     _file_sha256, _fixture_ids_i64, _form_profile, _id_batches, _load_espn_lineups,
     _match_signatures, _norm_form_str, _parse_espn_summary_obj, _parse_iso_dt,
@@ -234,6 +235,7 @@ def build_big5_v2_dataset(
     water_kappas: Mapping[str, float] | str | None = None,
     ckpt_only: bool = False,
     ckpt_path: Path | str | None = None,
+    strict_early_1900: bool = False,
 ) -> pd.DataFrame:
     """构建五大联赛统一零泄露底表；V3 使用独立文件，默认 V2 输出保持不变。"""
     if feature_version not in {"v2", "v3"}:
@@ -257,6 +259,16 @@ def build_big5_v2_dataset(
             sort_keys=True, separators=(",", ":"),
         ).encode("utf-8")
     ).hexdigest()
+    if strict_early_1900:
+        if feature_version != "v3" or not use_poisson_kappa:
+            raise ValueError("严格 Early 六列来源应与 V32 基座同 V3/poisson 合同")
+        if decision_as_of_utc is not None or incremental or ckpt_only:
+            raise ValueError("严格 Early 43F 使用独立全量 19:00 代际，不复用已有检查点")
+        if out_path is None or Path(out_path).stem in {"big5_v2_dataset", "big5_v3_dataset",
+                                                       "big5_v31_dataset", "big5_v32_dataset"}:
+            raise ValueError("严格 Early 43F 需要显式的新底表路径")
+        if ckpt_path is None and Path(checkpoint_dir) == DEFAULT_CKPT_DIR:
+            checkpoint_dir = Path(out_path).parent / (Path(out_path).stem + "_ckpt")
     if decision_as_of_utc is not None or use_v32_expanding_kappa:
         # 决策时点回放或按季因果滚动 κ 需从完整历史推进，避免与静态检查点串用。
         incremental = False
@@ -280,6 +292,9 @@ def build_big5_v2_dataset(
     ):
         raise ValueError("检查点和底表均不得覆盖主库")
 
+    if strict_early_1900 and any(p.exists() for p in (out_path, ckpt_file, ckpt_dir / "generation_manifest.json")):
+        raise ValueError("严格六列来源及其检查点必须使用全新路径，不覆盖已有代际")
+
     def _save_checkpoint(payload: dict) -> None:
         save_checkpoint_dict(payload, ckpt_file)
 
@@ -302,6 +317,7 @@ def build_big5_v2_dataset(
                 and candidate.get("kappa_profile") == kappa_profile
                 and candidate.get("kappa_fingerprint") == kappa_fingerprint
                 and candidate.get("decision_as_of_utc") is None
+                and not candidate.get("strict_early_1900", False)
                 and isinstance(candidate.get("history_buffer"), dict)
                 and "max_processed_kickoff_utc" in candidate
                 and isinstance(candidate.get("match_signatures"), dict)
@@ -326,7 +342,14 @@ def build_big5_v2_dataset(
     print("[v2_builder] 1/5 加载比赛脊柱、裁判多周期与跨季状态底座...", flush=True)
     spine = build_match_spine(db_path=db_path, leagues=BIG5_LEAGUES)
     spine = spine[spine["status"] == "finished"].copy()
-    if decision_as_of_utc is not None:
+    if strict_early_1900:
+        # 12:00 BJT 切销售日；19:00 前已经开球的场次只作为后续成熟历史。
+        ko = pd.to_datetime(spine["kickoff_utc"], format="mixed", utc=True)
+        early = (ko - pd.Timedelta(hours=4)).dt.floor("D") + pd.Timedelta(hours=11)
+        spine["effective_as_of_utc"] = early.where(early <= ko, ko)
+        spine["decision_as_of_utc"] = spine["effective_as_of_utc"]
+        spine = spine.sort_values(["effective_as_of_utc", "kickoff_utc", "fixture_id"], kind="stable")
+    elif decision_as_of_utc is not None:
         decision_dt = _parse_iso_dt(decision_as_of_utc)
         spine["decision_as_of_utc"] = decision_dt.isoformat()
         spine["effective_as_of_utc"] = spine["kickoff_utc"].map(
@@ -498,61 +521,7 @@ def build_big5_v2_dataset(
                             if v is not None:
                                 multi_open[int(fid)][mk].append(v)
 
-        # 5. 事件流多源合并；fixture_events 缺失时回退 5Dollar source_raw 及 match_links 重复别名 ID。
-        alias_by_canon: dict[int, list[int]] = defaultdict(list)
-        all_event_fids = set(fids)
-        has_match_links = cur.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='match_links'").fetchone()
-        if has_match_links:
-            ml_cols = {r[1] for r in cur.execute("PRAGMA table_info(match_links)").fetchall()}
-            if {"api_id", "duplicate_api_ids"} <= ml_cols:
-                for api_id, dup_raw in cur.execute("SELECT api_id, duplicate_api_ids FROM match_links WHERE duplicate_api_ids IS NOT NULL"):
-                    if api_id is None or not str(api_id).strip().isdigit():
-                        continue
-                    canon = int(str(api_id).strip())
-                    if canon not in fids:
-                        continue
-                    for alias in _parse_duplicate_api_ids(dup_raw):
-                        if alias.isdigit():
-                            aid_int = int(alias)
-                            alias_by_canon[canon].append(aid_int)
-                            all_event_fids.add(aid_int)
-
-        events_map: dict[int, list[dict]] = {}
-        for ids in _id_batches(all_event_fids):
-            marks = ",".join("?" for _ in ids)
-            for table in ("fixture_events", "web_odds_5d"):
-                try:
-                    for fid, ej in cur.execute(f"SELECT fixture_id, events_json FROM {table} WHERE fixture_id IN ({marks}) AND events_json IS NOT NULL", ids):
-                        if int(fid) in events_map:
-                            continue
-                        try:
-                            arr = _fast_loads(ej)
-                            if isinstance(arr, list) and arr:
-                                events_map[int(fid)] = arr
-                        except (TypeError, ValueError):
-                            pass
-                except Exception:
-                    continue
-        has_source_raw = cur.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='source_raw'").fetchone()
-        missing_event_ids = all_event_fids - set(events_map)
-        if has_source_raw:
-            for ids in _id_batches(missing_event_ids):
-                marks = ",".join("?" for _ in ids)
-                for fid, payload in cur.execute(
-                    f"SELECT source_id, payload FROM source_raw WHERE source='5Dollar' AND source_id IN ({marks})", ids
-                ):
-                    try:
-                        arr = (_fast_loads(payload).get("data") or {}).get("events")
-                        if isinstance(arr, list) and arr:
-                            events_map[int(fid)] = arr
-                    except (TypeError, ValueError, AttributeError):
-                        continue
-        for canon, aliases in alias_by_canon.items():
-            if canon not in events_map:
-                for aid_int in aliases:
-                    if aid_int in events_map:
-                        events_map[canon] = events_map[aid_int]
-                        break
+        events_map = load_settlement_events(cur, fids)
 
         # 6. ESPN 首发 11 人与阵型
         espn_lineups = _load_espn_lineups(cur, eids)
@@ -685,6 +654,9 @@ def build_big5_v2_dataset(
 
         # FIFA 窗口国脚损耗索引
         fifa_by_team_ssn: dict[tuple[str, str], list[dict]] = defaultdict(list)
+        fifa_calendar = defaultdict(set)
+        if strict_early_1900 and not FIFA_CSV.is_file():
+            raise FileNotFoundError(FIFA_CSV)
         if FIFA_CSV.is_file():
             with open(FIFA_CSV, encoding="utf-8-sig") as f:
                 for r in csv.DictReader(f):
@@ -693,13 +665,8 @@ def build_big5_v2_dataset(
                         continue
                     t_name = str(r.get("球队") or "").strip()
                     ssn = normalize_season(r.get("赛季"))
-                    fifa_by_team_ssn[(t_name, ssn)].append({
-                        "end_dt": end_d,
-                        "callups": _sf(r.get("FIFA窗口征召人数")) or 0.0,
-                        "starters": _sf(r.get("FIFA窗口主力出场人数")) or 0.0,
-                        "longhaul": _sf(r.get("FIFA窗口跨洲出场人数")) or 0.0,
-                        "mins": _sf(r.get("FIFA窗口国脚累计分钟")) or 0.0,
-                    })
+                    fifa_calendar[ssn].add(end_d)
+                    fifa_by_team_ssn[(t_name, ssn)].append(fifa_window_row(r, end_d))
 
     print(f"[v2_builder] 阶段耗时：输入表加载 {time.monotonic() - phase_t:.1f}s；待展开={len(target_spine):,} 场", flush=True)
     phase_t = time.monotonic()
@@ -968,6 +935,7 @@ def build_big5_v2_dataset(
         cont_w: dict[str, float] = {"home": 0.0, "away": 0.0}
         new_coach_w5: dict[str, float] = {"home": 0.0, "away": 0.0}
         k_date_str = str(row.kickoff_date or "")[:10]
+        strict_clock = effective_as_of if strict_early_1900 else None
         for side, raw_nm, tname in (("home", row.home_team, ht), ("away", row.away_team, at)):
             cid_tm = (
                 tm_club_by_lg_team.get((lg, tname))
@@ -975,7 +943,10 @@ def build_big5_v2_dataset(
                 or tm_club_by_loose.get(loose_key(raw_nm or ""), "")
             )
             c_id = ""
-            if cid_tm and cid_tm in coach_tenures:
+            if strict_clock is not None:
+                day = coach_cutoff_day(k_dt, strict_clock, lg)
+                c_id = select_active_coach_asof(coach_tenures.get(cid_tm, ()), day)
+            elif cid_tm and cid_tm in coach_tenures:
                 for coid, _, sd, ed in coach_tenures[cid_tm]:
                     if sd <= k_date_str <= ed:
                         c_id = coid
@@ -991,6 +962,8 @@ def build_big5_v2_dataset(
                 if c_id:
                     cg = coach_games_cnt.get((lg, tname, c_id), 0)
                     new_coach_w5[side] = 1.0 if cg < 5 else 0.0
+                elif strict_clock is not None:
+                    cont_w[side] = new_coach_w5[side] = np.nan
 
         if not ckpt_only:
             # TM 伤停折损（纯早盘）
@@ -1057,11 +1030,9 @@ def build_big5_v2_dataset(
                     if any(d < k_dt and d <= sched_cutoff for d in schedule_dates):
                         schedule_history_missing = False
                     sched_f[side] = compute_schedule_load(schedule, schedule_dates, k_dt, decision_as_of_dt=sched_cutoff)
-                    for fw in fifa_by_team_ssn.get((tname, ssn), ()):
-                        days_since = (k_dt - fw["end_dt"].replace(tzinfo=k_dt.tzinfo) if fw["end_dt"].tzinfo is None and k_dt.tzinfo else k_dt - fw["end_dt"]).total_seconds() / 86400.0
-                        if 0.5 <= days_since <= 14.0:
-                            fifa_f[side] = (fw["callups"], fw["starters"], fw["longhaul"], fw["mins"] / 1000.0)
-                            break
+                    fifa_f[side] = fifa_window_features(fifa_by_team_ssn.get((tname, ssn), ()), k_dt,
+                                                        effective_as_of if strict_early_1900 else None,
+                                                        season_window_ends=fifa_calendar[ssn])
 
             # 临场首发特征保留主/客原值，按市场物理语义分别投影（离线与在线共用同一算子）。
             live_sides = compute_live_xi_sides(
@@ -1291,13 +1262,12 @@ def build_big5_v2_dataset(
                 h1 = (h1_raw + h2_raw)
                 if feature_version == "v3":
                     # 双队大小盘历史先按时间、比赛去重，再取近期样本，避免拼接顺序偏向客队。
-                    h1 = sorted({x[5]: x for x in (h1_raw + h2_raw)}.values(), key=lambda x: (x[4], x[5]))
-                    h1 = h1[-15:]
+                    h1 = recent_total_history(h1_raw, h2_raw)
                 h2_a = mkt_hist_ssn.get((lg, ssn, ht, f"{m_hist_key}:{side_2}"), [])
                 h2_b = mkt_hist_ssn.get((lg, ssn, at, f"{m_hist_key}:{side_2}"), [])
                 h2 = h2_a + h2_b
                 if feature_version == "v3":
-                    h2 = sorted({x[5]: x for x in h2}.values(), key=lambda x: (x[4], x[5]))[-15:]
+                    h2 = recent_total_history(h2_a, h2_b)
                 t_dir = (1.0, 1.0)  # 大小盘主客对称加和，但方向为大(+1) vs 小(-1)
 
             # 开盘跨庄分歧
@@ -1348,32 +1318,14 @@ def build_big5_v2_dataset(
                 ha_u = _bayes(sum(1 for r in ha_seq if r in UNB_SET), len(ha_seq), 0.55, 4.0)
 
                 ms_hist = [(x[2] + x[1]) if kind == "hcap" else ((1.0 if s_tag == "over" else -1.0) * (x[2] - x[1])) for x in hist_s]
-                ms_tgt = [(x[2] + ln_s) if kind == "hcap" else ((1.0 if s_tag == "over" else -1.0) * (x[2] - ln_s)) for x in hist_s]
                 m_mean = float(_py_mean(ms_hist)) if ms_hist else 0.0
                 m_std = float(_py_std(ms_hist)) if ms_hist else 1.0
-                t_mean = float(_py_mean(ms_tgt)) if ms_tgt else 0.0
-                t_std = float(_py_std(ms_tgt)) if ms_tgt else 1.0
                 hist_lns = [x[1] for x in hist_s]
                 hl_avg = float(_py_mean(hist_lns)) if hist_lns else ln_s
                 line_adv = (ln_s - hl_avg) if kind == "hcap" else (sgn * (hl_avg - ln_s))
 
-                # 目标线历史真重算：将历史实绩按今日盘口线 ln_s 重结算，得到真 tgt_unit_mean
-                if hist_s and kind != "btts":
-                    ln_s_q = round(ln_s * 4.0) / 4.0
-                    t_units = []
-                    for hx in hist_s:
-                        try:
-                            if kind == "hcap":
-                                r_t = _quarter_settle(hx[2], -ln_s_q, "over")
-                            else:
-                                r_t = _quarter_settle(hx[2], ln_s_q, "over" if s_tag == "over" else "under")
-                            if r_t:
-                                t_units.append(SCORE_UNIT[r_t])
-                        except Exception:
-                            pass
-                    tgt_unit_m = (sum(t_units) / (len(t_units) + 4.0)) if t_units else 0.0
-                else:
-                    tgt_unit_m = ewm_u
+                tgt = target_market_stats(hist_s, kind, s_tag, ln_s, hist_mean=m_mean,
+                                          fallback_unit=ewm_u)
 
                 # 本盘口去水隐含概率倾斜度（刻画庄家对哪侧压水）
                 p_main_dv = de_vig_prob(o1, o2)
@@ -1425,6 +1377,9 @@ def build_big5_v2_dataset(
                         "box_h": bx_h, "box_a": bx_a,
                     })
                 h_sign, a_sign = side_features["h_sign"], side_features["a_sign"]
+                if strict_early_1900:
+                    new_coach = coach_projection(new_coach_w5["home"], new_coach_w5["away"], h_sign, a_sign)
+                    continuity = coach_projection(cont_w["home"], cont_w["away"], h_sign, a_sign)
                 is_h_tt = kind == "team_total" and market_key.startswith("home_")
                 team_dir = dir_sign if is_h_tt else -dir_sign
 
@@ -1508,11 +1463,11 @@ def build_big5_v2_dataset(
                     "margin_mean": m_mean,
                     "margin_sharpe": m_mean / (m_std + 0.5),
                     "margin_r3": float(_py_mean(ms_hist[-3:])) if ms_hist[-3:] else 0.0,
-                    "tgt_margin_mean": t_mean,
-                    "tgt_margin_sharpe": t_mean / (t_std + 0.5),
+                    "tgt_margin_mean": tgt["tgt_margin_mean"],
+                    "tgt_margin_sharpe": tgt["tgt_margin_sharpe"],
                     "line_adv": line_adv,
-                    "tgt_unit_mean": tgt_unit_m,
-                    "tgt_vs_hist_gap": t_mean - m_mean,
+                    "tgt_unit_mean": tgt["tgt_unit_mean"],
+                    "tgt_vs_hist_gap": tgt["tgt_vs_hist_gap"],
                     "is_int_line": int(abs(frac) < 1e-6),
                     "is_quarter_line": int(abs(frac - 0.25) < 1e-6 or abs(frac - 0.75) < 1e-6),
                     "water_edge_eff": water_edge,
@@ -1564,8 +1519,8 @@ def build_big5_v2_dataset(
                     "r3_unit_min": r3_min_v,
                     "card_clash_edge": (dir_sign * (ev_h_all + ev_a_all - 4.0) * (ref_cb / 4.0)) if mcat == "card" and has_ref_cards else (np.nan if mcat == "card" else 0.0),
                     "ref_mkt_unit": (sgn * sum(ref_mkt_hist[(ref_norm, mcat, kind)]) / (len(ref_mkt_hist[(ref_norm, mcat, kind)]) + 8.0)) if (ref_norm and ref_mkt_hist.get((ref_norm, mcat, kind))) else 0.0,
-                    "new_coach_w5_dir": h_sign * new_coach_w5["home"] + a_sign * new_coach_w5["away"],
-                    "continuity_w_dir": (h_sign * cont_w["home"] + a_sign * cont_w["away"])
+                    "new_coach_w5_dir": new_coach if strict_early_1900 else h_sign * new_coach_w5["home"] + a_sign * new_coach_w5["away"],
+                    "continuity_w_dir": (continuity if strict_early_1900 else h_sign * cont_w["home"] + a_sign * cont_w["away"])
                     if team_prev_core_xi.get((lg, ht)) or team_prev_core_xi.get((lg, at)) else np.nan,
                     "tm_injury_loss_dir": h_sign * tm_inj["home"] + a_sign * tm_inj["away"],
                     "tm_fresh_injury_dir": h_sign * tm_fresh["home"] + a_sign * tm_fresh["away"],
@@ -1583,6 +1538,8 @@ def build_big5_v2_dataset(
                         else (titan_map[fid][4] if m_key == "corner_asian" and fid in titan_map else 0.0)
                     ),
                 }
+                if strict_early_1900:
+                    row_d["six_feature_cutoff_utc"] = pd.Timestamp(strict_clock)
                 if feature_version == "v3":
                     row_d.update({
                         "tm_injury_lag1d_dir": h_sign * tm_inj_lag1d["home"] + a_sign * tm_inj_lag1d["away"],
@@ -1690,7 +1647,7 @@ def build_big5_v2_dataset(
     phase_t = time.monotonic()
     if not ckpt_only:
         df_new = pd.DataFrame(rows_out)
-        if feature_version == "v3":
+        if feature_version == "v3" and not strict_early_1900:
             from model.features.v32_new_features import EVENT_EDGE_COLUMNS, compute_event_edge_features
 
             for frame in (df_existing, df_new):
@@ -1713,6 +1670,10 @@ def build_big5_v2_dataset(
             df = df.sort_values(["kickoff_utc", "match_id", "pair_id"], kind="stable").reset_index(drop=True)
             df["match_id"] = pd.to_numeric(df["match_id"], errors="raise").astype("int64")
         df = df.drop(columns=["_s_tier_eff_line_raw"], errors="ignore")
+
+    if strict_early_1900 and not df.empty:
+        # 这是六列补丁的来源，不是可替代全部特征的第二份完整底表。
+        df = df[["match_id", "market_key", "side_tag", "line", "six_feature_cutoff_utc", *EARLY_GUARDED_COLUMNS]]
 
     # 续算中复用判定时的签名，首次建状态才签完整脊柱。
     if not match_signatures and not spine.empty:
@@ -1738,6 +1699,8 @@ def build_big5_v2_dataset(
         },
         "season_snapshots": season_snapshots,
     })
+    if strict_early_1900:
+        state_payload["strict_early_1900"] = True
     if ckpt_only:
         _save_checkpoint(state_payload)
         print(f"[v2_builder] 检查点已更新，耗时 {time.monotonic() - t0:.1f}s -> {ckpt_file}", flush=True)
@@ -1754,7 +1717,7 @@ def build_big5_v2_dataset(
     _save_checkpoint(state_payload)
     _write_generation_manifest(out_path, ckpt_file, ckpt_dir, reference_fp)
 
-    if df.empty:
+    if df.empty or strict_early_1900:
         return df
     print(
         f"[v2_builder] 完成！总行数={len(df):,} | 场次={df['match_id'].nunique():,} | "
@@ -1771,6 +1734,7 @@ def main() -> int:
     parser.add_argument("--feature-version", choices=("v2", "v3"), default="v2", help="特征版本；V3 使用独立底表与状态文件")
     parser.add_argument("--kappa-profile", choices=("v30", "v31", "v32_expanding", "poisson"), default="v30", help="水位斜率配置；V31/V32/poisson 使用独立检查点")
     parser.add_argument("--out", default=None, help="输出 parquet 路径；默认按特征版本选择独立路径")
+    parser.add_argument("--strict-early-1900", action="store_true", help="用新文件构建 19:00 截点的 43F 基座")
     parser.add_argument("--incremental", action="store_true", help="启用检查点增量模式，仅计算新增完赛场次")
     parser.add_argument("--checkpoint-dir", default=str(DEFAULT_CKPT_DIR), help="滚动状态检查点目录")
     parser.add_argument("--ckpt-only", action="store_true", help="只构建滚动状态，不读取或生成 Parquet")
@@ -1787,7 +1751,7 @@ def main() -> int:
         out_path=Path(args.out) if args.out else None, incremental=args.incremental,
         checkpoint_dir=Path(args.checkpoint_dir), cutoff_utc=args.cutoff_utc,
         feature_version=args.feature_version, water_kappas=kappas,
-        ckpt_only=args.ckpt_only, ckpt_path=args.ckpt_path,
+        ckpt_only=args.ckpt_only, ckpt_path=args.ckpt_path, strict_early_1900=args.strict_early_1900,
     )
     return 0
 

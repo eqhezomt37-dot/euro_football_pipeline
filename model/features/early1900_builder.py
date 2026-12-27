@@ -5,7 +5,7 @@
      绝不再从终盘底表回填缺失的 corner_asian 或伪造 19:00 时间戳。
   2. 默认使用零 κ 双泊松无参数公式重算主盘等效线 eff_line 与单队派生盘 / 半场主让角。
   3. 仅对早盘截止前存在滞后完赛影响的场次按 cutoff_1900_utc 因果重放球队/裁判/SOS 状态，
-     并对盘口线发生变化的场次重算目标线历史与赛果结算标签。
+     所有已覆盖的 ALL20 行按同一截点重算目标线历史与赛果结算标签。
 """
 from __future__ import annotations
 
@@ -14,6 +14,7 @@ for _name in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS", "NUM
     os.environ[_name] = "1"
 
 import argparse
+from collections import defaultdict
 from contextlib import closing
 import json
 import sqlite3
@@ -37,7 +38,11 @@ from model.core.resource_scheduler import set_process_priority_windows
 from model.features.context_align import compute_match_referee_features
 from model.features.match_spine import build_match_spine, open_readonly_db
 from model.features.multi_season_state import build_multi_season_state
-from model.features.v2_loaders import _extract_11v11_metrics, _fast_loads
+from model.features.v2_loaders import (
+    EARLY_GUARDED_COLUMNS as _STRICT_SIX, TARGET_STATS, _extract_11v11_metrics, _fast_loads,
+    load_settlement_events, recent_total_history, target_market_stats,
+)
+from model.features.history_buffer import HistoryEventBuffer
 from model.features.v3_common import build_market_side_features, compute_schedule_load
 from model.features.water_lines import (
     V31_WATER_KAPPAS,
@@ -260,6 +265,7 @@ def _load_match_teams_and_actuals(
     actuals: dict[int, dict[str, float | None]] = {}
     with closing(open_readonly_db(db_path)) as conn:
         conn.row_factory = sqlite3.Row
+        settled_events = load_settlement_events(conn.cursor(), set(fids))
         for start in range(0, len(fids), 700):
             batch = fids[start:start + 700]
             marks = ",".join("?" for _ in batch)
@@ -297,7 +303,17 @@ def _load_match_teams_and_actuals(
                     events = []
                 hec = effective_cards(row["home_yellows"], row["home_reds"], events=events, team="home") if row["home_yellows"] is not None else None
                 aec = effective_cards(row["away_yellows"], row["away_reds"], events=events, team="away") if row["away_yellows"] is not None else None
+                # tgt_* 的历史实际牌数与 Big5 市场桶使用相同多源优先顺序；
+                # 不修改既有 Early 当场标签或 SOS 使用的原始证据口径。
+                history_events = settled_events.get(fid)
+                history_cards = {
+                    "bucket_" + key: effective_cards(row[f"{side}_yellows"], row[f"{side}_reds"],
+                                                     events=history_events, team=side)
+                    if row[f"{side}_yellows"] is not None else None
+                    for side, key in (("home", "hec"), ("away", "aec"))
+                }
                 actuals[fid] = {
+                    **history_cards,
                     "hg": hg, "ag": ag, "hg_h1": hg_h1, "ag_h1": ag_h1,
                     "hc": hc, "ac": ac, "hc_h1": hc_h1, "ac_h1": ac_h1,
                     "hec": hec, "aec": aec,
@@ -566,9 +582,7 @@ def _opening_frame(frame: pd.DataFrame, opening_lookup: pd.DataFrame, result_val
     delta = out["opening_line"] - out["line"]
     hcap = out["kind"].eq("hcap")
     total = out["kind"].isin(("total", "team_total"))
-    has_tgt_sharpe = "tgt_margin_sharpe" in out
     old_tgt_mean = _num(out, "tgt_margin_mean").copy()
-    old_tgt_sharpe = _num(out, "tgt_margin_sharpe").copy() if has_tgt_sharpe else None
     old_line_adv = _num(out, "line_adv")
     if "hist_n" in out:
         has_history = _num(out, "hist_n").gt(0)
@@ -578,17 +592,10 @@ def _opening_frame(frame: pd.DataFrame, opening_lookup: pd.DataFrame, result_val
     direction = np.where(out["side_tag"].eq("under"), -1.0, 1.0)
     repriced_line_adv = np.where(hcap, old_line_adv + delta, np.where(total, old_line_adv - direction * delta, old_line_adv))
     out.loc[m, "line_adv"] = np.where(has_history[m], repriced_line_adv[m], 0.0)
-    for col in ("tgt_margin_mean", "tgt_vs_hist_gap", "ev11_rate_edge", "ev11_r5_edge", "sos_edge_all"):
+    for col in ("ev11_rate_edge", "ev11_r5_edge", "sos_edge_all"):
         if col in out:
             out.loc[m & hcap, col] += delta[m & hcap]
             out.loc[m & total, col] -= direction[m & total] * delta[m & total]
-    if has_tgt_sharpe and old_tgt_sharpe is not None:
-        denom = old_tgt_mean / old_tgt_sharpe.replace(0.0, np.nan)
-        denom = denom.where(np.isfinite(denom) & (denom.abs() > 1e-9), 1.5)
-        changed_target = m & (delta.abs() > 1e-12) & (hcap | total)
-        out.loc[changed_target, "tgt_margin_sharpe"] = _num(out, "tgt_margin_mean").loc[changed_target] / denom[changed_target]
-        unchanged_target = m & (delta.abs() <= 1e-12)
-        out.loc[unchanged_target, "tgt_margin_sharpe"] = old_tgt_sharpe[unchanged_target]
     out.loc[m & hcap, "water_edge_eff"] += out.loc[m & hcap, "opening_eff"] - out.loc[m & hcap, "eff_line"]
     out.loc[m & total, "water_edge_eff"] += direction[m & total] * (out.loc[m & total, "eff_line"] - out.loc[m & total, "opening_eff"])
     sign = np.where(hcap, np.where(out["side_tag"].eq("home"), 1.0, -1.0),
@@ -702,50 +709,78 @@ def _opening_labels(out: pd.DataFrame, results: pd.DataFrame) -> None:
         out[f"{prefix}y_push"] = values.eq(0.0).where(values.notna()).astype(float)
 
 
-def _target_history(out: pd.DataFrame, changed: pd.Series, matches: pd.DataFrame, teams: dict, results: pd.DataFrame) -> None:
-    rows = out.loc[changed & out["kind"].isin(("hcap", "total", "team_total")),
-                   ["match_id", "market_key", "mcat", "side_tag", "line", "kind", "is_half"]].copy()
-    if rows.empty:
+def _target_history(out, covered, base, teams, results, spine):
+    """从未裁剪的 Big5 原始底表重放合法市场桶；不准从 fixtures 的比分推断盘口存在。"""
+    eligible = out.loc[covered & out["kind"].isin(("hcap", "total", "team_total"))]
+    if eligible.empty:
         return
-    team_keys = pd.DataFrame(teams.values(), index=list(teams), columns=["home", "away"])
-    fixture = matches.set_index("match_id")[["league", "season", "kickoff_utc", "cutoff_1900_utc"]].join(team_keys)
-    ready = _utc(fixture["kickoff_utc"]) + _BUFFER
-    rows = rows.join(fixture, on="match_id").reset_index(names="row_id")
-    _, team_total, home_tt, _ = _directions(rows)
-    is_total = rows["kind"].eq("total")
-    home_focus = np.where(team_total, home_tt, rows["side_tag"].eq("home"))
-    eligible = fixture.loc[fixture.index.intersection(results.dropna(how="all").index)]
-    past = pd.concat([
-        eligible[["league", "season"]].assign(team=eligible[venue], venue_home=venue == "home")
-        for venue in ("home", "away")
-    ]).reset_index(names="past_id")
-    past["ready_at"] = past["past_id"].map(ready)
-    look = pd.concat([
-        rows.loc[home_focus | is_total].assign(team=rows["home"]),
-        rows.loc[~home_focus | is_total].assign(team=rows["away"]),
-    ], ignore_index=True)
-    look = look.dropna(subset=["team"]).merge(past.dropna(subset=["team"]), on=["league", "season", "team"])
-    look = look.loc[look["ready_at"].le(look["cutoff_1900_utc"])]
-    look = look.drop_duplicates(["row_id", "past_id"]).sort_values(["ready_at", "past_id"], kind="stable")
-    total_history = look["kind"].eq("total")
-    tail = look.loc[total_history].groupby("row_id", sort=False).tail(15)
-    look = pd.concat([look.loc[~total_history], tail], ignore_index=True)
-    values = _market_actuals(look, results, "past_id", look["venue_home"])
-    sign = np.where(look["side_tag"].eq("under"), -1.0, 1.0)
-    is_hcap = look["kind"].eq("hcap")
-    line = _num(look, "line")
-    settle_line = np.where(is_hcap, -line, line)
-    look["margin"] = (values - settle_line) * sign
-    look["unit"] = _settle_units(values, np.rint(settle_line * 4.0) / 4.0, sign, np.zeros(len(look), dtype=bool))
-    hist = look.groupby("row_id").agg(n=("unit", "count"), unit=("unit", "sum"), avg=("margin", "mean"), std=("margin", "std"))
-    hist = hist.reindex(rows["row_id"])
-    out.loc[hist.index, "tgt_unit_mean"] = (hist["unit"] / (hist["n"] + 4.0)).fillna(0.0)
-    out.loc[hist.index, "tgt_margin_mean"] = hist["avg"].fillna(0.0)
-    std = hist["std"] * np.sqrt((hist["n"] - 1.0) / hist["n"])
-    if "tgt_margin_sharpe" in out:
-        out.loc[hist.index, "tgt_margin_sharpe"] = hist["avg"].fillna(0.0) / (std.fillna(0.0) + 0.5)
-    if "margin_mean" in out:
-        out.loc[hist.index, "tgt_vs_hist_gap"] = hist["avg"].fillna(0.0) - _num(out, "margin_mean").loc[hist.index]
+    if not spine.empty:
+        teams = {**teams, **{int(r.fixture_id): (r.norm_home, r.norm_away)
+                              for r in spine.itertuples() if hasattr(r, "norm_home") and hasattr(r, "norm_away")}}
+    # Big5 _emit_pair 只有通过盘口、实绩和双侧结算检查后才落行；其中无水门筛选。
+    # 因此只可使用未筛的原始双侧基座，不可从已选单或 clean 训练集重建历史。
+    cols = ["match_id", "league", "season", "kickoff_utc", "kind", "mcat", "is_half",
+            "market_key", "side_tag", "line"]
+    hist = base.loc[base["kind"].isin(("hcap", "total", "team_total")) & _num(base, "line").notna()
+                    & _num(base, "unit").isin(SCORE_UNIT.values()), cols].copy()
+    if "outcome" in base:
+        hist = hist.loc[base.loc[hist.index, "outcome"].isin(SCORE_UNIT)]
+    hist["actual"] = _market_actuals(hist, results)
+    hist = hist.loc[np.isfinite(hist["actual"])]
+    if hist.duplicated(["match_id", "market_key", "side_tag"]).any():
+        raise ValueError("历史基座的同场同盘同方向不唯一")
+    meta = base.drop_duplicates("match_id").set_index("match_id")
+    ready = _ready_at_series(meta)
+    if not spine.empty:
+        side = spine.set_index("fixture_id")
+        # 取两份来源的最晚成熟证据，避免过期底表钟绕过已知延迟。
+        ready = pd.concat([ready, _ready_at_series(side).reindex(meta.index)], axis=1).max(axis=1)
+    # 只存实际市场行：单队盘跨主/客场共用同一个队桶；大小盘按场去重。
+    by_id = defaultdict(list)
+    for r in hist.itertuples(index=False):
+        home, away = teams.get(r.match_id, (None, None))
+        if not home or not away:
+            raise ValueError(f"历史盘口缺球队身份: {r.match_id}")
+        market = r.market_key
+        if r.kind == "team_total":
+            if r.side_tag != "over":
+                continue
+            owners = (home if market.startswith("home_") else away,)
+            market = f"{r.mcat}_{'h1' if r.is_half else 'ft'}_tt"
+        elif r.kind == "hcap":
+            owners = (home if r.side_tag == "home" else away,)
+        else:
+            market = f"{market}:{r.side_tag}"
+            owners = (home, away)
+        record = (None, r.line, r.actual, None, r.kickoff_utc, r.match_id)
+        by_id[r.match_id].extend(((r.league, r.season, t, market), record) for t in owners)
+    events = iter(sorted(by_id, key=lambda fid: (meta.at[fid, "kickoff_utc"], fid)))
+    pending_id = next(events, None)
+    bucket, buffer = defaultdict(list), HistoryEventBuffer()
+    computed = []
+    idx = []
+    for cutoff, part in eligible.groupby("cutoff_1900_utc", sort=True):
+        while pending_id is not None and pd.Timestamp(meta.at[pending_id, "kickoff_utc"]) <= cutoff:
+            ko = meta.at[pending_id, "kickoff_utc"]
+            buffer.push(pending_id, ko, by_id.pop(pending_id), available_at=ready.at[pending_id])
+            pending_id = next(events, None)
+        for event in buffer.drain_ready(cutoff):
+            for key, record in event["payload"]:
+                bucket[key].append(record)
+        for r in part.itertuples():
+            home, away = teams[r.match_id]
+            prefix = (r.league, r.season)
+            if r.kind == "hcap":
+                history = bucket[(*prefix, home if r.side_tag == "home" else away, r.market_key)]
+            elif r.kind == "team_total":
+                owner = home if r.market_key.startswith("home_") else away
+                history = bucket[(*prefix, owner, f"{r.mcat}_{'h1' if r.is_half else 'ft'}_tt")]
+            else:
+                market = f"{r.market_key}:{r.side_tag}"
+                history = recent_total_history(bucket[(*prefix, home, market)], bucket[(*prefix, away, market)])
+            computed.append(target_market_stats(history, r.kind, r.side_tag, r.line))
+            idx.append(r.Index)
+    out.loc[idx, list(TARGET_STATS)] = pd.DataFrame(computed, index=idx, columns=TARGET_STATS)
 
 
 def _legacy_rates(spine: pd.DataFrame, targets: pd.DataFrame, old_metrics: dict[int, dict]) -> pd.DataFrame:
@@ -1036,14 +1071,35 @@ def _save_frame(frame: pd.DataFrame, path: Path) -> None:
     tmp.replace(path)
 
 
+def _apply_strict_six(out, strict_source):
+    """只覆盖这六列，不从严格版临时基座拷贝 EV11/SOS 或任何不相关特征。"""
+    fields = [*KEY, "six_feature_cutoff_utc", *_STRICT_SIX]
+    src = strict_source[fields] if isinstance(strict_source, pd.DataFrame) else pd.read_parquet(strict_source, columns=fields)
+    # 旧终盘线不可参与查找；一个原始比赛/盘/侧最多一条。
+    src = src.set_index(KEY[:3], verify_integrity=True)
+    rows = out.loc[out["opening_covered"]]
+    keys = pd.MultiIndex.from_frame(rows[KEY[:3]])
+    aligned = src.reindex(keys)
+    if not np.array_equal(_utc(aligned["six_feature_cutoff_utc"]).to_numpy(),
+                          _utc(rows["cutoff_1900_utc"]).to_numpy()):
+        raise ValueError("Early 六列同机会缺行或严格 19:00 截点不一致")
+    out.loc[rows.index, list(_STRICT_SIX)] = aligned[list(_STRICT_SIX)].to_numpy()
+    out["six_feature_cutoff_utc"] = rows["cutoff_1900_utc"]
+
+
 def build_early1900_dataset(
     base_dataset: Path | pd.DataFrame = DEFAULT_BASE,
     early_out: Path | None = DEFAULT_EARLY,
     main_db: Path = DEFAULT_MAIN_DB,
     *,
     spine: pd.DataFrame | None = None,
+    strict_six_source: Path | pd.DataFrame | None = None,
 ) -> pd.DataFrame:
     """生成严格无前视泄漏的早盘 19:00 重定价底表（零终盘让角回填）。"""
+    if early_out is not None:
+        target = Path(early_out)
+        if target.resolve() == DEFAULT_EARLY.resolve() or target.exists() or target.with_suffix(".coverage.json").exists():
+            raise ValueError("新 tgt_* 合同需指定全新 Early 资产路径，不覆盖冻结历史代际")
     set_process_priority_windows(True)
     started = time.perf_counter()
     print("[1/5] 读取终盘基座并计算北京时间 19:00 截点...", flush=True)
@@ -1072,7 +1128,7 @@ def build_early1900_dataset(
               "imp_1x2_h_prob", "imp_1x2_d_prob", "imp_1x2_gap")
     for col in needed:
         if col not in base:
-            base[col] = 0.0
+            base[col] = np.nan if col == "unit" else 0.0
     out, coverage = _opening_frame(base, lookup.drop(columns="recorded_at"), actual.reset_index())
     meta = lookup.set_index(["match_id", "market_key", "side_tag"])
     out_keys = pd.MultiIndex.from_frame(out[["match_id", "market_key", "side_tag"]])
@@ -1085,19 +1141,23 @@ def build_early1900_dataset(
     out["quote_bookmaker"] = out["bookmaker"]
     out["decision_as_of_utc"] = out["cutoff_1900_utc"]
     covered = out["opening_covered"]
+    if strict_six_source is not None:
+        _apply_strict_six(out, strict_six_source)
 
     print(f"[4/5] 按 19:00 截点修复滞后完赛状态与目标历史 (耗时 {time.perf_counter() - started:.1f}s)...", flush=True)
     before = time.perf_counter()
     if spine is None:
         spine = build_match_spine(db_path=Path(main_db), leagues=BIG5_LEAGUES)
     affected = _repair_asof(out, base, matches, spine, Path(main_db), actual) if len(spine) else pd.Series(dtype="int64")
-    changed = covered & (~np.isclose(base["line"].astype(float), out["line"].astype(float), atol=1e-12) | out["match_id"].isin(affected))
-    _target_history(out, changed, matches, teams, actual)
+    history_actual = actual.copy()
+    for key in ("hec", "aec"):
+        history_actual[key] = pd.Series({fid: a["bucket_" + key] for fid, a in actuals.items()}, dtype=float)
+    _target_history(out, covered, base, teams, history_actual, spine)
     asof_seconds = time.perf_counter() - before
     _opening_labels(out, actual)
 
     # 未覆盖 19:00 报价的行彻底清空盘口与收益字段，杜绝终盘混入早盘。
-    for col in ("line", "eff_line", "hk_odds", "exec_hk", "opp_hk_odds", "_opening_hk", *needed):
+    for col in ("line", "eff_line", "hk_odds", "exec_hk", "opp_hk_odds", "_opening_hk", *needed, *TARGET_STATS):
         if col in out:
             out[col] = out[col].where(covered)
     for col, src_col in (("cur_line", "line"), ("hk", "hk_odds")):
@@ -1160,14 +1220,13 @@ def build_early1900_dataset(
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--base-dataset", type=Path, default=DEFAULT_BASE, help="终盘输入底表路径")
+    parser.add_argument("--strict-six-source", type=Path, help="由独立 --strict-early-1900 重建的六列来源")
     parser.add_argument("--early-out", type=Path, default=DEFAULT_EARLY, help="无泄漏早盘输出路径")
     parser.add_argument("--main-db", type=Path, default=DEFAULT_MAIN_DB, help="只读主库路径")
     args = parser.parse_args(argv)
     if args.base_dataset.resolve() == args.early_out.resolve():
         parser.error("输入底表与输出早盘路径不能相同")
-    build_early1900_dataset(args.base_dataset, args.early_out, args.main_db)
-    from scripts.generate_data_catalog import safe_update_data_catalog
-    safe_update_data_catalog()
+    build_early1900_dataset(args.base_dataset, args.early_out, args.main_db, strict_six_source=args.strict_six_source)
     return 0
 
 

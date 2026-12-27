@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from collections import defaultdict
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 import hashlib
 import json
 import math
@@ -18,7 +18,7 @@ from core.common import decode_json as _fast_loads
 from core.common import text_id_batches as _id_batches
 from core.settlement import LABELS, SCORE_UNIT
 from dataprep.events import _extract_11v11_metrics, _match_11v11, _py_mean, _py_nanmean
-from model.features.match_spine import open_readonly_db
+from model.features.match_spine import open_readonly_db, _parse_duplicate_api_ids
 from model.core.cache_store import compute_files_fingerprint
 from model.core.cache_store import file_sha256 as _file_sha256
 
@@ -42,6 +42,176 @@ def _sf(v: object) -> float | None:
         return None if (math.isnan(f) or math.isinf(f)) else f
     except (TypeError, ValueError):
         return None
+
+TARGET_STATS = ("tgt_margin_mean", "tgt_margin_sharpe", "tgt_unit_mean", "tgt_vs_hist_gap")
+
+
+def recent_total_history(home, away):
+    """双队已入桶的大小盘按比赛身份去重，再按开球/ID 取最近 15 场。"""
+    return sorted({r[5]: r for r in (*home, *away)}.values(), key=lambda r: (r[4], r[5]))[-15:]
+
+
+def target_market_stats(history, kind, side, line, *, hist_mean=None, fallback_unit=0.0, settle_btts=False):
+    """已有合法历史桶 → 当前盘口重结算；总体标准差和 n+4 与原底表相同。"""
+    sign = 1.0 if side == "over" else -1.0
+    if hist_mean is None:
+        hist_mean = _py_mean([r[2] + r[1] if kind == "hcap" else sign * (r[2] - r[1])
+                              for r in history]) if history else 0.0
+    margins = [r[2] + line if kind == "hcap" else sign * (r[2] - line) for r in history]
+    avg = float(_py_mean(margins)) if margins else 0.0
+    std = float(_py_std(margins)) if margins else 1.0
+    unit = fallback_unit
+    if history and (kind != "btts" or settle_btts):
+        # 原训练底表和赛前旧入口的 BTTS 回退不同；不改变现役，两侧 ALL20 完全相同。
+        q = round(line * 4.0) / 4.0
+        units = [SCORE_UNIT[_quarter_settle(r[2], -q if kind == "hcap" else q,
+                                           "over" if kind == "hcap" or side == "over" else "under")]
+                 for r in history]
+        unit = sum(units) / (len(units) + 4.0)
+    return dict(zip(TARGET_STATS, (avg, avg / (std + 0.5), unit, avg - hist_mean)))
+
+
+def fifa_window_row(row, end_dt):
+    """保留 CSV 原始时间戳；旧入口不因历史 CSV 缺时间列被改变。"""
+    keys = ("FIFA窗口征召人数", "FIFA窗口主力出场人数", "FIFA窗口跨洲出场人数", "FIFA窗口国脚累计分钟")
+    measures = [_sf(row.get(k)) for k in (*keys, "FIFA窗口出场人数", "FIFA窗口主力累计分钟")]
+    values = [v or 0.0 for v in measures[:4]]
+    return dict(end_dt=end_dt, **dict(zip(("callups", "starters", "longhaul", "mins"), values)),
+                latest_appearance_utc=row.get("最晚国脚出场UTC"),
+                valid_load=all(v is not None and v >= 0 for v in measures),
+                has_load=any(v is not None and v > 0 for v in measures))
+
+
+def _strict_utc(value):
+    try:
+        ts = pd.Timestamp(value)
+        if pd.isna(ts) or ts.tzinfo is None:
+            raise ValueError
+        return ts.tz_convert("UTC")
+    except (ValueError, TypeError, OverflowError) as exc:
+        raise ValueError(f"无效带时区时间戳：{value!r}") from exc
+
+
+def fifa_window_features(windows, kickoff_dt, decision_cutoff_utc=None, *, season_window_ends=()):
+    """开球决定窗口归属，截点决定负荷是否可用，两者不可互换。"""
+    cutoff = _strict_utc(decision_cutoff_utc) if decision_cutoff_utc is not None else None
+    def active(end):
+        if end.tzinfo is None and kickoff_dt.tzinfo:
+            end = end.replace(tzinfo=kickoff_dt.tzinfo)
+        return 0.5 <= (kickoff_dt - end).total_seconds() / 86400.0 <= 14.0
+
+    for w in windows:
+        if not active(w["end_dt"]):
+            continue
+        values = (w["callups"], w["starters"], w["longhaul"], w["mins"] / 1000.0)
+        if cutoff is not None:
+            if not w.get("valid_load", True):
+                raise ValueError("FIFA 窗口负荷字段缺失或非法")
+            raw = w.get("latest_appearance_utc")
+            if raw is None or (isinstance(raw, str) and not raw.strip()):
+                if w.get("has_load", any(values)):
+                    raise ValueError("FIFA 窗口有负荷但缺最晚国脚出场UTC")
+            elif _strict_utc(raw) + timedelta(minutes=150) > cutoff:
+                raise ValueError("FIFA 窗口负荷尚未成熟")
+        return values
+    if cutoff is not None and any(active(end) for end in season_window_ends):
+        raise ValueError("FIFA 已知活跃窗口缺球队记录，不能当作零负荷")
+    return (0.0, 0.0, 0.0, 0.0)
+
+
+EARLY_GUARDED_COLUMNS = ("fifa_callups_dir", "fifa_starters_dir", "fifa_longhaul_dir", "fifa_mins_dir",
+                         "new_coach_w5_dir", "continuity_w_dir")
+
+
+def coach_projection(home, away, h_sign, a_sign):
+    """只消费相关队侧：单队盘口不能被另一队的 UNKNOWN 污染。"""
+    return (h_sign * home if h_sign else 0.0) + (a_sign * away if a_sign else 0.0)
+
+
+def select_active_coach_asof(tenures, cutoff_date):
+    """日期精度不能证明上任当天可用。最新合法起点的不同教练冲突返回 UNKNOWN。"""
+    day = date.fromisoformat(str(cutoff_date)[:10])
+    active = set()
+    for cid, _, start, end in tenures:
+        if str(cid or "").strip().casefold() in ("", "none", "nan") or not start:
+            continue
+        start_day = date.fromisoformat(str(start)[:10])
+        end_day = date.fromisoformat(str(end)[:10]) if end else date.max
+        if start_day < day <= end_day:
+            active.add((start_day, cid))
+    if not active:
+        return None
+    latest = max(s for s, _ in active)
+    ids = {cid for s, cid in active if s == latest}
+    return ids.pop() if len(ids) == 1 else None
+
+
+def coach_cutoff_day(kickoff, decision_cutoff_utc, league):
+    # TM 任期是联赛当地日期，不能拿 UTC 或北京时间跨日误认新帅。
+    zones = {"英超": "Europe/London", "西甲": "Europe/Madrid", "法甲": "Europe/Paris",
+             "意甲": "Europe/Rome", "德甲": "Europe/Berlin"}
+    day = _strict_utc(decision_cutoff_utc).tz_convert(zones[league]).date()
+    return min(_strict_utc(kickoff).tz_convert(zones[league]).date(), day)
+
+
+def load_settlement_events(cur, fids):
+    """与训练底表相同：fixture_events 缺失时回退 5Dollar source_raw 和重复别名 ID。"""
+    alias_by_canon: dict[int, list[int]] = defaultdict(list)
+    all_event_fids = set(fids)
+    has_match_links = cur.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='match_links'").fetchone()
+    if has_match_links:
+        ml_cols = {r[1] for r in cur.execute("PRAGMA table_info(match_links)").fetchall()}
+        if {"api_id", "duplicate_api_ids"} <= ml_cols:
+            for api_id, dup_raw in cur.execute("SELECT api_id, duplicate_api_ids FROM match_links WHERE duplicate_api_ids IS NOT NULL"):
+                if api_id is None or not str(api_id).strip().isdigit():
+                    continue
+                canon = int(str(api_id).strip())
+                if canon not in fids:
+                    continue
+                for alias in _parse_duplicate_api_ids(dup_raw):
+                    if alias.isdigit():
+                        aid_int = int(alias)
+                        alias_by_canon[canon].append(aid_int)
+                        all_event_fids.add(aid_int)
+
+    events_map: dict[int, list[dict]] = {}
+    for ids in _id_batches(all_event_fids):
+        marks = ",".join("?" for _ in ids)
+        for table in ("fixture_events", "web_odds_5d"):
+            try:
+                for fid, ej in cur.execute(f"SELECT fixture_id, events_json FROM {table} WHERE fixture_id IN ({marks}) AND events_json IS NOT NULL", ids):
+                    if int(fid) in events_map:
+                        continue
+                    try:
+                        arr = _fast_loads(ej)
+                        if isinstance(arr, list) and arr:
+                            events_map[int(fid)] = arr
+                    except (TypeError, ValueError):
+                        pass
+            except Exception:
+                continue
+    has_source_raw = cur.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='source_raw'").fetchone()
+    missing_event_ids = all_event_fids - set(events_map)
+    if has_source_raw:
+        for ids in _id_batches(missing_event_ids):
+            marks = ",".join("?" for _ in ids)
+            for fid, payload in cur.execute(
+                f"SELECT source_id, payload FROM source_raw WHERE source='5Dollar' AND source_id IN ({marks})", ids
+            ):
+                try:
+                    arr = (_fast_loads(payload).get("data") or {}).get("events")
+                    if isinstance(arr, list) and arr:
+                        events_map[int(fid)] = arr
+                except (TypeError, ValueError, AttributeError):
+                    continue
+    for canon, aliases in alias_by_canon.items():
+        if canon not in events_map:
+            for aid_int in aliases:
+                if aid_int in events_map:
+                    events_map[canon] = events_map[aid_int]
+                    break
+    return events_map
+
 
 def _select_tm_market_value(values: list[tuple[str, float]], season: str) -> float:
     """按赛季上限选最近身价；同赛季重复采集时保留该季最高报价。"""
