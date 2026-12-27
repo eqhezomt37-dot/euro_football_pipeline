@@ -71,6 +71,10 @@
     {
       "path": "research/experiments/EXP-V4-PRED-ARCH/receipts/stage5b_min_mech/s5b_summary.json",
       "role": "S5A-CAPACITY-1 机器裁决与护栏汇总（REVIEW / NEGATIVE）"
+    },
+    {
+      "path": "research/experiments/EXP-V4-PRED-ARCH/receipts/stage5b_min_mech/edir_zero_fit_precheck.json",
+      "role": "E-dir 零训练历史锚点预检回执（0 fits，new37F_B04_B 6 窗指纹、先验统计与 L1/L2/L3 基线）"
     }
   ]
 }

@@ -1,0 +1,131 @@
+﻿{
+  "status": "PRECHECK_PASS_0_FITS",
+  "fits_used": 0,
+  "data_path_readonly": "D:/euro_football_pipeline/artifacts/v4_early_contract_v2/big5_early_dev_43f_v2.parquet",
+  "data_sha256": "4c13f4ca6871c604a354c113778c3aaaea5e716fb592bd7cf7971af297e663de",
+  "feature_space": "new37F",
+  "feature_sha256": "9810e1b9872bb755ebdc028385c0aabeacb139d79f1feffda19fd0332988b7ca",
+  "window_ids": [
+    "2023-24_2023-11",
+    "2023-24_2024-04",
+    "2024-25_2025-02",
+    "2024-25_2025-03",
+    "2025-26_2025-10",
+    "2025-26_2025-11"
+  ],
+  "total_oof_rows": 37540,
+  "total_fixtures": 1049,
+  "observed_rows": 18070,
+  "model_derived_rows": 19470,
+  "season_2026_27_rows": 0,
+  "match_id_dtype": "int64",
+  "anchor_arm": "new37F_B04_B",
+  "anchor_seed": 42,
+  "anchor_all_verified": true,
+  "lgbm_config_ref": {
+    "objective_anchor": "multiclass (5-state CE)",
+    "objective_edir": "regression (L2 / MSE)",
+    "n_estimators": 400,
+    "learning_rate": 0.03,
+    "num_leaves": 31,
+    "max_depth": 6,
+    "min_child_samples": 100,
+    "subsample": 0.8,
+    "subsample_freq": 1,
+    "colsample_bytree": 0.8,
+    "reg_alpha": 1.0,
+    "reg_lambda": 5.0,
+    "deterministic": true,
+    "seed": 42
+  },
+  "prior_ev_stats_6w": {
+    "missing_prior_rows_fallback_uniform_legal": 0,
+    "prior_ev_min": -0.237125,
+    "prior_ev_max": 0.237125,
+    "prior_ev_mean": -0.0,
+    "prior_ev_std": 0.049149
+  },
+  "anchor_baselines_0fit": {
+    "L1_observed_nonpush_two_sided_pairs": 5453,
+    "L1_observed_direction_hit_rate": 0.537869,
+    "L1_model_derived_nonpush_two_sided_pairs": 8610,
+    "L1_model_derived_direction_hit_rate": 0.523113,
+    "L2_gate070_same_match_top1_n": 1049,
+    "L2_gate070_top1_unbeaten_rate": 0.582459,
+    "L2_gate070_top1_win_rate": 0.537655,
+    "L2_gate070_observed_n": 637,
+    "L2_gate070_observed_unbeaten_rate": 0.610675,
+    "L2_gate070_observed_win_rate": 0.547881,
+    "L2_gate070_model_derived_n": 412,
+    "L2_gate070_model_derived_unbeaten_rate": 0.538835,
+    "L3_gate070_top10pct_n": 105,
+    "L3_gate070_top10pct_unbeaten_rate": 0.552381,
+    "L3_gate070_top10pct_win_rate": 0.52381,
+    "L3_gate070_top10pct_observed_n": 73,
+    "L3_gate070_top10pct_observed_unbeaten_rate": 0.60274,
+    "L3_gate070_top10pct_model_derived_n": 32,
+    "L3_gate070_top10pct_model_derived_unbeaten_rate": 0.4375
+  },
+  "anchor_assets": [
+    {
+      "window_id": "2023-24_2023-11",
+      "state": "VERIFIED",
+      "oof_rel": "artifacts/m4_pred_arch/e1_early_v2_runs/2023-24_2023-11/new37F_B04_B/oof.parquet",
+      "oof_sha256": "ff691ed242b90ece21fbc317e6e40e864a5bce24387093b6baf06347a8f0b032",
+      "oof_rows": 5704,
+      "model_rel": "artifacts/m4_pred_arch/e1_early_v2_runs/2023-24_2023-11/new37F_B04_B/model.pkl",
+      "model_sha256": "bbeaa879c477b42f86b8a0e9a86a56670112535e7de4362e27b2d6e72f2292ca",
+      "model_bytes": 6923833
+    },
+    {
+      "window_id": "2023-24_2024-04",
+      "state": "VERIFIED",
+      "oof_rel": "artifacts/m4_pred_arch/e1_early_v2_runs/2023-24_2024-04/new37F_B04_B/oof.parquet",
+      "oof_sha256": "056b0eb761f2574b671e95736e7c66163a044df88a5854078ae709a4c0ec61c2",
+      "oof_rows": 7772,
+      "model_rel": "artifacts/m4_pred_arch/e1_early_v2_runs/2023-24_2024-04/new37F_B04_B/model.pkl",
+      "model_sha256": "81e8127d926280a97861e03da97bfe3c0a9e88daf6483bbb29bb7f010942d8ef",
+      "model_bytes": 7112843
+    },
+    {
+      "window_id": "2024-25_2025-02",
+      "state": "VERIFIED",
+      "oof_rel": "artifacts/m4_pred_arch/e1_early_v2_runs/2024-25_2025-02/new37F_B04_B/oof.parquet",
+      "oof_sha256": "dbf5c255aad29f4d73adce97e375ab524b2311614cb0f22ab4400e38ddce808d",
+      "oof_rows": 7794,
+      "model_rel": "artifacts/m4_pred_arch/e1_early_v2_runs/2024-25_2025-02/new37F_B04_B/model.pkl",
+      "model_sha256": "67f805754b95d9a1588b24324d4a6c6dd93a36b9fcbc9cb220a255dffe2bd9eb",
+      "model_bytes": 7198151
+    },
+    {
+      "window_id": "2024-25_2025-03",
+      "state": "VERIFIED",
+      "oof_rel": "artifacts/m4_pred_arch/e1_early_v2_runs/2024-25_2025-03/new37F_B04_B/oof.parquet",
+      "oof_sha256": "5cb2f05e4968984836aa6c3e4dae4c8d30eac1e8f3db91f2dfe3848c2e4b27b1",
+      "oof_rows": 6458,
+      "model_rel": "artifacts/m4_pred_arch/e1_early_v2_runs/2024-25_2025-03/new37F_B04_B/model.pkl",
+      "model_sha256": "806d286b499e3d7ee42fd1f9004462dfb6df595ef0a31ca41c32977adf2532f0",
+      "model_bytes": 7126735
+    },
+    {
+      "window_id": "2025-26_2025-10",
+      "state": "VERIFIED",
+      "oof_rel": "artifacts/m4_pred_arch/e1_early_v2_runs/2025-26_2025-10/new37F_B04_B/oof.parquet",
+      "oof_sha256": "1c8321f97e812d1681836b685bdfe6524796829748dd4dfcbc369ab05f3cd8d5",
+      "oof_rows": 4548,
+      "model_rel": "artifacts/m4_pred_arch/e1_early_v2_runs/2025-26_2025-10/new37F_B04_B/model.pkl",
+      "model_sha256": "fb355c99874371064b48b3de9a3c521ddeda5ae3924464e33b0696313d92c082",
+      "model_bytes": 7085985
+    },
+    {
+      "window_id": "2025-26_2025-11",
+      "state": "VERIFIED",
+      "oof_rel": "artifacts/m4_pred_arch/e1_early_v2_runs/2025-26_2025-11/new37F_B04_B/oof.parquet",
+      "oof_sha256": "d74be5df44cee87bb4cc7eb9b7a70819172b0532a609946242aec5449df43651",
+      "oof_rows": 5264,
+      "model_rel": "artifacts/m4_pred_arch/e1_early_v2_runs/2025-26_2025-11/new37F_B04_B/model.pkl",
+      "model_sha256": "b418cc99d715a5eb7d673af1b4a767f91b1f6a174ec1d4ce3af88bea4fa3508a",
+      "model_bytes": 7136491
+    }
+  ]
+}
