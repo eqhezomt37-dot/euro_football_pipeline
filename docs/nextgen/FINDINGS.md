@@ -3,6 +3,15 @@
 这里保留会改变下一次实验设计的判断。完整原始记录见[证据索引](evidence/README.md)，当前可执行的下一步见 [HANDOFF](HANDOFF.md)。
 每项结论只对原来的市场池、时钟、来源和分母有效。复现、预测提升、产品采用是三种不同结论。
 
+## V4 Agent B Stage-3 Live 零训练收敛与 Early 合同裁决发现（2026-12-27）
+
+限独立研究分支 `research/v34-h2h-advantage-decomposition` Live 54F 31 Dev 窗全样本（`184,534` 行 / `5,247` 场，0 新增训练，`2026-27` 严格 `0` 行，无缓存测试 `5 passed`）；完整证据与图表见 [Stage-3 收口总报告](evidence/research/20261227_v4_pred_arch_stage3_live_convergence_and_early_plan.md)。
+
+- **`DUAL_eq` 领先优势主源自异构互补，而非单纯堆种子数**：严格等容量 `M=4` 对照中，`DUAL_2p2`（`2 LGBM + 2 XGB`）相对 `LGBM_4s` 全池 LL 降 `-0.000920`（`p=0.001`）、在线实水显著多赚 **`+48.65w`（`p=0.028`）**、实水 MaxDD 降 **`-12.63w`**；完整 `DUAL_eq` 相对 `XGB_5s` 显著多赚 **`+60.72w`（`p=0.004`）**（注：本机缺失同钟 `B04_B_xgb` 与 `B04_C_lgbm`，因此异构互补为模型族与理论/历史先验的联合互补）。
+- **冻结 `DUAL_eq` 上 `RETIRE` 均匀静态先验收缩（5%–15%）**：异构多种子已消除单树过自信；在 `DUAL_eq` 上施加 5% / 10% / 15% 合法先验收缩虽显著降 LL（`p=0.001`）和 ECE，但推高 `goal` 份额并致在线实水在 5%/10% 显著下降 **`-19.88w` (`p=0.005`) / `-20.46w` (`p=0.049`)**、最差季从 `+25.92w` 跌至 `+5.94 ~ +10.23w`，维持 `0%` 原版 `DUAL_eq`。
+- **质量—数量—风险前沿揭示逐波因果减量规律**：在接近 V3.4 `1,382` 单的工作区，提高质量分位 `q`（`cap5_q55` `1,404` 单 `+104.30w / 60.90%`）显著优于压低日容量 `Cap`（`cap3_q25` `1,335` 单 `+67.03w / 60.00%`）；解耦历史 `q25` 与执行水门的 `cap5_q25_g76_locked` 达 `1,659` 单 `+117.68w / MaxDD 16.51w`（三季全强正）。同时，即使 `DUAL_eq` 事后 Top-1382（`+112.69w / 61.58%`，不可上线）仍落后于 V3.4 J1 不可比锚点（`+153.15w / 64.54%`），证实牌域尖端排序与时钟差异仍为真实剩余差距。
+- **旧报告口径纠偏与 Early 合同裁决**：登记旧 RA 报告漏传双 `0.60` 水门导致 `A_prior30` 方向与 P6 反转（`P1-S3-02`）及回撤/ECE 口径差异（`P1-S3-03`）；裁决 Early `tgt_*` 四列（`P1-Early-01`）须取消未来终盘分流并版本化新表，在剩余 `41 fits` 内以 `E1(24) + 条件 E2(12) + 5 预留` 独立检验 `new43F vs new37F`。
+
 ## V4-PREDICTIVE-ARCHITECTURE Stage-2 四轨收官与 Regime Adaptation（RA0–RA6）科学发现（2026-12-27）
 
 限独立研究分支 `research/v34-h2h-advantage-decomposition` Live 54F 31 Dev 窗全样本（`184,534` 行 / `5,247` 场，权威 `select_v4_online`，`2026-27` 严格 `0` 行，属已暴露 Dev 研究验证非独立盲验）；完整数据与资产 SHA 见 [Stage-2 统一科研驾驶舱报告](evidence/research/20261227_v4_pred_arch_stage2_p4_p6_s31w_and_stat_audit.md) 与 [Regime Adaptation RA0–RA6 专项报告](evidence/research/20261227_v4_regime_adaptation_ra0_ra6_report.md)。

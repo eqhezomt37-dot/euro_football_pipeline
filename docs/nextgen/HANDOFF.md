@@ -5,8 +5,14 @@
 
 M3-D0 本机回执在 `artifacts/m3_d0_clean/`，包括 D01–D08 全局质量矩阵、独立 RB v1 清洗包、隔离账本和既有 OOF 候选池对照。复跑入口为 `python -B -u -m scripts.audit_m3_d0`。盘口规则与 Live 历史代理限制见 [M3-D0 研究发现](FINDINGS.md#m3-d0-原始质量与-rb-v1-候选清洗)。
 
-## 当前多线收官进展（2026-12-27 17:00）
+## 当前多线收官进展（2026-12-27 17:55）
 
+- **V4 Agent B Stage-3 Live 零训练收敛、V3.4 统一归因与 Early 合同验收及最小训练计划（`research/v34-h2h-advantage-decomposition`，详见[Stage-3 收口总报告](evidence/research/20261227_v4_pred_arch_stage3_live_convergence_and_early_plan.md)，`0` 新增预测模型训练，剩余预算 `41 / 116 fits`）**：
+  - **3.1 DUAL 融合优势归因**：全量 29 臂 / 49 路权威因果回放坐实 `DUAL_eq` 领先主源自 **LGBM(理论先验) + XGB(历史频数先验) 异构互补**而非堆种子数——严格等容量 `M=4` 下 `DUAL_2p2` 比 `LGBM_4s` 显著多赚 **`+48.65w`（`p=0.028`）**、MaxDD 降 **`-12.63w`**；完整 `DUAL_eq` 显著优于 `XGB_5s`（`+60.72w, p=0.004`）。
+  - **3.2 冻结 `DUAL_eq` 轻度先验收缩（0%–15%）**：5%/10%/15% 虽显著降 LL/ECE，但推高 `goal` 占比并致在线实水在 5%/10% 显著下滑 **`-19.88w` (`p=0.005`) / `-20.46w` (`p=0.049`)**、最差季从 `+25.92w` 暴跌至 `+5.94 ~ +10.23w` → **`RETIRE` 静态收缩，保持 `0%` 原版 `DUAL_eq`**。
+  - **3.3 质量—数量—风险前沿**：明确区分自然因果、事后等量（Top-1382 `+112.69w / 61.58%`）与 V3.4 J1 不可比锚点（`1,382` 单 `+153.15w / 64.54%`）；证实减量提纯时提高 `q`（`cap5_q55` `1,404` 单 `+104.30w`）远优于压低 `Cap`（`cap3_q25` `1,335` 单 `+67.03w`），解耦水门 `cap5_q25_g76_locked`（`1,659` 单 `+117.68w / MaxDD 16.51w`）在风险回报比上表现突出。
+  - **3.4 V3.4 剩余优势统一归因与红队登记**：合并 Dot 双轨只读审计（`V4-AGENTB-S3-AUDIT-20261227`），完成五维统一归因并登记旧 Stage-2/RA 3 项口径缺陷（`P1-S3-01..03`，含 RA 漏传双 `0.60` 水门致 `A_prior30` 方向反转）。
+  - **Early 数据合同验收与最小训练计划（`HOLD` 待 Agent A 签发新表 + Owner 授权）**：裁决 `P1-Early-01`（`tgt_*` 四列）必须取消未来终盘分流并版本化新表（仅 1 行 `changed=covered` 不足），要求补齐 FIFA/教练时间护栏与全 128 键隔离；在剩余 `41 fits` 内设计 **E0(`0`) → E1(`24`: 6 窗×2 空间 43F/37F×2 配方×seed42) → 条件 E2(`12`: 3 窗×seed2024) + `5` 预留** 最小充分计划。
 - **V4-PREDICTIVE-ARCHITECTURE Stage-2 四轨联合收官与 Regime Adaptation（RA0–RA6）专项（独立研究分支 `research/v34-h2h-advantage-decomposition`，详见[Stage-2 统一科研驾驶舱报告](evidence/research/20261227_v4_pred_arch_stage2_p4_p6_s31w_and_stat_audit.md)与[Regime Adaptation RA0–RA6 专项报告](evidence/research/20261227_v4_regime_adaptation_ra0_ra6_report.md)）**：
   - **统一预算与物理资产账本（总上限 `116 fits`，本轮保守占用 `75 fits`，余 `41 fits`）**：P4 实耗 `13 fits`（`12/12` 模型完整落盘冷载 `0.0` + `1` 目录未建失败）；P6 `S_card_expert` Batch 1 失败批次保守扣 `31 fits`（实际执行区间 `1–31`，`0` 落盘）+ Batch 2 授权重跑 `31 fits`（`31/31` 模型 `VERIFIED`，内存/冷载/OOF 全 `0.0`，原 P3 6 窗复核差 `0.0`）；`L` 条件预算 `31 fits` 经门禁未通过直接省下（`HOLD_OR_SKIP_L_31W`）；RA 专项 `0` 预测模型 fits（`10,586` 轻量校准更新单列）。Early `42 fits` 继续 **`HOLD`** 待 Agent A 修复与 `PROD-EVIDENCE-AUDIT` 后单独补授。
   - **四轨核心科学结论与最小充分架构**：
