@@ -12,7 +12,9 @@ from prediction.sample_recipe import SCORE_UNIT
 from products.settlement import five_state_geometry, settle, settlement_pnl
 from scripts import kaggle_m3_batch4_runner as research
 from scripts.analyze_m3_batch4_zero_retrain import select_match_top1_and_cap
-from verification.v4_inference_bundle import load_frozen_assets, validate_decision_snapshots, validate_feature_schema
+from verification.v4_inference_bundle import (
+    load_frozen_assets, validate_decision_snapshots, verify_bundle_assets_stage1, verify_feature_frame_stage2,
+)
 
 
 CUTOFF = "2026-06-01T00:00:00Z"
@@ -30,13 +32,23 @@ def asset(root, name, data, *, fitted=False):
     return dict(ref, fit_cutoff_utc=CUTOFF) if fitted else ref
 
 
+def f14_doc():
+    ns = pd.Timestamp(CUTOFF).value
+    return {"fit_cutoff_utc": CUTOFF, "parameters": {
+        "schema_ver": "f14_dev_frozen_v1", "cutoff_utc": CUTOFF, "cutoff_ns": ns,
+        "max_ready_ns": ns - 1, "l2": 12.0, "half_life_days": 440, "buffer_sec": 9000,
+        "lg_to_i": {"39": 0}, "tm_to_i": {"101": 0, "102": 1}, "team_name_to_id": {"A": "101"},
+        "params_by_cat": {cat: [[.1], [.2], [.5, -.5], [.3, -.3]] for cat in ("goal", "corner", "card")},
+    }}
+
+
 @pytest.fixture
 def setup_bundle(tmp_path):
     features = pd.DataFrame({"F14": [1.0], "water": [0.9]})
     a = dict(
         model_weights={"seed42": asset(tmp_path, "weight", b"synthetic-test-model")},
         feature_schema=[["F14", "float64"], ["water", "float64"]],
-        feature_generators={"F14": asset(tmp_path, "F14.json", payload({"fit_cutoff_utc": CUTOFF, "parameters": {"multiplier": 0.5}}), fitted=True)},
+        feature_generators={"F14": asset(tmp_path, "F14.json", payload(f14_doc()), fitted=True)},
         learned_prior={"enabled": False}, calibrator={"enabled": False},
         strategy={"water_min": 0.6, "ev_min": -0.99, "q25_history_pool": "disabled", "cap": 2},
         missing_and_cold_start={"missing": "native_nan", "cold_start": "uniform_legal_mask"},
@@ -179,12 +191,18 @@ def test_batch4_genuine_synthetic_fit_vs_reloaded_inference(tmp_path, setup_bund
 
     # 推理时不提供赛后事实、标签或研究端富化表。F14 由独立当前输入及冻结参数生成。
     live = va.drop(columns=["unit", "fact", "F14", "water"]).copy()
-    # 消费者先提供空的输入类型声明，生成数据后再核实实际矩阵，无须接触训练侧标签/表。
-    template = pd.DataFrame({c: pd.Series(dtype="float64") for c in cols})
-    spec, blobs = load(*manifest(tmp_path, a), template)
-    live["F14"] = np.sin(live.index.to_numpy()) * json.loads(blobs["feature_generators"]["F14"])["parameters"]["multiplier"]
+    # 真正两阶段：先验参数，再对从当前输入实际生成的特征表验签；不造空模板。
+    m, fingerprint = manifest(tmp_path, a)
+    stage1 = verify_bundle_assets_stage1(m, expected_sha256=fingerprint, code_commit=CODE,
+                                         source_data_sha256=SOURCE)
+    spec, blobs = stage1["model"], stage1["verified_bytes"]
+    alpha = json.loads(blobs["feature_generators"]["F14"])["parameters"]["params_by_cat"]["goal"][2][0]
+    live["F14"] = np.sin(live.index.to_numpy()) * alpha
     live["water"] = live.hk_odds
-    validate_feature_schema(spec["feature_schema"], live[cols])
+    evidence = pd.DataFrame({k: [{"source_id": "separate-oracle", "available_at": CUTOFF, "value": v}
+                                 for v in va[k]] for k in cols}, index=va.index)
+    verify_feature_frame_stage2(stage1, live[cols], evidence=((i, r.to_dict()) for i, r in evidence.iterrows()),
+                                decision_at_utc="2026-06-02T00:00:00Z")
     masks = five_state_geometry(live)[2]
     if prior_kind == "theoretical":
         priors = research.market_features(live)[research.MP].to_numpy()
@@ -214,3 +232,67 @@ def test_batch4_genuine_synthetic_fit_vs_reloaded_inference(tmp_path, setup_bund
     unit = np.where(va.loc[ix, "side"].eq("over"), over, -over)
     np.testing.assert_array_equal(va.loc[ix, "unit"], unit)
     np.testing.assert_array_equal(settlement_pnl(va.loc[ix, "unit"], picked.hk_odds), np.where(unit > 0, unit*picked.hk_odds, unit))
+
+
+@pytest.mark.parametrize("bad", ["legacy-fake", "category", "shape", "nonfinite", "nan", "negative-index",
+                                 "vector-bool", "leaked-ready", "cutoff-mismatch", "alias", "ns", "version", "field"])
+def test_stage1_f14_real_shape_or_fail_closed(tmp_path, setup_bundle, bad):
+    a, _ = setup_bundle
+    doc = f14_doc()
+    p = doc["parameters"]
+    if bad == "legacy-fake":
+        doc["parameters"] = {"multiplier": .5}
+    elif bad == "category":
+        del p["params_by_cat"]["card"]
+    elif bad == "shape":
+        p["params_by_cat"]["goal"][2].pop()
+    elif bad in ("nonfinite", "nan", "vector-bool"):
+        p["params_by_cat"]["corner"][1][0] = {"nonfinite": float("inf"), "nan": float("nan"), "vector-bool": True}[bad]
+    elif bad == "negative-index":
+        p["lg_to_i"]["39"] = -1
+    elif bad == "leaked-ready":
+        p["max_ready_ns"] = p["cutoff_ns"] + 1
+    elif bad == "ns":
+        p["cutoff_ns"] -= 1
+    elif bad == "alias":
+        p["team_name_to_id"] = {"canonical": None}
+    elif bad == "cutoff-mismatch":
+        p["cutoff_utc"] = "2026-06-01T00:00:00.000000001Z"
+        p["cutoff_ns"] += 1
+    elif bad == "version":
+        p["schema_ver"] = "unversioned"
+    else:
+        del p["team_name_to_id"]
+    a["feature_generators"]["F14"] = asset(tmp_path, "F14.json", json.dumps(doc).encode(), fitted=True)
+    m, fingerprint = manifest(tmp_path, a)
+    with pytest.raises(ValueError):
+        verify_bundle_assets_stage1(m, expected_sha256=fingerprint, code_commit=CODE, source_data_sha256=SOURCE)
+
+
+def test_stage2_checks_actual_frame_missing_mask_source_value_time_and_order(tmp_path, setup_bundle):
+    a, frame = setup_bundle
+    m, fingerprint = manifest(tmp_path, a)
+    stage1 = verify_bundle_assets_stage1(m, expected_sha256=fingerprint, code_commit=CODE, source_data_sha256=SOURCE)
+    (tmp_path / "F14.json").write_bytes(b"changed after verification")
+    assert json.loads(stage1["verified_bytes"]["feature_generators"]["F14"]) == f14_doc()
+    frame.loc[0, "F14"] = np.nan
+    frame.loc[1] = [1., 1.2]
+    decision = "2026-06-02T00:00:00Z"
+    ev = pd.DataFrame({k: [dict(source_id="oracle", available_at=decision, value=v) for v in values]
+                       for k, values in (("F14", [None, 1.]), ("water", [.9, 1.2]))})
+    def verify(f, evidence):
+        return verify_feature_frame_stage2(stage1, f, evidence=((i, r.to_dict()) for i, r in evidence.iterrows()),
+                                           decision_at_utc=decision)
+    assert verify(frame, ev)["missing_by_feature"] == {"F14": 1, "water": 0}
+    for f, evidence in ((frame.iloc[:0], ev.iloc[:0]), (frame.iloc[:, ::-1], ev), (frame.astype("float32"), ev),
+                        (frame, ev.iloc[::-1]), (frame.fillna(0.), ev), (frame.replace(1.2, np.inf), ev)):
+        with pytest.raises(ValueError):
+            verify(f, evidence)
+    for change in ({"value": None}, {"value": .89}, {"source_id": ""}, {"available_at": "2026-06-02T00:00:00.000000001Z"}):
+        changed = ev.copy()
+        changed.at[0, "water"] = {**ev.at[0, "water"], **change}
+        with pytest.raises(ValueError):
+            verify(frame, changed)
+
+    with pytest.raises(ValueError, match="verified stage1"):
+        verify_feature_frame_stage2(stage1.fields, frame, evidence=[], decision_at_utc=decision)

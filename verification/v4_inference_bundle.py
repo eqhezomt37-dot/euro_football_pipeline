@@ -1,12 +1,18 @@
 """V4 推理前的只读资产合同。可信清单 SHA 由发布指针提供，不从待验包自取。"""
 from __future__ import annotations
 
+from collections.abc import Mapping
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from hashlib import sha256
+from io import BytesIO
 import math
 from pathlib import Path
 import re
 from types import MappingProxyType
+
+import numpy as np
+import pandas as pd
 
 from infrastructure.contracts import STRESS_SEASON, _parse_json, season_is_exposed
 
@@ -27,7 +33,7 @@ def _time(value):
     dt = datetime.fromisoformat(value.replace("Z", "+00:00"))
     if dt.utcoffset() != timezone.utc.utcoffset(dt):
         raise ValueError("explicit UTC timestamp required")
-    return dt
+    return pd.Timestamp(value)  # 保留纳秒边界，不将晚 1 ns 的观测截断成相等。
 
 
 def _hex(value, n):
@@ -60,6 +66,21 @@ def _freeze(obj):
     return obj
 
 
+@dataclass(frozen=True, slots=True)
+class _Stage1(Mapping):
+    """不可变的验签结果类型；普通字典/只读视图不是 Stage-1 收据。"""
+    fields: MappingProxyType
+
+    def __getitem__(self, key):
+        return self.fields[key]
+
+    def __len__(self):
+        return len(self.fields)
+
+    def __iter__(self):
+        return iter(self.fields)
+
+
 def validate_feature_schema(schema, features):
     """按实际输入表核对，既不隐式选列/重排，也不转换 dtype。"""
     actual = [(name, str(dtype)) for name, dtype in features.dtypes.items()]
@@ -72,7 +93,15 @@ def validate_feature_schema(schema, features):
 
 
 def load_frozen_assets(manifest_path, *, expected_sha256, code_commit, source_data_sha256, features):
-    """核验九项及精确输入表；返回只读参数及已验原字节，调用方不得重新打开路径。
+    """旧入口仍返回 (spec, blobs)；不为没有独立证据的矩阵签发 Stage-2 回执。"""
+    stage1 = verify_bundle_assets_stage1(manifest_path, expected_sha256=expected_sha256,
+                                          code_commit=code_commit, source_data_sha256=source_data_sha256)
+    _validate_built_frame(stage1["model"], features)
+    return stage1["model"], stage1["verified_bytes"]
+
+
+def verify_bundle_assets_stage1(manifest_path, *, expected_sha256, code_commit, source_data_sha256):
+    """仅核验九项静态资产；在构建特征之前返回只读参数及已验原字节，调用方不得重新打开路径。
 
     code_commit/source_data_sha256 是调用方期望的身份，而非现场重算整个训练底表。
     可选先验/校准器须显式 enabled；多模型/多种子逐份验签，不反序列化可执行对象。
@@ -83,7 +112,8 @@ def load_frozen_assets(manifest_path, *, expected_sha256, code_commit, source_da
     a = manifest["frozen_learned_assets"]
     _keys(a, _ASSETS)
     _validate_strategy(a["strategy"])
-    return _verified_model_assets(path, a, code_commit, source_data_sha256, features)
+    spec, blobs = _verified_model_assets(path, a, code_commit, source_data_sha256)
+    return _Stage1(_freeze(dict(model=spec, verified_bytes=blobs, model_asset_id=expected_sha256)))
 
 
 def _validate_strategy(strategy):
@@ -95,7 +125,87 @@ def _validate_strategy(strategy):
         raise ValueError("invalid frozen strategy")
 
 
-def _verified_model_assets(path, a, code_commit, source_data_sha256, features):
+def _valid_f14(raw, expected_cutoff):
+    """只接受冻结权重的真实结构；索引空间、向量维数和成熟上界须同时成立。"""
+    doc = _parse_json(raw)
+    _keys(doc, {"fit_cutoff_utc", "parameters"})
+    if _time(doc["fit_cutoff_utc"]) != _time(expected_cutoff):
+        raise ValueError("F14 cutoff disagrees with manifest")
+    p = doc["parameters"]
+    _keys(p, {"schema_ver", "cutoff_utc", "cutoff_ns", "max_ready_ns", "l2", "half_life_days",
+              "buffer_sec", "lg_to_i", "tm_to_i", "params_by_cat", "team_name_to_id"})
+    cutoff_ns = _time(p["cutoff_utc"]).value
+    if (p["schema_ver"] != "f14_dev_frozen_v1" or type(p["cutoff_ns"]) is not int
+            or p["cutoff_ns"] != cutoff_ns or type(p["max_ready_ns"]) is not int
+            or cutoff_ns != _time(expected_cutoff).value or not 0 < p["max_ready_ns"] <= cutoff_ns
+            or any(type(p[k]) not in (int, float) or not math.isfinite(p[k]) or p[k] < 0
+                   for k in ("l2", "half_life_days", "buffer_sec"))
+            or p["half_life_days"] == 0 or not isinstance(p["team_name_to_id"], dict)):
+        raise ValueError("invalid frozen F14 version, clock or fit settings")
+    if any(not alias.strip() or not ((type(tid) is int and tid >= 0)
+           or (isinstance(tid, str) and tid.strip())) for alias, tid in p["team_name_to_id"].items()):
+        raise ValueError("invalid frozen F14 team identity map")
+    for index in (p["lg_to_i"], p["tm_to_i"]):
+        if (not isinstance(index, dict) or not index or any(not k.strip() for k in index)
+                or any(type(v) is not int for v in index.values())
+                or set(index.values()) != set(range(len(index)))):
+            raise ValueError("invalid frozen F14 index")
+    _keys(p["params_by_cat"], ("goal", "corner", "card"))
+    sizes = (len(p["lg_to_i"]),) * 2 + (len(p["tm_to_i"]),) * 2
+    for vectors in p["params_by_cat"].values():
+        if (not isinstance(vectors, list) or len(vectors) != 4
+                or any(not isinstance(v, list) or len(v) != n
+                       or any(type(x) not in (int, float) or not math.isfinite(x) for x in v)
+                       for v, n in zip(vectors, sizes))):
+            raise ValueError("invalid frozen F14 parameter dimensions/values")
+
+
+def _validate_built_frame(model, features):
+    if not isinstance(features, pd.DataFrame) or features.empty:
+        raise ValueError("nonempty built feature frame required (not a schema template)")
+    validate_feature_schema(model["feature_schema"], features)
+    for name, col in features.items():
+        if not pd.api.types.is_numeric_dtype(col.dtype) or not np.isfinite(col.dropna()).all():
+            raise ValueError(f"non-numeric or infinite feature: {name}")
+        if col.isna().any() and model["missing_and_cold_start"]["missing"] != "native_nan":
+            raise ValueError(f"missing feature not allowed by signed rule: {name}")
+
+
+def verify_feature_frame_stage2(stage1, features, *, evidence, decision_at_utc):
+    """evidence 流式提供 (原表行索引, {列名: {source_id, available_at, value}})。
+
+    上游从独立观测提供证据，不能从特征表回填。单次仅持一行证据，适用于 2C2G。
+    不声称已向远端复核来源；成功回执仅对应当次输入。
+    """
+    if not isinstance(stage1, _Stage1):
+        raise ValueError("verified stage1 assets required")
+    _validate_built_frame(stage1["model"], features)
+    at = _time(decision_at_utc)
+    if (at <= _time(stage1["model"]["training"]["fit_cutoff_utc"])
+            or ("decision_at_utc" in stage1 and at != _time(stage1["decision_at_utc"]))):
+        raise ValueError("feature evidence decision cutoff mismatch")
+    if evidence is None:
+        raise ValueError("independent feature evidence required")
+    columns = features.columns.tolist()
+    for row, (index, observations) in zip(features.itertuples(name=None), evidence, strict=True):
+        if row[0] != index:
+            raise ValueError("feature evidence row alignment mismatch")
+        _keys(observations, columns)
+        for name, value in zip(columns, row[1:]):
+            obs = observations[name]
+            _keys(obs, {"source_id", "available_at", "value"})
+            if not isinstance(obs["source_id"], str) or not obs["source_id"].strip() or _time(obs["available_at"]) > at:
+                raise ValueError(f"missing or late source evidence: {name}")
+            expected = obs["value"]
+            if (expected is None and not pd.isna(value)) or (expected is not None and (
+                    type(expected) not in (int, float) or not math.isfinite(expected)
+                    or pd.isna(value) or value != expected)):
+                raise ValueError(f"feature evidence value/NaN mismatch: {name}")
+    return _freeze(dict(model_asset_id=stage1["model_asset_id"], rows=len(features),
+                        decision_at_utc=decision_at_utc, missing_by_feature=features.isna().sum().to_dict()))
+
+
+def _verified_model_assets(path, a, code_commit, source_data_sha256):
     origin = a["provenance"]
     _keys(origin, {"code_commit", "source_data_sha256"})
     if (origin["code_commit"], origin["source_data_sha256"]) != (_hex(code_commit, 40), _hex(source_data_sha256, 64)):
@@ -108,8 +218,19 @@ def _verified_model_assets(path, a, code_commit, source_data_sha256, features):
     if (cutoff >= _EXPOSURE or train["used_exposure_for_fit"] is not False
             or not isinstance(seasons, list) or not seasons or any(map(season_is_exposed, seasons))):
         raise ValueError("exposed-season fitting forbidden")
-    validate_feature_schema(a["feature_schema"], features)
 
+    # Stage-1 可检查声明本身，但不拿声明拼空模板冒充已构建的特征表。
+    schema = a["feature_schema"]
+    if (not isinstance(schema, list) or not schema or any(not isinstance(pair, list) or len(pair) != 2
+            or any(not isinstance(x, str) or not x.strip() for x in pair) for pair in schema)
+            or len({col for col, _ in schema}) != len(schema)):
+        raise ValueError("invalid signed feature schema/order")
+    try:
+        numeric = all(pd.api.types.is_numeric_dtype(pd.api.types.pandas_dtype(dtype)) for _, dtype in schema)
+    except (TypeError, ValueError) as e:
+        raise ValueError("invalid signed feature dtype") from e
+    if not numeric:
+        raise ValueError("non-numeric signed feature dtype")
     rules = a["missing_and_cold_start"]
     _keys(rules, {"missing", "cold_start"})
     if not all(isinstance(v, str) and v.strip() for v in rules.values()):
@@ -129,11 +250,7 @@ def _verified_model_assets(path, a, code_commit, source_data_sha256, features):
     blobs = {"model_weights": {k: artifact(v) for k, v in weights.items()},
              "feature_generators": {k: artifact(v, fitted=True) for k, v in generators.items()}}
     # F14 是有截止的拟合参数块，不把当前队伍状态打入模型包。
-    f14 = _parse_json(blobs["feature_generators"]["F14"])
-    _keys(f14, {"fit_cutoff_utc", "parameters"})
-    if (_time(f14["fit_cutoff_utc"]) != _time(generators["F14"]["fit_cutoff_utc"])
-            or not isinstance(f14["parameters"], dict) or not f14["parameters"]):
-        raise ValueError("F14 parameters or fit cutoff disagree with manifest")
+    _valid_f14(blobs["feature_generators"]["F14"], generators["F14"]["fit_cutoff_utc"])
     for name in ("learned_prior", "calibrator"):
         spec = a[name]
         if not isinstance(spec, dict) or type(spec.get("enabled")) is not bool:
@@ -244,17 +361,14 @@ def _validate_v2_strategy(s, lane, selector_bytes):
     if (any(not isinstance(v, str) or not v.strip() for v in binding.values())
             or binding["score_semantics"] != s["score_semantics"]):
         raise ValueError("invalid history_binding")
-    order = s["tie_break"]
-    if (not isinstance(order, list) or not order
-            or any(not isinstance(t, list) or len(t) != 2 or not isinstance(t[0], str)
-                   or not t[0].strip() or t[1] not in ("asc", "desc") for t in order)
-            or len({t[0] for t in order}) != len(order)):
-        raise ValueError("invalid v2 tie-break")
+    if s["tie_break"] != [["ev_unit", "desc"], ["match_id", "asc"], ["opportunity_key", "asc"]]:
+        raise ValueError("v2 tie-break disagrees with executed selector")
     if not isinstance(selector_bytes, bytes) or not selector_bytes or sha256(selector_bytes).hexdigest() != _hex(s["implementation_sha256"], 64):
         raise ValueError("strategy implementation mismatch")
 
 
-def strategy_recipe_to_online_kwargs(strategy):
+def strategy_recipe_to_online_kwargs(strategy, *, history_receipt_path=None,
+                                     expected_history_receipt_sha256=None, history_source_path=None):
     """将已验签的 v2 配方映射为唯一在线算子的显式参数。"""
     if not isinstance(strategy, MappingProxyType) or strategy.get("schema_version") != "v2_decision_contract":
         raise ValueError("only verified v2_decision_contract strategies are accepted")
@@ -262,7 +376,20 @@ def strategy_recipe_to_online_kwargs(strategy):
     lane = "early" if strategy["budget_clock"] == "early_1900" else "live" if strategy["budget_clock"] == "live_t_minus_20" else None
     if lane is None:
         raise ValueError("invalid verified strategy budget_clock")
+    # 信任锚来自另行冻结的历史回执；绝不从策略复制 observed，更不能验 A 的字节却消费 B 的表。
+    history = None
+    source = (history_receipt_path, expected_history_receipt_sha256, history_source_path)
+    if any(x is not None for x in source):
+        if any(x is None for x in source):
+            raise ValueError("independent history receipt, trusted SHA and OOF source required")
+        receipt = _parse_json(_verified(Path(history_receipt_path), expected_history_receipt_sha256))
+        _keys(receipt, {"history_binding", "oof_sha256"})
+        _keys(receipt["history_binding"], _HISTORY_BINDING_KEYS)
+        if receipt["history_binding"] != strategy["history_binding"]:
+            raise ValueError("observed OOF history_binding differs from strategy")
+        history = pd.read_parquet(BytesIO(_verified(Path(history_source_path), receipt["oof_sha256"])))
     return {
+        **({"history": history} if history is not None else {}),
         "mode": "early_batch" if lane == "early" else "live_wave",
         "cap": strategy["cap"], "hard_cap": strategy["hard_cap"], "ev_min": strategy["ev_min"],
         "q25_mode": "prior_positive_ev_q25", "history_scope": strategy["history_scope"],
@@ -278,6 +405,19 @@ def strategy_recipe_to_online_kwargs(strategy):
 def load_candidate_lane(release_path, *, release_id, lane, expected_members, selector_bytes, code_commit,
                         source_data_sha256, features, decision_at_utc, dynamic_causal_state,
                         realtime_decision_input):
+    """兼容入口：保留原有返回结构；新消费者分两阶段验签、验真实特征与来源。"""
+    stage1 = verify_candidate_lane_stage1(
+        release_path, release_id=release_id, lane=lane, expected_members=expected_members, selector_bytes=selector_bytes,
+        code_commit=code_commit, source_data_sha256=source_data_sha256, decision_at_utc=decision_at_utc,
+        dynamic_causal_state=dynamic_causal_state, realtime_decision_input=realtime_decision_input,
+    )
+    _validate_built_frame(stage1["model"], features)
+    return _freeze({k: v for k, v in stage1.items() if k != "decision_at_utc"})
+
+
+def verify_candidate_lane_stage1(release_path, *, release_id, lane, expected_members, selector_bytes,
+                                 code_commit, source_data_sha256, decision_at_utc, dynamic_causal_state,
+                                 realtime_decision_input):
     """隔离消费入口：Early、Live 各传自己的可信 release SHA 与独立批准的有序 (成员名, 权重 SHA) 清单。
 
     release 的 model/recipe 引用均为 {path, sha256}。model 包含 lane 及去掉
@@ -310,7 +450,7 @@ def load_candidate_lane(release_path, *, release_id, lane, expected_members, sel
     strategy = load_strategy_recipe(_asset_path(path, release["recipe"]["path"]),
                                     strategy_recipe_id=recipe_id, lane=lane, model_asset_id=model_id,
                                     selector_bytes=selector_bytes)
-    spec, blobs = _verified_model_assets(model_path, a, code_commit, source_data_sha256, features)
+    spec, blobs = _verified_model_assets(model_path, a, code_commit, source_data_sha256)
     # 新入口校验两条快照的消费轨，再复用旧入口的截止与可用时点合约。
     snapshots = []
     for snapshot in (dynamic_causal_state, realtime_decision_input):
@@ -319,7 +459,8 @@ def load_candidate_lane(release_path, *, release_id, lane, expected_members, sel
         snapshots.append({k: v for k, v in snapshot.items() if k != "lane"})
     validate_decision_snapshots(spec, decision_at_utc=decision_at_utc,
                                 dynamic_causal_state=snapshots[0], realtime_decision_input=snapshots[1])
-    return _freeze(dict(lane=lane, model_asset_id=model_id, strategy_recipe_id=recipe_id,
-                        release_id=release_id, dynamic_state_id=dynamic_causal_state["snapshot_sha256"],
+    return _Stage1(_freeze(dict(lane=lane, model_asset_id=model_id, strategy_recipe_id=recipe_id,
+                        release_id=release_id, decision_at_utc=decision_at_utc,
+                        dynamic_state_id=dynamic_causal_state["snapshot_sha256"],
                         data_snapshot_id=realtime_decision_input["snapshot_sha256"],
-                        model=spec, verified_bytes=blobs, strategy=strategy))
+                        model=spec, verified_bytes=blobs, strategy=strategy)))

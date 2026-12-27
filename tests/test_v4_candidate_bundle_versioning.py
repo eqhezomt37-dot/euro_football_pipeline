@@ -7,6 +7,7 @@ import pytest
 
 from verification.v4_inference_bundle import (
     load_candidate_lane, load_strategy_recipe, strategy_recipe_to_online_kwargs,
+    verify_candidate_lane_stage1, verify_feature_frame_stage2,
 )
 
 
@@ -22,13 +23,23 @@ def write(path, value):
     return {"path": path.name, "sha256": sha256(data).hexdigest()}
 
 
+def frozen_f14():
+    ns = pd.Timestamp(CUTOFF).value
+    return {"fit_cutoff_utc": CUTOFF, "parameters": {
+        "schema_ver": "f14_dev_frozen_v1", "cutoff_utc": CUTOFF, "cutoff_ns": ns,
+        "max_ready_ns": ns - 1, "l2": 12.0, "half_life_days": 440, "buffer_sec": 9000,
+        "lg_to_i": {"39": 0}, "tm_to_i": {"101": 0, "102": 1}, "team_name_to_id": {"A": "101"},
+        "params_by_cat": {cat: [[.1], [.2], [.5, -.5], [.3, -.3]] for cat in ("goal", "corner", "card")},
+    }}
+
+
 def build(root, lane):
     # 实例的特征、权重表及先验都由清单寻址，不把任何策略参数写入模型目录。
     model_dir = root / lane
     model_dir.mkdir()
     weights = {name: write(model_dir / f"weights-{i}", f"{lane}-{name}".encode())
                for i, name in enumerate(MEMBERS)}
-    f14 = write(model_dir / "F14", {"fit_cutoff_utc": CUTOFF, "parameters": {"alpha": .25}})
+    f14 = write(model_dir / "F14", frozen_f14())
     prior = write(model_dir / "prior", b"synthetic frozen historical prior")
     model = write(model_dir / "model.json", {"lane": lane, "frozen_learned_assets": {
         "feature_schema": [["F14", "float64"]], "model_weights": weights,
@@ -74,7 +85,7 @@ def v2_strategy(lane, selector_bytes, **overrides):
         "ev_comparison": ">", "q_quantile": .25, "q_comparison": ">=",
         "cap": 5, "hard_cap": 5, "warmup_action": "ev_only",
         "score_semantics": "EV_unit", "budget_clock": "early_1900" if lane == "early" else "live_t_minus_20",
-        "tie_break": [["ev_unit", "desc"], ["fixture_id", "asc"], ["market_key", "asc"]],
+        "tie_break": [["ev_unit", "desc"], ["match_id", "asc"], ["opportunity_key", "asc"]],
         "history_binding": {"model_recipe_id": "model-r1", "feature_contract_id": "feature-v1",
                             "prior_contract_id": "prior-v1", "score_semantics": "EV_unit",
                             "oof_source_id": "oof-v1", "clock_and_pool_id": "clock-pool-v1"},
@@ -269,3 +280,59 @@ def test_signed_but_incomplete_or_conflicting_execution_contract(tmp_path, field
     spec["recipe"] = write(tmp_path / "different-recipe.json", recipe)
     with pytest.raises(ValueError):
         load(tmp_path, write(tmp_path / "different-release.json", spec), "live")
+
+
+def test_stage1_release_bound_to_lane_roster_and_actual_stage2_cutoff(tmp_path):
+    e, _ = build(tmp_path, "early")
+    snap = {"lane": "early", "asof_utc": DECISION, "available_at_utc": DECISION, "snapshot_sha256": "c"*64}
+    args = dict(release_id=e["sha256"], lane="early", expected_members=[(n, sha256(f"early-{n}".encode()).hexdigest())
+                 for n in MEMBERS], selector_bytes=b"synthetic candidate selector", code_commit=CODE,
+                 source_data_sha256=SOURCE, decision_at_utc=DECISION, dynamic_causal_state=snap,
+                 realtime_decision_input=dict(snap, snapshot_sha256="d"*64))
+    stage1 = verify_candidate_lane_stage1(tmp_path/e["path"], **args)
+    assert json.loads(stage1["verified_bytes"]["feature_generators"]["F14"]) == frozen_f14()
+    f = pd.DataFrame({"F14": [.25]})
+    ev = pd.DataFrame({"F14": [dict(source_id="snapshot", available_at=DECISION, value=.25)]})
+    assert verify_feature_frame_stage2(stage1, f, evidence=ev.to_dict(orient="index").items(), decision_at_utc=DECISION)["rows"] == 1
+    with pytest.raises(ValueError, match="cutoff"):
+        verify_feature_frame_stage2(stage1, f, evidence=ev.to_dict(orient="index").items(), decision_at_utc="2026-12-02T00:00:00Z")
+
+
+@pytest.mark.parametrize("bad", [[["ev_unit", "desc"], ["match_id", "asc"], ["market_key", "asc"]],
+                                 [["ev_unit", "desc"], ["opportunity_key", "asc"], ["match_id", "asc"]],
+                                 [["ev_unit", "desc"], ["match_id", "desc"], ["opportunity_key", "asc"]]])
+def test_even_signed_v2_cannot_declare_a_different_executed_order(tmp_path, bad):
+    e, _ = build(tmp_path, "early")
+    with pytest.raises(ValueError, match="tie-break"):
+        load(tmp_path, attach_v2(tmp_path, e, "early", tie_break=bad), "early")
+
+
+def test_independent_history_receipt_binds_all_six_fields_and_actual_oof_bytes(tmp_path):
+    e, _ = build(tmp_path, "early")
+    strategy = load(tmp_path, attach_v2(tmp_path, e, "early"), "early")["strategy"]
+    # 观察侧独立冻结，不用待验配方构造源表或六个观察字段。
+    observed = dict(model_recipe_id="model-r1", feature_contract_id="feature-v1", prior_contract_id="prior-v1",
+                    score_semantics="EV_unit", oof_source_id="oof-v1", clock_and_pool_id="clock-pool-v1")
+    oof = tmp_path / "source.parquet"
+    table = pd.DataFrame({"match_id": pd.Series([2**40], dtype="int64"), "model_recipe_id": ["model-r1"]})
+    table.to_parquet(oof)
+    receipt = {"history_binding": observed, "oof_sha256": sha256(oof.read_bytes()).hexdigest()}
+    r = tmp_path / "oof.receipt.json"
+    def check(fingerprint):
+        return strategy_recipe_to_online_kwargs(strategy, history_receipt_path=r,
+                    expected_history_receipt_sha256=fingerprint, history_source_path=oof)
+    fingerprint = write(r, receipt)["sha256"]
+    pd.testing.assert_frame_equal(check(fingerprint)["history"], table)
+    assert "history" not in strategy_recipe_to_online_kwargs(strategy)
+    with pytest.raises(ValueError, match="independent"):
+        strategy_recipe_to_online_kwargs(strategy, history_source_path=oof)
+    for key in observed:
+        wrong = write(r, {**receipt, "history_binding": {**observed, key: "different"}})
+        with pytest.raises(ValueError, match="history_binding"):
+            check(wrong["sha256"])
+        with pytest.raises(ValueError, match="mismatched bytes"):
+            check(fingerprint)
+    write(r, receipt)
+    table.assign(model_recipe_id="another-model").to_parquet(oof)
+    with pytest.raises(ValueError, match="mismatched bytes"):
+        check(fingerprint)
