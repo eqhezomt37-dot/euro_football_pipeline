@@ -179,7 +179,7 @@ ONLINE_AT = pd.Timestamp("2025-02-01T12:00:00Z")
 def online_row(match_id, minute, score, key=None, **updates):
     return {"match_id": np.int64(match_id), "opportunity_key": key or f"pick-{match_id}",
             "ev_unit": score, "kickoff_utc": ONLINE_AT + pd.Timedelta(minutes=minute + 20),
-            "eligible": True, "label_available_at": pd.NaT, **updates}
+            "eligible": True, "label_available_at": pd.NaT, "model_id": "fixture-v1", **updates}
 
 
 def online(rows, mode="live_wave", **opts):
@@ -187,6 +187,8 @@ def online(rows, mode="live_wave", **opts):
 
     # 空波次也携带相同的输入 Schema。
     frame = pd.DataFrame(rows) if rows else pd.DataFrame([online_row(1, 0, 0)]).iloc[:0]
+    # 固定夹具的模型身份独立于历史行，不能从 history 反推期望值。
+    opts.setdefault("model_id", "fixture-v1")
     return select_v4_online(frame, mode=mode, **opts)
 
 
@@ -309,6 +311,25 @@ class OnlinePolicyTests(unittest.TestCase):
             history = pd.DataFrame([online_row(90, -500, .4, label_available_at=ready, **{column: "old"})])
             with self.subTest(column=column), self.assertRaisesRegex(ValueError, "history .* does not match model_id"):
                 online([candidate], history=history, model_id="new")
+
+    def test_external_history_requires_independent_expected_and_observed_ids(self):
+        row = online_row(1, 0, .8)
+        hist = pd.DataFrame([online_row(90, -500, .4), online_row(91, -500, .6)])
+        no_id = hist.drop(columns="model_id")
+        wrong = hist.assign(model_id=["fixture-v1", "other"])
+        missing = hist.assign(model_id=pd.array(["fixture-v1", None], dtype="string"))
+        for bad, opts in (
+            (no_id, {}), (no_id, {"history_model_id": "fixture-v1"}),  # 两个相同字符串不能自证
+            (hist, {"model_id": None}), (hist, {"model_id": " "}), (wrong, {}), (missing, {}),
+            (hist.assign(model_recipe_id=["fixture-v1", "other"]), {}),
+            (hist.assign(model_recipe_id=["fixture-v1", None]), {}),
+        ):
+            with self.subTest(options=opts, columns=tuple(bad.columns)), self.assertRaisesRegex(ValueError, "model"):
+                online([row], history=bad, **opts)
+        for valid in (hist, hist.rename(columns={"model_id": "model_recipe_id"}),
+                      hist.assign(model_recipe_id="fixture-v1")):
+            picks, _ = online([row], history=valid)
+            self.assertEqual(picks.match_id.tolist(), [1])
 
     def test_history_unit_changes_population_and_reports_unique_matches(self):
         ready = ONLINE_AT - pd.Timedelta(minutes=1)

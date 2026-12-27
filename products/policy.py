@@ -978,8 +978,14 @@ def _online_pool(frame, mode):
     if "available_at" in out:
         available = utc_column(out.available_at)
         legal &= available.le(out.decision_at)
+    actual_days = (out.decision_at - pd.Timedelta(hours=4)).dt.strftime("%Y-%m-%d")
+    if mode == "early_batch":
+        # 18:55 可提前消费，但不能把当日 19:00 批次记入前一个销售日。
+        if (legal & actual_days.ne(days)).any():
+            raise ValueError("Early decision_at is outside the planned sales_day")
+        out["batch_id"] = planned
+    out["sales_day"] = actual_days
     out = out.loc[legal].copy()
-    out["sales_day"] = (out.decision_at - pd.Timedelta(hours=4)).dt.strftime("%Y-%m-%d")
     out["ev_unit"] = pd.to_numeric(out.ev_unit, errors="raise").astype("float64")
     out = out.loc[np.isfinite(out.ev_unit)].copy()
     ready = out.get("label_available_at", pd.Series(pd.NaT, index=out.index))
@@ -1136,14 +1142,17 @@ def select_v4_online(candidates, *, mode, cap=5, hard_cap=5, ev_min=.02,
             water_values = pd.to_numeric(water_pool.hk_odds, errors="coerce")
             if water_values.isna().any() or not np.isfinite(water_values).all():
                 raise ValueError(f"{name} requires finite non-empty hk_odds")
-    if history is not None and not history.empty and model_id is not None and history_model_id is not None and model_id != history_model_id:
-        raise ValueError("model_id and history_model_id differ")
-    if history is not None and not history.empty and model_id is not None:
-        for column in ("model_id", "model_recipe_id"):
-            if column not in history:
-                continue
-            bindings = history[column]
-            if bindings.isna().any() or bindings.nunique(dropna=True) != 1 or bindings.iloc[0] != model_id:
+    if history is not None and not history.empty:
+        # 调用方传入的是期望身份；逐行观测必须来自独立历史，不能靠两个相等的参数自证。
+        if not isinstance(model_id, str) or not model_id.strip():
+            raise ValueError("external history requires an expected model_id")
+        if history_model_id is not None and (not isinstance(history_model_id, str) or history_model_id != model_id):
+            raise ValueError("model_id and history_model_id differ")
+        columns = [name for name in ("model_id", "model_recipe_id") if name in history]
+        if not columns:
+            raise ValueError("external history requires a model_id or model_recipe_id column")
+        for column in columns:
+            if not history[column].eq(model_id).fillna(False).all():
                 raise ValueError(f"history {column} does not match model_id")
     if history_scope == "prior_mature_windows" and not ({"window_id", "window_idx"} & set(candidates.columns)):
         raise ValueError("prior_mature_windows requires window_id or window_idx")
@@ -1177,6 +1186,10 @@ def select_v4_online(candidates, *, mode, cap=5, hard_cap=5, ev_min=.02,
     for column in ("decision_at", "kickoff_utc", "label_available_at"):
         if column in history_source:
             history_source[column] = pd.to_datetime(history_source[column], utc=True, errors="coerce")
+    if mode == "early_batch" and not history_source.empty:
+        # 同一计划批次只有一个实际截点；先合看历史与候选，防止拆成两波抢占日容量。
+        if history_source.groupby("batch_id")["decision_at"].nunique().gt(1).any():
+            raise ValueError("Early batch must have exactly one decision_at per planned sales_day")
     history_keys = ["decision_at", "match_id", "opportunity_key"]
     history_fields = [*history_keys, "ev_unit", "label_available_at", "kickoff_utc"]
     history_source = history_source.drop_duplicates(history_fields)
@@ -1313,7 +1326,9 @@ def select_v4_online(candidates, *, mode, cap=5, hard_cap=5, ev_min=.02,
                        "q_quantile": float(q_quantile), "q_threshold": q_threshold, "q25": q25,
                        "threshold": threshold, "cap": capacity, "remaining_before": None if oracle_hindsight else remaining,
                        "remaining_after": None, "selected_keys": []}
-            if mode == "live_wave":
+            if mode == "early_batch":
+                receipt["batch_id"] = wave["batch_id"].iat[0]
+            else:
                 receipt["contains_pre_t20"] = bool((wave.kickoff_utc.array.asi8 >
                                                       at.value + pd.Timedelta(minutes=20).value).any())
             meta["waves"].append(receipt)

@@ -505,3 +505,50 @@ def test_live_q50_hard8_uses_only_mature_history_and_never_replaces_issued_picks
     assert meta["waves"][0] == before["waves"][0]
     assert [w["q_threshold"] for w in meta["waves"]] == [.5, .75]
     assert meta["q_threshold"] == .75 and meta["waves"][1]["remaining_before"] == 0
+
+
+def test_early_capacity_is_one_planned_batch_with_one_actual_cutoff():
+    from test_v4_policy import online, online_row
+
+    planned = pd.Timestamp("2025-02-01T11:00Z")
+    at = planned - pd.Timedelta(minutes=5)
+    rows = [online_row(1, 0, .3, decision_at=at), online_row(2, 60, .9, decision_at=at)]
+    picks, meta = online(rows, mode="early_batch", cap=1)
+    assert picks.match_id.tolist() == [2]
+    (wave,) = meta["waves"]
+    assert (wave["batch_id"], wave["decision_at"]) == (planned, at)
+    # 分散的 18:55 与 18:59 不能作为两个不可撤销批次提前用完一个名额。
+    later = dict(rows[1], decision_at=planned - pd.Timedelta(minutes=1))
+    for candidates, history in (([rows[0], later], None), ([rows[0]], pd.DataFrame([later]))):
+        with pytest.raises(ValueError, match="one decision_at"):
+            online(candidates, mode="early_batch", cap=1, history=history)
+    # 即使业务批次锚在 19:00，也绝不消费 18:55 之后才到达的高分。
+    late_input = dict(rows[1], available_at=at + pd.Timedelta(seconds=1))
+    on_time = dict(rows[0], available_at=at)
+    assert online([on_time, late_input], mode="early_batch", cap=1)[0].match_id.tolist() == [1]
+
+
+def test_early_actual_cutoff_cannot_move_capacity_across_bjt_noon():
+    from test_v4_policy import online, online_row
+
+    noon = pd.Timestamp("2025-02-01T04:00Z")
+    row = online_row(2, 0, .9, decision_at=noon)
+    _, info = online([row], mode="early_batch")
+    assert info["waves"][0]["sales_day"] == "2025-02-01"
+    with pytest.raises(ValueError, match="sales_day"):
+        online([dict(row, decision_at=noon - pd.Timedelta(seconds=1))], mode="early_batch")
+
+
+def test_empty_external_and_self_rolling_history_need_no_identity():
+    from test_v4_policy import ONLINE_AT, online, online_row
+
+    past = online_row(10, -1440, .4, label_available_at=ONLINE_AT - pd.Timedelta(minutes=1))
+    rows = [past, online_row(20, 0, .5)]
+    for row in rows:
+        del row["model_id"]
+    self_picks, self_meta = online(rows, history=None, model_id=None, warmup_action="no_action")
+    empty_picks, empty_meta = online(rows, history=pd.DataFrame(), model_id=None, warmup_action="no_action")
+    assert self_picks.match_id.tolist() == [20]
+    assert [w["history_n"] for w in self_meta["waves"]] == [0, 1]
+    pd.testing.assert_frame_equal(empty_picks, self_picks, check_exact=True)
+    assert empty_meta == self_meta
