@@ -3,6 +3,16 @@
 这里保留会改变下一次实验设计的判断。完整原始记录见[证据索引](evidence/README.md)，当前可执行的下一步见 [HANDOFF](HANDOFF.md)。
 每项结论只对原来的市场池、时钟、来源和分母有效。复现、预测提升、产品采用是三种不同结论。
 
+## V4-PREDICTIVE-ARCHITECTURE 接手独立验收、结论纠偏与零重训深诊（2026-12-27）
+
+限独立研究分支 `research/v34-h2h-advantage-decomposition` Live 54F 6 非连续代表窗（`37,376` 行 / `1,045` 场，0 新增训练，`2026-27` 零参与）及主仓 `a29be80`（`84b817f`）只读联合核查；完整证据见 [P0–P6 接手收口报告](evidence/research/20261227_v4_predictive_architecture_handover_p0_p6_closure.md) 与 [Early 五列对账交接报告](evidence/research/20261227_early_asof_agent_a_reconciliation_handoff.md)。
+
+- **零参数先验收缩对照揭穿 `A+L_eq` 全局概率改善主因**：纯零参数线性收缩 `0.70*A + 0.30*prior` 达到 5 态 LL `0.91516` / RPS `0.23538` / ECE `0.00603`，与 `A+L_eq`（`0.91523 / 0.23542 / 0.00596`）配对检验无统计差异（`p=0.774`）且 Bare Top-25% 更高（`+0.0903w` vs `+0.0715w`），显著击败 `A80+L20`（`p=0.001`）。`L` 的真实非先验线性纠正集中在全池中段（正交斜率 `+0.547`），在 Top-25% 尖端坍塌至 `+0.064`（Pearson `0.006`）。后续 31 窗评估必须把零参数先验收缩列为强制概率对照。
+- **跨市场 EV 尺度对称性决定在线策略表现（`S_blend50_L20_all` vs `Dom_A80L20_S50`）**：`S_blend50` 独选 98 单 Bare Top-25% 达 `71.43% / +0.2051w / MaxDD 1.97w`（vs `A` 独选 `62.24% / +0.0901w`）；分域路由 `Dom_A80L20_S50` 在 Bare Top-25%（`66.79% / +36.99w / MaxDD 3.32w`）与全池 IC（`0.06333`）极强，但在权威 `select_v4_online`（`mature_only, g0.60, q25, Cap5`）下因仅收缩 `goal+corner` 造成跨市场 EV 尺度失衡，把牌占比推高至 `59.3%`、回撤升至 `15.21w`。全市场一致施加 `20% L` 的 `S_blend50_L20_all` 保持跨市场尺度对称（牌占比 `46.0%`），在 `select_v4_online` 下拿下 `+52.5u / +14.51w / 最低回撤 8.62w`（强于 `A +1.18w / 15.51w` 与 `DUAL_eq_ref +6.72w / 9.83w`）且 5 态 LL（`0.91625`）过 `Holm p=0.008`。
+- **P1 科学结论纠偏与 P4 `clip ±5` 根因**：`N`、`C`、`DC`、`S_replace` 仅限**当前配方退役**，6 窗单种子证据不足以宣称普适机理证伪；`clip(-5, 5)` 截断率从全池 `16.84%` 攀升至 Bare Top-25% `27.48%`（末两窗飙至 `38%–40%`），且 `D` 分解存在 `live_form_chg_dir` 动态对称角色跨窗漂移，须静态锁定角色后再以 6 窗 `12 fits`（`D_noclip` + `A_antisym_raw`）独立验证。
+- **Early `84b817f` ~100 倍差异根因坐实，Early 42 fits 继续 `HOLD`**：主因是 `early1900_builder.py:905-914` 误以全球任意联赛完赛场触发 `_repair_asof`（`5,406` 场，而目标赛本队自身为 `0` 场），叠加赛程 `team_total` 误加对手权重（解释 `98.41%–98.69%` 赛程改动）与 `ev11_*` 三处公式漂移（硬减 `2.4`、`hcap` 客侧漏 `-1`、固定 `0.45` 半场比）；且 128 新增撤盘键仅 `4/128` 行有结算、5 列历史特征未重算，Early 6 列 `PROD-EVIDENCE-AUDIT` 亦尚未交付。
+- **P0 资产盘点与 P6 去重预算**：本机 `p3_runs` 仅存 60 份 OOF，**保存模型权重数为 0**；31 窗若需完整冷加载 A/A 与全窗扰动，推荐一阶段单种子落盘权重验证（`L 31 + S 31 = 62 fits`，含零参数先验对照），过线后再补 `S` 余下 2 种子（`+62 fits`）；所有新训练继续 `HOLD`。
+
 ## V4 M3-S 策略终局收敛、CAP4 逐波因果纠偏与 Track R 科学闭环（2026-12-26）
 
 限 31 Dev 窗全样本（0-fit 零重训复用 Early 182,644 行与 Live 严格 `T-20` 184,534 行 OOF，严格排除 `2026-27`）；完整数据见 [策略收敛与候选就绪主报告](evidence/research/20261226_m3_strategy_convergence_and_m4_candidate_readiness.md)。

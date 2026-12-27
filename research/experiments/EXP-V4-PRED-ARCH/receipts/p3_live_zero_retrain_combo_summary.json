@@ -1,0 +1,2957 @@
+{
+  "protocol": {
+    "windows": [
+      "2023-24_2023-09",
+      "2023-24_2023-11",
+      "2024-25_2025-02",
+      "2024-25_2025-03",
+      "2025-26_2025-10",
+      "2025-26_2025-11"
+    ],
+    "n_rows_expected": 37376,
+    "zero_new_fits": true,
+    "fixed_combinations": [
+      "A",
+      "A+L_eq",
+      "A80+L20",
+      "S_blend50",
+      "S_blend50_L20_all",
+      "Dom_A80L20_S50"
+    ],
+    "no_2026_27": true,
+    "non_contiguous_six_window_caveat": "只覆盖指定的六个非连续代表窗；选择器成熟历史仅在这些窗内逐波积累，不代表 31 窗自然单量。"
+  },
+  "metrics": {
+    "A": {
+      "five_state_logloss": 0.9177720662114852,
+      "five_state_rps": 0.23605055407698186,
+      "nonloss_logloss": 0.6774942661727916,
+      "nonloss_brier": 0.24224551003415817,
+      "nonloss_ece_10": 0.013356704929407524,
+      "max_illegal_mass": 0.0,
+      "max_sum_err": 2.220446049250313e-16,
+      "ic": 0.056643080278563816,
+      "top25": {
+        "n": 262,
+        "nonloss_rate": 0.6412213740458015,
+        "hit_rate": 0.6106870229007634,
+        "unit_total": 63.0,
+        "unit_per_pick": 0.24045801526717558,
+        "water_per_pick": 0.11695610687022903,
+        "water_total": 30.642500000000005,
+        "maxdd_w": 6.042999999999999,
+        "longest_losing_streak": 4,
+        "p95_daily_loss": 1.5437999999999996,
+        "p99_daily_loss": 3.331160000000001
+      }
+    },
+    "N": {
+      "five_state_logloss": 0.918025230075371,
+      "five_state_rps": 0.2359978147626919,
+      "nonloss_logloss": 0.6773777493217968,
+      "nonloss_brier": 0.24218244103118874,
+      "nonloss_ece_10": 0.0133280376403309,
+      "max_illegal_mass": 0.0,
+      "max_sum_err": 2.220446049250313e-16,
+      "ic": 0.059551796483886685,
+      "top25": {
+        "n": 262,
+        "nonloss_rate": 0.6183206106870229,
+        "hit_rate": 0.5725190839694656,
+        "unit_total": 48.5,
+        "unit_per_pick": 0.1851145038167939,
+        "water_per_pick": 0.06461832061068702,
+        "water_total": 16.93,
+        "maxdd_w": 8.28,
+        "longest_losing_streak": 8,
+        "p95_daily_loss": 2.1422000000000008,
+        "p99_daily_loss": 4.169070000000004
+      }
+    },
+    "D": {
+      "five_state_logloss": 0.9180239595452058,
+      "five_state_rps": 0.2360029360962541,
+      "nonloss_logloss": 0.6774294387159551,
+      "nonloss_brier": 0.24220691453791854,
+      "nonloss_ece_10": 0.012277975250401148,
+      "max_illegal_mass": 0.0,
+      "max_sum_err": 2.220446049250313e-16,
+      "ic": 0.059368894488674696,
+      "top25": {
+        "n": 262,
+        "nonloss_rate": 0.648854961832061,
+        "hit_rate": 0.6068702290076335,
+        "unit_total": 66.0,
+        "unit_per_pick": 0.25190839694656486,
+        "water_per_pick": 0.12699618320610687,
+        "water_total": 33.272999999999996,
+        "maxdd_w": 10.3115,
+        "longest_losing_streak": 9,
+        "p95_daily_loss": 2.0,
+        "p99_daily_loss": 2.503000000000004
+      }
+    },
+    "C": {
+      "five_state_logloss": 0.9187230583482197,
+      "five_state_rps": 0.23623781509276962,
+      "nonloss_logloss": 0.6778605375191337,
+      "nonloss_brier": 0.24243068193509754,
+      "nonloss_ece_10": 0.012279805921108162,
+      "max_illegal_mass": 0.0,
+      "max_sum_err": 2.220446049250313e-16,
+      "ic": 0.05076338432022844,
+      "top25": {
+        "n": 262,
+        "nonloss_rate": 0.6526717557251909,
+        "hit_rate": 0.6106870229007634,
+        "unit_total": 68.0,
+        "unit_per_pick": 0.2595419847328244,
+        "water_per_pick": 0.12485687022900765,
+        "water_total": 32.712500000000006,
+        "maxdd_w": 5.6534999999999975,
+        "longest_losing_streak": 6,
+        "p95_daily_loss": 2.0,
+        "p99_daily_loss": 2.2775499999999975
+      }
+    },
+    "S_replace": {
+      "five_state_logloss": 0.9204260095261875,
+      "five_state_rps": 0.23631439818095057,
+      "nonloss_logloss": 0.6780807321639082,
+      "nonloss_brier": 0.24250810734053257,
+      "nonloss_ece_10": 0.018391437574852013,
+      "max_illegal_mass": 0.0,
+      "max_sum_err": 2.220446049250313e-16,
+      "ic": 0.06224324300395234,
+      "top25": {
+        "n": 262,
+        "nonloss_rate": 0.6335877862595419,
+        "hit_rate": 0.5610687022900763,
+        "unit_total": 51.0,
+        "unit_per_pick": 0.1946564885496183,
+        "water_per_pick": 0.09948091603053436,
+        "water_total": 26.064,
+        "maxdd_w": 9.606,
+        "longest_losing_streak": 6,
+        "p95_daily_loss": 2.28,
+        "p99_daily_loss": 4.578159999999999
+      }
+    },
+    "S_blend50": {
+      "five_state_logloss": 0.9179022945167624,
+      "five_state_rps": 0.2358919095310679,
+      "nonloss_logloss": 0.6771421318387729,
+      "nonloss_brier": 0.24207900075061506,
+      "nonloss_ece_10": 0.013772044668246749,
+      "max_illegal_mass": 0.0,
+      "max_sum_err": 2.220446049250313e-16,
+      "ic": 0.061377504928910996,
+      "top25": {
+        "n": 262,
+        "nonloss_rate": 0.6755725190839694,
+        "hit_rate": 0.6145038167938931,
+        "unit_total": 73.5,
+        "unit_per_pick": 0.28053435114503816,
+        "water_per_pick": 0.15996946564885497,
+        "water_total": 41.912000000000006,
+        "maxdd_w": 3.321,
+        "longest_losing_streak": 4,
+        "p95_daily_loss": 1.461199999999998,
+        "p99_daily_loss": 3.2387199999999994
+      }
+    },
+    "L": {
+      "five_state_logloss": 0.9162565935649749,
+      "five_state_rps": 0.23576599729445055,
+      "nonloss_logloss": 0.676745161299598,
+      "nonloss_brier": 0.24191256458842147,
+      "nonloss_ece_10": 0.00798121486772896,
+      "max_illegal_mass": 0.0,
+      "max_sum_err": 2.220446049250313e-16,
+      "ic": 0.05106938030967515,
+      "top25": {
+        "n": 262,
+        "nonloss_rate": 0.5916030534351145,
+        "hit_rate": 0.5534351145038168,
+        "unit_total": 35.5,
+        "unit_per_pick": 0.13549618320610687,
+        "water_per_pick": 0.007843511450381691,
+        "water_total": 2.0550000000000033,
+        "maxdd_w": 15.781500000000001,
+        "longest_losing_streak": 4,
+        "p95_daily_loss": 2.0415,
+        "p99_daily_loss": 2.9716999999999976
+      }
+    },
+    "A+L_eq": {
+      "five_state_logloss": 0.9152302494017032,
+      "five_state_rps": 0.23542400772284058,
+      "nonloss_logloss": 0.6760433941409797,
+      "nonloss_brier": 0.24157149630245692,
+      "nonloss_ece_10": 0.0059639985029866244,
+      "max_illegal_mass": 0.0,
+      "max_sum_err": 2.220446049250313e-16,
+      "ic": 0.05958218378021935,
+      "top25": {
+        "n": 262,
+        "nonloss_rate": 0.6297709923664122,
+        "hit_rate": 0.5916030534351145,
+        "unit_total": 54.5,
+        "unit_per_pick": 0.20801526717557253,
+        "water_per_pick": 0.07151526717557251,
+        "water_total": 18.737,
+        "maxdd_w": 6.911499999999997,
+        "longest_losing_streak": 4,
+        "p95_daily_loss": 2.09175,
+        "p99_daily_loss": 3.3112999999999992
+      }
+    },
+    "A80+L20": {
+      "five_state_logloss": 0.9163117167810697,
+      "five_state_rps": 0.2356837112242352,
+      "nonloss_logloss": 0.6766495460584145,
+      "nonloss_brier": 0.24185409469935779,
+      "nonloss_ece_10": 0.009459772408155499,
+      "max_illegal_mass": 0.0,
+      "max_sum_err": 2.220446049250313e-16,
+      "ic": 0.05861060161432905,
+      "top25": {
+        "n": 262,
+        "nonloss_rate": 0.6297709923664122,
+        "hit_rate": 0.583969465648855,
+        "unit_total": 53.5,
+        "unit_per_pick": 0.20419847328244276,
+        "water_per_pick": 0.07989885496183205,
+        "water_total": 20.9335,
+        "maxdd_w": 6.472499999999997,
+        "longest_losing_streak": 5,
+        "p95_daily_loss": 2.308,
+        "p99_daily_loss": 3.4707199999999983
+      }
+    },
+    "S_blend50_L20_all": {
+      "five_state_logloss": 0.9162460356704175,
+      "five_state_rps": 0.23551401047377366,
+      "nonloss_logloss": 0.6762785260551367,
+      "nonloss_brier": 0.24167736513042937,
+      "nonloss_ece_10": 0.00898652723857965,
+      "max_illegal_mass": 0.0,
+      "max_sum_err": 2.220446049250313e-16,
+      "ic": 0.06301436676924792,
+      "top25": {
+        "n": 262,
+        "nonloss_rate": 0.6564885496183206,
+        "hit_rate": 0.6030534351145038,
+        "unit_total": 65.0,
+        "unit_per_pick": 0.2480916030534351,
+        "water_per_pick": 0.12443511450381681,
+        "water_total": 32.602000000000004,
+        "maxdd_w": 4.050000000000001,
+        "longest_losing_streak": 4,
+        "p95_daily_loss": 1.2231999999999996,
+        "p99_daily_loss": 3.2387199999999994
+      }
+    },
+    "Dom_A80L20_S50": {
+      "five_state_logloss": 0.9168138588259455,
+      "five_state_rps": 0.23558858023712112,
+      "nonloss_logloss": 0.6764302374259344,
+      "nonloss_brier": 0.24175077700446745,
+      "nonloss_ece_10": 0.010848550328319632,
+      "max_illegal_mass": 0.0,
+      "max_sum_err": 2.220446049250313e-16,
+      "ic": 0.06333257894362859,
+      "top25": {
+        "n": 262,
+        "nonloss_rate": 0.6679389312977099,
+        "hit_rate": 0.5954198473282443,
+        "unit_total": 68.0,
+        "unit_per_pick": 0.2595419847328244,
+        "water_per_pick": 0.14118702290076335,
+        "water_total": 36.991,
+        "maxdd_w": 3.3209999999999997,
+        "longest_losing_streak": 3,
+        "p95_daily_loss": 1.2207,
+        "p99_daily_loss": 2.1692699999999974
+      }
+    }
+  },
+  "by_market": {
+    "A": {
+      "goal": {
+        "five_state_logloss": 0.9353461061645988,
+        "five_state_rps": 0.22573489461734836,
+        "nonloss_logloss": 0.6686211630986477,
+        "nonloss_brier": 0.23792046897495328,
+        "nonloss_ece_10": 0.013251324829654128,
+        "max_illegal_mass": 0.0,
+        "max_sum_err": 2.220446049250313e-16,
+        "ic": 0.03652024374392396,
+        "top5_ic": -0.00523164657580986
+      },
+      "corner": {
+        "five_state_logloss": 0.8811206273168578,
+        "five_state_rps": 0.246447859635749,
+        "nonloss_logloss": 0.6881618324389205,
+        "nonloss_brier": 0.24745469191002709,
+        "nonloss_ece_10": 0.017274273078524565,
+        "max_illegal_mass": 0.0,
+        "max_sum_err": 2.220446049250313e-16,
+        "ic": 0.06938673531804052,
+        "top5_ic": -0.0073740600888353245
+      },
+      "card": {
+        "five_state_logloss": 0.9377858586703783,
+        "five_state_rps": 0.2411447772233615,
+        "nonloss_logloss": 0.6792638068432149,
+        "nonloss_brier": 0.24309370872099462,
+        "nonloss_ece_10": 0.01720490940022462,
+        "max_illegal_mass": 0.0,
+        "max_sum_err": 2.220446049250313e-16,
+        "ic": 0.0752532511886156,
+        "top5_ic": 0.04437606367415681
+      }
+    },
+    "N": {
+      "goal": {
+        "five_state_logloss": 0.9354698318379506,
+        "five_state_rps": 0.22566134744115596,
+        "nonloss_logloss": 0.6682946296886273,
+        "nonloss_brier": 0.2377642143380188,
+        "nonloss_ece_10": 0.012881233548550614,
+        "max_illegal_mass": 0.0,
+        "max_sum_err": 2.220446049250313e-16,
+        "ic": 0.03953615328770775,
+        "top5_ic": 0.046826764418551894
+      },
+      "corner": {
+        "five_state_logloss": 0.881141196831528,
+        "five_state_rps": 0.2462523144391664,
+        "nonloss_logloss": 0.68787768210492,
+        "nonloss_brier": 0.24731705739040682,
+        "nonloss_ece_10": 0.015569039317597903,
+        "max_illegal_mass": 0.0,
+        "max_sum_err": 2.220446049250313e-16,
+        "ic": 0.07546801978122344,
+        "top5_ic": 0.037523301065846726
+      },
+      "card": {
+        "five_state_logloss": 0.9386529925105238,
+        "five_state_rps": 0.2413504458157391,
+        "nonloss_logloss": 0.6798256798153685,
+        "nonloss_brier": 0.24333192650038604,
+        "nonloss_ece_10": 0.019748182451612424,
+        "max_illegal_mass": 0.0,
+        "max_sum_err": 2.220446049250313e-16,
+        "ic": 0.07292875739365999,
+        "top5_ic": -0.059955095651697314
+      }
+    },
+    "D": {
+      "goal": {
+        "five_state_logloss": 0.9361971556929918,
+        "five_state_rps": 0.22593894051465702,
+        "nonloss_logloss": 0.6690386366699671,
+        "nonloss_brier": 0.2381074645136043,
+        "nonloss_ece_10": 0.01262623799665491,
+        "max_illegal_mass": 0.0,
+        "max_sum_err": 2.220446049250313e-16,
+        "ic": 0.03374340409276494,
+        "top5_ic": 0.0018422291908738555
+      },
+      "corner": {
+        "five_state_logloss": 0.8807059762914581,
+        "five_state_rps": 0.246034424040005,
+        "nonloss_logloss": 0.6873251106649882,
+        "nonloss_brier": 0.24704410070449492,
+        "nonloss_ece_10": 0.010963708218774647,
+        "max_illegal_mass": 0.0,
+        "max_sum_err": 2.220446049250313e-16,
+        "ic": 0.08159969557465616,
+        "top5_ic": -0.02812668837671163
+      },
+      "card": {
+        "five_state_logloss": 0.937836780016912,
+        "five_state_rps": 0.24114280975341057,
+        "nonloss_logloss": 0.6793937672424186,
+        "nonloss_brier": 0.24316281377351817,
+        "nonloss_ece_10": 0.015270732678648178,
+        "max_illegal_mass": 0.0,
+        "max_sum_err": 2.220446049250313e-16,
+        "ic": 0.07212010260619939,
+        "top5_ic": 0.10618097371712992
+      }
+    },
+    "C": {
+      "goal": {
+        "five_state_logloss": 0.9359301106420042,
+        "five_state_rps": 0.22566143572905667,
+        "nonloss_logloss": 0.6683011583011018,
+        "nonloss_brier": 0.23775814465082679,
+        "nonloss_ece_10": 0.012126642382816343,
+        "max_illegal_mass": 0.0,
+        "max_sum_err": 2.220446049250313e-16,
+        "ic": 0.03745712550174382,
+        "top5_ic": 0.06247126741835423
+      },
+      "corner": {
+        "five_state_logloss": 0.8827800285113336,
+        "five_state_rps": 0.24692037631691946,
+        "nonloss_logloss": 0.6892087787490433,
+        "nonloss_brier": 0.24798540773042194,
+        "nonloss_ece_10": 0.01656820005764581,
+        "max_illegal_mass": 0.0,
+        "max_sum_err": 2.220446049250313e-16,
+        "ic": 0.059226978185234036,
+        "top5_ic": 0.06487299867950776
+      },
+      "card": {
+        "five_state_logloss": 0.9384052124365195,
+        "five_state_rps": 0.24142674407848094,
+        "nonloss_logloss": 0.6799857000463757,
+        "nonloss_brier": 0.24345761082209344,
+        "nonloss_ece_10": 0.013742913808557486,
+        "max_illegal_mass": 0.0,
+        "max_sum_err": 2.220446049250313e-16,
+        "ic": 0.06573713829865165,
+        "top5_ic": 0.034479227595223205
+      }
+    },
+    "S_replace": {
+      "goal": {
+        "five_state_logloss": 0.9353461061645988,
+        "five_state_rps": 0.22573489461734836,
+        "nonloss_logloss": 0.6686211630986477,
+        "nonloss_brier": 0.23792046897495328,
+        "nonloss_ece_10": 0.013251324829654128,
+        "max_illegal_mass": 0.0,
+        "max_sum_err": 2.220446049250313e-16,
+        "ic": 0.03652024374392396,
+        "top5_ic": -0.00523164657580986
+      },
+      "corner": {
+        "five_state_logloss": 0.8811206273168578,
+        "five_state_rps": 0.246447859635749,
+        "nonloss_logloss": 0.6881618324389205,
+        "nonloss_brier": 0.24745469191002709,
+        "nonloss_ece_10": 0.017274273078524565,
+        "max_illegal_mass": 0.0,
+        "max_sum_err": 2.220446049250313e-16,
+        "ic": 0.06938673531804052,
+        "top5_ic": -0.0073740600888353245
+      },
+      "card": {
+        "five_state_logloss": 0.9498239394143488,
+        "five_state_rps": 0.24234155358621776,
+        "nonloss_logloss": 0.6819239710281637,
+        "nonloss_brier": 0.2442848297068017,
+        "nonloss_ece_10": 0.030570464470945476,
+        "max_illegal_mass": 0.0,
+        "max_sum_err": 2.220446049250313e-16,
+        "ic": 0.09658724327103489,
+        "top5_ic": 0.05254355012412277
+      }
+    },
+    "S_blend50": {
+      "goal": {
+        "five_state_logloss": 0.9353461061645988,
+        "five_state_rps": 0.22573489461734836,
+        "nonloss_logloss": 0.6686211630986477,
+        "nonloss_brier": 0.23792046897495328,
+        "nonloss_ece_10": 0.013251324829654128,
+        "max_illegal_mass": 0.0,
+        "max_sum_err": 2.220446049250313e-16,
+        "ic": 0.03652024374392396,
+        "top5_ic": -0.00523164657580986
+      },
+      "corner": {
+        "five_state_logloss": 0.8811206273168578,
+        "five_state_rps": 0.246447859635749,
+        "nonloss_logloss": 0.6881618324389205,
+        "nonloss_brier": 0.24745469191002709,
+        "nonloss_ece_10": 0.017274273078524565,
+        "max_illegal_mass": 0.0,
+        "max_sum_err": 2.220446049250313e-16,
+        "ic": 0.06938673531804052,
+        "top5_ic": -0.0073740600888353245
+      },
+      "card": {
+        "five_state_logloss": 0.9383765641482963,
+        "five_state_rps": 0.2404251778850022,
+        "nonloss_logloss": 0.6776665528543458,
+        "nonloss_brier": 0.24233843554360285,
+        "nonloss_ece_10": 0.01305848290600073,
+        "max_illegal_mass": 0.0,
+        "max_sum_err": 2.220446049250313e-16,
+        "ic": 0.09457791593605962,
+        "top5_ic": 0.07435703824995792
+      }
+    },
+    "L": {
+      "goal": {
+        "five_state_logloss": 0.9336231503007317,
+        "five_state_rps": 0.22537886970960405,
+        "nonloss_logloss": 0.6676124789985751,
+        "nonloss_brier": 0.23746162432562481,
+        "nonloss_ece_10": 0.006878462768718331,
+        "max_illegal_mass": 0.0,
+        "max_sum_err": 2.220446049250313e-16,
+        "ic": 0.03897733448939464,
+        "top5_ic": 0.03186746547457801
+      },
+      "corner": {
+        "five_state_logloss": 0.8804536933412018,
+        "five_state_rps": 0.24590423100653333,
+        "nonloss_logloss": 0.6868855670867088,
+        "nonloss_brier": 0.24687719565950697,
+        "nonloss_ece_10": 0.010787507420654577,
+        "max_illegal_mass": 0.0,
+        "max_sum_err": 2.220446049250313e-16,
+        "ic": 0.06489937787829439,
+        "top5_ic": 0.01671980080425099
+      },
+      "card": {
+        "five_state_logloss": 0.9354041061414021,
+        "five_state_rps": 0.24139715492566655,
+        "nonloss_logloss": 0.679837952541145,
+        "nonloss_brier": 0.24338569601617127,
+        "nonloss_ece_10": 0.01114042222618945,
+        "max_illegal_mass": 0.0,
+        "max_sum_err": 2.220446049250313e-16,
+        "ic": 0.05216452595090366,
+        "top5_ic": -0.024669879958382546
+      }
+    },
+    "A+L_eq": {
+      "goal": {
+        "five_state_logloss": 0.9329048502155163,
+        "five_state_rps": 0.22517461452816512,
+        "nonloss_logloss": 0.6672060201411126,
+        "nonloss_brier": 0.23726942259959516,
+        "nonloss_ece_10": 0.006796689612006921,
+        "max_illegal_mass": 0.0,
+        "max_sum_err": 2.220446049250313e-16,
+        "ic": 0.04029583956645469,
+        "top5_ic": 0.0347749957451215
+      },
+      "corner": {
+        "five_state_logloss": 0.8787899647119828,
+        "five_state_rps": 0.24558525596677633,
+        "nonloss_logloss": 0.686253046231461,
+        "nonloss_brier": 0.24656463707284929,
+        "nonloss_ece_10": 0.005748360487403684,
+        "max_illegal_mass": 0.0,
+        "max_sum_err": 2.220446049250313e-16,
+        "ic": 0.07474775054686637,
+        "top5_ic": 0.020196204128773418
+      },
+      "card": {
+        "five_state_logloss": 0.9347209121826321,
+        "five_state_rps": 0.2407419534025058,
+        "nonloss_logloss": 0.6784344930667348,
+        "nonloss_brier": 0.2427005936231456,
+        "nonloss_ece_10": 0.010256608626645507,
+        "max_illegal_mass": 0.0,
+        "max_sum_err": 2.220446049250313e-16,
+        "ic": 0.07264873768963014,
+        "top5_ic": -0.002417265688275495
+      }
+    },
+    "A80+L20": {
+      "goal": {
+        "five_state_logloss": 0.9339855878492428,
+        "five_state_rps": 0.22541903834920038,
+        "nonloss_logloss": 0.6678307926621008,
+        "nonloss_brier": 0.23755886065264348,
+        "nonloss_ece_10": 0.0097887372137761,
+        "max_illegal_mass": 0.0,
+        "max_sum_err": 2.220446049250313e-16,
+        "ic": 0.03837578762038856,
+        "top5_ic": 0.020445064202279952
+      },
+      "corner": {
+        "five_state_logloss": 0.8796766973751191,
+        "five_state_rps": 0.24596102872311232,
+        "nonloss_logloss": 0.6870847323856631,
+        "nonloss_brier": 0.24695435636429572,
+        "nonloss_ece_10": 0.013109287649307938,
+        "max_illegal_mass": 0.0,
+        "max_sum_err": 2.220446049250313e-16,
+        "ic": 0.07221513449161013,
+        "top5_ic": -0.015575088624040301
+      },
+      "card": {
+        "five_state_logloss": 0.9360988868340636,
+        "five_state_rps": 0.24085668465373725,
+        "nonloss_logloss": 0.678661319777595,
+        "nonloss_brier": 0.2428070765829501,
+        "nonloss_ece_10": 0.01418768261623903,
+        "max_illegal_mass": 0.0,
+        "max_sum_err": 2.220446049250313e-16,
+        "ic": 0.07595352718227623,
+        "top5_ic": 0.04476143059055637
+      }
+    },
+    "S_blend50_L20_all": {
+      "goal": {
+        "five_state_logloss": 0.9339855878492428,
+        "five_state_rps": 0.22541903834920038,
+        "nonloss_logloss": 0.6678307926621008,
+        "nonloss_brier": 0.23755886065264348,
+        "nonloss_ece_10": 0.0097887372137761,
+        "max_illegal_mass": 0.0,
+        "max_sum_err": 2.220446049250313e-16,
+        "ic": 0.03837578762038856,
+        "top5_ic": 0.020445064202279952
+      },
+      "corner": {
+        "five_state_logloss": 0.8796766973751191,
+        "five_state_rps": 0.24596102872311232,
+        "nonloss_logloss": 0.6870847323856631,
+        "nonloss_brier": 0.24695435636429572,
+        "nonloss_ece_10": 0.013109287649307938,
+        "max_illegal_mass": 0.0,
+        "max_sum_err": 2.220446049250313e-16,
+        "ic": 0.07221513449161013,
+        "top5_ic": -0.015575088624040301
+      },
+      "card": {
+        "five_state_logloss": 0.9358009624175905,
+        "five_state_rps": 0.24008693523028438,
+        "nonloss_logloss": 0.6769784018598143,
+        "nonloss_brier": 0.2420054449848594,
+        "nonloss_ece_10": 0.007442463709438896,
+        "max_illegal_mass": 0.0,
+        "max_sum_err": 2.220446049250313e-16,
+        "ic": 0.09397523978706197,
+        "top5_ic": 0.015181154545233541
+      }
+    },
+    "Dom_A80L20_S50": {
+      "goal": {
+        "five_state_logloss": 0.9339855878492428,
+        "five_state_rps": 0.22541903834920038,
+        "nonloss_logloss": 0.6678307926621008,
+        "nonloss_brier": 0.23755886065264348,
+        "nonloss_ece_10": 0.009788737213776086,
+        "max_illegal_mass": 0.0,
+        "max_sum_err": 2.220446049250313e-16,
+        "ic": 0.03837578762038856,
+        "top5_ic": 0.020445064202279952
+      },
+      "corner": {
+        "five_state_logloss": 0.879676697375119,
+        "five_state_rps": 0.24596102872311232,
+        "nonloss_logloss": 0.6870847323856631,
+        "nonloss_brier": 0.24695435636429572,
+        "nonloss_ece_10": 0.01310928764930799,
+        "max_illegal_mass": 0.0,
+        "max_sum_err": 2.220446049250313e-16,
+        "ic": 0.07221513449161013,
+        "top5_ic": -0.015575088624040301
+      },
+      "card": {
+        "five_state_logloss": 0.9383765641482963,
+        "five_state_rps": 0.2404251778850022,
+        "nonloss_logloss": 0.6776665528543458,
+        "nonloss_brier": 0.24233843554360285,
+        "nonloss_ece_10": 0.01305848290600073,
+        "max_illegal_mass": 0.0,
+        "max_sum_err": 2.220446049250313e-16,
+        "ic": 0.09457791593605962,
+        "top5_ic": 0.07435703824995792
+      }
+    }
+  },
+  "prior_shrinkage": {
+    "0.05": {
+      "five_state_logloss": 0.9172239476390655,
+      "five_state_rps": 0.23590857977192664,
+      "nonloss_logloss": 0.6771680014373181,
+      "nonloss_brier": 0.24209589810484658,
+      "nonloss_ece_10": 0.012030418843595868,
+      "max_illegal_mass": 0.0,
+      "max_sum_err": 2.220446049250313e-16,
+      "ic": 0.057016843947514176,
+      "top25": {
+        "n": 262,
+        "nonloss_rate": 0.6335877862595419,
+        "hit_rate": 0.5992366412213741,
+        "unit_total": 57.5,
+        "unit_per_pick": 0.21946564885496184,
+        "water_per_pick": 0.09592938931297709,
+        "water_total": 25.133499999999998,
+        "maxdd_w": 6.503999999999998,
+        "longest_losing_streak": 4,
+        "p95_daily_loss": 1.7521999999999989,
+        "p99_daily_loss": 3.585980000000006
+      }
+    },
+    "0.10": {
+      "five_state_logloss": 0.9167218004188568,
+      "five_state_rps": 0.2357785717667215,
+      "nonloss_logloss": 0.6768700841744419,
+      "nonloss_brier": 0.24195874737863995,
+      "nonloss_ece_10": 0.010599330509685787,
+      "max_illegal_mass": 0.0,
+      "max_sum_err": 2.220446049250313e-16,
+      "ic": 0.057399745059901884,
+      "top25": {
+        "n": 262,
+        "nonloss_rate": 0.6297709923664122,
+        "hit_rate": 0.5954198473282443,
+        "unit_total": 54.5,
+        "unit_per_pick": 0.20801526717557253,
+        "water_per_pick": 0.08158015267175574,
+        "water_total": 21.374000000000002,
+        "maxdd_w": 7.503999999999998,
+        "longest_losing_streak": 5,
+        "p95_daily_loss": 2.012725,
+        "p99_daily_loss": 3.598209999999995
+      }
+    },
+    "0.15": {
+      "five_state_logloss": 0.916264712988059,
+      "five_state_rps": 0.2356605300613663,
+      "nonloss_logloss": 0.6766001678231235,
+      "nonloss_brier": 0.24183405785553835,
+      "nonloss_ece_10": 0.0091855526178057,
+      "max_illegal_mass": 0.0,
+      "max_sum_err": 2.220446049250313e-16,
+      "ic": 0.05778908790812585,
+      "top25": {
+        "n": 262,
+        "nonloss_rate": 0.6259541984732825,
+        "hit_rate": 0.5916030534351145,
+        "unit_total": 52.0,
+        "unit_per_pick": 0.1984732824427481,
+        "water_per_pick": 0.0695324427480916,
+        "water_total": 18.2175,
+        "maxdd_w": 8.646999999999998,
+        "longest_losing_streak": 5,
+        "p95_daily_loss": 2.004025,
+        "p99_daily_loss": 3.647999999999991
+      }
+    },
+    "0.20": {
+      "five_state_logloss": 0.9158518784555293,
+      "five_state_rps": 0.2355544546558612,
+      "nonloss_logloss": 0.6763579373337187,
+      "nonloss_brier": 0.24172182953554186,
+      "nonloss_ece_10": 0.007933861739031246,
+      "max_illegal_mass": 0.0,
+      "max_sum_err": 2.220446049250313e-16,
+      "ic": 0.05816206791493989,
+      "top25": {
+        "n": 262,
+        "nonloss_rate": 0.6297709923664122,
+        "hit_rate": 0.5954198473282443,
+        "unit_total": 54.5,
+        "unit_per_pick": 0.20801526717557253,
+        "water_per_pick": 0.07644083969465648,
+        "water_total": 20.0275,
+        "maxdd_w": 6.6469999999999985,
+        "longest_losing_streak": 5,
+        "p95_daily_loss": 2.0046,
+        "p99_daily_loss": 3.672000000000003
+      }
+    },
+    "0.30": {
+      "five_state_logloss": 0.9151561908283601,
+      "five_state_rps": 0.23537820274440097,
+      "nonloss_logloss": 0.6759554180702849,
+      "nonloss_brier": 0.24153475650486386,
+      "nonloss_ece_10": 0.006027955874291276,
+      "max_illegal_mass": 0.0,
+      "max_sum_err": 2.220446049250313e-16,
+      "ic": 0.05884073987199749,
+      "top25": {
+        "n": 262,
+        "nonloss_rate": 0.6450381679389313,
+        "hit_rate": 0.6106870229007634,
+        "unit_total": 61.0,
+        "unit_per_pick": 0.23282442748091603,
+        "water_per_pick": 0.09034541984732826,
+        "water_total": 23.670500000000004,
+        "maxdd_w": 6.928000000000001,
+        "longest_losing_streak": 5,
+        "p95_daily_loss": 1.823,
+        "p99_daily_loss": 3.7199999999999935
+      }
+    }
+  },
+  "paired_tests": [
+    {
+      "comparison": "A+L_eq vs A",
+      "metric": "ll",
+      "delta_b_minus_a": -0.0025418168097820493,
+      "ci95_low": -0.003199009235747777,
+      "ci95_high": -0.0019479482261876904,
+      "p_two_sided": 0.0009995002498750624,
+      "p_holm": 0.0079960019990005,
+      "p_bh": 0.0011422859998572142
+    },
+    {
+      "comparison": "A+L_eq vs A",
+      "metric": "water",
+      "delta_b_minus_a": -0.04544083969465647,
+      "ci95_low": -0.07708205449563811,
+      "ci95_high": 0.05252169697721679,
+      "p_two_sided": 0.16691654172913542,
+      "p_holm": 0.8345827086456771,
+      "p_bh": 0.33383308345827084
+    },
+    {
+      "comparison": "A80+L20 vs A",
+      "metric": "ll",
+      "delta_b_minus_a": -0.0014603494304155085,
+      "ci95_low": -0.001741931012902226,
+      "ci95_high": -0.0012159759025513475,
+      "p_two_sided": 0.0009995002498750624,
+      "p_holm": 0.0079960019990005,
+      "p_bh": 0.0011422859998572142
+    },
+    {
+      "comparison": "A80+L20 vs A",
+      "metric": "water",
+      "delta_b_minus_a": -0.037057251908396954,
+      "ci95_low": -0.04334991823957847,
+      "ci95_high": 0.016898608827881762,
+      "p_two_sided": 0.005997001499250375,
+      "p_holm": 0.047976011994003,
+      "p_bh": 0.031984007996002
+    },
+    {
+      "comparison": "S_blend50 vs A",
+      "metric": "ll",
+      "delta_b_minus_a": 0.00013022830527720242,
+      "ci95_low": -0.0002669699131655767,
+      "ci95_high": 0.0006288092442842507,
+      "p_two_sided": 0.5577211394302849,
+      "p_holm": 0.5577211394302849,
+      "p_bh": 0.5577211394302849
+    },
+    {
+      "comparison": "S_blend50 vs A",
+      "metric": "water",
+      "delta_b_minus_a": 0.04301335877862597,
+      "ci95_low": 0.004472939670196725,
+      "ci95_high": 0.11113415650225798,
+      "p_two_sided": 0.11494252873563218,
+      "p_holm": 0.6896551724137931,
+      "p_bh": 0.3065134099616858
+    },
+    {
+      "comparison": "S_blend50_L20_all vs A",
+      "metric": "ll",
+      "delta_b_minus_a": -0.0015260305410677022,
+      "ci95_low": -0.0019274355086161404,
+      "ci95_high": -0.0010926891678153723,
+      "p_two_sided": 0.0009995002498750624,
+      "p_holm": 0.0079960019990005,
+      "p_bh": 0.0011422859998572142
+    },
+    {
+      "comparison": "S_blend50_L20_all vs A",
+      "metric": "water",
+      "delta_b_minus_a": 0.007479007633587803,
+      "ci95_low": -0.025200075394858967,
+      "ci95_high": 0.08102538855575316,
+      "p_two_sided": 0.782608695652174,
+      "p_holm": 1.0,
+      "p_bh": 0.782608695652174
+    },
+    {
+      "comparison": "Dom_A80L20_S50 vs A",
+      "metric": "ll",
+      "delta_b_minus_a": -0.0009582073855397555,
+      "ci95_low": -0.001449710098932247,
+      "ci95_high": -0.0005257874381677716,
+      "p_two_sided": 0.0009995002498750624,
+      "p_holm": 0.0079960019990005,
+      "p_bh": 0.0011422859998572142
+    },
+    {
+      "comparison": "Dom_A80L20_S50 vs A",
+      "metric": "water",
+      "delta_b_minus_a": 0.024230916030534344,
+      "ci95_low": -0.007744274527955976,
+      "ci95_high": 0.09864245597569433,
+      "p_two_sided": 0.36081959020489757,
+      "p_holm": 1.0,
+      "p_bh": 0.4810927869398634
+    },
+    {
+      "comparison": "Dom_A80L20_S50 vs S_blend50",
+      "metric": "ll",
+      "delta_b_minus_a": -0.001088435690816958,
+      "ci95_low": -0.00140183026654217,
+      "ci95_high": -0.0008943378552271707,
+      "p_two_sided": 0.0009995002498750624,
+      "p_holm": 0.0079960019990005,
+      "p_bh": 0.0011422859998572142
+    },
+    {
+      "comparison": "Dom_A80L20_S50 vs S_blend50",
+      "metric": "water",
+      "delta_b_minus_a": -0.018782442748091627,
+      "ci95_low": -0.042237101483050446,
+      "ci95_high": 0.017770159558066663,
+      "p_two_sided": 0.21189405297351324,
+      "p_holm": 0.847576211894053,
+      "p_bh": 0.3390304847576212
+    },
+    {
+      "comparison": "S_blend50_L20_all vs S_blend50",
+      "metric": "ll",
+      "delta_b_minus_a": -0.0016562588463449046,
+      "ci95_low": -0.0019569413046771843,
+      "ci95_high": -0.0013783694011234113,
+      "p_two_sided": 0.0009995002498750624,
+      "p_holm": 0.0079960019990005,
+      "p_bh": 0.0011422859998572142
+    },
+    {
+      "comparison": "S_blend50_L20_all vs S_blend50",
+      "metric": "water",
+      "delta_b_minus_a": -0.03553435114503817,
+      "ci95_low": -0.05678122796168788,
+      "ci95_high": 0.002419941736832873,
+      "p_two_sided": 0.0079960019990005,
+      "p_holm": 0.0559720139930035,
+      "p_bh": 0.031984007996002
+    },
+    {
+      "comparison": "A80+L20 vs A+L_eq",
+      "metric": "ll",
+      "delta_b_minus_a": 0.0010814673793665408,
+      "ci95_low": 0.0007178575447830043,
+      "ci95_high": 0.0014682617994730806,
+      "p_two_sided": 0.0009995002498750624,
+      "p_holm": 0.0079960019990005,
+      "p_bh": 0.0011422859998572142
+    },
+    {
+      "comparison": "A80+L20 vs A+L_eq",
+      "metric": "water",
+      "delta_b_minus_a": 0.008383587786259514,
+      "ci95_low": -0.05057088391138277,
+      "ci95_high": 0.032916284646221844,
+      "p_two_sided": 0.6626686656671664,
+      "p_holm": 1.0,
+      "p_bh": 0.7573356179053331
+    }
+  ],
+  "policy": {
+    "mature_only": {
+      "A": {
+        "metrics": {
+          "n": 334,
+          "nonloss_rate": 0.5688622754491018,
+          "hit_rate": 0.5359281437125748,
+          "unit_total": 38.5,
+          "unit_per_pick": 0.11526946107784432,
+          "water_per_pick": 0.0035419161676646517,
+          "water_total": 1.1829999999999936,
+          "maxdd_w": 15.508000000000001,
+          "longest_losing_streak": 5,
+          "p95_daily_loss": 2.7020499999999994,
+          "p99_daily_loss": 3.3373,
+          "first_wave_exhaustion_rate": 0.0,
+          "market_share": {
+            "card_line": 0.2125748502994012,
+            "corner_line": 0.12275449101796407,
+            "corner_line_half": 0.10778443113772455,
+            "home_goal_h1": 0.0748502994011976,
+            "card_asian": 0.0718562874251497,
+            "away_corner_ft": 0.05688622754491018,
+            "away_goal_h1": 0.05089820359281437,
+            "goal_line": 0.038922155688622756,
+            "goal_line_half": 0.03293413173652695,
+            "away_corner_h1": 0.03293413173652695,
+            "away_card_ft": 0.029940119760479042,
+            "home_card_ft": 0.029940119760479042,
+            "home_goal_ft": 0.02694610778443114,
+            "home_corner_h1": 0.023952095808383235,
+            "corner_asian": 0.023952095808383235,
+            "away_goal_ft": 0.023952095808383235,
+            "home_corner_ft": 0.017964071856287425,
+            "asian_handicap_half": 0.011976047904191617,
+            "asian_handicap": 0.005988023952095809,
+            "corner_asian_half": 0.0029940119760479044
+          }
+        },
+        "waves_count": 634,
+        "waves_file_path": "D:\\euro_football_pipeline\\artifacts\\m4_pred_arch\\p3_runs\\big5_live\\p3_online_policy_waves.json",
+        "waves_file_sha256": "0c5d9a32abb92d09977e2ce3b4446570a155548afcfd284d699d069818fa23af"
+      },
+      "A+L_eq": {
+        "metrics": {
+          "n": 333,
+          "nonloss_rate": 0.5765765765765766,
+          "hit_rate": 0.5345345345345346,
+          "unit_total": 37.5,
+          "unit_per_pick": 0.11261261261261261,
+          "water_per_pick": -0.011456456456456455,
+          "water_total": -3.8149999999999995,
+          "maxdd_w": 16.985500000000002,
+          "longest_losing_streak": 5,
+          "p95_daily_loss": 2.799999999999995,
+          "p99_daily_loss": 3.3952800000000005,
+          "first_wave_exhaustion_rate": 0.0,
+          "market_share": {
+            "card_line": 0.18618618618618618,
+            "corner_line": 0.12012012012012012,
+            "card_asian": 0.11711711711711711,
+            "corner_line_half": 0.0960960960960961,
+            "home_goal_h1": 0.09309309309309309,
+            "away_goal_h1": 0.06306306306306306,
+            "corner_asian": 0.04804804804804805,
+            "goal_line_half": 0.04504504504504504,
+            "away_corner_ft": 0.03903903903903904,
+            "home_card_ft": 0.03903903903903904,
+            "goal_line": 0.03303303303303303,
+            "away_goal_ft": 0.024024024024024024,
+            "away_card_ft": 0.024024024024024024,
+            "away_corner_h1": 0.021021021021021023,
+            "home_goal_ft": 0.018018018018018018,
+            "home_corner_h1": 0.012012012012012012,
+            "asian_handicap_half": 0.009009009009009009,
+            "home_corner_ft": 0.006006006006006006,
+            "asian_handicap": 0.006006006006006006
+          }
+        },
+        "waves_count": 634,
+        "waves_file_path": "D:\\euro_football_pipeline\\artifacts\\m4_pred_arch\\p3_runs\\big5_live\\p3_online_policy_waves.json",
+        "waves_file_sha256": "0c5d9a32abb92d09977e2ce3b4446570a155548afcfd284d699d069818fa23af"
+      },
+      "A80+L20": {
+        "metrics": {
+          "n": 333,
+          "nonloss_rate": 0.5765765765765766,
+          "hit_rate": 0.5315315315315315,
+          "unit_total": 36.5,
+          "unit_per_pick": 0.10960960960960961,
+          "water_per_pick": -0.003536036036036042,
+          "water_total": -1.177500000000002,
+          "maxdd_w": 17.867500000000003,
+          "longest_losing_streak": 5,
+          "p95_daily_loss": 3.2550000000000003,
+          "p99_daily_loss": 3.5368000000000004,
+          "first_wave_exhaustion_rate": 0.0,
+          "market_share": {
+            "card_line": 0.2132132132132132,
+            "corner_line": 0.12312312312312312,
+            "corner_line_half": 0.12012012012012012,
+            "home_goal_h1": 0.07807807807807808,
+            "card_asian": 0.07507507507507508,
+            "away_goal_h1": 0.057057057057057055,
+            "away_corner_ft": 0.05105105105105105,
+            "goal_line_half": 0.03903903903903904,
+            "goal_line": 0.03903903903903904,
+            "home_card_ft": 0.03303303303303303,
+            "corner_asian": 0.02702702702702703,
+            "home_goal_ft": 0.024024024024024024,
+            "home_corner_h1": 0.021021021021021023,
+            "away_card_ft": 0.021021021021021023,
+            "away_goal_ft": 0.021021021021021023,
+            "home_corner_ft": 0.018018018018018018,
+            "away_corner_h1": 0.018018018018018018,
+            "asian_handicap": 0.009009009009009009,
+            "asian_handicap_half": 0.009009009009009009,
+            "corner_asian_half": 0.003003003003003003
+          }
+        },
+        "waves_count": 634,
+        "waves_file_path": "D:\\euro_football_pipeline\\artifacts\\m4_pred_arch\\p3_runs\\big5_live\\p3_online_policy_waves.json",
+        "waves_file_sha256": "0c5d9a32abb92d09977e2ce3b4446570a155548afcfd284d699d069818fa23af"
+      },
+      "S_blend50": {
+        "metrics": {
+          "n": 323,
+          "nonloss_rate": 0.5975232198142415,
+          "hit_rate": 0.5386996904024768,
+          "unit_total": 47.0,
+          "unit_per_pick": 0.14551083591331268,
+          "water_per_pick": 0.03756346749226006,
+          "water_total": 12.133000000000001,
+          "maxdd_w": 10.157999999999998,
+          "longest_losing_streak": 5,
+          "p95_daily_loss": 2.0,
+          "p99_daily_loss": 3.2150000000000007,
+          "first_wave_exhaustion_rate": 0.0,
+          "market_share": {
+            "card_line": 0.23529411764705882,
+            "card_asian": 0.12074303405572756,
+            "corner_line": 0.09907120743034056,
+            "corner_line_half": 0.08668730650154799,
+            "home_card_ft": 0.07120743034055728,
+            "home_goal_h1": 0.058823529411764705,
+            "away_card_ft": 0.05572755417956656,
+            "away_goal_h1": 0.04024767801857585,
+            "away_corner_ft": 0.034055727554179564,
+            "goal_line_half": 0.02786377708978328,
+            "goal_line": 0.02786377708978328,
+            "home_goal_ft": 0.02786377708978328,
+            "away_corner_h1": 0.02476780185758514,
+            "away_goal_ft": 0.02476780185758514,
+            "corner_asian": 0.021671826625386997,
+            "home_corner_ft": 0.015479876160990712,
+            "home_corner_h1": 0.015479876160990712,
+            "asian_handicap_half": 0.006191950464396285,
+            "corner_asian_half": 0.0030959752321981426,
+            "asian_handicap": 0.0030959752321981426
+          }
+        },
+        "waves_count": 634,
+        "waves_file_path": "D:\\euro_football_pipeline\\artifacts\\m4_pred_arch\\p3_runs\\big5_live\\p3_online_policy_waves.json",
+        "waves_file_sha256": "0c5d9a32abb92d09977e2ce3b4446570a155548afcfd284d699d069818fa23af"
+      },
+      "S_blend50_L20_all": {
+        "metrics": {
+          "n": 328,
+          "nonloss_rate": 0.600609756097561,
+          "hit_rate": 0.5548780487804879,
+          "unit_total": 52.5,
+          "unit_per_pick": 0.1600609756097561,
+          "water_per_pick": 0.04424237804878048,
+          "water_total": 14.511499999999998,
+          "maxdd_w": 8.616499999999998,
+          "longest_losing_streak": 6,
+          "p95_daily_loss": 2.1400000000000006,
+          "p99_daily_loss": 3.30644,
+          "first_wave_exhaustion_rate": 0.0,
+          "market_share": {
+            "card_line": 0.2347560975609756,
+            "card_asian": 0.12195121951219512,
+            "corner_line": 0.10060975609756098,
+            "corner_line_half": 0.09146341463414634,
+            "home_goal_h1": 0.06402439024390244,
+            "home_card_ft": 0.06402439024390244,
+            "away_goal_h1": 0.04573170731707317,
+            "away_corner_ft": 0.042682926829268296,
+            "away_card_ft": 0.039634146341463415,
+            "goal_line_half": 0.03048780487804878,
+            "home_goal_ft": 0.024390243902439025,
+            "goal_line": 0.024390243902439025,
+            "away_corner_h1": 0.024390243902439025,
+            "away_goal_ft": 0.021341463414634148,
+            "home_corner_h1": 0.018292682926829267,
+            "corner_asian": 0.018292682926829267,
+            "home_corner_ft": 0.01524390243902439,
+            "asian_handicap_half": 0.009146341463414634,
+            "asian_handicap": 0.006097560975609756,
+            "corner_asian_half": 0.003048780487804878
+          }
+        },
+        "waves_count": 634,
+        "waves_file_path": "D:\\euro_football_pipeline\\artifacts\\m4_pred_arch\\p3_runs\\big5_live\\p3_online_policy_waves.json",
+        "waves_file_sha256": "0c5d9a32abb92d09977e2ce3b4446570a155548afcfd284d699d069818fa23af"
+      },
+      "Dom_A80L20_S50": {
+        "metrics": {
+          "n": 324,
+          "nonloss_rate": 0.595679012345679,
+          "hit_rate": 0.5339506172839507,
+          "unit_total": 44.0,
+          "unit_per_pick": 0.13580246913580246,
+          "water_per_pick": 0.02985030864197531,
+          "water_total": 9.6715,
+          "maxdd_w": 15.211500000000003,
+          "longest_losing_streak": 5,
+          "p95_daily_loss": 2.375,
+          "p99_daily_loss": 3.2150000000000007,
+          "first_wave_exhaustion_rate": 0.0,
+          "market_share": {
+            "card_line": 0.27469135802469136,
+            "card_asian": 0.15123456790123457,
+            "home_card_ft": 0.09259259259259259,
+            "corner_line_half": 0.07716049382716049,
+            "away_card_ft": 0.07407407407407407,
+            "corner_line": 0.05864197530864197,
+            "home_goal_h1": 0.04938271604938271,
+            "away_goal_h1": 0.033950617283950615,
+            "away_corner_ft": 0.027777777777777776,
+            "goal_line_half": 0.024691358024691357,
+            "goal_line": 0.024691358024691357,
+            "home_goal_ft": 0.018518518518518517,
+            "away_goal_ft": 0.018518518518518517,
+            "corner_asian": 0.018518518518518517,
+            "away_corner_h1": 0.018518518518518517,
+            "home_corner_h1": 0.012345679012345678,
+            "home_corner_ft": 0.012345679012345678,
+            "asian_handicap_half": 0.006172839506172839,
+            "corner_asian_half": 0.0030864197530864196,
+            "asian_handicap": 0.0030864197530864196
+          }
+        },
+        "waves_count": 634,
+        "waves_file_path": "D:\\euro_football_pipeline\\artifacts\\m4_pred_arch\\p3_runs\\big5_live\\p3_online_policy_waves.json",
+        "waves_file_sha256": "0c5d9a32abb92d09977e2ce3b4446570a155548afcfd284d699d069818fa23af"
+      },
+      "DUAL_eq_ref": {
+        "metrics": {
+          "n": 339,
+          "nonloss_rate": 0.5958702064896755,
+          "hit_rate": 0.5575221238938053,
+          "unit_total": 47.0,
+          "unit_per_pick": 0.13864306784660768,
+          "water_per_pick": 0.019812684365781714,
+          "water_total": 6.716500000000002,
+          "maxdd_w": 9.827499999999997,
+          "longest_losing_streak": 6,
+          "p95_daily_loss": 2.6857499999999996,
+          "p99_daily_loss": 3.31485,
+          "first_wave_exhaustion_rate": 0.0,
+          "market_share": {
+            "card_line": 0.20353982300884957,
+            "corner_line_half": 0.11209439528023599,
+            "home_goal_h1": 0.09144542772861357,
+            "corner_line": 0.08849557522123894,
+            "goal_line_half": 0.06489675516224189,
+            "card_asian": 0.06489675516224189,
+            "away_goal_ft": 0.05309734513274336,
+            "away_corner_ft": 0.0471976401179941,
+            "away_goal_h1": 0.04424778761061947,
+            "home_goal_ft": 0.032448377581120944,
+            "home_card_ft": 0.032448377581120944,
+            "goal_line": 0.02654867256637168,
+            "home_corner_ft": 0.02654867256637168,
+            "away_card_ft": 0.02359882005899705,
+            "asian_handicap_half": 0.02359882005899705,
+            "away_corner_h1": 0.02064896755162242,
+            "corner_asian": 0.017699115044247787,
+            "home_corner_h1": 0.014749262536873156,
+            "corner_asian_half": 0.008849557522123894,
+            "asian_handicap": 0.0029498525073746312
+          }
+        },
+        "waves_count": 634,
+        "waves_file_path": "D:\\euro_football_pipeline\\artifacts\\m4_pred_arch\\p3_runs\\big5_live\\p3_online_policy_waves.json",
+        "waves_file_sha256": "0c5d9a32abb92d09977e2ce3b4446570a155548afcfd284d699d069818fa23af"
+      }
+    },
+    "fixed_gate": {
+      "A": {
+        "metrics": {
+          "n": 376,
+          "nonloss_rate": 0.5585106382978723,
+          "hit_rate": 0.5079787234042553,
+          "unit_total": 23.0,
+          "unit_per_pick": 0.061170212765957445,
+          "water_per_pick": -0.012251329787234049,
+          "water_total": -4.606500000000002,
+          "maxdd_w": 16.7965,
+          "longest_losing_streak": 7,
+          "p95_daily_loss": 2.8415,
+          "p99_daily_loss": 4.0,
+          "first_wave_exhaustion_rate": 0.0,
+          "market_share": {
+            "corner_line": 0.14361702127659576,
+            "card_line": 0.14361702127659576,
+            "goal_line": 0.08244680851063829,
+            "away_corner_ft": 0.0797872340425532,
+            "corner_line_half": 0.07446808510638298,
+            "home_card_ft": 0.06914893617021277,
+            "away_card_ft": 0.05319148936170213,
+            "away_corner_h1": 0.04521276595744681,
+            "home_goal_h1": 0.0425531914893617,
+            "corner_asian": 0.0425531914893617,
+            "goal_line_half": 0.034574468085106384,
+            "card_asian": 0.034574468085106384,
+            "home_goal_ft": 0.02925531914893617,
+            "home_corner_ft": 0.02925531914893617,
+            "asian_handicap": 0.02127659574468085,
+            "away_goal_ft": 0.02127659574468085,
+            "away_goal_h1": 0.018617021276595744,
+            "home_corner_h1": 0.018617021276595744,
+            "corner_asian_half": 0.010638297872340425,
+            "asian_handicap_half": 0.005319148936170213
+          }
+        },
+        "waves_count": 634,
+        "waves_file_path": "D:\\euro_football_pipeline\\artifacts\\m4_pred_arch\\p3_runs\\big5_live\\p3_online_policy_waves.json",
+        "waves_file_sha256": "0c5d9a32abb92d09977e2ce3b4446570a155548afcfd284d699d069818fa23af"
+      },
+      "A+L_eq": {
+        "metrics": {
+          "n": 376,
+          "nonloss_rate": 0.526595744680851,
+          "hit_rate": 0.47606382978723405,
+          "unit_total": -1.5,
+          "unit_per_pick": -0.003989361702127659,
+          "water_per_pick": -0.0783005319148936,
+          "water_total": -29.440999999999995,
+          "maxdd_w": 29.949500000000004,
+          "longest_losing_streak": 8,
+          "p95_daily_loss": 3.1815,
+          "p99_daily_loss": 5.0,
+          "first_wave_exhaustion_rate": 0.0,
+          "market_share": {
+            "corner_line": 0.15691489361702127,
+            "card_line": 0.1356382978723404,
+            "goal_line": 0.08244680851063829,
+            "home_card_ft": 0.07712765957446809,
+            "corner_line_half": 0.07712765957446809,
+            "away_corner_ft": 0.07180851063829788,
+            "card_asian": 0.061170212765957445,
+            "home_goal_h1": 0.05319148936170213,
+            "corner_asian": 0.05319148936170213,
+            "away_card_ft": 0.0398936170212766,
+            "goal_line_half": 0.034574468085106384,
+            "away_corner_h1": 0.034574468085106384,
+            "asian_handicap": 0.026595744680851064,
+            "home_corner_h1": 0.018617021276595744,
+            "home_corner_ft": 0.018617021276595744,
+            "away_goal_h1": 0.015957446808510637,
+            "home_goal_ft": 0.013297872340425532,
+            "away_goal_ft": 0.013297872340425532,
+            "asian_handicap_half": 0.013297872340425532,
+            "corner_asian_half": 0.0026595744680851063
+          }
+        },
+        "waves_count": 634,
+        "waves_file_path": "D:\\euro_football_pipeline\\artifacts\\m4_pred_arch\\p3_runs\\big5_live\\p3_online_policy_waves.json",
+        "waves_file_sha256": "0c5d9a32abb92d09977e2ce3b4446570a155548afcfd284d699d069818fa23af"
+      },
+      "A80+L20": {
+        "metrics": {
+          "n": 376,
+          "nonloss_rate": 0.5452127659574468,
+          "hit_rate": 0.4920212765957447,
+          "unit_total": 11.0,
+          "unit_per_pick": 0.02925531914893617,
+          "water_per_pick": -0.04423803191489362,
+          "water_total": -16.6335,
+          "maxdd_w": 25.408500000000004,
+          "longest_losing_streak": 8,
+          "p95_daily_loss": 3.175,
+          "p99_daily_loss": 4.0,
+          "first_wave_exhaustion_rate": 0.0,
+          "market_share": {
+            "card_line": 0.14361702127659576,
+            "corner_line": 0.13829787234042554,
+            "corner_line_half": 0.09574468085106383,
+            "away_corner_ft": 0.09308510638297872,
+            "goal_line": 0.07712765957446809,
+            "home_card_ft": 0.06648936170212766,
+            "away_card_ft": 0.05053191489361702,
+            "card_asian": 0.0425531914893617,
+            "home_goal_h1": 0.0425531914893617,
+            "away_corner_h1": 0.0398936170212766,
+            "corner_asian": 0.03723404255319149,
+            "goal_line_half": 0.034574468085106384,
+            "home_corner_ft": 0.02925531914893617,
+            "home_goal_ft": 0.02127659574468085,
+            "home_corner_h1": 0.018617021276595744,
+            "asian_handicap": 0.018617021276595744,
+            "away_goal_ft": 0.018617021276595744,
+            "away_goal_h1": 0.015957446808510637,
+            "corner_asian_half": 0.007978723404255319,
+            "asian_handicap_half": 0.007978723404255319
+          }
+        },
+        "waves_count": 634,
+        "waves_file_path": "D:\\euro_football_pipeline\\artifacts\\m4_pred_arch\\p3_runs\\big5_live\\p3_online_policy_waves.json",
+        "waves_file_sha256": "0c5d9a32abb92d09977e2ce3b4446570a155548afcfd284d699d069818fa23af"
+      },
+      "S_blend50": {
+        "metrics": {
+          "n": 376,
+          "nonloss_rate": 0.5638297872340425,
+          "hit_rate": 0.5,
+          "unit_total": 23.0,
+          "unit_per_pick": 0.061170212765957445,
+          "water_per_pick": -0.010102393617021272,
+          "water_total": -3.798499999999998,
+          "maxdd_w": 22.9855,
+          "longest_losing_streak": 6,
+          "p95_daily_loss": 2.5564999999999998,
+          "p99_daily_loss": 4.099999999999994,
+          "first_wave_exhaustion_rate": 0.0,
+          "market_share": {
+            "card_line": 0.1356382978723404,
+            "corner_line": 0.1276595744680851,
+            "home_card_ft": 0.10638297872340426,
+            "card_asian": 0.08776595744680851,
+            "away_card_ft": 0.07446808510638298,
+            "away_corner_ft": 0.07446808510638298,
+            "goal_line": 0.06648936170212766,
+            "corner_line_half": 0.06382978723404255,
+            "corner_asian": 0.03723404255319149,
+            "away_corner_h1": 0.034574468085106384,
+            "home_goal_h1": 0.034574468085106384,
+            "goal_line_half": 0.031914893617021274,
+            "home_corner_ft": 0.023936170212765957,
+            "home_corner_h1": 0.02127659574468085,
+            "away_goal_ft": 0.018617021276595744,
+            "home_goal_ft": 0.018617021276595744,
+            "away_goal_h1": 0.015957446808510637,
+            "asian_handicap": 0.013297872340425532,
+            "corner_asian_half": 0.010638297872340425,
+            "asian_handicap_half": 0.0026595744680851063
+          }
+        },
+        "waves_count": 634,
+        "waves_file_path": "D:\\euro_football_pipeline\\artifacts\\m4_pred_arch\\p3_runs\\big5_live\\p3_online_policy_waves.json",
+        "waves_file_sha256": "0c5d9a32abb92d09977e2ce3b4446570a155548afcfd284d699d069818fa23af"
+      },
+      "S_blend50_L20_all": {
+        "metrics": {
+          "n": 376,
+          "nonloss_rate": 0.5611702127659575,
+          "hit_rate": 0.5079787234042553,
+          "unit_total": 25.0,
+          "unit_per_pick": 0.06648936170212766,
+          "water_per_pick": -0.009433510638297872,
+          "water_total": -3.5469999999999997,
+          "maxdd_w": 16.3705,
+          "longest_losing_streak": 6,
+          "p95_daily_loss": 2.8315,
+          "p99_daily_loss": 3.549999999999997,
+          "first_wave_exhaustion_rate": 0.0,
+          "market_share": {
+            "card_line": 0.14361702127659576,
+            "corner_line": 0.14361702127659576,
+            "home_card_ft": 0.09042553191489362,
+            "away_corner_ft": 0.0851063829787234,
+            "corner_line_half": 0.0797872340425532,
+            "card_asian": 0.07712765957446809,
+            "goal_line": 0.06648936170212766,
+            "away_card_ft": 0.05851063829787234,
+            "away_corner_h1": 0.03723404255319149,
+            "home_goal_h1": 0.034574468085106384,
+            "corner_asian": 0.031914893617021274,
+            "goal_line_half": 0.031914893617021274,
+            "home_corner_ft": 0.023936170212765957,
+            "home_corner_h1": 0.02127659574468085,
+            "away_goal_h1": 0.018617021276595744,
+            "home_goal_ft": 0.015957446808510637,
+            "away_goal_ft": 0.013297872340425532,
+            "asian_handicap": 0.010638297872340425,
+            "corner_asian_half": 0.007978723404255319,
+            "asian_handicap_half": 0.007978723404255319
+          }
+        },
+        "waves_count": 634,
+        "waves_file_path": "D:\\euro_football_pipeline\\artifacts\\m4_pred_arch\\p3_runs\\big5_live\\p3_online_policy_waves.json",
+        "waves_file_sha256": "0c5d9a32abb92d09977e2ce3b4446570a155548afcfd284d699d069818fa23af"
+      },
+      "Dom_A80L20_S50": {
+        "metrics": {
+          "n": 376,
+          "nonloss_rate": 0.5771276595744681,
+          "hit_rate": 0.5159574468085106,
+          "unit_total": 33.5,
+          "unit_per_pick": 0.08909574468085106,
+          "water_per_pick": 0.014194148936170221,
+          "water_total": 5.337000000000003,
+          "maxdd_w": 24.048000000000002,
+          "longest_losing_streak": 11,
+          "p95_daily_loss": 2.86275,
+          "p99_daily_loss": 4.099999999999994,
+          "first_wave_exhaustion_rate": 0.0,
+          "market_share": {
+            "card_line": 0.18085106382978725,
+            "home_card_ft": 0.125,
+            "corner_line": 0.10106382978723404,
+            "away_card_ft": 0.09574468085106383,
+            "card_asian": 0.09308510638297872,
+            "away_corner_ft": 0.07180851063829788,
+            "corner_line_half": 0.06648936170212766,
+            "goal_line": 0.05585106382978723,
+            "home_goal_h1": 0.02925531914893617,
+            "corner_asian": 0.02925531914893617,
+            "away_corner_h1": 0.026595744680851064,
+            "goal_line_half": 0.023936170212765957,
+            "home_corner_h1": 0.018617021276595744,
+            "home_corner_ft": 0.018617021276595744,
+            "home_goal_ft": 0.015957446808510637,
+            "away_goal_h1": 0.013297872340425532,
+            "away_goal_ft": 0.010638297872340425,
+            "asian_handicap": 0.007978723404255319,
+            "corner_asian_half": 0.007978723404255319,
+            "asian_handicap_half": 0.007978723404255319
+          }
+        },
+        "waves_count": 634,
+        "waves_file_path": "D:\\euro_football_pipeline\\artifacts\\m4_pred_arch\\p3_runs\\big5_live\\p3_online_policy_waves.json",
+        "waves_file_sha256": "0c5d9a32abb92d09977e2ce3b4446570a155548afcfd284d699d069818fa23af"
+      },
+      "DUAL_eq_ref": {
+        "metrics": {
+          "n": 376,
+          "nonloss_rate": 0.526595744680851,
+          "hit_rate": 0.48404255319148937,
+          "unit_total": -1.5,
+          "unit_per_pick": -0.003989361702127659,
+          "water_per_pick": -0.07678856382978722,
+          "water_total": -28.872499999999995,
+          "maxdd_w": 28.26250000000001,
+          "longest_losing_streak": 9,
+          "p95_daily_loss": 3.1825,
+          "p99_daily_loss": 4.549999999999997,
+          "first_wave_exhaustion_rate": 0.0,
+          "market_share": {
+            "card_line": 0.14361702127659576,
+            "corner_line": 0.1276595744680851,
+            "away_corner_ft": 0.09042553191489362,
+            "corner_line_half": 0.08244680851063829,
+            "goal_line": 0.07446808510638298,
+            "home_goal_h1": 0.06914893617021277,
+            "home_card_ft": 0.06648936170212766,
+            "away_card_ft": 0.04521276595744681,
+            "away_corner_h1": 0.04521276595744681,
+            "home_corner_ft": 0.0398936170212766,
+            "corner_asian": 0.034574468085106384,
+            "card_asian": 0.034574468085106384,
+            "goal_line_half": 0.026595744680851064,
+            "away_goal_ft": 0.02127659574468085,
+            "home_goal_ft": 0.02127659574468085,
+            "asian_handicap": 0.02127659574468085,
+            "home_corner_h1": 0.018617021276595744,
+            "away_goal_h1": 0.015957446808510637,
+            "corner_asian_half": 0.010638297872340425,
+            "asian_handicap_half": 0.010638297872340425
+          }
+        },
+        "waves_count": 634,
+        "waves_file_path": "D:\\euro_football_pipeline\\artifacts\\m4_pred_arch\\p3_runs\\big5_live\\p3_online_policy_waves.json",
+        "waves_file_sha256": "0c5d9a32abb92d09977e2ce3b4446570a155548afcfd284d699d069818fa23af"
+      }
+    }
+  },
+  "complementarity": {
+    "probability_residual_pearson": {
+      "L_vs_A": 0.9956506709859302,
+      "S_vs_A": 0.9993608159339883
+    },
+    "cross_entropy_contribution_pearson": {
+      "L_vs_A": 0.9253840585653186,
+      "S_vs_A_card": 0.9550988095373096
+    },
+    "unb_residual_pearson": {
+      "L_vs_A": 0.9958086529180272
+    },
+    "incremental": {
+      "all": {
+        "EV_delta_vs_true_error_pearson": 0.04853101171159836,
+        "EV_delta_vs_true_error_spearman": 0.18807959375823113,
+        "slope": 0.5469279944810375,
+        "unb_delta_vs_true_error_pearson": 0.05329145298847771
+      },
+      "goal": {
+        "EV_delta_vs_true_error_pearson": 0.045974182586673296,
+        "EV_delta_vs_true_error_spearman": 0.14378296501824306,
+        "slope": 0.591010619050077,
+        "unb_delta_vs_true_error_pearson": 0.05372456278380596
+      },
+      "corner": {
+        "EV_delta_vs_true_error_pearson": 0.06085509035785622,
+        "EV_delta_vs_true_error_spearman": 0.2535133487774382,
+        "slope": 0.6277079771019091,
+        "unb_delta_vs_true_error_pearson": 0.06128160491842172
+      },
+      "card": {
+        "EV_delta_vs_true_error_pearson": 0.06693306502572002,
+        "EV_delta_vs_true_error_spearman": 0.06942227977151642,
+        "slope": 0.915612804021477,
+        "unb_delta_vs_true_error_pearson": 0.04090297748256317
+      },
+      "top25": {
+        "EV_delta_vs_true_error_pearson": 0.006081156334482057,
+        "EV_delta_vs_true_error_spearman": 0.10857536720856768,
+        "slope": 0.06408871339734898,
+        "unb_delta_vs_true_error_pearson": -0.007683197935124917
+      }
+    },
+    "residual_by_market": {
+      "goal": {
+        "L1_vector_corr": 0.9961220086218434,
+        "L2_vector_corr": 0.9961195216600539,
+        "nonloss_residual_corr": 0.9964619193367403
+      },
+      "corner": {
+        "L1_vector_corr": 0.9950558096590771,
+        "L2_vector_corr": 0.995057920719349,
+        "nonloss_residual_corr": 0.9951374334334452
+      },
+      "card": {
+        "L1_vector_corr": 0.9955615941306527,
+        "L2_vector_corr": 0.9955675380754775,
+        "nonloss_residual_corr": 0.9955718129579465
+      }
+    }
+  },
+  "overlap": {
+    "bare_A_vs_L": {
+      "jaccard": 0.10084033613445378,
+      "common": {
+        "n": 48,
+        "nonloss_rate": 0.7083333333333334,
+        "hit_rate": 0.6458333333333334,
+        "unit_total": 16.0,
+        "unit_per_pick": 0.3333333333333333,
+        "water_per_pick": 0.17172916666666668,
+        "water_total": 8.243,
+        "maxdd_w": 2.45,
+        "longest_losing_streak": 3,
+        "p95_daily_loss": 1.0,
+        "p99_daily_loss": 1.0
+      },
+      "only_A": {
+        "n": 214,
+        "nonloss_rate": 0.6261682242990654,
+        "hit_rate": 0.602803738317757,
+        "unit_total": 47.0,
+        "unit_per_pick": 0.21962616822429906,
+        "water_per_pick": 0.10467056074766355,
+        "water_total": 22.3995,
+        "maxdd_w": 6.042999999999999,
+        "longest_losing_streak": 4,
+        "p95_daily_loss": 1.5657000000000003,
+        "p99_daily_loss": 3.2700299999999998
+      },
+      "only_B": {
+        "n": 214,
+        "nonloss_rate": 0.5654205607476636,
+        "hit_rate": 0.5327102803738317,
+        "unit_total": 19.5,
+        "unit_per_pick": 0.0911214953271028,
+        "water_per_pick": -0.02891588785046729,
+        "water_total": -6.188000000000001,
+        "maxdd_w": 15.8605,
+        "longest_losing_streak": 4,
+        "p95_daily_loss": 2.169999999999999,
+        "p99_daily_loss": 2.9472399999999985
+      },
+      "common_wrong": 14,
+      "A_wrong_B_right": 80,
+      "B_wrong_A_right": 93
+    },
+    "bare_A_vs_S_blend50": {
+      "jaccard": 0.45555555555555555,
+      "common": {
+        "n": 164,
+        "nonloss_rate": 0.6524390243902439,
+        "hit_rate": 0.6219512195121951,
+        "unit_total": 43.5,
+        "unit_per_pick": 0.2652439024390244,
+        "water_per_pick": 0.1329817073170732,
+        "water_total": 21.809000000000005,
+        "maxdd_w": 3.6310000000000002,
+        "longest_losing_streak": 4,
+        "p95_daily_loss": 1.6799999999999984,
+        "p99_daily_loss": 3.20924
+      },
+      "only_A": {
+        "n": 98,
+        "nonloss_rate": 0.6224489795918368,
+        "hit_rate": 0.5918367346938775,
+        "unit_total": 19.5,
+        "unit_per_pick": 0.1989795918367347,
+        "water_per_pick": 0.0901377551020408,
+        "water_total": 8.833499999999999,
+        "maxdd_w": 7.3515000000000015,
+        "longest_losing_streak": 4,
+        "p95_daily_loss": 1.055,
+        "p99_daily_loss": 2.2316399999999934
+      },
+      "only_B": {
+        "n": 98,
+        "nonloss_rate": 0.7142857142857143,
+        "hit_rate": 0.6020408163265306,
+        "unit_total": 30.0,
+        "unit_per_pick": 0.30612244897959184,
+        "water_per_pick": 0.20513265306122447,
+        "water_total": 20.102999999999998,
+        "maxdd_w": 1.9749999999999996,
+        "longest_losing_streak": 2,
+        "p95_daily_loss": 1.0,
+        "p99_daily_loss": 1.20864
+      },
+      "common_wrong": 57,
+      "A_wrong_B_right": 37,
+      "B_wrong_A_right": 28
+    },
+    "bare_A_vs_D": {
+      "jaccard": 0.3435897435897436,
+      "common": {
+        "n": 134,
+        "nonloss_rate": 0.6940298507462687,
+        "hit_rate": 0.664179104477612,
+        "unit_total": 46.5,
+        "unit_per_pick": 0.34701492537313433,
+        "water_per_pick": 0.20008955223880595,
+        "water_total": 26.811999999999998,
+        "maxdd_w": 3.6750000000000007,
+        "longest_losing_streak": 4,
+        "p95_daily_loss": 1.0,
+        "p99_daily_loss": 1.6381999999999992
+      },
+      "only_A": {
+        "n": 128,
+        "nonloss_rate": 0.5859375,
+        "hit_rate": 0.5546875,
+        "unit_total": 16.5,
+        "unit_per_pick": 0.12890625,
+        "water_per_pick": 0.02992578124999999,
+        "water_total": 3.830499999999999,
+        "maxdd_w": 5.001,
+        "longest_losing_streak": 4,
+        "p95_daily_loss": 2.0,
+        "p99_daily_loss": 2.630119999999998
+      },
+      "only_B": {
+        "n": 128,
+        "nonloss_rate": 0.6015625,
+        "hit_rate": 0.546875,
+        "unit_total": 19.5,
+        "unit_per_pick": 0.15234375,
+        "water_per_pick": 0.0504765625,
+        "water_total": 6.461,
+        "maxdd_w": 9.373000000000001,
+        "longest_losing_streak": 8,
+        "p95_daily_loss": 1.625,
+        "p99_daily_loss": 2.0
+      },
+      "common_wrong": 41,
+      "A_wrong_B_right": 53,
+      "B_wrong_A_right": 51
+    },
+    "bare_A_vs_Dom_A80L20_S50": {
+      "jaccard": 0.336734693877551,
+      "common": {
+        "n": 132,
+        "nonloss_rate": 0.6818181818181818,
+        "hit_rate": 0.6439393939393939,
+        "unit_total": 41.5,
+        "unit_per_pick": 0.3143939393939394,
+        "water_per_pick": 0.169,
+        "water_total": 22.308,
+        "maxdd_w": 3.0,
+        "longest_losing_streak": 4,
+        "p95_daily_loss": 1.6099999999999992,
+        "p99_daily_loss": 2.1060799999999995
+      },
+      "only_A": {
+        "n": 130,
+        "nonloss_rate": 0.6,
+        "hit_rate": 0.5769230769230769,
+        "unit_total": 21.5,
+        "unit_per_pick": 0.16538461538461538,
+        "water_per_pick": 0.06411153846153847,
+        "water_total": 8.3345,
+        "maxdd_w": 7.343,
+        "longest_losing_streak": 4,
+        "p95_daily_loss": 1.6049999999999978,
+        "p99_daily_loss": 2.7208799999999975
+      },
+      "only_B": {
+        "n": 130,
+        "nonloss_rate": 0.6538461538461539,
+        "hit_rate": 0.5461538461538461,
+        "unit_total": 26.5,
+        "unit_per_pick": 0.20384615384615384,
+        "water_per_pick": 0.11294615384615384,
+        "water_total": 14.682999999999998,
+        "maxdd_w": 6.225000000000003,
+        "longest_losing_streak": 2,
+        "p95_daily_loss": 1.354849999999999,
+        "p99_daily_loss": 2.086
+      },
+      "common_wrong": 42,
+      "A_wrong_B_right": 52,
+      "B_wrong_A_right": 45
+    },
+    "bare_S_blend50_vs_Dom_A80L20_S50": {
+      "jaccard": 0.7236842105263158,
+      "common": {
+        "n": 220,
+        "nonloss_rate": 0.7,
+        "hit_rate": 0.6272727272727273,
+        "unit_total": 70.0,
+        "unit_per_pick": 0.3181818181818182,
+        "water_per_pick": 0.1911977272727273,
+        "water_total": 42.063500000000005,
+        "maxdd_w": 2.4490000000000003,
+        "longest_losing_streak": 3,
+        "p95_daily_loss": 1.13725,
+        "p99_daily_loss": 2.27485
+      },
+      "only_A": {
+        "n": 42,
+        "nonloss_rate": 0.5476190476190477,
+        "hit_rate": 0.5476190476190477,
+        "unit_total": 3.5,
+        "unit_per_pick": 0.08333333333333333,
+        "water_per_pick": -0.0036071428571428617,
+        "water_total": -0.1515000000000002,
+        "maxdd_w": 3.568,
+        "longest_losing_streak": 2,
+        "p95_daily_loss": 1.0,
+        "p99_daily_loss": 1.7300000000000004
+      },
+      "only_B": {
+        "n": 42,
+        "nonloss_rate": 0.5,
+        "hit_rate": 0.42857142857142855,
+        "unit_total": -2.0,
+        "unit_per_pick": -0.047619047619047616,
+        "water_per_pick": -0.12077380952380952,
+        "water_total": -5.0725,
+        "maxdd_w": 8.3835,
+        "longest_losing_streak": 3,
+        "p95_daily_loss": 1.0,
+        "p99_daily_loss": 1.0
+      },
+      "common_wrong": 66,
+      "A_wrong_B_right": 19,
+      "B_wrong_A_right": 21
+    },
+    "gate76_A_vs_L": {
+      "jaccard": 0.08264462809917356,
+      "common": {
+        "n": 40,
+        "nonloss_rate": 0.55,
+        "hit_rate": 0.5,
+        "unit_total": 2.0,
+        "unit_per_pick": 0.05,
+        "water_per_pick": -0.04337499999999998,
+        "water_total": -1.7349999999999994,
+        "maxdd_w": 5.609999999999999,
+        "longest_losing_streak": 5,
+        "p95_daily_loss": 1.5999999999999979,
+        "p99_daily_loss": 2.0
+      },
+      "only_A": {
+        "n": 222,
+        "nonloss_rate": 0.6531531531531531,
+        "hit_rate": 0.6126126126126126,
+        "unit_total": 61.0,
+        "unit_per_pick": 0.2747747747747748,
+        "water_per_pick": 0.1860382882882883,
+        "water_total": 41.30050000000001,
+        "maxdd_w": 4.0,
+        "longest_losing_streak": 4,
+        "p95_daily_loss": 1.8621999999999999,
+        "p99_daily_loss": 2.5519999999999996
+      },
+      "only_B": {
+        "n": 222,
+        "nonloss_rate": 0.581081081081081,
+        "hit_rate": 0.5675675675675675,
+        "unit_total": 33.0,
+        "unit_per_pick": 0.14864864864864866,
+        "water_per_pick": 0.055554054054054045,
+        "water_total": 12.332999999999998,
+        "maxdd_w": 13.798000000000004,
+        "longest_losing_streak": 4,
+        "p95_daily_loss": 2.0,
+        "p99_daily_loss": 3.18766
+      },
+      "common_wrong": 18,
+      "A_wrong_B_right": 77,
+      "B_wrong_A_right": 93
+    },
+    "gate76_A_vs_S_blend50": {
+      "jaccard": 0.44352617079889806,
+      "common": {
+        "n": 161,
+        "nonloss_rate": 0.6211180124223602,
+        "hit_rate": 0.5838509316770186,
+        "unit_total": 33.5,
+        "unit_per_pick": 0.2080745341614907,
+        "water_per_pick": 0.1162111801242236,
+        "water_total": 18.71,
+        "maxdd_w": 3.4909999999999997,
+        "longest_losing_streak": 3,
+        "p95_daily_loss": 2.0,
+        "p99_daily_loss": 2.8121299999999994
+      },
+      "only_A": {
+        "n": 101,
+        "nonloss_rate": 0.6633663366336634,
+        "hit_rate": 0.6138613861386139,
+        "unit_total": 29.5,
+        "unit_per_pick": 0.29207920792079206,
+        "water_per_pick": 0.206490099009901,
+        "water_total": 20.855500000000003,
+        "maxdd_w": 6.234999999999999,
+        "longest_losing_streak": 3,
+        "p95_daily_loss": 1.0269999999999997,
+        "p99_daily_loss": 2.0
+      },
+      "only_B": {
+        "n": 101,
+        "nonloss_rate": 0.6435643564356436,
+        "hit_rate": 0.5643564356435643,
+        "unit_total": 21.5,
+        "unit_per_pick": 0.21287128712871287,
+        "water_per_pick": 0.13435643564356436,
+        "water_total": 13.57,
+        "maxdd_w": 3.6499999999999986,
+        "longest_losing_streak": 3,
+        "p95_daily_loss": 2.0,
+        "p99_daily_loss": 2.1942800000000005
+      },
+      "common_wrong": 61,
+      "A_wrong_B_right": 34,
+      "B_wrong_A_right": 36
+    },
+    "gate76_A_vs_D": {
+      "jaccard": 0.340153452685422,
+      "common": {
+        "n": 133,
+        "nonloss_rate": 0.6691729323308271,
+        "hit_rate": 0.6240601503759399,
+        "unit_total": 40.0,
+        "unit_per_pick": 0.3007518796992481,
+        "water_per_pick": 0.19959022556390985,
+        "water_total": 26.545500000000008,
+        "maxdd_w": 5.022,
+        "longest_losing_streak": 4,
+        "p95_daily_loss": 1.3919999999999966,
+        "p99_daily_loss": 2.0
+      },
+      "only_A": {
+        "n": 129,
+        "nonloss_rate": 0.6046511627906976,
+        "hit_rate": 0.5658914728682171,
+        "unit_total": 23.0,
+        "unit_per_pick": 0.17829457364341086,
+        "water_per_pick": 0.10093023255813953,
+        "water_total": 13.02,
+        "maxdd_w": 4.936999999999999,
+        "longest_losing_streak": 3,
+        "p95_daily_loss": 2.0812499999999994,
+        "p99_daily_loss": 2.6894100000000014
+      },
+      "only_B": {
+        "n": 129,
+        "nonloss_rate": 0.5658914728682171,
+        "hit_rate": 0.5348837209302325,
+        "unit_total": 15.5,
+        "unit_per_pick": 0.12015503875968993,
+        "water_per_pick": 0.037949612403100755,
+        "water_total": 4.8954999999999975,
+        "maxdd_w": 6.636,
+        "longest_losing_streak": 4,
+        "p95_daily_loss": 2.0,
+        "p99_daily_loss": 2.1055999999999995
+      },
+      "common_wrong": 44,
+      "A_wrong_B_right": 51,
+      "B_wrong_A_right": 56
+    },
+    "gate76_A_vs_Dom_A80L20_S50": {
+      "jaccard": 0.3002481389578164,
+      "common": {
+        "n": 121,
+        "nonloss_rate": 0.6528925619834711,
+        "hit_rate": 0.6033057851239669,
+        "unit_total": 32.0,
+        "unit_per_pick": 0.2644628099173554,
+        "water_per_pick": 0.1665619834710744,
+        "water_total": 20.154000000000003,
+        "maxdd_w": 4.924,
+        "longest_losing_streak": 4,
+        "p95_daily_loss": 1.5462499999999966,
+        "p99_daily_loss": 2.5880000000000027
+      },
+      "only_A": {
+        "n": 141,
+        "nonloss_rate": 0.624113475177305,
+        "hit_rate": 0.5886524822695035,
+        "unit_total": 31.0,
+        "unit_per_pick": 0.2198581560283688,
+        "water_per_pick": 0.13767021276595745,
+        "water_total": 19.4115,
+        "maxdd_w": 6.460000000000001,
+        "longest_losing_streak": 4,
+        "p95_daily_loss": 2.489999999999999,
+        "p99_daily_loss": 3.3254399999999977
+      },
+      "only_B": {
+        "n": 141,
+        "nonloss_rate": 0.624113475177305,
+        "hit_rate": 0.5460992907801419,
+        "unit_total": 25.5,
+        "unit_per_pick": 0.18085106382978725,
+        "water_per_pick": 0.10525177304964538,
+        "water_total": 14.840499999999999,
+        "maxdd_w": 4.900000000000002,
+        "longest_losing_streak": 5,
+        "p95_daily_loss": 1.5049999999999988,
+        "p99_daily_loss": 2.337239999999999
+      },
+      "common_wrong": 42,
+      "A_wrong_B_right": 53,
+      "B_wrong_A_right": 53
+    },
+    "gate76_S_blend50_vs_Dom_A80L20_S50": {
+      "jaccard": 0.684887459807074,
+      "common": {
+        "n": 213,
+        "nonloss_rate": 0.6525821596244131,
+        "hit_rate": 0.5868544600938967,
+        "unit_total": 52.0,
+        "unit_per_pick": 0.24413145539906103,
+        "water_per_pick": 0.15466666666666667,
+        "water_total": 32.944,
+        "maxdd_w": 4.0,
+        "longest_losing_streak": 4,
+        "p95_daily_loss": 1.7490999999999977,
+        "p99_daily_loss": 2.968000000000001
+      },
+      "only_A": {
+        "n": 49,
+        "nonloss_rate": 0.5306122448979592,
+        "hit_rate": 0.5306122448979592,
+        "unit_total": 3.0,
+        "unit_per_pick": 0.061224489795918366,
+        "water_per_pick": -0.013551020408163285,
+        "water_total": -0.6640000000000009,
+        "maxdd_w": 4.225,
+        "longest_losing_streak": 3,
+        "p95_daily_loss": 1.728749999999999,
+        "p99_daily_loss": 2.0
+      },
+      "only_B": {
+        "n": 49,
+        "nonloss_rate": 0.5714285714285714,
+        "hit_rate": 0.5102040816326531,
+        "unit_total": 5.5,
+        "unit_per_pick": 0.11224489795918367,
+        "water_per_pick": 0.041846938775510184,
+        "water_total": 2.050499999999999,
+        "maxdd_w": 4.425,
+        "longest_losing_streak": 4,
+        "p95_daily_loss": 1.0,
+        "p99_daily_loss": 1.7300000000000004
+      },
+      "common_wrong": 74,
+      "A_wrong_B_right": 23,
+      "B_wrong_A_right": 21
+    }
+  },
+  "zero_fit_ledger": {
+    "new_fits": 0,
+    "used_precomputed_arms": [
+      "A",
+      "L",
+      "S_blend50"
+    ]
+  },
+  "Dom_A80L20_S50_card_max_abs_diff": 0.0,
+  "S_blend50_max_abs_reconstruction_diff": 0.0,
+  "policy_py_sha256": "c73016da36ffda7c9279329dbea229c8621a2d29d9a14b519cb562dad90abf60",
+  "external_refs": {
+    "DUAL_eq_ref": {
+      "label": "5-seed LGBM+XGB V4 研究产品基准",
+      "metrics": {
+        "five_state_logloss": 0.9173063314305143,
+        "five_state_rps": 0.23571255688727016,
+        "nonloss_logloss": 0.6765298258901671,
+        "nonloss_brier": 0.24179878102057417,
+        "nonloss_ece_10": 0.011535015014140459,
+        "max_illegal_mass": 0.0,
+        "max_sum_err": 2.220446049250313e-16,
+        "ic": 0.054849196073488315
+      }
+    },
+    "V3.4_J1_ref": {
+      "label": "J1-proxy, not strict T-20",
+      "metrics": {
+        "ranking_ic": 0.06927348534056986,
+        "top25": {
+          "n": 260,
+          "nonloss_rate": 0.65,
+          "hit_rate": 0.5615384615384615,
+          "unit_total": 52.0,
+          "unit_per_pick": 0.2,
+          "water_per_pick": 0.07322115384615385,
+          "water_total": 19.0375,
+          "maxdd_w": 7.411500000000004,
+          "longest_losing_streak": 5,
+          "p95_daily_loss": 1.815049999999999,
+          "p99_daily_loss": 3.164750000000005
+        }
+      }
+    }
+  },
+  "equal_budget": {
+    "top25": {
+      "A": {
+        "n": 262,
+        "nonloss_rate": 0.6412213740458015,
+        "hit_rate": 0.6106870229007634,
+        "unit_total": 63.0,
+        "unit_per_pick": 0.24045801526717558,
+        "water_per_pick": 0.11695610687022903,
+        "water_total": 30.642500000000005,
+        "maxdd_w": 6.042999999999999,
+        "longest_losing_streak": 4,
+        "p95_daily_loss": 1.5437999999999996,
+        "p99_daily_loss": 3.331160000000001
+      },
+      "A+L_eq": {
+        "n": 262,
+        "nonloss_rate": 0.6297709923664122,
+        "hit_rate": 0.5916030534351145,
+        "unit_total": 54.5,
+        "unit_per_pick": 0.20801526717557253,
+        "water_per_pick": 0.07151526717557251,
+        "water_total": 18.737,
+        "maxdd_w": 6.911499999999997,
+        "longest_losing_streak": 4,
+        "p95_daily_loss": 2.09175,
+        "p99_daily_loss": 3.3112999999999992
+      },
+      "A80+L20": {
+        "n": 262,
+        "nonloss_rate": 0.6297709923664122,
+        "hit_rate": 0.583969465648855,
+        "unit_total": 53.5,
+        "unit_per_pick": 0.20419847328244276,
+        "water_per_pick": 0.07989885496183205,
+        "water_total": 20.9335,
+        "maxdd_w": 6.472499999999997,
+        "longest_losing_streak": 5,
+        "p95_daily_loss": 2.308,
+        "p99_daily_loss": 3.4707199999999983
+      },
+      "S_blend50": {
+        "n": 262,
+        "nonloss_rate": 0.6755725190839694,
+        "hit_rate": 0.6145038167938931,
+        "unit_total": 73.5,
+        "unit_per_pick": 0.28053435114503816,
+        "water_per_pick": 0.15996946564885497,
+        "water_total": 41.912000000000006,
+        "maxdd_w": 3.321,
+        "longest_losing_streak": 4,
+        "p95_daily_loss": 1.461199999999998,
+        "p99_daily_loss": 3.2387199999999994
+      },
+      "S_blend50_L20_all": {
+        "n": 262,
+        "nonloss_rate": 0.6564885496183206,
+        "hit_rate": 0.6030534351145038,
+        "unit_total": 65.0,
+        "unit_per_pick": 0.2480916030534351,
+        "water_per_pick": 0.12443511450381681,
+        "water_total": 32.602000000000004,
+        "maxdd_w": 4.050000000000001,
+        "longest_losing_streak": 4,
+        "p95_daily_loss": 1.2231999999999996,
+        "p99_daily_loss": 3.2387199999999994
+      },
+      "Dom_A80L20_S50": {
+        "n": 262,
+        "nonloss_rate": 0.6679389312977099,
+        "hit_rate": 0.5954198473282443,
+        "unit_total": 68.0,
+        "unit_per_pick": 0.2595419847328244,
+        "water_per_pick": 0.14118702290076335,
+        "water_total": 36.991,
+        "maxdd_w": 3.3209999999999997,
+        "longest_losing_streak": 3,
+        "p95_daily_loss": 1.2207,
+        "p99_daily_loss": 2.1692699999999974
+      }
+    },
+    "top15": {
+      "A": {
+        "n": 157,
+        "nonloss_rate": 0.6687898089171974,
+        "hit_rate": 0.6305732484076433,
+        "unit_total": 44.5,
+        "unit_per_pick": 0.28343949044585987,
+        "water_per_pick": 0.1540923566878981,
+        "water_total": 24.192500000000003,
+        "maxdd_w": 3.1660000000000004,
+        "longest_losing_streak": 4,
+        "p95_daily_loss": 1.6849999999999987,
+        "p99_daily_loss": 2.602500000000001
+      },
+      "A+L_eq": {
+        "n": 157,
+        "nonloss_rate": 0.6305732484076433,
+        "hit_rate": 0.5668789808917197,
+        "unit_total": 28.5,
+        "unit_per_pick": 0.18152866242038215,
+        "water_per_pick": 0.047213375796178354,
+        "water_total": 7.412500000000001,
+        "maxdd_w": 6.342499999999999,
+        "longest_losing_streak": 4,
+        "p95_daily_loss": 2.0749999999999993,
+        "p99_daily_loss": 3.3761800000000006
+      },
+      "A80+L20": {
+        "n": 157,
+        "nonloss_rate": 0.6496815286624203,
+        "hit_rate": 0.5987261146496815,
+        "unit_total": 36.5,
+        "unit_per_pick": 0.23248407643312102,
+        "water_per_pick": 0.1003375796178344,
+        "water_total": 15.753000000000002,
+        "maxdd_w": 4.0,
+        "longest_losing_streak": 3,
+        "p95_daily_loss": 2.0374999999999996,
+        "p99_daily_loss": 3.1090000000000013
+      },
+      "S_blend50": {
+        "n": 157,
+        "nonloss_rate": 0.6815286624203821,
+        "hit_rate": 0.6178343949044586,
+        "unit_total": 46.5,
+        "unit_per_pick": 0.2961783439490446,
+        "water_per_pick": 0.17564331210191084,
+        "water_total": 27.576,
+        "maxdd_w": 2.7499999999999964,
+        "longest_losing_streak": 3,
+        "p95_daily_loss": 1.5925999999999991,
+        "p99_daily_loss": 2.262
+      },
+      "S_blend50_L20_all": {
+        "n": 157,
+        "nonloss_rate": 0.6751592356687898,
+        "hit_rate": 0.6178343949044586,
+        "unit_total": 45.5,
+        "unit_per_pick": 0.2898089171974522,
+        "water_per_pick": 0.15849363057324842,
+        "water_total": 24.8835,
+        "maxdd_w": 4.0,
+        "longest_losing_streak": 4,
+        "p95_daily_loss": 2.0,
+        "p99_daily_loss": 2.115
+      },
+      "Dom_A80L20_S50": {
+        "n": 157,
+        "nonloss_rate": 0.6687898089171974,
+        "hit_rate": 0.6114649681528662,
+        "unit_total": 44.0,
+        "unit_per_pick": 0.2802547770700637,
+        "water_per_pick": 0.16121019108280252,
+        "water_total": 25.309999999999995,
+        "maxdd_w": 3.0660000000000025,
+        "longest_losing_streak": 4,
+        "p95_daily_loss": 1.3248,
+        "p99_daily_loss": 2.1099999999999994
+      }
+    },
+    "top10": {
+      "A": {
+        "n": 105,
+        "nonloss_rate": 0.6761904761904762,
+        "hit_rate": 0.6285714285714286,
+        "unit_total": 31.5,
+        "unit_per_pick": 0.3,
+        "water_per_pick": 0.1722095238095238,
+        "water_total": 18.082,
+        "maxdd_w": 3.0000000000000004,
+        "longest_losing_streak": 3,
+        "p95_daily_loss": 1.8875,
+        "p99_daily_loss": 2.6174999999999975
+      },
+      "A+L_eq": {
+        "n": 105,
+        "nonloss_rate": 0.6571428571428571,
+        "hit_rate": 0.6190476190476191,
+        "unit_total": 27.0,
+        "unit_per_pick": 0.2571428571428571,
+        "water_per_pick": 0.11582380952380952,
+        "water_total": 12.1615,
+        "maxdd_w": 4.5675,
+        "longest_losing_streak": 4,
+        "p95_daily_loss": 1.1911500000000002,
+        "p99_daily_loss": 2.33231
+      },
+      "A80+L20": {
+        "n": 105,
+        "nonloss_rate": 0.6666666666666666,
+        "hit_rate": 0.6,
+        "unit_total": 27.5,
+        "unit_per_pick": 0.2619047619047619,
+        "water_per_pick": 0.1307904761904762,
+        "water_total": 13.733000000000002,
+        "maxdd_w": 3.0,
+        "longest_losing_streak": 3,
+        "p95_daily_loss": 2.0,
+        "p99_daily_loss": 2.7074999999999982
+      },
+      "S_blend50": {
+        "n": 105,
+        "nonloss_rate": 0.6857142857142857,
+        "hit_rate": 0.6190476190476191,
+        "unit_total": 31.5,
+        "unit_per_pick": 0.3,
+        "water_per_pick": 0.17776190476190476,
+        "water_total": 18.665,
+        "maxdd_w": 3.321,
+        "longest_losing_streak": 3,
+        "p95_daily_loss": 2.0496,
+        "p99_daily_loss": 2.681000000000002
+      },
+      "S_blend50_L20_all": {
+        "n": 105,
+        "nonloss_rate": 0.6571428571428571,
+        "hit_rate": 0.6,
+        "unit_total": 27.0,
+        "unit_per_pick": 0.2571428571428571,
+        "water_per_pick": 0.1320285714285714,
+        "water_total": 13.863,
+        "maxdd_w": 3.75,
+        "longest_losing_streak": 4,
+        "p95_daily_loss": 2.0,
+        "p99_daily_loss": 2.26375
+      },
+      "Dom_A80L20_S50": {
+        "n": 105,
+        "nonloss_rate": 0.6761904761904762,
+        "hit_rate": 0.6190476190476191,
+        "unit_total": 30.5,
+        "unit_per_pick": 0.2904761904761905,
+        "water_per_pick": 0.16928571428571432,
+        "water_total": 17.775000000000002,
+        "maxdd_w": 3.25,
+        "longest_losing_streak": 4,
+        "p95_daily_loss": 1.219999999999999,
+        "p99_daily_loss": 2.1400000000000006
+      }
+    },
+    "gate76_top25": {
+      "A": {
+        "n": 262,
+        "nonloss_rate": 0.6374045801526718,
+        "hit_rate": 0.5954198473282443,
+        "unit_total": 63.0,
+        "unit_per_pick": 0.24045801526717558,
+        "water_per_pick": 0.15101335877862598,
+        "water_total": 39.56550000000001,
+        "maxdd_w": 4.6839999999999975,
+        "longest_losing_streak": 4,
+        "p95_daily_loss": 2.0717499999999993,
+        "p99_daily_loss": 3.0989999999999993
+      },
+      "A+L_eq": {
+        "n": 262,
+        "nonloss_rate": 0.5763358778625954,
+        "hit_rate": 0.5381679389312977,
+        "unit_total": 30.0,
+        "unit_per_pick": 0.11450381679389313,
+        "water_per_pick": 0.022704198473282436,
+        "water_total": 5.948499999999998,
+        "maxdd_w": 9.122999999999998,
+        "longest_losing_streak": 6,
+        "p95_daily_loss": 3.0,
+        "p99_daily_loss": 3.5421299999999984
+      },
+      "A80+L20": {
+        "n": 262,
+        "nonloss_rate": 0.6221374045801527,
+        "hit_rate": 0.5725190839694656,
+        "unit_total": 53.5,
+        "unit_per_pick": 0.20419847328244276,
+        "water_per_pick": 0.11614312977099235,
+        "water_total": 30.429499999999997,
+        "maxdd_w": 5.684000000000001,
+        "longest_losing_streak": 5,
+        "p95_daily_loss": 2.1826999999999996,
+        "p99_daily_loss": 3.6595000000000004
+      },
+      "S_blend50": {
+        "n": 262,
+        "nonloss_rate": 0.6297709923664122,
+        "hit_rate": 0.5763358778625954,
+        "unit_total": 55.0,
+        "unit_per_pick": 0.2099236641221374,
+        "water_per_pick": 0.12320610687022901,
+        "water_total": 32.28,
+        "maxdd_w": 3.9909999999999997,
+        "longest_losing_streak": 4,
+        "p95_daily_loss": 2.361599999999999,
+        "p99_daily_loss": 3.310679999999999
+      },
+      "S_blend50_L20_all": {
+        "n": 262,
+        "nonloss_rate": 0.6335877862595419,
+        "hit_rate": 0.5801526717557252,
+        "unit_total": 57.0,
+        "unit_per_pick": 0.21755725190839695,
+        "water_per_pick": 0.12757442748091605,
+        "water_total": 33.4245,
+        "maxdd_w": 4.303000000000001,
+        "longest_losing_streak": 6,
+        "p95_daily_loss": 2.13,
+        "p99_daily_loss": 3.062829999999997
+      },
+      "Dom_A80L20_S50": {
+        "n": 262,
+        "nonloss_rate": 0.6374045801526718,
+        "hit_rate": 0.5725190839694656,
+        "unit_total": 57.5,
+        "unit_per_pick": 0.21946564885496184,
+        "water_per_pick": 0.13356679389312978,
+        "water_total": 34.9945,
+        "maxdd_w": 6.500000000000001,
+        "longest_losing_streak": 7,
+        "p95_daily_loss": 1.1637499999999996,
+        "p99_daily_loss": 3.683999999999992
+      }
+    },
+    "gate60_top25": {
+      "A": {
+        "n": 262,
+        "nonloss_rate": 0.6374045801526718,
+        "hit_rate": 0.6068702290076335,
+        "unit_total": 62.0,
+        "unit_per_pick": 0.2366412213740458,
+        "water_per_pick": 0.11558778625954198,
+        "water_total": 30.284,
+        "maxdd_w": 6.045999999999999,
+        "longest_losing_streak": 4,
+        "p95_daily_loss": 1.5437999999999996,
+        "p99_daily_loss": 3.591160000000006
+      },
+      "A+L_eq": {
+        "n": 262,
+        "nonloss_rate": 0.6183206106870229,
+        "hit_rate": 0.5801526717557252,
+        "unit_total": 52.0,
+        "unit_per_pick": 0.1984732824427481,
+        "water_per_pick": 0.06523854961832062,
+        "water_total": 17.092500000000005,
+        "maxdd_w": 7.467999999999998,
+        "longest_losing_streak": 4,
+        "p95_daily_loss": 2.4049999999999985,
+        "p99_daily_loss": 3.3187199999999977
+      },
+      "A80+L20": {
+        "n": 262,
+        "nonloss_rate": 0.6259541984732825,
+        "hit_rate": 0.5801526717557252,
+        "unit_total": 53.0,
+        "unit_per_pick": 0.20229007633587787,
+        "water_per_pick": 0.08036641221374045,
+        "water_total": 21.055999999999997,
+        "maxdd_w": 6.6640000000000015,
+        "longest_losing_streak": 5,
+        "p95_daily_loss": 2.308,
+        "p99_daily_loss": 3.4707199999999983
+      },
+      "S_blend50": {
+        "n": 262,
+        "nonloss_rate": 0.6755725190839694,
+        "hit_rate": 0.6145038167938931,
+        "unit_total": 74.0,
+        "unit_per_pick": 0.2824427480916031,
+        "water_per_pick": 0.16221946564885495,
+        "water_total": 42.5015,
+        "maxdd_w": 3.321,
+        "longest_losing_streak": 4,
+        "p95_daily_loss": 1.461199999999998,
+        "p99_daily_loss": 3.2387199999999994
+      },
+      "S_blend50_L20_all": {
+        "n": 262,
+        "nonloss_rate": 0.6564885496183206,
+        "hit_rate": 0.6030534351145038,
+        "unit_total": 66.5,
+        "unit_per_pick": 0.2538167938931298,
+        "water_per_pick": 0.13121755725190842,
+        "water_total": 34.379000000000005,
+        "maxdd_w": 4.050000000000001,
+        "longest_losing_streak": 4,
+        "p95_daily_loss": 1.109799999999999,
+        "p99_daily_loss": 3.2387199999999994
+      },
+      "Dom_A80L20_S50": {
+        "n": 262,
+        "nonloss_rate": 0.6641221374045801,
+        "hit_rate": 0.5916030534351145,
+        "unit_total": 67.0,
+        "unit_per_pick": 0.25572519083969464,
+        "water_per_pick": 0.13932442748091603,
+        "water_total": 36.503,
+        "maxdd_w": 3.3209999999999997,
+        "longest_losing_streak": 3,
+        "p95_daily_loss": 1.2631,
+        "p99_daily_loss": 2.1692699999999974
+      }
+    }
+  },
+  "prior_shrinkage_paired_vs_blends": {
+    "0.05": {
+      "A+L_eq": {
+        "five_state_logloss": {
+          "delta_b_minus_a": 0.0019936982373622847,
+          "ci95_low": 0.0013937688543070536,
+          "ci95_high": 0.002580660014582042,
+          "p_two_sided": 0.0009995002498750624
+        },
+        "bare_top25_water_per_pick": {
+          "delta_b_minus_a": 0.024414122137404556,
+          "ci95_low": -0.05816498136735081,
+          "ci95_high": 0.05260233622631257,
+          "p_two_sided": 0.383808095952024
+        }
+      },
+      "A80+L20": {
+        "five_state_logloss": {
+          "delta_b_minus_a": 0.0009122308579957439,
+          "ci95_low": 0.0006819516806690129,
+          "ci95_high": 0.0011151691098643499,
+          "p_two_sided": 0.0009995002498750624
+        },
+        "bare_top25_water_per_pick": {
+          "delta_b_minus_a": 0.016030534351145043,
+          "ci95_low": -0.028477706038620692,
+          "ci95_high": 0.017917665657343367,
+          "p_two_sided": 0.16591704147926037
+        }
+      }
+    },
+    "0.10": {
+      "A+L_eq": {
+        "five_state_logloss": {
+          "delta_b_minus_a": 0.0014915510171535917,
+          "ci95_low": 0.0008724677053715297,
+          "ci95_high": 0.0020077441264699154,
+          "p_two_sided": 0.0009995002498750624
+        },
+        "bare_top25_water_per_pick": {
+          "delta_b_minus_a": 0.010064885496183201,
+          "ci95_low": -0.07029453697126141,
+          "ci95_high": 0.03882094595823408,
+          "p_two_sided": 0.6736631684157921
+        }
+      },
+      "A80+L20": {
+        "five_state_logloss": {
+          "delta_b_minus_a": 0.0004100836377870509,
+          "ci95_low": 0.00015461547228891038,
+          "ci95_high": 0.0005697175715213469,
+          "p_two_sided": 0.0009995002498750624
+        },
+        "bare_top25_water_per_pick": {
+          "delta_b_minus_a": 0.0016812977099236875,
+          "ci95_low": -0.044053089820427195,
+          "ci95_high": 0.005414559296636534,
+          "p_two_sided": 0.8545727136431784
+        }
+      }
+    },
+    "0.15": {
+      "A+L_eq": {
+        "five_state_logloss": {
+          "delta_b_minus_a": 0.0010344635863558382,
+          "ci95_low": 0.00040306676405748313,
+          "ci95_high": 0.0015157083326849921,
+          "p_two_sided": 0.0009995002498750624
+        },
+        "bare_top25_water_per_pick": {
+          "delta_b_minus_a": -0.00198282442748092,
+          "ci95_low": -0.07363555798692799,
+          "ci95_high": 0.026743770167833348,
+          "p_two_sided": 0.9255372313843079
+        }
+      },
+      "A80+L20": {
+        "five_state_logloss": {
+          "delta_b_minus_a": -4.7003793010702566e-05,
+          "ci95_low": -0.00034302506352063,
+          "ci95_high": 0.00011018412637419087,
+          "p_two_sided": 0.6866566716641679
+        },
+        "bare_top25_water_per_pick": {
+          "delta_b_minus_a": -0.010366412213740434,
+          "ci95_low": -0.050982921669849475,
+          "ci95_high": 0.0016064818709866056,
+          "p_two_sided": 0.4207896051974013
+        }
+      }
+    },
+    "0.20": {
+      "A+L_eq": {
+        "five_state_logloss": {
+          "delta_b_minus_a": 0.0006216290538261227,
+          "ci95_low": -2.340099721917509e-05,
+          "ci95_high": 0.0010641675281750215,
+          "p_two_sided": 0.013993003498250875
+        },
+        "bare_top25_water_per_pick": {
+          "delta_b_minus_a": 0.004925572519083959,
+          "ci95_low": -0.06176548614704653,
+          "ci95_high": 0.04144585514684996,
+          "p_two_sided": 0.8205897051474262
+        }
+      },
+      "A80+L20": {
+        "five_state_logloss": {
+          "delta_b_minus_a": -0.00045983832554041815,
+          "ci95_low": -0.0008132626579280211,
+          "ci95_high": -0.00028993457665576247,
+          "p_two_sided": 0.0009995002498750624
+        },
+        "bare_top25_water_per_pick": {
+          "delta_b_minus_a": -0.0034580152671755543,
+          "ci95_low": -0.04521409849065674,
+          "ci95_high": 0.01725533827491971,
+          "p_two_sided": 0.7876061969015492
+        }
+      }
+    },
+    "0.30": {
+      "A+L_eq": {
+        "five_state_logloss": {
+          "delta_b_minus_a": -7.405857334308319e-05,
+          "ci95_low": -0.0007874550825310745,
+          "ci95_high": 0.0003405318696969497,
+          "p_two_sided": 0.7736131934032984
+        },
+        "bare_top25_water_per_pick": {
+          "delta_b_minus_a": 0.018830152671755723,
+          "ci95_low": -0.04318795527049,
+          "ci95_high": 0.06846512748450007,
+          "p_two_sided": 0.4897551224387806
+        }
+      },
+      "A80+L20": {
+        "five_state_logloss": {
+          "delta_b_minus_a": -0.001155525952709624,
+          "ci95_low": -0.001666299178258729,
+          "ci95_high": -0.0009118403728299283,
+          "p_two_sided": 0.0009995002498750624
+        },
+        "bare_top25_water_per_pick": {
+          "delta_b_minus_a": 0.01044656488549621,
+          "ci95_low": -0.015979240545513387,
+          "ci95_high": 0.037245002543271837,
+          "p_two_sided": 0.44877561219390305
+        }
+      }
+    }
+  },
+  "tail_deciles": {
+    "A": [
+      {
+        "decile": 1,
+        "mean_unit": -0.08105939004815409,
+        "nonloss_rate": 0.47806313536650613,
+        "water_per_pick": -0.08569475655430711
+      },
+      {
+        "decile": 2,
+        "mean_unit": -0.0749063670411985,
+        "nonloss_rate": 0.4941144997324773,
+        "water_per_pick": -0.08542549491706794
+      },
+      {
+        "decile": 3,
+        "mean_unit": -0.04361787530104362,
+        "nonloss_rate": 0.5105699759165105,
+        "water_per_pick": -0.06175836232271876
+      },
+      {
+        "decile": 4,
+        "mean_unit": -0.019127875869448904,
+        "nonloss_rate": 0.5278223649010166,
+        "water_per_pick": -0.04532998929909043
+      },
+      {
+        "decile": 5,
+        "mean_unit": 0.0005351886540005352,
+        "nonloss_rate": 0.5367942199625368,
+        "water_per_pick": -0.03548943002408349
+      },
+      {
+        "decile": 6,
+        "mean_unit": -0.0046816479400749065,
+        "nonloss_rate": 0.5406634563937934,
+        "water_per_pick": -0.04904106474050294
+      },
+      {
+        "decile": 7,
+        "mean_unit": 0.013781107840513781,
+        "nonloss_rate": 0.5512443136205513,
+        "water_per_pick": -0.03931857104629382
+      },
+      {
+        "decile": 8,
+        "mean_unit": 0.05377207062600321,
+        "nonloss_rate": 0.5660781166399144,
+        "water_per_pick": -0.012546816479400747
+      },
+      {
+        "decile": 9,
+        "mean_unit": 0.06368744982606368,
+        "nonloss_rate": 0.5723842654535723,
+        "water_per_pick": -0.011190794755151192
+      },
+      {
+        "decile": 10,
+        "mean_unit": 0.09162653825575173,
+        "nonloss_rate": 0.5741037988229,
+        "water_per_pick": 0.003347645799892992
+      }
+    ],
+    "A+L_eq": [
+      {
+        "decile": 1,
+        "mean_unit": -0.085741037988229,
+        "nonloss_rate": 0.47859818084537187,
+        "water_per_pick": -0.0791131621187801
+      },
+      {
+        "decile": 2,
+        "mean_unit": -0.07316746923488497,
+        "nonloss_rate": 0.4922418405564473,
+        "water_per_pick": -0.07904975922953451
+      },
+      {
+        "decile": 3,
+        "mean_unit": -0.045357238426545356,
+        "nonloss_rate": 0.5175274284185175,
+        "water_per_pick": -0.06151993577736153
+      },
+      {
+        "decile": 4,
+        "mean_unit": -0.006955591225254147,
+        "nonloss_rate": 0.5334403424291064,
+        "water_per_pick": -0.0320585874799358
+      },
+      {
+        "decile": 5,
+        "mean_unit": -0.013781107840513781,
+        "nonloss_rate": 0.5317099277495317,
+        "water_per_pick": -0.048905940594059415
+      },
+      {
+        "decile": 6,
+        "mean_unit": -0.02086677367576244,
+        "nonloss_rate": 0.5262172284644194,
+        "water_per_pick": -0.06474612092027822
+      },
+      {
+        "decile": 7,
+        "mean_unit": 0.03906877174203907,
+        "nonloss_rate": 0.5606101150655606,
+        "water_per_pick": -0.018722638480064228
+      },
+      {
+        "decile": 8,
+        "mean_unit": 0.030497592295345103,
+        "nonloss_rate": 0.5543071161048689,
+        "water_per_pick": -0.03428130016051365
+      },
+      {
+        "decile": 9,
+        "mean_unit": 0.08522879314958523,
+        "nonloss_rate": 0.5825528498795826,
+        "water_per_pick": 0.0028548300776023525
+      },
+      {
+        "decile": 10,
+        "mean_unit": 0.09109149277688604,
+        "nonloss_rate": 0.5746388443017657,
+        "water_per_pick": -0.006899277688603534
+      }
+    ],
+    "S_blend50": [
+      {
+        "decile": 1,
+        "mean_unit": -0.09376672017121455,
+        "nonloss_rate": 0.47485286249331193,
+        "water_per_pick": -0.0998093900481541
+      },
+      {
+        "decile": 2,
+        "mean_unit": -0.0743713215623328,
+        "nonloss_rate": 0.49197431781701445,
+        "water_per_pick": -0.08541412520064207
+      },
+      {
+        "decile": 3,
+        "mean_unit": -0.039336366069039334,
+        "nonloss_rate": 0.5132459191865133,
+        "water_per_pick": -0.05783181696548034
+      },
+      {
+        "decile": 4,
+        "mean_unit": -0.01698769395398609,
+        "nonloss_rate": 0.5296950240770465,
+        "water_per_pick": -0.043784109149277696
+      },
+      {
+        "decile": 5,
+        "mean_unit": -0.00388011774150388,
+        "nonloss_rate": 0.5349210596735349,
+        "water_per_pick": -0.03905940594059406
+      },
+      {
+        "decile": 6,
+        "mean_unit": -0.0036115569823434992,
+        "nonloss_rate": 0.5406634563937934,
+        "water_per_pick": -0.04755818619582665
+      },
+      {
+        "decile": 7,
+        "mean_unit": 0.01685844260101686,
+        "nonloss_rate": 0.5512443136205513,
+        "water_per_pick": -0.03537998394434039
+      },
+      {
+        "decile": 8,
+        "mean_unit": 0.04039593365436062,
+        "nonloss_rate": 0.5607276618512573,
+        "water_per_pick": -0.02479133226324237
+      },
+      {
+        "decile": 9,
+        "mean_unit": 0.06475782713406476,
+        "nonloss_rate": 0.5713138881455713,
+        "water_per_pick": -0.009895772009633395
+      },
+      {
+        "decile": 10,
+        "mean_unit": 0.10995184590690209,
+        "nonloss_rate": 0.5831995719636169,
+        "water_per_pick": 0.021077982878544677
+      }
+    ],
+    "Dom_A80L20_S50": [
+      {
+        "decile": 1,
+        "mean_unit": -0.09630818619582665,
+        "nonloss_rate": 0.47431781701444625,
+        "water_per_pick": -0.09952581594435528
+      },
+      {
+        "decile": 2,
+        "mean_unit": -0.08199571963616907,
+        "nonloss_rate": 0.4882289994649545,
+        "water_per_pick": -0.09079427501337614
+      },
+      {
+        "decile": 3,
+        "mean_unit": -0.03251271073053251,
+        "nonloss_rate": 0.5183302113995183,
+        "water_per_pick": -0.05025461600214076
+      },
+      {
+        "decile": 4,
+        "mean_unit": -0.01658640984483681,
+        "nonloss_rate": 0.5313001605136437,
+        "water_per_pick": -0.041846709470304985
+      },
+      {
+        "decile": 5,
+        "mean_unit": 0.0,
+        "nonloss_rate": 0.5367942199625368,
+        "water_per_pick": -0.03505378645972706
+      },
+      {
+        "decile": 6,
+        "mean_unit": -0.01043338683788122,
+        "nonloss_rate": 0.5350454788657036,
+        "water_per_pick": -0.055339620117710014
+      },
+      {
+        "decile": 7,
+        "mean_unit": 0.019534385871019536,
+        "nonloss_rate": 0.5515119079475516,
+        "water_per_pick": -0.03341008830612791
+      },
+      {
+        "decile": 8,
+        "mean_unit": 0.04240235420010701,
+        "nonloss_rate": 0.5604601391118245,
+        "water_per_pick": -0.02408895131086143
+      },
+      {
+        "decile": 9,
+        "mean_unit": 0.06435643564356436,
+        "nonloss_rate": 0.5707786994915708,
+        "water_per_pick": -0.012274819373829276
+      },
+      {
+        "decile": 10,
+        "mean_unit": 0.1115569823434992,
+        "nonloss_rate": 0.5850722311396469,
+        "water_per_pick": 0.02014553237025147
+      }
+    ],
+    "DUAL_eq_ref": [
+      {
+        "decile": 1,
+        "mean_unit": -0.08761369716425896,
+        "nonloss_rate": 0.47084002140181913,
+        "water_per_pick": -0.08805109684323167
+      },
+      {
+        "decile": 2,
+        "mean_unit": -0.056179775280898875,
+        "nonloss_rate": 0.4989299090422686,
+        "water_per_pick": -0.06278584804708401
+      },
+      {
+        "decile": 3,
+        "mean_unit": -0.07827134064757828,
+        "nonloss_rate": 0.49424672196949426,
+        "water_per_pick": -0.0967008295424137
+      },
+      {
+        "decile": 4,
+        "mean_unit": 0.0040128410914927765,
+        "nonloss_rate": 0.5353130016051364,
+        "water_per_pick": -0.022584670947030504
+      },
+      {
+        "decile": 5,
+        "mean_unit": -0.014985282312014986,
+        "nonloss_rate": 0.5327803050575328,
+        "water_per_pick": -0.05009820711800911
+      },
+      {
+        "decile": 6,
+        "mean_unit": 0.005484216158373462,
+        "nonloss_rate": 0.5411985018726592,
+        "water_per_pick": -0.03998515248796148
+      },
+      {
+        "decile": 7,
+        "mean_unit": 0.027562215681027562,
+        "nonloss_rate": 0.5573989831415574,
+        "water_per_pick": -0.02786834359111587
+      },
+      {
+        "decile": 8,
+        "mean_unit": 0.027554842161583736,
+        "nonloss_rate": 0.5572498662386303,
+        "water_per_pick": -0.036949839486356335
+      },
+      {
+        "decile": 9,
+        "mean_unit": 0.08134867540808134,
+        "nonloss_rate": 0.5844260101685844,
+        "water_per_pick": 0.0035862991704575867
+      },
+      {
+        "decile": 10,
+        "mean_unit": 0.09109149277688604,
+        "nonloss_rate": 0.579454253611557,
+        "water_per_pick": -0.0010161851257356868
+      }
+    ]
+  },
+  "summary": {
+    "A_logloss": 0.9177720662114852,
+    "A_plus_L_equal_logloss": 0.9152302494017032,
+    "A80L20_logloss": 0.9163117167810697,
+    "A_top25_water_per_pick": 0.11695610687022903,
+    "S_blend50_top25_water_per_pick": 0.15996946564885497,
+    "policy_sha256": "c73016da36ffda7c9279329dbea229c8621a2d29d9a14b519cb562dad90abf60"
+  }
+}

@@ -4,7 +4,7 @@
 
 KEEP＝可继承此条事实或合同；CONDITIONAL＝仅在所列分母/时点/协议成立；REVOKED＝撤销指定结论，不删除其收据；DIAGNOSTIC_ONLY＝仅用于诊断或追溯。
 
-61 份日期证据分属 [data](data/)、[engineering](engineering/)、[baseline](baseline/) 和 [research](research/)；下表按原阶段保留各条证据的适用边界。
+63 份日期证据分属 [data](data/)、[engineering](engineering/)、[baseline](baseline/) 和 [research](research/)；下表按原阶段保留各条证据的适用边界。
 
 ## M0 · 冻结盘点与数据覆盖
 
@@ -60,7 +60,9 @@ KEEP＝可继承此条事实或合同；CONDITIONAL＝仅在所列分母/时点/
 | [20261226_m4_release_readiness_audit.md](engineering/20261226_m4_release_readiness_audit.md) | M4-PRE-L 产品发布准备专项只读审计（L2–L8 Readiness Matrix、14 项监控、关键路径、Shadow 候选方案与 7 要素回滚） | KEEP | 只读审计；M4 维持 `HOLD`，明确 `PRE_CHAMPION`（10–20 人日：CI/M0.06/严格输入/发布指纹幂等）与 `POST_CHAMPION`（5–10 人日+观察期）关键路径。 |
 | [20261226_v4_predictive_architecture_p0_p2_freeze.md](research/20261226_v4_predictive_architecture_p0_p2_freeze.md) | V4-PREDICTIVE-ARCHITECTURE P0–P2 证据清算、Early 37F/Live 54F 输入公平性与 6 冻结代表窗 | KEEP | 0 新增拟合；冻结 6 个事前无偷看 Dev 代表窗与 A/N/D/C/S/L/DC 预算方案，记录 Early 5 列与生存者偏差 P1 预警。 |
 | [20261227_early_causal_audit_handoff_to_agent_a.md](research/20261227_early_causal_audit_handoff_to_agent_a.md) | Early 19:00 五列因果疑点与终盘左连生存者偏差主库只读量化取证（Agent B → Agent A 交接） | KEEP | 限 2022-23 至 2025-26 主库只读取证；确认赛程 3 列 1,020/30/144 行差异须 `REBUILD`、`ev11_*` 标 `UNKNOWN`、19:00 池撤盘 128 keys（0.0512%）、早→终变线 31,126 行；Early 42 fits 保持 `HOLD`。 |
-| [20261227_v4_predictive_architecture_p3_live_screening_and_early_audit.md](research/20261227_v4_predictive_architecture_p3_live_screening_and_early_audit.md) | V4-PREDICTIVE-ARCHITECTURE Live 36 fits 六窗机制筛选、六层评估、12 图与 P6/P7 候选收敛主报告 | CONDITIONAL | 限独立研究分支 Live 54F 6 非连续 Dev 代表窗（36 新 fits，扰动覆盖 5/6 窗/3 季，`2026-27` 隔离）；保留基准 `A` + `A+L_eq`（概率双过 Holm）+ `S_blend50`（牌域精准/低回撤）+ `D`（待剥离 `N` 截断）；31 窗/Shadow/Champion 继续 `HOLD`。 |
+| [20261227_v4_predictive_architecture_p3_live_screening_and_early_audit.md](research/20261227_v4_predictive_architecture_p3_live_screening_and_early_audit.md) | V4-PREDICTIVE-ARCHITECTURE Live 36 fits 六窗机制筛选、六层评估、12 图与 P6/P7 候选收敛主报告 | CONDITIONAL | 限独立研究分支 Live 54F 6 非连续 Dev 代表窗（36 新 fits，扰动覆盖 5/6 窗/3 季，`2026-27` 隔离）；P1 科学结论纠偏、旧 Chart 10/12 修复、零参数先验对照与 P6 去重预算以下方接手收口报告为准；31 窗/Shadow/Champion 继续 `HOLD`。 |
+| [20261227_v4_predictive_architecture_handover_p0_p6_closure.md](research/20261227_v4_predictive_architecture_handover_p0_p6_closure.md) | V4-PREDICTIVE-ARCHITECTURE 接手独立验收（P0）、P1 结论分级纠偏、P3 零重训组合/先验收缩/误差互补与 `select_v4_online` 深诊、P4 截断审计与 P6 去重预算审查（0 新 fits） | CONDITIONAL | 限独立研究分支 Live 54F 6 非连续代表窗 0-fit 复核（`2026-27` 隔离）；`select_v4_online` 仅在 6 非连续窗内因果积累不代表 31 窗自然单量；零参数先验收缩逼平 `A+L_eq` LL、`S_blend50_L20_all` 领跑在线策略、本机 `p3_runs` 0 权重；所有新训练/Early/31 窗继续 `HOLD`。 |
+| [20261227_early_asof_agent_a_reconciliation_handoff.md](research/20261227_early_asof_agent_a_reconciliation_handoff.md) | Early 19:00 五列差异对账（Agent A `84b817f` vs 前任 Agent B 审计）、128 新增撤盘键质量核查与 `PROD-EVIDENCE-AUDIT` 状态交接（Agent B → Agent A / Owner） | KEEP | 只读核查主仓 `a29be80`（`84b817f`）与主库（`mode=ro`，`2026-27` 排除）；定位触发器全局联赛过宽、`team_total` 误加对手权重（占 98.4%–98.7% 赛程改动）与 `ev11_*` 三处公式漂移，及 128 键仅 4 行可结算/5 列模板未重算；Early 42 fits 继续 `HOLD`。 |
 | [20261226_prod_v34_performance_and_cards_rca.md](engineering/20261226_prod_v34_performance_and_cards_rca.md) | PROD-RCA-M 现役 V3.4 产品表现异常与牌盘全黑根因调查（深圳 ECS/魔搭/主库逐单对账、12,000 次块 Bootstrap、H0–H7 裁决与 V4 能力矩阵） | KEEP | 只读生产诊断，排除重大 A/B 故障；明确 12 月 20 日 Live 3 单小牌全黑由同向暴露集中×实出偏高×盘口下移叠加且未超历史波动，`2026-27` 严禁用于 V4 训练/选参/晋级。 |
 | [20261226_prod_resilience_audit.md](engineering/20261226_prod_resilience_audit.md) | PROD-RESILIENCE 现役生产健壮性与容错独立审计（20.8 天 ECS 8 项实测补证终版、五线容错矩阵、PRE_CHAMPION 防阻塞审查与 V4 推理冻结资产清单） | KEEP | 只读审计（`AUDIT_ONLY`）；明确 20.8 天观测边界与 9 项必继承能力，不冒充完整 30 天或实机发布验收，M4 维持 `HOLD`。 |
 | [20261226_m3_mic_supplement_and_h2h_14d.md](research/20261226_m3_mic_supplement_and_h2h_14d.md) | M3-MIC 补充专项（N1–N3 / E-P19 2×2）、全历史 M3-H2H 对决与近期 14 日反事实补证（含 Track C-F14 纯 Dev 冻结参数恢复） | CONDITIONAL | 历史专项为 Dev OOF 探索性证据，全历史 H2H 维持 `HOLD`；14 日反事实严格隔离于 `2026-27` 且 Live 完整 40 候选池仍为 `BLOCKED`，不用于科研选型或晋级。 |

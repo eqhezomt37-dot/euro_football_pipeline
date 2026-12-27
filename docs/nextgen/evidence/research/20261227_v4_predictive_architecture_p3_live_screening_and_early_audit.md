@@ -5,6 +5,8 @@
 > - **Live 54F（已完结，`36 / 36` 新 fits，零超预算）**：6 冻结代表窗 × 10 产出臂（`A, N, D, C, S_replace, S_blend50, L, A+L_eq, N+L_eq, DC`）全部竣工（`A` 精准复用 `seed=42` 0 fits），`37,376` 行/臂，全部合法五态硬门禁通过（`0.0` 非法质量、和误差 `≤ 2.22e-16`、`6/6` `L` 臂 L-BFGS 收敛、`6/6` `D/DC` 反对称和 `= 0.0` 与对称差 `= 0.0`）。
 > - **Early 42 fits（依规 `HOLD`）**：已完成全量主库只读量化审计并交付 Agent A 交接证据包（[20261227_early_causal_audit_handoff_to_agent_a.md](20261227_early_causal_audit_handoff_to_agent_a.md)）。因赛程三列存在 `1,020 / 30 / 144` 行非 `finished` / 截断偏差须 `REBUILD`、`ev11_*` 缺完整事件重放与发布时间戳标 `UNKNOWN`、19:00 独立候选池存在 `128 keys / 22 场` 终盘撤盘（`0.0512%`）须门禁闭环，故不启动 Early 42 fits，待 Agent A 修复权威基座并通过 Agent B 独立验收后按原预算放行。
 > - **31 窗验证、生产接线、Shadow、Champion 晋级**：继续 **`HOLD`**。
+>
+> **【2026-12-27 接手独立验收与 P1 科学结论纠偏提示】**：新任 Agent B 已完成 0-fit 独立接手复核、P1 结论分级纠偏、零参数先验收缩对照、误差互补深诊、权威 `select_v4_online` 回放、旧 Chart 10/12 缺陷修复、P4 `clip ±5` 审计与 P6 去重预算审查，详见 [P0–P6 接手收口报告](20261227_v4_predictive_architecture_handover_p0_p6_closure.md)；关于 Agent A 提交 `84b817f` 的 Early 五列 ~100 倍改动根因对账与 128 新增键质量核查，详见 [Early 五列对账与 Agent A 交接专项报告](20261227_early_asof_agent_a_reconciliation_handoff.md)。本报告保留原始历史测值，不再将 6 窗配对结果外推为“机理证伪”或“脱离先验收缩的独立概率突破”。
 
 ---
 

@@ -1,0 +1,211 @@
+{
+  "scope": {
+    "main_repo": "D:\\euro_football_pipeline",
+    "main_repo_head": "a29be80",
+    "source_fix": "84b817f",
+    "seasons": [
+      "2022-23",
+      "2023-24",
+      "2024-25",
+      "2025-26"
+    ],
+    "exposure_2026_27": "excluded",
+    "sqlite_uri_mode": "ro",
+    "fits": 0,
+    "match_id_dtype": "int64"
+  },
+  "rebuild": {
+    "old_rows": 285320,
+    "rebuilt_rows": 285448,
+    "opening_covered_rows": 250160,
+    "compared_rows": 250032
+  },
+  "five_columns": {
+    "ev11_rate_edge": {
+      "compared_rows": 250032,
+      "changed_rows": 146528,
+      "max_abs_delta": 24.0
+    },
+    "ev11_r5_edge": {
+      "compared_rows": 250032,
+      "changed_rows": 147740,
+      "max_abs_delta": 24.0
+    },
+    "rest_days_dir": {
+      "compared_rows": 250032,
+      "changed_rows": 94592,
+      "max_abs_delta": 21.0
+    },
+    "games_7d_dir": {
+      "compared_rows": 250032,
+      "changed_rows": 68062,
+      "max_abs_delta": 3.0
+    },
+    "games_14d_dir": {
+      "compared_rows": 250032,
+      "changed_rows": 87808,
+      "max_abs_delta": 6.0
+    }
+  },
+  "market_and_half_breakdown_csv": "D:\\euro_football_pipeline_v34_h2h\\research\\experiments\\EXP-V4-PRED-ARCH\\receipts\\early_5col_root_cause_breakdown.csv",
+  "trigger_scope": {
+    "all_finished_any_league_matches": 5406,
+    "target_team_raw_or_normalized_matches": 0,
+    "same_league_matches": 2488,
+    "all_finished_any_league_rows": 192234,
+    "target_team_rows": 0,
+    "same_league_rows": 89468
+  },
+  "schedule": {
+    "strict_finished_team_history_matches": 7068,
+    "team_name_no_history_matches": 114,
+    "team_names_without_history": 2,
+    "strict_vs_old": {
+      "rest_days_dir": {
+        "compared_rows": 250032,
+        "changed_rows": 3790,
+        "max_abs_delta": 14.0,
+        "changed_matches": 140
+      },
+      "games_7d_dir": {
+        "compared_rows": 250032,
+        "changed_rows": 2162,
+        "max_abs_delta": 2.0,
+        "changed_matches": 78
+      },
+      "games_14d_dir": {
+        "compared_rows": 250032,
+        "changed_rows": 3076,
+        "max_abs_delta": 3.0,
+        "changed_matches": 111
+      }
+    },
+    "team_total_weight_bug_isolated": {
+      "rest_days_dir": {
+        "compared_rows": 121126,
+        "changed_rows": 121126,
+        "max_abs_delta": 14.000000000000002
+      },
+      "games_7d_dir": {
+        "compared_rows": 121126,
+        "changed_rows": 87844,
+        "max_abs_delta": 2.0
+      },
+      "games_14d_dir": {
+        "compared_rows": 121126,
+        "changed_rows": 112466,
+        "max_abs_delta": 4.0
+      }
+    },
+    "team_total_opponent_weight_bug_code_path": "early1900_builder.py:1034-1035; v3_common.py:22 projects only target team",
+    "strict_definition": "team's own fixture, ready_at=kickoff+150m <= cutoff_1900_utc, finished only; feature reference is target kickoff_utc",
+    "prior_agent_b_clean_path_vs_strict": {
+      "rest_days_dir": {
+        "matches": 42,
+        "rows": 1020
+      },
+      "games_7d_dir": {
+        "matches": 1,
+        "rows": 30
+      },
+      "games_14d_dir": {
+        "matches": 5,
+        "rows": 144
+      },
+      "comparison_base": "artifacts/m3_d0_clean/rb_v1_clean/big5_early_dev_clean.parquet; unlike this run big5_v32_early1900_dataset.parquet"
+    }
+  },
+  "ev11_formula_audit": {
+    "team_total_2_4_subtraction": "early1900_builder.py:955,1022; see affected changed rows below",
+    "hcap_away_sign": "early1900_builder.py:948,1021,1024; away-side affected changed rows below",
+    "half_ratio": "fixed 0.45 in _repair_asof; authority uses home_h1_ratio/away_h1_ratio in build_big5_v2.py",
+    "ev_history": "repair builds same-season recent-five; authority ev_h_all/ev_h_r5 differs in prior/15-game scope; no full persisted raw-rate inputs for further numeric counterfactual",
+    "affected_formula_exposure": {
+      "ev11_rate_edge": {
+        "team_total_changed_rows_on_repair_trigger": 93096,
+        "hcap_away_changed_rows_on_repair_trigger": 23053,
+        "half_changed_rows_on_repair_trigger": 76241,
+        "total_changed_rows_on_repair_trigger": 21244,
+        "note": "分支受影响行数，不等于唯一根因反事实差值；旧底表未保存 builder 内部 EV11 率与半场比例中间量。"
+      },
+      "ev11_r5_edge": {
+        "team_total_changed_rows_on_repair_trigger": 93090,
+        "hcap_away_changed_rows_on_repair_trigger": 22551,
+        "half_changed_rows_on_repair_trigger": 76528,
+        "total_changed_rows_on_repair_trigger": 22438,
+        "note": "分支受影响行数，不等于唯一根因反事实差值；旧底表未保存 builder 内部 EV11 率与半场比例中间量。"
+      }
+    }
+  },
+  "added_128": {
+    "rows": 128,
+    "matches": 22,
+    "pair_groups": 64,
+    "complete_pairs": 64,
+    "isolated_single_side_groups": 0,
+    "all20_legal_keys": 128,
+    "legal_mask_positive_rows": 128,
+    "legal_mask_rows": 128,
+    "unit_settled_rows": 4,
+    "unit_missing_rows": 124,
+    "y_unb_nonnull_rows": 4,
+    "template_feature_presence": {
+      "margin_mean": {
+        "rows_nonnull": 128,
+        "distinct_values": 99,
+        "copied_by_template_and_not_recomputed": true
+      },
+      "margin_sharpe": {
+        "rows_nonnull": 128,
+        "distinct_values": 119,
+        "copied_by_template_and_not_recomputed": true
+      },
+      "margin_r3": {
+        "rows_nonnull": 128,
+        "distinct_values": 43,
+        "copied_by_template_and_not_recomputed": true
+      },
+      "is_max100": {
+        "rows_nonnull": 128,
+        "distinct_values": 1,
+        "copied_by_template_and_not_recomputed": true
+      },
+      "r3_unit_min": {
+        "rows_nonnull": 128,
+        "distinct_values": 13,
+        "copied_by_template_and_not_recomputed": true
+      },
+      "line_adv": {
+        "rows_nonnull": 128,
+        "distinct_values": 110,
+        "copied_by_template_and_not_recomputed": false
+      },
+      "open_bm_spread": {
+        "rows_nonnull": 128,
+        "distinct_values": 1,
+        "copied_by_template_and_not_recomputed": false
+      }
+    },
+    "csv": "D:\\euro_football_pipeline_v34_h2h\\research\\experiments\\EXP-V4-PRED-ARCH\\receipts\\early_128_added_keys_audit.csv"
+  },
+  "template_pollution_limit": "源码跟踪 _expand_opening_candidates 第 669-684 行及后续赋值：margin_mean、margin_sharpe、margin_r3、is_max100、r3_unit_min 直接继承模板且未重算；line_adv 经重新定价/重算，open_bm_spread 重置为 0。",
+  "tgt_branch": {
+    "tgt_columns": [
+      "tgt_margin_mean",
+      "tgt_margin_sharpe",
+      "tgt_unit_mean",
+      "tgt_vs_hist_gap"
+    ],
+    "line_change_recompute_rule": "covered AND (line changed OR affected_asof OR added_candidate); line source is 19:00 opening lookup; final result labels are attached after features",
+    "future_closing_line_dependency": false,
+    "future_label_dependency_for_candidate_pool_or_features": false,
+    "matched_covered_keys": 250024,
+    "line_unchanged_rows_skip_recompute": 218898,
+    "line_changed_rows_recompute": 31126,
+    "evidence_source": "existing early_causal_audit_report.json; closing v32 vs covered early clean line"
+  },
+  "prod_evidence_audit": {
+    "matching_files": [],
+    "status": "待 Agent A 交付 6 列实证证据，Early 42 fits 继续 HOLD"
+  }
+}
