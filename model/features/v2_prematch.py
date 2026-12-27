@@ -976,10 +976,19 @@ def build_v2_prematch_rows(
     include_event_edges: bool = True,
     addon_features: bool = False,
     strict_early_1900: bool = False,
+    frozen_f14_bytes: bytes | None = None,
+    s_tier_dtype: str = "float32",
 ) -> pd.DataFrame:
     """基于滚动状态和赛前快照构表；显式 profile 会贯穿所有等效线与派生线计算。"""
+    if s_tier_dtype not in ("float32", "float64"):
+        raise ValueError("s_tier_dtype must be float32 or float64")
+    if frozen_f14_bytes is not None and (not include_event_edges or strict_early_1900):
+        raise ValueError("frozen F14 requires active S-tier projection; zero fallback forbidden")
     if not matches:
         return pd.DataFrame()
+    if frozen_f14_bytes is not None and (as_of_utc is None or pd.isna(pd.Timestamp(as_of_utc))
+                                         or pd.Timestamp(as_of_utc).tzinfo is None):
+        raise ValueError("explicit timezone-aware as-of required for frozen F14")
     if feature_version not in {"v2", "v3"}:
         raise ValueError("feature_version 仅支持 'v2' 或 'v3'")
     if kappa_profile is None:
@@ -1740,17 +1749,25 @@ def build_v2_prematch_rows(
             # 仅早盘扩展需要完整攻防与开盘分歧，不增加临场主模型计算量。
             if addon_features:
                 event_features += ("ad_attack_diff", "ad_defense_allow_edge", "pin_vs_b365_prob_diff", "pin_vs_b365_line_diff")
+            edge_options = (dict(frozen_f14_bytes=frozen_f14_bytes, s_tier_dtype=s_tier_dtype)
+                            if frozen_f14_bytes is not None or s_tier_dtype != "float32" else {})
             if addon_features:
                 s_tier_rows = build_s_tier_features(
                     event_input, db_path=Path(db_path), as_of_utc=decision_cutoff,
-                    event_edge_only=True, addon_features=True,
+                    event_edge_only=True, addon_features=True, **edge_options,
                 )
             else:
                 s_tier_rows = compute_event_edge_features(
-                    event_input, db_path=Path(db_path), as_of_utc=decision_cutoff,
+                    event_input, db_path=Path(db_path), as_of_utc=decision_cutoff, **edge_options,
                 )
+            if frozen_f14_bytes is not None and (
+                len(s_tier_rows) != len(rows_df) or not set(event_features).issubset(s_tier_rows.columns)
+                or not np.isfinite(s_tier_rows[list(event_features[:3])].to_numpy()).all()
+            ):
+                raise ValueError("missing or non-finite frozen S-tier output")
             for feature in event_features:
-                rows_df[feature] = s_tier_rows[feature].to_numpy(dtype=np.float32)
+                dtype = s_tier_dtype if feature in event_features[:3] else np.float32
+                rows_df[feature] = s_tier_rows[feature].to_numpy(dtype=dtype)
         else:
             rows_df[list(event_features)] = 0.0
     rows_df = rows_df.drop(columns=["_s_tier_eff_line_raw"], errors="ignore")

@@ -12,6 +12,9 @@ from model.pipelines.predict_daily import (
     _select_track_deployment,
 )
 
+from test_ckpt_only_parity import fixture_db
+from test_v4_inference_bundle_and_aa import setup_bundle
+
 pytestmark = pytest.mark.slow
 
 
@@ -96,3 +99,40 @@ def test_prematch_diagnostics_reports_referee_and_water_skew():
     assert "|abs|p95=" in line
     empty_line = _format_prematch_diagnostics([], pd.DataFrame(), "early")
     assert "裁判命中=0/0(0.0%)" in empty_line and "无数据" in empty_line
+
+
+def test_prematch_verified_f14_dtype_and_missing_output_fails_closed(tmp_path, fixture_db, setup_bundle, monkeypatch):
+    import joblib
+    from test_ckpt_only_parity import ODDS
+    from test_v4_inference_bundle_and_aa import manifest, CODE, SOURCE
+    from verification.v4_inference_bundle import verify_bundle_assets_stage1
+    from model.features.v2_prematch import build_v2_prematch_rows
+
+    db = fixture_db
+    ckpt = tmp_path / "state.joblib"
+    joblib.dump({}, ckpt)
+    matches = [{"fixture_id": 1999, "match_id": "1999", "kickoff_utc": "2026-07-10T20:00:00Z",
+                "league": "英超", "home": "A", "away": "B", "odds_json": ODDS}]
+    opts = dict(as_of_utc=pd.Timestamp("2026-07-10T19:40:00Z"), db_path=db, ckpt_path=ckpt,
+                use_context_cache=False, track="live", feature_version="v3")
+    path, sha = manifest(tmp_path, setup_bundle[0])
+    receipt = verify_bundle_assets_stage1(path, expected_sha256=sha, code_commit=CODE, source_data_sha256=SOURCE)
+    raw = receipt["verified_bytes"]["feature_generators"]["F14"]
+    (tmp_path / "F14.json").unlink()  # Stage-1 后不得重开文件或重新拟合。
+    old = build_v2_prematch_rows(matches, **opts)
+    assert not old.empty
+    same = build_v2_prematch_rows(matches, frozen_f14_bytes=None, s_tier_dtype="float32", **opts)
+    pd.testing.assert_frame_equal(old, same, check_exact=True)
+    cols = list(nf.EVENT_EDGE_COLUMNS)
+    a = build_v2_prematch_rows(matches, frozen_f14_bytes=raw, **opts)
+    b = build_v2_prematch_rows(matches, frozen_f14_bytes=raw, s_tier_dtype="float64", **opts)
+    assert a[cols].dtypes.eq("float32").all() and b[cols].dtypes.eq("float64").all()
+    assert b[cols].to_numpy().tobytes() == a[cols].to_numpy().astype(np.float64).tobytes()
+    assert not np.array_equal(old.ad_event_edge, b.ad_event_edge)
+    with pytest.raises(ValueError, match="as-of"):
+        build_v2_prematch_rows(matches, frozen_f14_bytes=raw, **{**opts, "as_of_utc": None})
+    with pytest.raises(ValueError, match="zero fallback"):
+        build_v2_prematch_rows(matches, include_event_edges=False, frozen_f14_bytes=raw, **opts)
+    monkeypatch.setattr(nf, "compute_event_edge_features", lambda rows, **kw: pd.DataFrame(index=rows.index))
+    with pytest.raises(ValueError, match="missing or non-finite"):
+        build_v2_prematch_rows(matches, frozen_f14_bytes=raw, **opts)
