@@ -15,6 +15,7 @@ from prediction.model_adapters import fit_v34_family
 from prediction.sample_recipe import v34_time_weights, v34_unit_labels
 from prediction.v34_recipe import (
     b0_zero_aa, dataframe_to_v34_snapshot, make_v34_fit_transform, make_v34_recipe,
+    wrap_frozen_v34_component,
 )
 
 EARLY = ("big5_early", "early_1900", V34_EARLY_CLEAN)
@@ -228,3 +229,37 @@ def test_nonunit_sample_weights_pass_to_fit_and_are_not_ignored():
         flat = fit_v34_family("lin_reg", x, x, y, np.ones_like(w), seed=42)[name].predict(x)
         _same(ref, new)
         assert np.max(np.abs(flat - new)) > 1e-4
+
+
+def test_wrap_frozen_v34_component_predicts_via_engine():
+    # 冻结子包零拟合推理：经 Engine.predict 输出与原生 predict_v2_bundle 逐层等价。
+    from model.core.v2_engine import _predict_view_family_duals, fit_v2_bundle, predict_v2_bundle
+    from model.core.raw_oof_store import compute_ref_scales_from_duals
+    from model.core.canonical_center import CanonicalPrefixCenterer
+    from model.core.antisym import make_pair_diff
+    tr = _data(EARLY, 1, 50)
+    te = _data(EARLY, 20, 10)
+    cols, dom = get_feature_set("V3_3_EARLY_CLEAN")
+    centerer = CanonicalPrefixCenterer().fit(tr)
+    tr_c = centerer.transform(tr.copy())
+    tr_d = tr_c.copy()
+    tr_d[cols] = make_pair_diff(tr_c, cols)
+    bundle = fit_v2_bundle(tr_d, cols, dom, views=("L1c",), family_weights={"lin_reg": 1.0},
+                           decay=1.0, zpen_gamma=0.3, seed=42, tree_backend="sklearn")
+    _, tr_raw = _predict_view_family_duals(bundle, tr_d)
+    bundle["ref_scales"] = compute_ref_scales_from_duals(tr_d, tr_raw, bundle["views"], bundle["family_weights"])
+    te_c = centerer.transform(te.copy())
+    te_d = te_c.copy()
+    te_d[cols] = make_pair_diff(te_c, cols)
+    ref = predict_v2_bundle(bundle, te_d, return_bundle=True)
+    snap = dataframe_to_v34_snapshot(te, product="big5_early", clock="early_1900", window_id="w_frozen",
+                                     phase="predict", source_snapshot="s1")
+    eng, fitted = wrap_frozen_v34_component(
+        bundle, product="big5_early", clock="early_1900", window_id="w_frozen",
+        predict_from=pd.Timestamp("2025-01-19", tz="UTC"),
+        canonical_centerer=centerer, zero_nongoal_luck=False, source_sha="frozen_test",
+    )
+    pred = eng.predict(fitted, snap, expected_sha=snap.sha256)
+    _same(ref["score_policy"], np.asarray(pred.scaled)[:, 0])
+    meta = dict(snap.row_meta)
+    _same(ref["score_raw_odd"], fitted._scale.bundle(pred.raw, meta)["score_raw_odd"])

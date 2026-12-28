@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 from dataclasses import replace
+from datetime import timedelta
+from types import MappingProxyType
 
 import numpy as np
 import pandas as pd
@@ -15,7 +17,7 @@ from model.core.raw_oof_store import (
     RawOOFStore, combine_spec_component_scores, combine_view_family_duals, compute_ref_scales_from_duals,
 )
 from model.core.v2_engine import VIEW_GROUPS, _predict_view_family_duals, _prepare_group_arrays, apply_antisym_skew_jitter
-from prediction.engine import Engine, FeatureRow, Label, Recipe, ScoreStages, Snapshot, View
+from prediction.engine import Engine, FeatureRow, FittedRun, Label, Recipe, ScoreStages, Snapshot, View
 from prediction.model_adapters import fit_v34_family
 from prediction.sample_recipe import v34_time_weights, v34_unit_labels
 
@@ -293,3 +295,61 @@ def b0_zero_aa(cal_tail_raw, valid_raw, metadata, *, candidate_cal_tail_raw=None
     compare("L6", expected, combine_spec_component_scores(parts))
     return {k: {"max_abs_diff": v, "basis": ("independent_raw" if paired else
                 ("not_observed" if v is None else "shared_frozen_raw"))} for k, v in result.items()}
+
+
+def wrap_frozen_v34_component(component_bundle, *, product, clock, window_id, predict_from,
+                              canonical_centerer=None, zero_nongoal_luck=True, source_sha="frozen"):
+    """将内存中的冻结 V3.4 子包装配为 V4 FittedRun，供 Engine.predict 零拟合逐层核验。"""
+    if product not in _FEATURE_SET:
+        raise ValueError("unsupported product")
+    features, _ = get_feature_set(_FEATURE_SET[product])
+    feat_tuple = tuple(features)
+    views = tuple(component_bundle["views"])
+    weights = dict(component_bundle["family_weights"])
+    zpen_gamma = float(component_bundle["zpen_gamma"])
+    mkt_zcal = bool(component_bundle.get("mkt_zcal", False))
+    ref_scales = component_bundle["ref_scales"]
+    components = tuple((v, f) for v in views for f in weights)
+    predict_at = utc_time(predict_from, "predict_from")
+    stages = make_v34_score_stages(views, weights, zpen_gamma=zpen_gamma, mkt_zcal=mkt_zcal)
+    recipe = Recipe(product, clock, window_id, "unit", components, 0,
+                    predict_at - timedelta(seconds=1), predict_at, stages)
+
+    def transform(s):
+        frame = _frame([r.values for r in s.rows], s.features, s.row_meta)
+        if zero_nongoal_luck and "luck_overperf" in frame:
+            frame.loc[frame["mcat"].ne("goal"), "luck_overperf"] = 0.0
+        if canonical_centerer is not None:
+            frame = canonical_centerer.transform(frame)
+        x = make_pair_diff(frame, list(s.features))
+        return replace(s, rows=tuple(replace(row, values=tuple(a)) for row, a in zip(s.rows, x)))
+
+    def make_predictor(v_name, fam):
+        sub_bundle = dict(
+            views=(v_name,), family_weights={fam: 1.0},
+            view_models={v_name: component_bundle["view_models"][v_name]},
+            fallback_models={v_name: component_bundle["fallback_models"][v_name]},
+        )
+
+        def predict(values, *, row_meta):
+            _, raw = _predict_view_family_duals(sub_bundle, _frame(values, feat_tuple, row_meta))
+            return raw[(v_name, fam)][:, None]
+        return predict
+
+    models = tuple(((v, f), View(v, "v34-frozen-v1", feat_tuple), make_predictor(v, f))
+                   for v, f in components)
+
+    def bundle_fn(raw, row_meta):
+        return combine_view_family_duals(pd.DataFrame(dict(row_meta)), _duals(raw), views, weights,
+                                         ref_scales, zpen_gamma, mkt_zcal, return_bundle=True)
+
+    def scale(raw, fused, *, row_meta):
+        return bundle_fn(raw, row_meta)["score_policy"][:, None]
+    scale.ref_scales, scale.bundle = ref_scales, bundle_fn
+
+    fit_sha = digest_json(["v34-frozen-component-v1", source_sha, product, clock, window_id,
+                           views, list(weights.items()), zpen_gamma, mkt_zcal])
+    tail_raw = MappingProxyType({k: ((0.0,),) for k in components})
+    fitted = FittedRun(recipe, source_sha, source_sha, fit_sha, fit_sha, tail_raw, ("frozen",),
+                       feat_tuple, frozenset(), models, scale, None, transform)
+    return Engine(), fitted
