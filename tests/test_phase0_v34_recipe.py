@@ -244,7 +244,7 @@ def test_wrap_frozen_v34_component_predicts_via_engine():
     tr_c = centerer.transform(tr.copy())
     tr_d = tr_c.copy()
     tr_d[cols] = make_pair_diff(tr_c, cols)
-    bundle = fit_v2_bundle(tr_d, cols, dom, views=("L1c",), family_weights={"lin_reg": 1.0},
+    bundle = fit_v2_bundle(tr_d, cols, dom, views=("L1c",), family_weights={"lin_reg": 0.5, "cls_bt": 0.5},
                            decay=1.0, zpen_gamma=0.3, seed=42, tree_backend="sklearn")
     _, tr_raw = _predict_view_family_duals(bundle, tr_d)
     bundle["ref_scales"] = compute_ref_scales_from_duals(tr_d, tr_raw, bundle["views"], bundle["family_weights"])

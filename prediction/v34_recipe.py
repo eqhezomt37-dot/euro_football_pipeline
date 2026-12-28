@@ -327,8 +327,8 @@ def wrap_frozen_v34_component(component_bundle, *, product, clock, window_id, pr
     def make_predictor(v_name, fam):
         sub_bundle = dict(
             views=(v_name,), family_weights={fam: 1.0},
-            view_models={v_name: component_bundle["view_models"][v_name]},
-            fallback_models={v_name: component_bundle["fallback_models"][v_name]},
+            view_models={v_name: {k: {**m, "fams": [fam]} for k, m in component_bundle["view_models"][v_name].items()}},
+            fallback_models={v_name: {k: {**m, "fams": [fam]} for k, m in component_bundle["fallback_models"][v_name].items()}},
         )
 
         def predict(values, *, row_meta):
