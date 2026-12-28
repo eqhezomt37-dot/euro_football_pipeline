@@ -1,4 +1,4 @@
-"""Historical card forecasts: two pre-frozen residual recipes, one shared forward prior per fold."""
+"""冻结市场残差预测：两折前向线性先验；历史牌盘和角球分开验收。"""
 import os
 for _k in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS", "NUMEXPR_NUM_THREADS"):
     os.environ[_k] = "1"
@@ -18,6 +18,7 @@ import psutil
 from threadpoolctl import threadpool_limits
 
 from scripts import v4_cards_arch_ablation as aa
+from scripts.v4_fullmarket_resid_archive import frozen_window
 
 cd, fc, check = aa.cd, aa.fc, aa.check
 RAW, REG = "C_resid_raw", "C_resid_reg"
@@ -106,32 +107,69 @@ def predict_pair(tr, va, cols, cfg, val, arms=(RAW, REG)):
     return out, receipts
 
 
-def run_window(w, dest, arms=(RAW, REG)):
+def corner_pack(pack,cfg,w):
+    # 取同一个已验签全市场窗后再分域；绝不更改牌盘历史 runner（其源码在旧收据中验签）。
+    frame,plan=cd.b4._track_plan(pack,cd.PACK_SHA,"big5_live",json.dumps(cfg),True,0,True)
+    tr_i,va_i={name:(ti,vi) for name,ti,vi in plan}[w]
+    tr,va=(frame.loc[idx].loc[lambda f:f.mcat.eq("corner")] for idx in (tr_i,va_i))
+    cut=min(pd.Timestamp(w[-7:]+"-01",tz="UTC"),va._decision.min())
+    for f in (tr,va):
+        check(len(f) and f.match_id.dtype==np.dtype("int64") and f.match_id.gt(0).all()
+              and f.season.isin(cd.t.DEV).all() and f._decision.eq(f.kickoff_utc-pd.Timedelta(minutes=20)).all(),
+              "corner ID, market, season or strict clock")
+    check(tr._ready.notna().all() and tr._ready.lt(cut).all()
+          and tr._ready.ge(tr.kickoff_utc+pd.Timedelta(minutes=150)).all()
+          and not set(tr.match_id)&set(va.match_id) and va.season.eq(w[:7]).all()
+          and va.kickoff_utc.dt.strftime("%Y-%m").eq(w[-7:]).all(),"corner maturity/overlap/window")
+    cols=list(cfg["tracks"]["big5_live"]["full_features"])
+    check(len(cols)==len(set(cols))==54,"corner feature order")
+    # 同期同场同市场配对报价，理论先验仍出自唯一 B04_B 算子。
+    def prepare(f):
+        return cd.b4.enrich(cd.b4.contract_quotes(f),"B04_B_5state_init_score")
+    return prepare(tr),prepare(va),cols,cut
+
+
+def run_window(w, dest, arms=(RAW, REG), market="card"):
     started = time.perf_counter()
     check(w in cd.c.WINDOWS, "unknown window")
     record, pack, cfg = inputs()
-    anchor = cd.OUT/"agy_smooth_v1"/"smooth"/w
-    signed = cd.validated_result(anchor, w, "smooth")
-    a = pd.read_parquet(anchor/"predictions.parquet")
-    tr, va, cols, cut = cd.read_pack(pack, cfg, w)
-    check(signed["evidence"]["pack_sha256"] == cd.PACK_SHA and signed["evidence"]["feature_order"] == cols
-          and len(cols) == 54 and not signed["exposure_rows"] and a.season.isin(cd.t.DEV).all()
-          and tr._ready.max() < cut and not set(tr.match_id) & set(va.match_id)
-          and a.mcat.eq("card").all() and a.window_id.eq(w).all()
-          and np.array_equal(a.price_origin.eq("observed"), a.is_star.eq(0)), "outer input mismatch")
-    order = cd.align_candidate(va, a, w)
-    s = a[fc.SM].to_numpy(dtype=np.float64)
-    val = np.empty_like(s)
-    val[order] = s
+    check(market in ("card","corner"), "unsupported market")
+    if market=="card":
+        anchor = cd.OUT/"agy_smooth_v1"/"smooth"/w
+        signed = cd.validated_result(anchor, w, "smooth")
+        a = pd.read_parquet(anchor/"predictions.parquet")
+        tr, va, cols, cut = cd.read_pack(pack, cfg, w)
+        check(signed["evidence"]["pack_sha256"] == cd.PACK_SHA and signed["evidence"]["feature_order"] == cols
+              and len(cols) == 54 and not signed["exposure_rows"] and a.season.isin(cd.t.DEV).all()
+              and tr._ready.max() < cut and not set(tr.match_id) & set(va.match_id)
+              and a.mcat.eq("card").all() and a.window_id.eq(w).all()
+              and np.array_equal(a.price_origin.eq("observed"), a.is_star.eq(0)), "outer input mismatch")
+        order = cd.align_candidate(va, a, w)
+        s = a[fc.SM].to_numpy(dtype=np.float64)
+        val = np.empty_like(s)
+        val[order] = s
+        x,prob,_=cd.frozen(w,record)
+        aligned=aa.align_keys(x[aa.KEY+[cd.L]].assign(**dict(zip(aa.PROB,prob.T))),a)
+        base_p=aligned[aa.PROB].to_numpy()
+        check(np.array_equal(a[cd.L],aligned[cd.L]) and np.allclose(a[cd.D],base_p@cd.t.UNIT,atol=2e-15,rtol=0),
+              "anchor scores")
+        anchor_sha=signed["outputs"]["predictions.parquet"]
+        smooth_name=cd.S
+    else:
+        tr,va,cols,cut=corner_pack(pack,cfg,w)
+        x,anchor_sha=frozen_window(w,record)
+        a=x.loc[x.mcat.eq("corner")].reset_index(drop=True).copy()
+        order=cd.align_candidate(va,a,w)
+        with threadpool_limits(limits=1):
+            val,proof=cd.smooth(tr,va,cols)
+        check(proof["physical_head_fits"]==1,"corner outer linear fit count")
+        s=val[order]
+        smooth_name="CornerSmooth"
+        a[[smooth_name+"_"+k for k in aa.PROB]]=s
+        base_p=a[aa.PROB].to_numpy()
     with threadpool_limits(limits=1):
-        pair, folds = predict_pair(tr, va, cols, cfg, val, arms)
-    x, prob, _ = cd.frozen(w, record)
-    tmp = x[aa.KEY+[cd.L]].copy()
-    tmp[aa.PROB] = prob
-    aligned = aa.align_keys(tmp, a)
-    ps = {cd.S: s, cd.D: aligned[aa.PROB].to_numpy(), **{k:v[order] for k,v in pair.items()}}
-    check(np.array_equal(a[cd.L], aligned[cd.L]) and
-          np.allclose(a[cd.D], ps[cd.D] @ cd.t.UNIT, atol=2e-15, rtol=0), "anchor scores")
+        pair,folds=predict_pair(tr,va,cols,cfg,val,arms)
+    ps={smooth_name:s,cd.D:base_p,**{k:v[order] for k,v in pair.items()}}
     mask = cd.log_prior(va)[1][order]
     for arm, p in ps.items():
         yy = aa.check_probs(p, mask, a.pure_unit.to_numpy())
@@ -140,35 +178,47 @@ def run_window(w, dest, arms=(RAW, REG)):
         a[arm+"_p0"] = (p[:, 2]-yy[:, 2])**2
         if arm in pair:
             a[[arm+"_"+k for k in aa.PROB]] = p
-    h = raw_reference(w, a, ps[RAW]) if RAW in ps else None
+    h = raw_reference(w, a, ps[RAW]) if RAW in ps and market=="card" else None
     dest = Path(dest)
     path = dest/(w+".parquet")
     a.to_parquet(path, index=False)
     evidence = dict(window=w, key_sha256=aa.key_digest(a), prediction_sha256=cd.t.sha_file(path),
-                    raw_sorted_f64_sha256=h, exp04_exact=(w in GOLD and RAW in ps), shared_prior_fits=len(folds), tree_fits=len(arms),
-                    inner=folds, anchor_sha256=signed["outputs"]["predictions.parquet"],
+                    raw_sorted_f64_sha256=h, exp04_exact=(h is not None and w in GOLD), shared_prior_fits=len(folds), tree_fits=len(arms),
+                    inner=folds, anchor_sha256=anchor_sha,
                     seconds=time.perf_counter()-started, worker_peak_mib=cd.t.strict_peak_mib(psutil.Process()))
+    if market=="corner":
+        ob=x.loc[x.mcat.eq("corner") & x.price_origin.eq("observed")]
+        evidence.update(market=market,outer_prior_fits=1,observed_rows=len(ob),
+                        monthly_top_n=int(np.ceil(ob.match_id.nunique()*.1)),
+                        linear_prior=proof,packed_train_rows=len(tr),validated_features=cols,
+                        max_outer_ready=str(tr._ready.max()),first_outer_cut=str(cut),
+                        max_illegal_probability=float(max(p[~mask].max(initial=0) for p in ps.values())))
     cd.t.json_write(dest/(w+".json"), evidence)
     return evidence
 
 
-def summarize(f, windows):
+def summarize(f, windows, market="card", records=None):
     g = f.loc[f.price_origin.eq("observed")].reset_index(drop=True)
     check(not g.duplicated(aa.KEY).any(), "duplicate keys")
     full = tuple(windows) == tuple(cd.c.WINDOWS)
-    check(not full or len(g) == 20230, "observed row count changed")
+    check(f.mcat.eq(market).all(),"written market mismatch")
+    expected_n=519 if market=="card" else sum(rec["monthly_top_n"] for rec in records.values())
+    if full:
+        check(len(g)==(20230 if market=="card" else sum(rec["observed_rows"] for rec in records.values())),
+              "observed row count changed")
     bounds = {}
     for w in windows:
         d = pd.Timestamp(w[-7:]+"-01", tz="UTC")
         bounds[w] = tuple((t.tz_convert("Asia/Shanghai")-pd.Timedelta(hours=12)).date().isoformat()
                           for t in (d, d+pd.offsets.MonthBegin(1)-pd.Timedelta(microseconds=1)))
-    arms = [cd.L, cd.D, cd.S] + [arm for arm in (RAW, REG, XGB, DUAL) if arm in f]
+    smooth_name=cd.S if market=="card" else "CornerSmooth"
+    arms = [cd.L, cd.D, smooth_name] + [arm for arm in (RAW, REG, XGB, DUAL) if arm in f]
     rows, masks, intervals = {}, {}, {}
     integer = np.isclose(g.line, np.rint(g.line), rtol=0, atol=1e-9)
     for arm in arms:
         masks[arm] = aa.cohort(g, arm)
         c = g.loc[masks[arm]].sort_values(["kickoff_utc","match_id"], kind="stable")
-        check(not full or len(c) == 519, "fixed coverage changed")
+        check(not full or len(c) == expected_n, "fixed coverage changed")
         hit, unbeaten, loss = c.pure_unit.gt(0), c.pure_unit.ge(0), c.pure_unit.lt(0)
         check(c.hk_odds.notna().all(), "missing historical price")
         metrics = cd.ev.metrics(c.assign(hit=hit, unbeaten=unbeaten))
@@ -182,7 +232,7 @@ def summarize(f, windows):
                          rank_IC=float(cd.fusion.grouped_rank_corr(g,arm,"pure_unit").mean()),
                          illegal_mass=0. if arm != cd.L else None)
     for arm in arms:
-        for ref in (cd.L,cd.S):
+        for ref in (cd.L,smooth_name):
             if arm == ref:
                 continue
             pair = np.column_stack([masks[ref],masks[arm]])
@@ -198,6 +248,7 @@ def summarize(f, windows):
 
 def main():
     parser = argparse.ArgumentParser(__doc__)
+    parser.add_argument("--market",choices=["card","corner"],default="card")
     parser.add_argument("--windows", required=True, choices=["smoke","full31"])
     parser.add_argument("--workers", type=int, choices=range(1,5), default=1)
     parser.add_argument("--out", type=Path, required=True)
@@ -217,10 +268,10 @@ def main():
         print(f"[{n}/{len(windows)}] {rec['window']} DONE | elapsed {elapsed:.1f}s | ETA {elapsed*(len(windows)-n)/n:.1f}s",flush=True)
     if args.workers == 1:
         for w in windows:
-            done(run_window(w,args.out,arms))
+            done(run_window(w,args.out,arms,args.market))
     else:
         with ProcessPoolExecutor(max_workers=args.workers) as ex:
-            jobs = [ex.submit(run_window,w,args.out,arms) for w in windows]
+            jobs = [ex.submit(run_window,w,args.out,arms,args.market) for w in windows]
             for j in as_completed(jobs):
                 done(j.result())
     frames = []
@@ -228,11 +279,14 @@ def main():
         path = args.out/(w+".parquet")
         check(cd.t.sha_file(path)==records[w]["prediction_sha256"], "partition changed")
         frames.append(pd.read_parquet(path))
-    summary = summarize(pd.concat(frames,ignore_index=True),windows)
+    summary = summarize(pd.concat(frames,ignore_index=True),windows,args.market,records)
     summary.update(windows=windows, evidence=records, regularization=REGULARIZED, xgb_regularization=XGB_REG,
-                   requested_arms=args.arms, physical_fits=sum(r["shared_prior_fits"]+r["tree_fits"] for r in records.values()),
+                   requested_arms=args.arms, physical_fits=sum(r["shared_prior_fits"]+r.get("outer_prior_fits",0)+r["tree_fits"] for r in records.values()),
                    clock="historical +150m maturity floor proxy; actual first publication unknown",
                    pack_sha256=cd.PACK_SHA, script_sha256=cd.t.sha_file(Path(__file__)))
+    if args.market=="corner":
+        summary.update(market="corner",wall_seconds=time.perf_counter()-start,
+                       peak_worker_mib=max(r["worker_peak_mib"] for r in records.values()))
     print(pd.DataFrame.from_dict(summary["arms"],orient="index").round(3).to_string(),flush=True)
     cd.t.json_write(args.out/"summary.json",summary)
 
