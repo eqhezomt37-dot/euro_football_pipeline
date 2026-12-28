@@ -15,7 +15,7 @@ PAIRS=["L-JJ:L-JT","L-JT:L-TT-H","L-TT-H:L-TT-S","L-TT-S:D-Live"]
 LABELS=["Inference clock","Train clock","C1 fit scope","Prediction recipe"]
 ARMS=["L-JJ","L-JT","L-TT-H","L-TT-S","D-Live"]
 
-def plot(evaluation, out):
+def plot(evaluation, out, *, window_count=6):
     plt.rcParams.update({"font.family":"DejaVu Sans","font.size":11,"axes.spines.top":False,"axes.spines.right":False})
     out.mkdir(parents=True,exist_ok=True)
     rows=pd.read_csv(evaluation/"pooled_metrics.csv",encoding="utf-8-sig")
@@ -80,10 +80,10 @@ def plot(evaluation, out):
         ax.bar_label(bars,labels=[f"{v:.1f}" for v in val],padding=3,fontsize=8)
         ax.set_xticks(range(len(ARMS)),ARMS,rotation=25,ha="right")
         ax.axhline(0,color="#777",lw=.8);ax.set_ylabel(label);ax.grid(axis="y",alpha=.12)
-    fig.suptitle("Native-book diagnostics: same six months, unequal scope and strategy")
+    fig.suptitle("Native-book diagnostics: same %s months, unequal scope and strategy" % window_count)
     fig.text(.5,.005,"Blue: V3.4 historical rule. Gold: frozen V4 P19 research rule (not deployed). The bars do not isolate predictor effects.",ha="center",fontsize=9)
     fig.tight_layout(rect=(0,.05,1,.95));save(fig,"03_native_book_diagnostics.png",["pooled_metrics.csv"])
-    (out/"chart_data_index.json").write_text(json.dumps({"source":"final six-window actual evaluation only","charts":records},indent=2),encoding="utf-8-sig")
+    (out/"chart_data_index.json").write_text(json.dumps({"source":f"final {window_count}-window actual evaluation only","charts":records},indent=2),encoding="utf-8-sig")
 
 if __name__=="__main__":
     p=argparse.ArgumentParser(description=__doc__);p.add_argument("--evaluation",type=Path,required=True);p.add_argument("--out",type=Path,required=True)

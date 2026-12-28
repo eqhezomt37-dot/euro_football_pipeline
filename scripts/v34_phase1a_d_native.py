@@ -94,7 +94,8 @@ def sha(path):
     return h.hexdigest()
 
 
-def run(data_root, reference_root):
+def run(data_root, reference_root, *, windows=WINDOWS, out=None):
+    out = OUT if out is None else out
     start = time.perf_counter()
     proc=psutil.Process()
     if os.name=="nt":
@@ -114,10 +115,10 @@ def run(data_root, reference_root):
           np.isclose(full["pnl_w"],float(ref.water.iloc[0]),rtol=0,atol=1e-10) and
           np.isclose(full["unbeaten_rate"],float(ref.unbeaten.iloc[0]),rtol=0,atol=1e-10),
           f"P19 31-window anchor mismatch (not a valid six-window slice): {full}")
-    six=picks.loc[picks.window_id.isin(WINDOWS)].copy()
+    six=picks.loc[picks.window_id.isin(windows)].copy()
     # Keep only key, verified settlement/price/time, selected flags and policy identity for evaluator join.
-    output=OUT/"d_native_selected.parquet"
-    OUT.mkdir(parents=True,exist_ok=True)
+    output=out/"d_native_selected.parquet"
+    out.mkdir(parents=True,exist_ok=True)
     columns=["window_id",*KEY,"price_origin","league","market","decision_at","kickoff_utc",
              "policy_sales_day","sales_day","pure_unit","pnl_w","hk_odds","ev_unit","policy"]
     tmp=output.with_suffix(".tmp")
@@ -130,8 +131,12 @@ def run(data_root, reference_root):
             "full_summary":full,"six_summary":summary(six),"six_windows":{w:summary(six.loc[six.window_id.eq(w)]) for w in WINDOWS},
             "wave_receipts":len(meta["waves"]),"sha256":sha(output),"path":str(output),
             "wall_seconds":time.perf_counter()-start,"peak_rss_mib":getattr(proc.memory_info(),"peak_wset",0)/2**20}
-    json_write(OUT/"d_native_receipt.json",result)
+    if tuple(windows) != WINDOWS:
+        result.pop("six_windows"); result["selected_summary"]=result.pop("six_summary")
+        result["selected_windows"]={w:summary(six.loc[six.window_id.eq(w)]) for w in windows}
+    json_write(out/"d_native_receipt.json",result)
     print(json.dumps(result,ensure_ascii=False),flush=True)
+    return result
 
 
 if __name__=="__main__":

@@ -91,7 +91,7 @@ def assert_window(w, root):
     check(ROOT.resolve() != root.resolve(), "refuse shared worktree writes")
 
 
-def load_source(path, clock, meta, w, frozen=None):
+def read_pool(path, clock):
     actual = pq.ParquetFile(path).schema_arrow.names
     c = list(dict.fromkeys([k for k in KEEP if k in actual]
                            + (["_decision", "strict_quote_time", "quote_timestamp"] if clock == T20 else [])))
@@ -111,6 +111,12 @@ def load_source(path, clock, meta, w, frozen=None):
               all((utc(df[k]) <= df["_when"]).all() for k in ("strict_quote_time", "quote_timestamp")),
               "strict quote time absent/late or T-20 anchor drift")
         df["decision_as_of_utc"] = df["_when"]
+    return df
+
+
+def load_source(path, clock, meta, w, frozen=None):
+    df = read_pool(path, clock)
+    ko = utc(df.kickoff_utc)
     stop = pd.Timestamp(meta["train_cutoff_utc"])
     tr = df.loc[(ko < stop) & (df["_ready"] <= stop)].reset_index(drop=True)
     month = pd.Timestamp(w.split("_")[1] + "-01", tz="UTC")
@@ -307,6 +313,14 @@ def sha_file(p):
         return hashlib.file_digest(f,"sha256").hexdigest()
 
 
+def dev_frames_sha(*frames):
+    digest=hashlib.sha256()
+    for frame in frames:
+        digest.update(repr(tuple((k,str(v)) for k,v in frame.dtypes.items())).encode())
+        digest.update(pd.util.hash_pandas_object(frame,index=True).to_numpy(dtype="uint64").tobytes())
+    return digest.hexdigest()
+
+
 def arm_paths(wd,label):
     return wd/(label+".parquet"),wd/(label+".receipt.json"),wd/(label+".started.json")
 
@@ -445,19 +459,31 @@ def schema_probe(w,expected):
     return digest
 
 
-def main(w,root,preflight=False,probe=False):
+def main(w,root,preflight=False,probe=False,*,phase1b=None):
     start=time.perf_counter()
     proc=psutil.Process()
     if os.name=="nt":
         proc.nice(psutil.BELOW_NORMAL_PRIORITY_CLASS)
         check(proc.nice()==psutil.BELOW_NORMAL_PRIORITY_CLASS,"priority is not BelowNormal")
-    assert_window(w,root)
+    if phase1b is None:
+        assert_window(w,root)
+    else:
+        check(not preflight and not probe and w in phase1b["pending_windows"] and w not in WINDOWS,
+              "unregistered or accepted window: no Phase 1B fit")
     store=RawOOFStore(root/"research/experiments/EXP-V33-ODDS-SHIFT/raw_oof_j1")
     j=store.load_window_raw("J1_CLOSING_on_CLOSING", w)
     jpath=root/"model/artifacts/datasets/big5_v32_dataset.parquet"
     tpath=root/"artifacts/m3_t2_poc/live_t20_strict_rebuilt_4season.parquet"
-    js=load_source(jpath,J1,j["metadata"],w,j)
-    ts=load_source(tpath,T20,j["metadata"],w)
+    meta=j["metadata"]
+    if phase1b is not None:
+        proof=phase1b["records"][w]
+        check(pd.Timestamp(proof["j1_cutoff"])==pd.Timestamp(meta["train_cutoff_utc"]) and
+              all(meta[k+"_sha256"]==v for k,v in proof["j1_frozen_hashes"].items()), "stale J1 cutoff/frozen reference")
+        stat=jpath.stat()
+        check(phase1b["j_source_stat"]==[stat.st_size,stat.st_mtime_ns], "changed J1 source; rerun preflight")
+        meta={**meta, "train_cutoff_utc":proof["effective_fit_cutoff"]}
+    js=load_source(jpath,J1,meta,w,j)
+    ts=load_source(tpath,T20,meta,w)
     d=d_pred(ts[1],w,root)
     expected=make_expected(w,js,ts,d)
     print(json.dumps({"window":w,"J":[len(a) for a in js[:4]],"T":[len(a) for a in ts[:4]],"D":len(d),
@@ -466,23 +492,23 @@ def main(w,root,preflight=False,probe=False):
         if probe:
             print("SCHEMA_PROBE_ONLY SHA256 "+schema_probe(w,expected),flush=True)
         return
-    archive_sha=plan_a_legacy_gate()
-    if w!=SMOKE:
+    archive_sha=plan_a_legacy_gate() if phase1b is None else phase1b["contract_sha256"]
+    if phase1b is None and w!=SMOKE:
         gate=json.loads((OUT/"smoke_gate.json").read_text(encoding="utf-8-sig"))
         check(gate["window_id"]==SMOKE and gate["status"]=="PASS","supervisor smoke gate missing")
-    wd=OUT/w
+    wd=(OUT if phase1b is None else ROOT/'artifacts/v4_phase1b_live31w')/w
     wd.mkdir(parents=True,exist_ok=True)
     # Hash only materialized Dev J1 prefix/validation data, never exposure-containing source bytes.
-    jdev=hashlib.sha256()
-    for frame in js[:2]:
-        jdev.update(repr(tuple((k,str(v)) for k,v in frame.dtypes.items())).encode())
-        jdev.update(pd.util.hash_pandas_object(frame,index=True).to_numpy(dtype="uint64").tobytes())
-    source_sha={str(jpath.relative_to(root))+"#DevProjected":jdev.hexdigest()}
+    source_sha={str(jpath.relative_to(root))+"#DevProjected":dev_frames_sha(*js[:2])}
     source_sha.update({str(p.relative_to(root)):sha_file(p) for p in (tpath,*(root/p for p in D_FILES))})
+    if phase1b is not None:
+        for p,h in {**phase1b["d_sources"],str(tpath.relative_to(root)):phase1b["t_source_sha256"]}.items():
+            check(source_sha[str(Path(p))]==h, "changed T20/D input; rerun preflight")
     frozen_sha={k:j["metadata"][k] for k in ("generation_id","data_snapshot_sha","protocol_sha","valid_raw_sha256","cal_tail_raw_sha256")}
     identity=dict(window_id=w,source_sha=source_sha,frozen_j1_identity=frozen_sha,
         runner_sha=sha_file(Path(__file__)),recipe_sha=hashlib.sha256(repr(SPEC).encode()).hexdigest(),
-        first_attempt_receipt_sha=archive_sha,logical_budget_total=TOTAL_BUDGET)
+        **({"first_attempt_receipt_sha":archive_sha,"logical_budget_total":TOTAL_BUDGET} if phase1b is None else
+           {"phase1b_contract":archive_sha,"logical_budget_total":len(phase1b["pending_windows"])*len(TRAIN_GROUPS)}))
     rec=wd/"train_receipt.json"
     with window_lock(wd/"window.claim"):
         progress=dict(window_id=w,status="RUNNING",logical_train_windows_started=0,logical_train_windows_done=0,
