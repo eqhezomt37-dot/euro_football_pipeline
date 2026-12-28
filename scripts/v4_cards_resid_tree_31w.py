@@ -21,7 +21,10 @@ from scripts import v4_cards_arch_ablation as aa
 
 cd, fc, check = aa.cd, aa.fc, aa.check
 RAW, REG = "C_resid_raw", "C_resid_reg"
-ARMS = (cd.L, cd.D, cd.S, RAW, REG)
+XGB, DUAL = "C_resid_reg_xgb", "C_resid_dual"
+CHOICES = {"raw":RAW, "reg":REG, "reg_xgb":XGB}
+XGB_REG = dict(n_estimators=200,learning_rate=.015,max_depth=4,min_child_weight=200,
+               reg_lambda=10.,subsample=.8,colsample_bytree=.8)
 # Fewer trees, smaller steps/leaves and stronger regularization; no validation-based selection.
 REGULARIZED = dict(n_estimators=200, learning_rate=.015, num_leaves=15, min_child_samples=200, reg_lambda=10.)
 GOLD = dict(zip(fc.WINDOWS, [
@@ -51,11 +54,14 @@ def forward_pairs(tr):
 
 
 def recipe(cfg, arm):
-    check(arm in (RAW, REG), "unknown recipe")
+    check(arm in (RAW, REG, XGB), "unknown recipe")
     if arm == RAW:
         return cfg
     result = deepcopy(cfg)
-    result["models"]["lightgbm"].update(REGULARIZED)
+    if arm == XGB:
+        result["models"]["xgboost"].update(XGB_REG)
+    else:
+        result["models"]["lightgbm"].update(REGULARIZED)
     return result
 
 
@@ -67,7 +73,7 @@ def raw_reference(w, a, p):
     return h
 
 
-def predict_pair(tr, va, cols, cfg, val):
+def predict_pair(tr, va, cols, cfg, val, arms=(RAW, REG)):
     parts, receipts = [], []
     for learn, hold in forward_pairs(tr):
         p, _ = cd.smooth(learn, hold, cols)
@@ -89,15 +95,18 @@ def predict_pair(tr, va, cols, cfg, val):
         return val
 
     out = {}
-    for arm in (RAW, REG):
-        pred, count = cd.b4._fit(meta, y, cols, "lightgbm", recipe(cfg, arm), 42, None,
+    for arm in arms:
+        family = "xgboost" if arm == XGB else "lightgbm"
+        pred, count = cd.b4._fit(meta, y, cols, family, recipe(cfg, arm), 42, None,
                                   "cpu", "B04_B_5state_init_score", 5, prior=prior)
         check(count == 1, "unexpected fit count")
         out[arm] = cd.b4._restrict(pred(va), geom)
+    if REG in out and XGB in out:
+        out[DUAL] = .5 * out[REG] + .5 * out[XGB]
     return out, receipts
 
 
-def run_window(w, dest):
+def run_window(w, dest, arms=(RAW, REG)):
     started = time.perf_counter()
     check(w in cd.c.WINDOWS, "unknown window")
     record, pack, cfg = inputs()
@@ -115,7 +124,7 @@ def run_window(w, dest):
     val = np.empty_like(s)
     val[order] = s
     with threadpool_limits(limits=1):
-        pair, folds = predict_pair(tr, va, cols, cfg, val)
+        pair, folds = predict_pair(tr, va, cols, cfg, val, arms)
     x, prob, _ = cd.frozen(w, record)
     tmp = x[aa.KEY+[cd.L]].copy()
     tmp[aa.PROB] = prob
@@ -131,12 +140,12 @@ def run_window(w, dest):
         a[arm+"_p0"] = (p[:, 2]-yy[:, 2])**2
         if arm in pair:
             a[[arm+"_"+k for k in aa.PROB]] = p
-    h = raw_reference(w, a, ps[RAW])
+    h = raw_reference(w, a, ps[RAW]) if RAW in ps else None
     dest = Path(dest)
     path = dest/(w+".parquet")
     a.to_parquet(path, index=False)
     evidence = dict(window=w, key_sha256=aa.key_digest(a), prediction_sha256=cd.t.sha_file(path),
-                    raw_sorted_f64_sha256=h, exp04_exact=w in GOLD, shared_prior_fits=2, tree_fits=2,
+                    raw_sorted_f64_sha256=h, exp04_exact=(w in GOLD and RAW in ps), shared_prior_fits=len(folds), tree_fits=len(arms),
                     inner=folds, anchor_sha256=signed["outputs"]["predictions.parquet"],
                     seconds=time.perf_counter()-started, worker_peak_mib=cd.t.strict_peak_mib(psutil.Process()))
     cd.t.json_write(dest/(w+".json"), evidence)
@@ -153,9 +162,10 @@ def summarize(f, windows):
         d = pd.Timestamp(w[-7:]+"-01", tz="UTC")
         bounds[w] = tuple((t.tz_convert("Asia/Shanghai")-pd.Timedelta(hours=12)).date().isoformat()
                           for t in (d, d+pd.offsets.MonthBegin(1)-pd.Timedelta(microseconds=1)))
+    arms = [cd.L, cd.D, cd.S] + [arm for arm in (RAW, REG, XGB, DUAL) if arm in f]
     rows, masks, intervals = {}, {}, {}
     integer = np.isclose(g.line, np.rint(g.line), rtol=0, atol=1e-9)
-    for arm in ARMS:
+    for arm in arms:
         masks[arm] = aa.cohort(g, arm)
         c = g.loc[masks[arm]].sort_values(["kickoff_utc","match_id"], kind="stable")
         check(not full or len(c) == 519, "fixed coverage changed")
@@ -171,7 +181,7 @@ def summarize(f, windows):
                          integer_push_brier=float(g.loc[integer,arm+"_p0"].mean()) if arm != cd.L else None,
                          rank_IC=float(cd.fusion.grouped_rank_corr(g,arm,"pure_unit").mean()),
                          illegal_mass=0. if arm != cd.L else None)
-    for arm in ARMS:
+    for arm in arms:
         for ref in (cd.L,cd.S):
             if arm == ref:
                 continue
@@ -191,7 +201,11 @@ def main():
     parser.add_argument("--windows", required=True, choices=["smoke","full31"])
     parser.add_argument("--workers", type=int, choices=range(1,5), default=1)
     parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--arms", nargs="+", choices=CHOICES, default=["reg","reg_xgb"])
     args = parser.parse_args()
+    arms = tuple(CHOICES[k] for k in args.arms)
+    if len(set(arms)) != len(arms):
+        parser.error("duplicate --arms")
     windows = list(cd.c.WINDOWS if args.windows=="full31" else fc.WINDOWS[:1])
     args.out.mkdir(parents=True, exist_ok=False)
     start = time.perf_counter()
@@ -203,10 +217,10 @@ def main():
         print(f"[{n}/{len(windows)}] {rec['window']} DONE | elapsed {elapsed:.1f}s | ETA {elapsed*(len(windows)-n)/n:.1f}s",flush=True)
     if args.workers == 1:
         for w in windows:
-            done(run_window(w,args.out))
+            done(run_window(w,args.out,arms))
     else:
         with ProcessPoolExecutor(max_workers=args.workers) as ex:
-            jobs = [ex.submit(run_window,w,args.out) for w in windows]
+            jobs = [ex.submit(run_window,w,args.out,arms) for w in windows]
             for j in as_completed(jobs):
                 done(j.result())
     frames = []
@@ -215,7 +229,8 @@ def main():
         check(cd.t.sha_file(path)==records[w]["prediction_sha256"], "partition changed")
         frames.append(pd.read_parquet(path))
     summary = summarize(pd.concat(frames,ignore_index=True),windows)
-    summary.update(windows=windows, evidence=records, regularization=REGULARIZED, physical_fits=4*len(windows),
+    summary.update(windows=windows, evidence=records, regularization=REGULARIZED, xgb_regularization=XGB_REG,
+                   requested_arms=args.arms, physical_fits=sum(r["shared_prior_fits"]+r["tree_fits"] for r in records.values()),
                    clock="historical +150m maturity floor proxy; actual first publication unknown",
                    pack_sha256=cd.PACK_SHA, script_sha256=cd.t.sha_file(Path(__file__)))
     print(pd.DataFrame.from_dict(summary["arms"],orient="index").round(3).to_string(),flush=True)

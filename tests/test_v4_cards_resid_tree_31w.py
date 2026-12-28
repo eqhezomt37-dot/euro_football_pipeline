@@ -32,3 +32,20 @@ def test_exp04_invalid_probabilities_cannot_pass_golden():
     a = pd.DataFrame({k:[1,2] for k in rr.aa.KEY})
     with pytest.raises((ValueError, RuntimeError, AssertionError),match="exp04"):
         rr.raw_reference(rr.fc.WINDOWS[0],a,np.full((2,5),.2))
+
+
+def test_xgb_uses_one_base_margin_and_frozen_config():
+    cfg = {"models":{"lightgbm":{}, "xgboost":{"max_depth":6}}}
+    recipe = rr.recipe(cfg,rr.XGB)
+    assert recipe["models"]["xgboost"] == rr.XGB_REG
+    assert cfg["models"]["xgboost"] == {"max_depth":6}
+    # No effective split/update: the returned posterior must reproduce the input
+    # prior, not a uniform posterior or softmax(2*log(prior)).
+    tr = pd.DataFrame({"feature":[0.]*10})
+    va = tr.iloc[:2].copy()
+    prior = np.array([.10,.15,.3,.25,.20])
+    pred, count = rr.cd.b4._fit(tr,np.tile(np.arange(5),2),["feature"],"xgboost",recipe,42,None,
+                                "cpu","B04_B_5state_init_score",5,
+                                prior=lambda f,mask=None: np.tile(prior,(len(f),1)))
+    assert count == 1
+    np.testing.assert_allclose(pred(va),np.tile(prior,(len(va),1)),atol=1e-6)
