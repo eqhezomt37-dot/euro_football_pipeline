@@ -1111,7 +1111,8 @@ def select_v4_online(candidates, *, mode, cap=5, hard_cap=5, ev_min=.02,
                      history_unit="wave_fixture_best", history_ev_floor=0.02,
                      q_comparison=">=", pool_rule_id="ALL20_LEGAL",
                      history_water_min=None, exec_water_min=None, model_id=None,
-                     history_model_id=None, warmup_action="ev_only"):
+                     history_model_id=None, warmup_action="ev_only",
+                     include_wave_receipts: bool = True):
     """V4 唯一在线选择器；历史池与当前执行池始终从独立输入副本构造。"""
     _validate_q_quantile(q_quantile)
     if mode not in {"early_batch", "live_wave"} or q25_mode not in {"disabled", "prior_positive_ev_q25"}:
@@ -1253,6 +1254,77 @@ def select_v4_online(candidates, *, mode, cap=5, hard_cap=5, ev_min=.02,
             "density_per_slot": density_per_slot, "dynamic_quality": dynamic_quality, "waves": []}
     if pool.empty:
         return pool.reset_index(drop=True), meta
+    # 批量离线回放快速通道：跳过逐波全量历史排序与 SHA256 字符串拼接，纯 NumPy 切片保持逐单严格等价。
+    if (not include_wave_receipts and not oracle_hindsight and not dynamic_quality
+            and density_per_slot is None and history_scope == "expanding" and history_days is None):
+        capacity = min(hard_cap, cap)
+        hist_ev = history_rows.ev_unit.to_numpy(dtype="float64", copy=False) if not history_rows.empty else np.empty(0, dtype="float64")
+        pool_days = pool.sales_day.to_numpy(copy=False)
+        pool_dec_ns = pool.decision_at.array.asi8
+        pool_ev = pool.ev_unit.to_numpy(dtype="float64", copy=False)
+        pool_ids = pool.match_id.to_numpy(dtype="int64", copy=False)
+        n_pool = len(pool)
+        # pool 已按 decision_at 升序排列，sales_day 随 decision_at 单调非降，直接按连续段切波。
+        wave_starts = np.empty(n_pool, dtype="int64")
+        n_waves = 0
+        if n_pool:
+            wave_starts[0] = 0
+            n_waves = 1
+            change = np.flatnonzero((pool_dec_ns[1:] != pool_dec_ns[:-1]) | (pool_days[1:] != pool_days[:-1])) + 1
+            wave_starts[1:1 + len(change)] = change
+            n_waves += len(change)
+        q_cache: dict[int, float | None] = {}
+        issued_fast: set[int] = set()
+        chosen_all: list[int] = []
+        cur_day = None
+        remaining = capacity
+        last_q = None
+        waves_meta = []
+        for wi in range(n_waves):
+            w0 = int(wave_starts[wi])
+            w1 = int(wave_starts[wi + 1]) if wi + 1 < n_waves else n_pool
+            day = pool_days[w0]
+            if day != cur_day:
+                cur_day = day
+                remaining = capacity
+            at_ns = int(pool_dec_ns[w0])
+            history_end = int(np.searchsorted(ready_ns, at_ns, side="left"))
+            if history_end in q_cache:
+                q_threshold = q_cache[history_end]
+            else:
+                if q25_mode != "disabled" and history_end > 0:
+                    q_threshold = float(np.quantile(hist_ev[:history_end], q_quantile))
+                else:
+                    q_threshold = None
+                q_cache[history_end] = q_threshold
+            last_q = q_threshold
+            waves_meta.append({"sales_day": day, "decision_at_ns": at_ns})
+            if remaining <= 0:
+                continue
+            if q_threshold is None and q25_mode != "disabled" and warmup_action == "no_action":
+                threshold = float("inf")
+            else:
+                threshold = max(ev_min, q_threshold) if q_threshold is not None else ev_min
+            w_ev = pool_ev[w0:w1]
+            w_ids = pool_ids[w0:w1]
+            pass_q = w_ev >= threshold if q_comparison == ">=" else w_ev > threshold
+            passing = pass_q & (w_ev > ev_min)
+            if not passing.any():
+                continue
+            seen_matches: set[int] = set()
+            for pos in np.flatnonzero(passing):
+                mid = int(w_ids[pos])
+                if mid in issued_fast or mid in seen_matches:
+                    continue
+                chosen_all.append(w0 + int(pos))
+                seen_matches.add(mid)
+                issued_fast.add(mid)
+                remaining -= 1
+                if remaining <= 0:
+                    break
+        meta["q_threshold"] = last_q
+        meta["waves"] = waves_meta
+        return (pool.iloc[chosen_all].reset_index(drop=True) if chosen_all else pool.iloc[:0].copy()), meta
     def best(frame):
         return frame.sort_values(order, ascending=[False, True, True]).drop_duplicates("match_id")
 

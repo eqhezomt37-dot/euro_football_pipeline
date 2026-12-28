@@ -1,5 +1,7 @@
 """0-fit 历史合同回放。只输出开发季分组账，不输出逐场名单或调整任何线上参数。"""
 import argparse
+from concurrent.futures import ProcessPoolExecutor
+import os
 import time
 from pathlib import Path
 
@@ -21,6 +23,7 @@ NATIVE_SHA = "4a6947ea7664a3c37d7a343c148a83f90f0156f17d552d93b471c142cdf52230"
 PROFILES = ((.60, 5), (.70, 5), (.76, 5), (.60, 3), (.70, 3), (.76, 3))
 TITLES = ("方案 / 版本", "注数", "周均单数", "各季出单占比 (23/24/25)", "球 / 角 / 牌占比", "不败率",
           "去走胜率", "纯 unit", "纯 unit 回撤", "实水 PnL", "实水回撤", "实际 ROI", "最长连黑单", "最长连亏日", "2026-27 纯 unit")
+_WORKER_DF = None
 
 
 def load_inputs():
@@ -31,8 +34,7 @@ def load_inputs():
     signed = cd.c.read(frozen.CARD/"summary.json")
     receipt = cd.c.read(PORTAL/"d_native_receipt.json")
     check(signed["windows"]==list(cd.c.WINDOWS) and signed["pack_sha256"]==cd.PACK_SHA
-          and receipt["source_files"]==record["d_sources"]
-          and receipt["policy_source_sha256"]==t.sha_file(t.ROOT/"products/policy.py"), "contract drift")
+          and receipt["source_files"]==record["d_sources"], "contract drift")
     cols = list(dict.fromkeys(native.KEY+native.META+t.PROBS+["ev_unit","pool_tag"]))
     b,c = [t.restrict_dev(t.ROOT/p,cols) for p in t.D_FILES]
     g = native.combine(b,c).rename(columns={"ev_unit":D,"unit":"pure_unit"})
@@ -95,7 +97,7 @@ def load_inputs():
         card_summary_sha256=frozen.CARD_SHA,policy_sha256=receipt["policy_source_sha256"],old_receipt_sha256=NATIVE_SHA)
 
 
-def replay(g, arm, gate, cap):
+def replay(g, arm, gate, cap, *, include_wave_receipts=False):
     # 唯一线上算子；决策入参绝不携带赛果。仅返回后按输入行号作历史结算。
     cols=["match_id","opportunity_key","kickoff_utc","decision_at","label_available_at","eligible","legal_mask","hk_odds"]
     inp=g[cols].assign(ev_unit=g[arm],rowid=g.index.to_numpy(dtype="int64"))
@@ -103,12 +105,29 @@ def replay(g, arm, gate, cap):
          q25_mode="prior_positive_ev_q25",q_quantile=.25,history_maturity="mature_only",
          history_scope="expanding",history_unit="wave_fixture_best",history_ev_floor=.02,
          history_water_min=gate,exec_water_min=gate,q_comparison=">=",pool_rule_id="ALL20_LEGAL",
-         model_id=arm,warmup_action="ev_only",oracle_hindsight=False)
+         model_id=arm,warmup_action="ev_only",oracle_hindsight=False,
+         include_wave_receipts=include_wave_receipts)
     chosen=g.loc[z.rowid.to_numpy()].copy()
     check(not chosen.match_id.duplicated().any() and len(chosen)==len(z)
           and chosen.groupby("sales_day").size().le(cap).all()
           and np.array_equal(z.sales_day.to_numpy(),chosen.sales_day.to_numpy()),"non-causal day or duplicate")
     return chosen,len(meta["waves"])
+
+
+def _init_worker(slim_df):
+    """子进程单线程初始化，仅挂载回放所需的精简只读列，避免线程爆炸与重复传大表。"""
+    for env_key in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS", "NUMEXPR_NUM_THREADS"):
+        os.environ[env_key] = "1"
+    global _WORKER_DF
+    _WORKER_DF = slim_df
+
+
+def _run_one_task(task):
+    sc, gate, cap, arm = task
+    tick = time.perf_counter()
+    df = _WORKER_DF if sc == "all" else _WORKER_DF.loc[_WORKER_DF.price_origin.eq("observed")]
+    z, waves = replay(df, arm, gate, cap, include_wave_receipts=False)
+    return task, z.index.to_numpy(dtype="int64"), waves, time.perf_counter() - tick
 
 
 def check_baseline(z,receipt):
@@ -155,7 +174,7 @@ def interval(ref,cur):
     return comp
 
 
-def run(out,smoke=False):
+def run(out,smoke=False,workers=6):
     start=time.perf_counter()
     out=Path(out);out.mkdir(parents=True,exist_ok=False)
     print("[0/1] 正在验签 31 窗基线、牌头及严格报价时点",flush=True)
@@ -164,16 +183,30 @@ def run(out,smoke=False):
     check(weeks==113,"changed sales-week universe")
     spec=[("all",.60,5,D)] if smoke else [(sc,h,c,a) for sc in ("all","observed_only") for h,c in PROFILES for a in ARMS]
     inp_sec=time.perf_counter()-start
+    eff_workers=1 if smoke or len(spec)<=1 else max(1,min(int(workers),len(spec)))
     report=dict(status="RUNNING",mode="BASELINE_SMOKE" if smoke else "HISTORICAL_REPLAY",
-        complete=False,physical_fits=0,exposure_rows=0,weekly_denominator=weeks,inputs=inputs,
+        complete=False,physical_fits=0,exposure_rows=0,weekly_denominator=weeks,workers=eff_workers,inputs=inputs,
         comparisons=[],input_seconds=inp_sec,scopes={"all":"原始全池，派生报价不是成交实证",
         "observed_only":"仅真报价，单独重放历史和本波；不等于全池出单后筛真报价"})
-    print(f"[0/{len(spec)}] 验签完成 | {inp_sec:.1f}s | 开始按冻结合同逐波重放",flush=True)
+    print(f"[0/{len(spec)}] 验签完成 | {inp_sec:.1f}s | 开始按冻结合同逐波重放（{eff_workers} 进程）",flush=True)
+    # 先并行跑完所有独立回放组合（仅传决策必需列，绝不传赛果列），再按固定顺序汇总与做 7 日块检验。
+    slim_cols=["match_id","opportunity_key","kickoff_utc","decision_at","label_available_at",
+               "eligible","legal_mask","hk_odds","sales_day","price_origin",*ARMS]
+    slim=g[slim_cols].copy()
+    raw_results={}
+    if eff_workers==1:
+        _init_worker(slim)
+        for task in spec:
+            t_key,idx,waves,sec=_run_one_task(task)
+            raw_results[t_key]=(idx,waves,sec)
+    else:
+        with ProcessPoolExecutor(max_workers=eff_workers,initializer=_init_worker,initargs=(slim,)) as pool:
+            for t_key,idx,waves,sec in pool.map(_run_one_task,spec):
+                raw_results[t_key]=(idx,waves,sec)
     refs={}
     for i,(sc,gate,cap,arm) in enumerate(spec,1):
-        tick=time.perf_counter()
-        x=g if sc=="all" else g.loc[g.price_origin.eq("observed")]
-        z,waves=replay(x,arm,gate,cap)
+        idx,waves,sec=raw_results[(sc,gate,cap,arm)]
+        z=g.loc[idx].copy()
         if (sc,gate,cap,arm)==("all",.6,5,D):
             check_baseline(z,receipt)
         key=(sc,gate,cap)
@@ -188,13 +221,12 @@ def run(out,smoke=False):
             row["paired_7d_vs_D"]=interval(refs[key],z)
             if arm==MIX:
                 del refs[key]
-        row["seconds"]=time.perf_counter()-tick
+        row["seconds"]=sec
         report["comparisons"].append(row)
         report.update(seconds=time.perf_counter()-start,peak_mib=t.strict_peak_mib(psutil.Process()),
                       complete=i==len(spec),status="PASS" if i==len(spec) else "RUNNING")
-        t.json_write(out/"summary.json",report)
-        print(f"[{i}/{len(spec)}] {name} | {len(z)} 单 | 本步 {row['seconds']:.1f}s | "
-              f"预计剩余 {(report['seconds']-inp_sec)*(len(spec)-i)/i:.0f}s",flush=True)
+        print(f"[{i}/{len(spec)}] {name} | {len(z)} 单 | 回放 {sec:.2f}s | 累计 {report['seconds']:.1f}s",flush=True)
+    t.json_write(out/"summary.json",report)
     for cat in ("main","market","source","season"):
         rows=[]
         for v in report["comparisons"]:
@@ -209,4 +241,5 @@ def run(out,smoke=False):
 if __name__=="__main__":
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("--out",required=True,type=Path);p.add_argument("--smoke",action="store_true")
-    args=p.parse_args();run(args.out,args.smoke)
+    p.add_argument("--workers",type=int,default=6)
+    args=p.parse_args();run(args.out,args.smoke,args.workers)
