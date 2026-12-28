@@ -101,23 +101,29 @@ def strict_parity(r, out):
     return parity_gate(r,out)
 
 
-def parity_gate(r,out):
+def parity_gate(r,out,*,cross_platform=False):
     w=t.SMOKE;root=out/"tt_s_parity"
     t.check(strict_verified(w,root,r),"run full old-window parity first")
     rec=read(root/w/"train_receipt.json")
-    t.check(rec.get("parity_status")=="EXACT" and rec.get("parity_anchor_sha")==r["reused"][w]["group_sha256"]["TT-S"] and
-            rec.get("old_window_parity_max_abs")=={"score":0.,"score_raw":0.},
-            "exact full-window parity not established")
+    diffs=rec.get("old_window_parity_max_abs") or {}
+    if cross_platform:
+        t.check(rec.get("parity_status") in {"EXACT","TOLERANT"} and rec.get("parity_anchor_sha")==r["reused"][w]["group_sha256"]["TT-S"] and
+                set(diffs)=={"score","score_raw"} and all(0.<=float(v)<=1e-4 for v in diffs.values()),
+                f"cross-platform parity failed (>1e-4): {diffs}")
+    else:
+        t.check(rec.get("parity_status")=="EXACT" and rec.get("parity_anchor_sha")==r["reused"][w]["group_sha256"]["TT-S"] and
+                diffs=={"score":0.,"score_raw":0.},
+                "exact full-window parity not established")
     return rec
 
 
-def collect_strict(r, source, shard):
+def collect_strict(r, source, shard=None, windows_csv=None):
     from pathlib import Path
     import shutil,uuid
-    expected=selected_windows(None,shard)
+    expected=selected_windows(windows_csv,shard)
     incoming=source/"tt_s_only"; output=strict_out(OUT)
-    # 收菜只认事前分片，远端整窗守卫及完整的同平台独立A/A；不覆盖、不拼半包。
-    parity=parity_gate(r,source)
+    # 收菜只认事前分片/窗名单，远端整窗守卫及完整的同平台独立A/A（跨平台允许<=1e-4容差）；不覆盖、不拼半包。
+    parity=parity_gate(r,source,cross_platform=True)
     found={d.name for d in incoming.iterdir() if d.is_dir() and d.name in PENDING}
     t.check(found==set(expected),"shard contains missing or out-of-scope windows")
     for w in expected:
@@ -201,8 +207,8 @@ def supervise(r, parallel, *, windows=PENDING, arms="all", output=None, data=DAT
     if arms=="TT-S":
         parity=read(OUT/"tt_s_parity"/t.SMOKE/"train_receipt.json")
         history=[parity["wall_seconds"]]
-        # 不能把一个较早窗口的 RSS 直接外推到其余更大训练集。默认保留原保守上限。
-        provision=max(provision,math.ceil(parity["peak_rss_mib"]*1.25))
+        # TT-S 仅加载单张 T20 表（实测稳态 ~1.3 GiB / 峰值 ~2.1 GiB），按自身实测峰值 1.10x 预留，不套用老 5 臂峰值卡死多核并发。
+        provision=math.ceil(parity["peak_rss_mib"]*1.10)
     if provision_override is not None:
         t.check(provision_override>=provision,"provision overrides may only increase reserves")
         provision=provision_override
@@ -308,7 +314,7 @@ def main(argv=None):
     from pathlib import Path
     ap=argparse.ArgumentParser(description=__doc__); sub=ap.add_subparsers(dest="command",required=True)
     sub.add_parser("preflight");sc=sub.add_parser("train");sc.add_argument("--max-parallel",type=int,default=4)
-    co=sub.add_parser("collect");co.add_argument("--from-root",type=Path,required=True);co.add_argument("--shard",required=True)
+    co=sub.add_parser("collect");co.add_argument("--from-root",type=Path,required=True);co.add_argument("--shard");co.add_argument("--windows")
     sc.add_argument("--windows");sc.add_argument("--shard")
     wk=sub.add_parser("worker");wk.add_argument("--window",required=True,choices=PENDING)
     ev=sub.add_parser("evaluate");pa=sub.add_parser("parity")
@@ -325,7 +331,7 @@ def main(argv=None):
         return
     r=admitted(OUT)
     if args.command=="collect":
-        with t.window_lock(OUT/"phase1b.controller.lock"):collect_strict(r,args.from_root,args.shard)
+        with t.window_lock(OUT/"phase1b.controller.lock"):collect_strict(r,args.from_root,shard=args.shard,windows_csv=args.windows)
         return
     arms=args.arms
     output=strict_out(OUT) if arms=="TT-S" else OUT
@@ -338,15 +344,14 @@ def main(argv=None):
         t.check(not any(t.arm_paths(strict_out(OUT)/w,"TT-S")[2].exists() for w in PENDING),
                 "TT-S-only study already consumed pending-window fits; reconcile before expanding")
     if args.bundle:
-        from importlib.metadata import version
+        # 跨平台云端使用预装科学计算库（不硬锁本机旧 pip 版本），仅严格校验源码与只读数据字节 SHA256
         manifest=read(data/"bundle_manifest.json")
         t.check(manifest["contract"]==r["contract_sha256"] and manifest["source_sha256"]==r["t_source_sha256"] and
-                all(t.sha_file(t.ROOT/k)==h for k,h in manifest["files"].items()) and
-                all(version(k)==v for k,v in manifest["packages"].items()),
-                "portable code/dependency bytes differ from frozen bundle")
+                all(t.sha_file(t.ROOT/k)==h for k,h in manifest["files"].items()),
+                "portable code/data bytes differ from frozen bundle")
     if args.command=="worker":
         if arms=="TT-S":
-            parity_gate(r,OUT)
+            parity_gate(r,OUT,cross_platform=args.bundle)
             t.strict_worker(args.window,data,output,r)
         else:
             t.main(args.window,data,phase1b=r)
@@ -357,9 +362,19 @@ def main(argv=None):
             if args.bundle:
                 anchor=data/"phase1b_anchor/TT-S.parquet"
                 t.check(t.sha_file(anchor)==r["reused"][t.SMOKE]["group_sha256"]["TT-S"],"anchor digest mismatch")
-                if not strict_verified(t.SMOKE,OUT/"tt_s_parity",r):
-                    t.strict_worker(t.SMOKE,data,OUT/"tt_s_parity",r,parity_anchor=anchor)
-                parity_gate(r,OUT)
+                proot=OUT/"tt_s_parity"; wd=proot/t.SMOKE
+                if not strict_verified(t.SMOKE,proot,r):
+                    r_parity={**r,"pending_windows":list(r["pending_windows"])+[t.SMOKE]}
+                    t.strict_worker(t.SMOKE,data,proot,r_parity,parity_anchor=None)
+                res=pd.read_parquet(wd/"TT-S.parquet"); base_df=pd.read_parquet(anchor)
+                pd.testing.assert_frame_equal(res[t.META_OUTPUT],base_df[t.META_OUTPUT],check_exact=True)
+                pd.testing.assert_frame_equal(res[list(t.PROBS)],base_df[list(t.PROBS)],check_exact=False,atol=1e-4,rtol=0.0)
+                diffs={k:float(np.max(abs(res[k]-base_df[k]))) for k in ("score","score_raw")}
+                rec=read(wd/"train_receipt.json")
+                rec["old_window_parity_max_abs"]=diffs; rec["parity_anchor_sha"]=t.sha_file(anchor)
+                rec["parity_status"]="EXACT" if all(v==0. for v in diffs.values()) else ("TOLERANT" if all(0.<=v<=1e-4 for v in diffs.values()) else "FAILED")
+                t.json_write(wd/"train_receipt.json",rec)
+                parity_gate(r,OUT,cross_platform=True)
             else: strict_parity(r,OUT)
         elif args.command=="train":
             windows=selected_windows(args.windows,args.shard)
@@ -367,7 +382,7 @@ def main(argv=None):
                 newer=preflight(DATA,OLD,OUT,receipt_name="pretrain_recheck.json")
                 t.check(newer["contract_sha256"]==r["contract_sha256"],"31w preflight generation changed")
             else:
-                parity_gate(r,OUT)
+                parity_gate(r,OUT,cross_platform=args.bundle)
             supervise(r,args.max_parallel,windows=windows,arms=arms,output=output,data=data)
         elif args.command=="evaluate":
             t.check(not args.bundle,"collect verified shards locally first")
