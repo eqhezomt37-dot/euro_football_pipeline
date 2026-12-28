@@ -295,3 +295,30 @@ def load_deterministic_artifact(path: str | Path):
         return NativePredictor(model, "catboost", payload["seed"])
     raise ValueError("未知模型 artifact 格式")
 
+
+def fit_v34_family(name, x_raw, x_scaled, unit, weights, *, seed, si_pow=0.50,
+                   tree_backend="sklearn", tree_n_jobs=1):
+    """研究用薄适配：复用现役六族的监督目标、正则和训练实现，不伪装成可发布工件。
+
+    x_raw 是树族入口，允许真实 NaN；线性/核族消费组内标准化后的 x_scaled。
+    此处不复用旧五适配器的全有限约束或十位舍入，以免引入 V3.4 数值漂移。
+    """
+    from infrastructure.contracts import FAMILIES
+    from model.core.v2_engine import _fit_single_family
+    from prediction.sample_recipe import v34_unit_labels
+
+    x = np.asarray(x_raw, dtype=np.float32)
+    xs = np.asarray(x_scaled, dtype=np.float32)
+    u = np.asarray(unit, dtype=np.float64)
+    w = np.asarray(weights, dtype=np.float32)
+    win, unb, decisive = v34_unit_labels(u)
+    if (name not in FAMILIES or tree_backend not in {"sklearn", "native"}
+            or x.ndim != 2 or not x.size or xs.shape != x.shape
+            or len(u) != len(x) or w.shape != u.shape
+            or not np.isfinite(w).all() or (w <= 0).any() or np.isinf(x).any()
+            or (name in {"lin_reg", "cls_bt", "krr_nys"} and not np.isfinite(xs).all())
+            or not np.isfinite(si_pow) or si_pow < 0 or tree_n_jobs != 1):
+        raise ValueError("invalid V3.4 family, matrix, weights or fitting parameters")
+    ratio = max(0.45, (len(x) / 2000.0) ** si_pow) if si_pow > 0 else 1.0
+    return _fit_single_family(name, x, xs, u.astype(np.float32), win, unb, decisive, w,
+                              ratio, seed, tree_n_jobs, tree_backend=tree_backend)

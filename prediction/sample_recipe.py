@@ -419,3 +419,28 @@ def prepare_fold(train: Sequence[Sample], validation: Sequence[Sample], *,
             raise ValueError("decay produced an invalid training weight")
         weighted.append(PreparedSample(row.sample, row.features, row.target, weight))
     return tuple(weighted), prepared[1]
+
+
+def v34_unit_labels(unit):
+    """从同一 90 分钟纯 unit 派生胜、不败及去走盘掩码；未知标签绝不当输。"""
+    import numpy as np
+
+    values = np.asarray(unit, dtype=np.float64)
+    if values.ndim != 1 or not np.isin(values, tuple(SCORE_UNIT.values())).all():
+        raise ValueError("v34 labels require settled five-state units")
+    return (values > 0).astype(np.int64), (values >= 0).astype(np.int64), values != 0
+
+
+def v34_time_weights(rel_rounds, *, ref_round, decay):
+    """与 V3.4 相同：在实际拟合组内按轮次衰减、归一再转 float32。"""
+    import numpy as np
+    from model.core.antisym import compute_time_weights
+
+    rounds = np.asarray(rel_rounds, dtype=np.float64)
+    if (rounds.ndim != 1 or not rounds.size or not np.isfinite(rounds).all()
+            or not np.isfinite(ref_round) or not 0 < decay <= 1):
+        raise ValueError("invalid training rounds or decay")
+    weights = compute_time_weights(rounds, ref_round=ref_round, decay=decay).astype(np.float32)
+    if not np.isfinite(weights).all() or (weights <= 0).any():
+        raise ValueError("invalid V3.4 time weights")
+    return weights

@@ -7,10 +7,11 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import datetime
+from inspect import signature
 from math import isfinite
 from numbers import Integral, Real
 from types import MappingProxyType
-from typing import Callable, Literal, Mapping, Sequence
+from typing import Any, Callable, Literal, Mapping, Sequence
 
 from dataprep.clock import label_before_cutoff, utc_time
 from infrastructure.contracts import Family, Matrix, Predictor, Scalar, Trainer, digest_json
@@ -99,6 +100,7 @@ class Snapshot:
     features: tuple[str, ...]
     rows: tuple[FeatureRow, ...]
     labels: tuple[Label, ...] = ()
+    row_meta: dict[str, Any] | None = None
 
     def __post_init__(self) -> None:
         if not all(_name(x) for x in self.scope + (self.source_snapshot,)):
@@ -121,6 +123,16 @@ class Snapshot:
         object.__setattr__(self, "features", features)
         object.__setattr__(self, "rows", rows)
         object.__setattr__(self, "labels", labels)
+        if self.row_meta is not None:
+            # 列式元数据仅允许逐行不可变标量，不传入整个 DataFrame（尤其是预测标签）。
+            if not isinstance(self.row_meta, Mapping):
+                raise ValueError("row_meta requires named aligned columns")
+            meta = {}
+            for key, values in self.row_meta.items():
+                if not _name(key) or isinstance(values, (str, bytes)) or len(values) != len(rows):
+                    raise ValueError("row_meta must align with snapshot rows")
+                meta[key] = tuple(v if isinstance(v, bool) else _scalar(v) for v in values)
+            object.__setattr__(self, "row_meta", MappingProxyType(meta))
 
     @property
     def scope(self) -> tuple[str, str, str, str]:
@@ -130,6 +142,7 @@ class Snapshot:
     def sha256(self) -> str:
         # 使用仓内已有规范 JSON 身份；不读/写真实 SQLite、Parquet 或模型包。
         return digest_json({
+            **({"row_meta": dict(self.row_meta)} if self.row_meta is not None else {}),
             "schema": 1, "scope": self.scope, "source": self.source_snapshot,
             "phase": self.phase, "features": self.features,
             "rows": [(r.row_id, r.fixture_ids, r.decision_at.isoformat(), r.values) for r in self.rows],
@@ -186,11 +199,14 @@ class Recipe:
     train_cutoff: datetime
     predict_from: datetime
     stages: ScoreStages
+    fit_transform: Callable[[Snapshot], Callable[[Snapshot], Snapshot]] | None = None
 
     def __post_init__(self) -> None:
         if any(isinstance(c, str) for c in self.components):
             raise ValueError("component must be a view/family pair")
         parts = tuple(tuple(c) for c in self.components)
+        if self.fit_transform is not None and not callable(self.fit_transform):
+            raise ValueError("fit_transform must be callable")
         if (not parts or any(len(x) != 2 or not all(_name(v) for v in x) for x in parts)
                 or len(set(parts)) != len(parts)):
             raise ValueError("require unique registered view/family components")
@@ -234,6 +250,7 @@ class FittedRun:
     _models: tuple[tuple[Component, View, Predictor], ...] = field(repr=False)
     _scale: Scale = field(repr=False)
     _calibrate: Calibrate | None = field(repr=False)
+    _transform: Callable[[Snapshot], Snapshot] | None = field(default=None, repr=False)
 
     def save_artifacts(self, directory) -> Mapping[Component, Mapping[str, str]]:
         """将已注册的原生模型族逐个写成可校验 artifact。"""
@@ -284,10 +301,38 @@ def _view_matrices(snapshot, specs):
     return {view: _matrix(snapshot, view) for view in views}
 
 
+def _with_meta(fn, *args, row_meta, view=None, **kwargs):
+    # 只有显式声明 row_meta 的组件才消费；不捕获组件内部 TypeError 再重试。
+    if row_meta is not None:
+        try:
+            params = signature(fn).parameters
+        except (TypeError, ValueError):  # 无 Python 签名的旧 callable 仍按原签名调用。
+            params = {}
+        if "row_meta" in params:
+            kwargs["row_meta"] = row_meta
+            if view is not None and "view" in params:
+                kwargs["view"] = view
+    return fn(*args, **kwargs)
+
+
+def _transformed(snapshot, transform):
+    if transform is None:
+        return snapshot
+    out = transform(snapshot)
+    # 转换器只可改变特征，不可借由切换标签、样本顺序或时点绕开上游门禁。
+    if (not isinstance(out, Snapshot) or out.scope != snapshot.scope or out.phase != snapshot.phase
+            or out.source_snapshot != snapshot.source_snapshot or out.labels != snapshot.labels
+            or out.row_meta != snapshot.row_meta or len(out.rows) != len(snapshot.rows)
+            or any((a.row_id, a.fixture_ids, a.decision_at) != (b.row_id, b.fixture_ids, b.decision_at)
+                   for a, b in zip(out.rows, snapshot.rows))):
+        raise ValueError("transform changed sample identity, clock, labels or metadata")
+    return out
+
+
 def _raw(models, snapshot: Snapshot) -> RawScores:
     matrices = _view_matrices(snapshot, models)
     return MappingProxyType({
-        key: _scores(model(matrices[view]), len(snapshot.rows))
+        key: _scores(_with_meta(model, matrices[view], row_meta=snapshot.row_meta), len(snapshot.rows))
         for key, view, model in models
     })
 
@@ -334,23 +379,33 @@ class Engine:
             raise ValueError("unknown view or family")
         specs = [(key, self._views[key[0]], self._families[key[1]]) for key in recipe.components]
         # 所有视角列与时间门禁先通过，才调用可能昂贵的原生 fit adapter。
+        original_features = train.features
+        transform = None if recipe.fit_transform is None else recipe.fit_transform(train)
+        if recipe.fit_transform is not None and not callable(transform):
+            raise ValueError("fit_transform must return a frozen callable")
+        train, cal_tail = _transformed(train, transform), _transformed(cal_tail, transform)
+        if train.features != cal_tail.features:
+            raise ValueError("transform produced inconsistent feature order")
         matrices = _view_matrices(train, specs)
         y, w = tuple(label.value for label in train.labels), tuple(label.weight for label in train.labels)
-        models = tuple((key, view, family.fit(matrices[view], y, w, seed=recipe.seed))
+        models = tuple((key, view, _with_meta(family.fit, matrices[view], y, w, seed=recipe.seed,
+                                               row_meta=train.row_meta, view=view))
                        for key, view, family in specs)
         raw = _raw(models, cal_tail)
         stage = recipe.stages
         fused = _scores(stage.fuse(raw), len(cal_tail.rows))
-        scale = stage.fit_scale(raw, fused)
+        scale = _with_meta(stage.fit_scale, raw, fused, row_meta=cal_tail.row_meta)
         if not callable(scale):
             raise ValueError("scale fit must return a frozen adapter")
-        scaled = _scores(scale(raw, fused), len(cal_tail.rows))
+        scaled = _scores(_with_meta(scale, raw, fused, row_meta=cal_tail.row_meta), len(cal_tail.rows))
         calibrate = None
         if stage.fit_probability is not None:
             calibrate = stage.fit_probability(scaled, cal_tail.labels)
             if not callable(calibrate):
                 raise ValueError("probability fit must return a frozen adapter")
         base_sha = digest_json({
+            **({"transform_train_sha": train.sha256, "transform_id": getattr(recipe.fit_transform, "version", None)}
+               if transform is not None else {}),
             "schema": 1, "scope": recipe.scope, "seed": recipe.seed, "training": train_sha,
             "train_cutoff": recipe.train_cutoff.isoformat(),
             "components": [(key, v.version, v.features, f.version) for key, v, f in specs],
@@ -360,8 +415,8 @@ class Engine:
             "fusion": stage.fusion_id, "scale": stage.scale_id, "probability": stage.probability_id,
         })
         return FittedRun(recipe, train_sha, tail_sha, base_sha, fit_sha, raw,
-                         tuple(row.row_id for row in cal_tail.rows), train.features,
-                         train_ids | tail_ids, models, scale, calibrate)
+                         tuple(row.row_id for row in cal_tail.rows), original_features,
+                         train_ids | tail_ids, models, scale, calibrate, transform)
 
     def predict(self, fitted: FittedRun, snapshot: Snapshot, *, expected_sha: str) -> Prediction:
         recipe = fitted.recipe
@@ -371,13 +426,14 @@ class Engine:
         if (any(row.decision_at < recipe.predict_from for row in snapshot.rows)
                 or fitted._fit_fixtures & _fixture_set(snapshot)):
             raise ValueError("prediction precedes the forward window or repeats a fitted fixture")
+        snapshot = _transformed(snapshot, fitted._transform)
         n = len(snapshot.rows)
         raw = _raw(fitted._models, snapshot)
         if any(len(raw[key][0]) != len(fitted.tail_raw[key][0]) for key in raw):
             raise ValueError("raw prediction width differs from frozen calibration")
         # predict 不会调用任何 fit；加入预测批次不相关行不能重算 cal-tail 标尺。
         fused = _scores(recipe.stages.fuse(raw), n)
-        scaled = _scores(fitted._scale(raw, fused), n)
+        scaled = _scores(_with_meta(fitted._scale, raw, fused, row_meta=snapshot.row_meta), n)
         probabilities = None if fitted._calibrate is None else _scores(fitted._calibrate(scaled), n, probability=True)
         return Prediction(fitted.fit_sha, input_sha, tuple(r.row_id for r in snapshot.rows),
                           raw, fused, scaled, probabilities)
