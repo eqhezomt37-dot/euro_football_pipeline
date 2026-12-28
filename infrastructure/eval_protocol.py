@@ -1,8 +1,12 @@
 """V4 评估协议及冻结 OOF 回放共用的纯计算。"""
 from __future__ import annotations
 
+from collections.abc import Mapping
+from datetime import date, datetime
+from decimal import Decimal
 import hashlib
 import json
+from numbers import Integral, Real
 from pathlib import Path
 from typing import Any, Sequence
 
@@ -286,6 +290,188 @@ def paired_block_bootstrap(sales_day: Sequence[Any], baseline: Sequence[float],
         "n_resamples": int(n_resamples),
         "seed": int(seed),
     }
+
+
+# 基础层不能反向导入 dataprep 的 ALL20；测试用权威市场集合逐个核对此表。
+_PAIR_SIDES = {
+    **dict.fromkeys(("asian_handicap", "asian_handicap_half", "corner_asian",
+                     "corner_asian_half", "card_asian"), ("home", "away")),
+    **dict.fromkeys(("goal_line", "goal_line_half", "corner_line", "corner_line_half",
+                     "card_line"), ("over", "under")),
+    **{f"{team}_{suffix}": ("over", "under")
+       for team in ("home", "away")
+       for suffix in ("goal_ft", "goal_h1", "corner_ft", "corner_h1", "card_ft")},
+    "btts": ("yes", "no"),
+}
+_PAIR_FIELDS = ("fixture_id", "clock", "decision_at", "market", "period", "side", "line", "price_origin")
+
+
+def canonical_pair_key(fixture_id, clock, decision_at, market, period, side, line, price_origin) -> tuple:
+    """方向行 → 七段双边键。line 是该侧的原始盘口，不是宽报价的共同主队线或四分刻度。
+
+    调用方先投影冻结的单一报价版本；不从 pair_id、收盘价或近邻浮点猜键。
+    decision_at 需有显式时区，返回 UTC。BTTS 无线为 None，真正的平手盘为 int64(0)。
+    """
+    if isinstance(fixture_id, bool) or not isinstance(fixture_id, Integral) or not 0 < int(fixture_id) < 2**63:
+        raise ValueError("fixture_id 必须是正 int64")
+    if not isinstance(clock, str) or not clock or clock.strip() != clock:
+        raise ValueError("clock 必须是明确的时钟身份")
+    if market not in _PAIR_SIDES or side not in _PAIR_SIDES[market]:
+        raise ValueError("未知双边市场或方向不匹配")
+    if period != ("half" if market.endswith(("_half", "_h1")) else "full"):
+        raise ValueError("period 与市场不匹配")
+    if price_origin not in ("observed", "model_derived"):
+        raise ValueError("price_origin 须为 observed 或 model_derived")
+    stamp = pd.Timestamp(decision_at)
+    if pd.isna(stamp) or stamp.tzinfo is None or stamp.nanosecond:
+        raise ValueError("decision_at 需要显式时区、至多微秒精度")
+    ticks = None
+    if market == "btts":
+        if not pd.isna(line):
+            raise ValueError("btts 只接受无盘口，不接受 0 或占位线")
+    else:
+        if isinstance(line, bool) or not isinstance(line, (Real, Decimal)):
+            raise ValueError("line 需要有限四分之一盘口")
+        try:
+            num, den = (int(line), 1) if isinstance(line, Integral) else line.as_integer_ratio()
+        except (OverflowError, ValueError) as exc:
+            raise ValueError("line 需要有限四分之一盘口") from exc
+        # 用整数比精确比较绝对容差 1e-9，高位 int64 不途经浮点，负侧变号前后均查溢出。
+        q, rem = divmod(4 * num, den)
+        if 10**9 * min(rem, den - rem) > den:
+            raise ValueError("line 不在四分之一刻度")
+        q += 2 * rem > den
+        home_q = -q if side == "away" else q
+        if not (-(2**63) <= q < 2**63 and -(2**63) <= home_q < 2**63):
+            raise ValueError("盘口刻度超出 int64")
+        if side in ("over", "under") and q < 0:
+            raise ValueError("大小盘不能为负")
+        ticks = np.int64(home_q)
+    return (np.int64(fixture_id), clock, stamp.tz_convert("UTC"), market, period, ticks, price_origin)
+
+
+def validate_canonical_pairs(frame: pd.DataFrame) -> dict[tuple, tuple[int, int]]:
+    """逐键严格配对，返回 (home,away)/(over,under)/(yes,no) 的原表位置（不是 index 标签）。"""
+    missing = set(_PAIR_FIELDS) - set(frame.columns)
+    if missing or frame.empty or not frame.columns.is_unique:
+        raise ValueError(f"需非空且列名唯一的方向表；缺列 {sorted(missing)}")
+    pairs = {}
+    for pos, fields in enumerate(frame.loc[:, list(_PAIR_FIELDS)].itertuples(index=False, name=None)):
+        key = canonical_pair_key(*fields)
+        sides = pairs.setdefault(key, {})
+        side = fields[5]
+        if side in sides:
+            raise ValueError(f"同一双边键出现重复方向 {side}: {key}")
+        sides[side] = pos
+    result = {}
+    for key, sides in pairs.items():
+        if len(sides) != 2:
+            raise ValueError(f"同键必须有两个互补方向（含 price_origin 与定向盘口）: {key}")
+        # 方向若是让盘，同键即两个已经逐行校验的有符号刻度之和恰为 0。
+        first, second = _PAIR_SIDES[key[3]]
+        result[key] = (sides[first], sides[second])
+    return result
+
+
+def _sales_ordinal(value) -> int:
+    """输入是调用方按北京时间正午切好的自然日标签，不把时刻或整数自动猜成日期。"""
+    if isinstance(value, str):
+        day = date.fromisoformat(value)
+        if day.isoformat() == value:
+            return day.toordinal()
+    if isinstance(value, (datetime, np.datetime64)):
+        stamp = pd.Timestamp(value)
+        if pd.notna(stamp) and stamp.tzinfo is None and stamp == stamp.normalize():
+            return stamp.toordinal()
+    elif isinstance(value, date):
+        return value.toordinal()
+    raise ValueError("销售日与窗界须为不含时刻的 YYYY-MM-DD 日期")
+
+
+def window_calendar_block_bootstrap(window, sales_day, numerators, denominators=None, *,
+                                    window_bounds: Mapping[str, tuple], block_days: int = 7,
+                                    n_boot: int = 2000, seed: int = 42) -> dict:
+    """按冻结窗界（含首末日）分层，窗内抽连续非环绕日块；同一块同时抽两臂。
+
+    列顺序为基准、候选，差值为候选减基准。传分母比较各自的全样本分率
+    （每行 1 即逐行均值），不传则比较总量。每个窗可无单，但缺数不可当空日；
+    调用方须先确认数据完整。只有抽样最后的余块可以短于 block_days。
+    报告双侧 95% 百分位区间及经验反号尾频（含零）；它不是零假设检验的精确 p。
+    p_upper_bound 是零穿越时约定的有限模拟分辨率，不是真实尾概率的置信上界。
+    """
+    if any(isinstance(x, (bool, np.bool_)) or not isinstance(x, Integral)
+           for x in (block_days, n_boot, seed)) or not (0 < block_days < 28 and n_boot >= 2 and seed >= 0):
+        raise ValueError("需要 1..27 天块、n_boot >= 2、非负整数 seed")
+    win = np.asarray(window, dtype=object)
+    if win.ndim != 1 or not len(win) or len(sales_day) != len(win):
+        raise ValueError("window 与 sales_day 须等长且非空")
+    if not window_bounds or not all(isinstance(k, str) and k for k in window_bounds):
+        raise ValueError("必须提供真实窗界，不可用已出单日期反推窗界")
+    if not set(win).issubset(window_bounds):
+        raise ValueError("观察行包含未知窗口")
+    codes, labels = pd.factorize(np.asarray(sales_day))
+    if (codes < 0).any():
+        raise ValueError("缺失销售日")
+    ordinals = np.asarray([_sales_ordinal(day) for day in labels], dtype=np.int64)[codes]
+
+    # 直接在原始两列上锁定全样本点估计，不用日均值、分窗均值或 bootstrap 均值代替。
+    num = np.asarray(numerators, dtype=np.float64)
+    den = None if denominators is None else np.asarray(denominators, dtype=np.float64)
+    if num.shape != (len(win), 2) or not np.isfinite(num).all():
+        raise ValueError("两臂分子必须是有限 (N, 2) 数组")
+    if den is not None and (den.shape != num.shape or not np.isfinite(den).all()
+                            or (den < 0).any() or ((den == 0) & (num != 0)).any()):
+        raise ValueError("两臂分母非法；无出单的分子分母须同时为 0")
+    point = np.array([num[:, arm].sum() for arm in (0, 1)])
+    if den is not None:
+        count = np.array([den[:, arm].sum() for arm in (0, 1)])
+        if (count == 0).any():
+            raise ValueError("全样本分母为 0")
+        point /= count
+    point_estimate = float(point[1] - point[0])
+
+    values = num if den is None else np.column_stack((num, den))
+    draws = np.zeros((n_boot, values.shape[1]), dtype=np.float64)
+    rng = np.random.default_rng(seed)
+    calendars = {}
+    for name in sorted(window_bounds):
+        first, last = map(_sales_ordinal, window_bounds[name])
+        n_days = last - first + 1
+        if n_days <= block_days:
+            raise ValueError(f"{name}: 窗口须长于日块，不可用整窗假造零方差")
+        mask = win == name
+        offsets = ordinals[mask] - first
+        if np.any((offsets < 0) | (offsets >= n_days)):
+            raise ValueError(f"{name}: 观察行在冻结窗界外")
+        daily = np.zeros((n_days, values.shape[1]), dtype=np.float64)
+        np.add.at(daily, offsets, values[mask])
+        calendars[name] = {"calendar_days": n_days, "empty_days": n_days - int(np.unique(offsets).size)}
+        # 非环绕移动块；最后不足一整块时也在全窗均匀抽一个合法短块。
+        prefix = np.vstack((np.zeros(values.shape[1]), daily.cumsum(axis=0)))
+        full, remainder = divmod(n_days, block_days)
+        for length, number in ((block_days, full), (remainder, int(remainder > 0))):
+            if not number:
+                continue
+            starts = rng.integers(0, n_days - length + 1, size=(n_boot, number))
+            draws += (prefix[starts + length] - prefix[starts]).sum(axis=1)
+    if not np.isfinite(point_estimate) or not np.isfinite(draws).all():
+        raise ValueError("点估计或抽样结果非有限")
+    undefined = 0 if den is None else int((draws[:, 2:] <= 0).any(axis=1).sum())
+    report = {"point_estimate": point_estimate, "block_days": int(block_days), "n_boot": int(n_boot),
+              "seed": int(seed), "windows": calendars, "draws_undefined": undefined}
+    if undefined:
+        # 不给空样本补 0，也不静默丢弃空分母抽样后报告条件区间。
+        return dict(report, status="INSUFFICIENT_EVIDENCE", se=None, ci_low=None, ci_high=None,
+                    p_value=None, p_upper_bound=None)
+    scores = draws[:, :2] if den is None else draws[:, :2] / draws[:, 2:]
+    delta = scores[:, 1] - scores[:, 0]
+    if not np.isfinite(delta).all():
+        raise ValueError("抽样差值非有限")
+    low, high = np.quantile(delta, (0.025, 0.975))
+    crossings = np.count_nonzero(np.sign(point_estimate) * delta <= 0)
+    return dict(report, status="OK", se=float(delta.std(ddof=1)), ci_low=float(low), ci_high=float(high),
+                p_value=float(crossings / n_boot) if crossings else None,
+                p_upper_bound=None if crossings else 1 / n_boot)
 
 
 def paired_common_fixture_day_bootstrap(frame, reference, candidate, columns, *, n_resamples=2000):
