@@ -79,11 +79,11 @@ def rank_ic(a):
     return dict(n_ic_fixtures=len(vals), fixture_equal_spearman=float(np.mean(vals)) if vals else None)
 
 
-def evaluate(paths,out,active, d_native=None, data_root=None):
+def evaluate(paths,out,active, d_native=None, data_root=None, *, arm_names=ARMS):
     arms={}; pick_records=[]; rows=[]; missing=[]; intervals=[]; qc=[]; bridges=[]; aa=[]; waterfalls=[]
     for p in paths:
-        f=pd.read_parquet(p)
-        if set(f.arm)!=set(ARMS) or f.window_id.nunique()!=1: raise ValueError("缺臂/混窗")
+        f=p if isinstance(p,pd.DataFrame) else pd.read_parquet(p)
+        if set(f.arm)!=set(arm_names) or f.window_id.nunique()!=1: raise ValueError("缺臂/混窗")
         win=f.window_id.iloc[0]
         if win in arms: raise ValueError("重复窗口")
         g={name:orient(x) for name,x in f.groupby("arm")}
@@ -93,7 +93,7 @@ def evaluate(paths,out,active, d_native=None, data_root=None):
                 rows.append(dict(window_id=win,arm=name,comparison="within_clock",scope=origin,
                     **direction(x),**rank_ic(x),**metrics(x)))
         # 固定相邻对照。盘口变化时不声称为同一预测目标；分别统计覆盖、换线和换价。
-        for old,new in zip(ARMS,ARMS[1:]):
+        for old,new in zip(arm_names,arm_names[1:]):
             left,right=g[old],g[new]
             comp=old+":"+new
             m=left[KEY+["home_ticks","hk_odds","pure_unit"]].merge(right[KEY+["home_ticks","hk_odds","pure_unit"]],
@@ -154,7 +154,7 @@ def evaluate(paths,out,active, d_native=None, data_root=None):
                         pick_records.append(data.assign(comparison=comp,scope=scope,policy="neutral_top10"))
                         rows.append(dict(window_id=win,arm=name,comparison=comp,scope=scope+":neutral_top10",**metrics(data)))
         # 仅 V3.4 臂有冻结的原生生产策略，不能把原生门槛套给 V4 的 EV。
-        for name in ARMS[:-1]:
+        for name in arm_names[:-1]:
             frame=g[name].copy()
             frame["score_policy"]=frame.score
             frame["round_no"]=frame.team_played_min+1

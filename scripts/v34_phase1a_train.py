@@ -573,6 +573,76 @@ def main(w,root,preflight=False,probe=False,*,phase1b=None):
             json_write(rec,progress)
 
 
+def strict_source(root, w, contract):
+    """TT-S 单臂：冻结训练集合与截点不变，无需加载 J1 或 D-Live 大表。"""
+    proof=contract["records"][w]
+    path=root/"artifacts/m3_t2_poc/live_t20_strict_rebuilt_4season.parquet"
+    check(sha_file(path)==contract["t_source_sha256"],"strict Dev source digest differs")
+    src=load_source(path,T20,{"train_cutoff_utc":proof["effective_fit_cutoff"]},w)
+    check(len(src[0])==proof["maturity"]["T"]["j_cut_rows"] and len(src[1])==proof["t20_rows"],
+          "strict train/validation cohort mismatch")
+    return src
+
+
+def strict_expected(w,src):
+    valid=src[1]
+    return make_rows(w,"L-TT-S",T20,valid,np.zeros(len(valid)),np.zeros(len(valid)))
+
+
+def strict_peak_mib(proc):
+    if os.name=="nt": return proc.memory_info().peak_wset/2**20
+    import resource,sys
+    peak=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+    return peak/(2**20 if sys.platform=="darwin" else 1024)
+
+
+def strict_worker(w,root,out,contract,*,parity_anchor=None):
+    """只复用原 TT-S 学习实现。每个新逻辑组只消费一个不可逆启动记录。"""
+    check(w in contract["windows"] and (w in contract["pending_windows"] or parity_anchor is not None),
+          "not an admitted window")
+    start=time.perf_counter(); proc=psutil.Process()
+    if os.name=="nt": proc.nice(psutil.BELOW_NORMAL_PRIORITY_CLASS)
+    wd=out/w;wd.mkdir(parents=True,exist_ok=True)
+    path,rec,claim=arm_paths(wd,"TT-S")
+    with window_lock(wd/"window.claim"):
+        src=strict_source(root,w,contract)
+        expected=strict_expected(w,src)
+        identity=dict(window_id=w,phase1b_contract=contract["contract_sha256"],mode="TT-S",
+                      model_recipe_sha=hashlib.sha256(repr(SPEC).encode()).hexdigest(),
+                      runner_sha=sha_file(Path(__file__)),strict_sha=contract["t_source_sha256"])
+        prev=load_arm(wd,"TT-S",expected,identity)
+        if prev is not None: return
+        progress=dict(window_id=w,status="RUNNING",current="TT-S",physical_group_fits=0,source_identity=identity,
+                      environment={k:import_module(k).__version__ for k in ("numpy","pandas","scipy","sklearn","lightgbm","xgboost","pyarrow")})
+        # 父进程每个窗可能崩溃。留下 claim，不能自动重花不可确认的预算。
+        with claim.open("x",encoding="utf-8-sig") as h:
+            json.dump(dict(identity=identity,budget_cost=1,label="TT-S",pid=proc.pid),h)
+            h.flush();os.fsync(h.fileno())
+        json_write(wd/"train_receipt.json",progress)
+        try:
+            with threadpool_limits(limits=1):
+                result=pd.concat(train(w,"TT-S",src,{"L-TT-S":(T20,src[1])},None,progress),ignore_index=True)
+            result,doc=store_arm(wd,"TT-S",result,expected,identity,progress)
+            progress.update(status="PASS",prediction_sha256=doc["sha256"],rows_by_arm=doc["rows_by_arm"])
+            if parity_anchor is not None:
+                baseline=pd.read_parquet(parity_anchor)
+                pd.testing.assert_frame_equal(result[META_OUTPUT],baseline[META_OUTPUT],check_exact=True)
+                pd.testing.assert_frame_equal(result[list(PROBS)],baseline[list(PROBS)],check_exact=True)
+                diffs={k:float(np.max(abs(result[k]-baseline[k]))) for k in ("score","score_raw")}
+                progress["old_window_parity_max_abs"]=diffs
+                progress["parity_anchor_sha"]=sha_file(parity_anchor)
+                check(all(v==0. for v in diffs.values()),"TT-S same-clock independent parity failed; do not expand")
+                progress["parity_status"]="EXACT"
+        except BaseException as exc:
+            progress.update(status="BLOCKED",error=f"{type(exc).__name__}: {exc}")
+            raise
+        finally:
+            progress.update(wall_seconds=time.perf_counter()-start,
+                            peak_rss_mib=strict_peak_mib(proc),
+                            threads=1,priority=str(proc.nice()))
+            json_write(wd/"train_receipt.json",progress)
+
+
 if __name__=="__main__":
     ap=argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--window",required=True,choices=WINDOWS)

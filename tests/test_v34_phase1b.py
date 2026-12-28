@@ -117,3 +117,61 @@ def test_31_window_evaluator_routes_full_ledger_and_rejects_missing_arm(tmp_path
     assert called==[31]
     (tmp_path/"full_31w_evaluation"/"complete.json").unlink()
     with pytest.raises(ValueError,match="incomplete 31"):app.evaluate31(r)
+
+def test_shards_are_disjoint_complete_and_reject_accepted():
+    groups=[app.selected_windows(None,f"{i}/5") for i in range(1,6)]
+    assert all(len(g)==5 for g in groups)
+    all_w=[w for g in groups for w in g]
+    assert len(set(all_w))==25 and set(all_w)==set(c.PENDING)
+    assert app.selected_windows(",".join(groups[2]),None)==groups[2]
+    for args in [(c.t.SMOKE,None),(None,"0/5"),(c.PENDING[0],"1/5"),(c.PENDING[0]+","+c.PENDING[0],None)]:
+        with pytest.raises(ValueError):app.selected_windows(*args)
+
+
+def test_strict_expected_same_metadata_no_forged_probabilities(monkeypatch):
+    from scripts import v34_phase1a_train as t
+    f=pd.DataFrame({"match_id":np.array([2**33+5],dtype="int64")})
+    called=[]
+    monkeypatch.setattr(t,"make_rows",lambda w,a,c,v,score,raw: called.append((w,a,c,v,score,raw)) or f)
+    assert t.strict_expected(t.SMOKE,(None,f)) is f
+    assert called[0][:3]==(t.SMOKE,"L-TT-S",t.T20) and called[0][3] is f
+    assert np.all(called[0][4]==0) and np.all(called[0][5]==0)
+
+
+def test_strict_resume_never_erases_started_and_parity_required(tmp_path):
+    r={"contract_sha256":"x","t_source_sha256":"y","records":{}}
+    w=c.PENDING[0]
+    assert app.strict_verified(w,tmp_path,r) is False
+    d=tmp_path/w; d.mkdir()
+    _,_,claim=c.t.arm_paths(d,"TT-S");claim.write_text("{}",encoding="utf-8")
+    with pytest.raises(ValueError,match="spent TT-S"):app.strict_verified(w,tmp_path,r)
+    assert claim.exists()
+    with pytest.raises(ValueError,match="parity first"):app.parity_gate(r,tmp_path)
+
+
+def test_two_arm_full_31w_eval_real_aggregation(tmp_path):
+    from test_v34_phase1a_evaluate import fixture_book
+    from scripts.v34_phase1a_evaluate import evaluate
+    frames=[]
+    # 每窗只合成三个比赛，真实调用同一8D入口；两个臂均保留完整双边。
+    for w in c.WINDOWS:
+        mon=w.split("_")[1];season=w.split("_")[0]
+        arms=[]
+        for a in ("L-TT-S","D-Live"):
+            f=fixture_book(a,n=3)
+            f["window_id"]=w;f["season"]=season
+            for col in ("kickoff_utc","decision_at","sales_day"):
+                f[col]=f[col].str.replace("2024-11",mon,regex=False)
+            arms.append(f)
+        frames.append(pd.concat(arms,ignore_index=True))
+    out=tmp_path/"eval"
+    evaluate(frames,out,app.read(c.t.ROOT/"model/registry/deployments/active.json"),
+             arm_names=("L-TT-S","D-Live"))
+    m=pd.read_csv(out/"metrics.csv")
+    x=m.loc[m.comparison.eq("within_clock") & m.scope.eq("all")]
+    assert len(x)==62
+    assert set(zip(x.window_id,x.arm))=={(w,a) for w in c.WINDOWS for a in ("L-TT-S","D-Live")}
+    q=pd.read_csv(out/"coverage.csv")
+    assert len(q)==31 and q.comparison.eq("L-TT-S:D-Live").all()
+    ci=app.read(out/"calendar_intervals.json")
+    assert ci and all(len(row["windows"])==31 for row in ci)

@@ -54,12 +54,158 @@ def output_map(out,old,receipt,*,complete=False):
     return files,done,queued
 
 
-def supervise(r, parallel):
+def selected_windows(csv,shard):
+    t.check(not(csv and shard),"choose --windows OR --shard")
+    if csv:
+        seq=tuple(csv.split(","))
+        t.check(seq and len(set(seq))==len(seq) and set(seq)<=set(PENDING),"invalid window subset")
+        return tuple(w for w in PENDING if w in seq)
+    if shard:
+        i,n=map(int,shard.split("/"))
+        t.check(1<=i<=n<=len(PENDING),"shard is 1-based i/N")
+        return PENDING[i-1::n]
+    return PENDING
+
+
+def strict_out(out):
+    return out/"tt_s_only"
+
+
+def strict_verified(w,root,r):
+    wd=root/w;data,rec,claim=t.arm_paths(wd,"TT-S")
+    present=[p.exists() for p in (data,rec,claim)]
+    t.check(not data.with_suffix(".tmp").exists() and not rec.with_suffix(".tmp").exists(),
+            f"{w}: interrupted TT-S transaction")
+    if not any(present): return False
+    t.check(all(present),f"{w}: previously spent TT-S is incomplete, do not rerun")
+    doc=read(rec);prior=read(claim);train=read(wd/"train_receipt.json")
+    ident=doc["identity"]
+    t.check(doc["status"]=="PASS" and train["status"]=="PASS" and doc["label"]=="TT-S" and
+            ident["window_id"]==w and ident["phase1b_contract"]==r["contract_sha256"] and ident["mode"]=="TT-S" and
+            ident["strict_sha"]==r["t_source_sha256"] and ident["model_recipe_sha"]==__import__("hashlib").sha256(repr(t.SPEC).encode()).hexdigest() and ident["runner_sha"]==t.sha_file(t.ROOT/"scripts/v34_phase1a_train.py") and
+            train["source_identity"]==prior["identity"]==ident and prior["budget_cost"]==1 and prior["label"]=="TT-S" and
+            doc["sha256"]==train["prediction_sha256"]==t.sha_file(data) and
+            train["physical_group_fits"]==doc["physical_group_fits"]>0 and
+            doc["rows_by_arm"]=={"L-TT-S":r["records"][w]["t20_rows"]},
+            f"{w}: corrupted or mixed TT-S generation")
+    return True
+
+
+def strict_parity(r, out):
+    # 旧窗独立整模型复验，只允许 AGY 后台；不混入25窗正式训练，不改旧窗。
+    w=t.SMOKE;root=out/"tt_s_parity";dst=root/w
+    anchor=OLD/w/"TT-S.parquet";z=verify_window(OLD/w,w)
+    t.check(z==r["reused"][w],"frozen parity anchor changed")
+    if not strict_verified(w,root,r):
+        t.strict_worker(w,DATA,root,r,parity_anchor=anchor)
+    return parity_gate(r,out)
+
+
+def parity_gate(r,out):
+    w=t.SMOKE;root=out/"tt_s_parity"
+    t.check(strict_verified(w,root,r),"run full old-window parity first")
+    rec=read(root/w/"train_receipt.json")
+    t.check(rec.get("parity_status")=="EXACT" and rec.get("parity_anchor_sha")==r["reused"][w]["group_sha256"]["TT-S"] and
+            rec.get("old_window_parity_max_abs")=={"score":0.,"score_raw":0.},
+            "exact full-window parity not established")
+    return rec
+
+
+def collect_strict(r, source, shard):
+    from pathlib import Path
+    import shutil,uuid
+    expected=selected_windows(None,shard)
+    incoming=source/"tt_s_only"; output=strict_out(OUT)
+    # 收菜只认事前分片，远端整窗守卫及完整的同平台独立A/A；不覆盖、不拼半包。
+    parity=parity_gate(r,source)
+    found={d.name for d in incoming.iterdir() if d.is_dir() and d.name in PENDING}
+    t.check(found==set(expected),"shard contains missing or out-of-scope windows")
+    for w in expected:
+        t.check(strict_verified(w,incoming,r),f"{w}: invalid remote receipt")
+        t.check(read(incoming/w/"train_receipt.json")["environment"]==parity["environment"],
+                f"{w}: environment differs from its platform smoke")
+        t.check(not (output/w).exists() or strict_verified(w,output,r),f"{w}: local partial result")
+        if (output/w).exists():
+            t.check(t.sha_file(output/w/"TT-S.parquet")==t.sha_file(incoming/w/"TT-S.parquet"),
+                    f"{w}: overlapping shard data differs")
+    output.mkdir(parents=True,exist_ok=True)
+    staging=output/"harvest-staging"
+    staging.mkdir(exist_ok=True)
+    for w in expected:
+        if (output/w).exists(): continue
+        # 先复制4个完整事务文件；验签后同文件系统原子rename。
+        temp=staging/uuid.uuid4().hex
+        d=temp/w;d.mkdir(parents=True)
+        for name in ("TT-S.parquet","TT-S.receipt.json","TT-S.started.json","train_receipt.json"):
+            shutil.copyfile(incoming/w/name,d/name)
+        t.check(strict_verified(w,temp,r),"copied shard bytes failed verification")
+        d.rename(output/w)
+        temp.rmdir()
+    print("verified shard collected",shard,expected,flush=True)
+
+
+def strict_eval(r):
+    from scripts.v34_phase1a_evaluate import evaluate
+    output=strict_out(OUT)
+    portal=output/"full_31w_evaluation"
+    final=portal/"complete.json"
+    if final.exists():
+        cert=read(final)
+        t.check(cert["status"]=="PASS" and cert["contract_sha256"]==r["contract_sha256"] and
+                all(t.sha_file(portal/k)==v for k,v in cert["outputs"].items()),"prior evaluation changed")
+        return
+    frames=[]
+    parity_gate(r,OUT)
+    # 所有31窗先验身份均来自冻结回执。没有J1臂，不伪造J1 A/A或逐钟桥。
+    for w in WINDOWS:
+        if w in t.WINDOWS:
+            t.check(verify_window(OLD/w,w)==r["reused"][w],f"{w}: old receipt changed")
+            f=pd.read_parquet(OLD/w/"predictions.parquet")
+            frame=f.loc[f.arm.isin(["L-TT-S","D-Live"])].reset_index(drop=True)
+        else:
+            t.check(strict_verified(w,output,r),f"{w}: missing TT-S")
+            v=t.strict_source(DATA,w,r)[1]
+            l=pd.read_parquet(output/w/"TT-S.parquet")
+            t.verify_rows(l,t.strict_expected(w,(None,v)))
+            d=t.d_pred(v,w,DATA)
+            frame=pd.concat([l,d],ignore_index=True)
+        t.check(set(frame.arm)=={"L-TT-S","D-Live"} and len(frame)==2*r["records"][w]["t20_rows"],
+                f"{w}: missing or unequal arm")
+        frames.append(frame)
+    nd=native.run(DATA,REFERENCE,windows=WINDOWS,out=output)
+    t.check(nd["full_windows"]==31 and nd["full_summary"]==nd["selected_summary"] and
+            t.sha_file(output/"d_native_selected.parquet")==nd["sha256"],"D-Live full native replay invalid")
+    evaluate(frames,portal,read(t.ROOT/"model/registry/deployments/active.json"),
+             pd.read_parquet(output/"d_native_selected.parquet"),DATA,arm_names=("L-TT-S","D-Live"))
+    met=pd.read_csv(portal/"metrics.csv");base=met.loc[met.comparison.eq("within_clock") & met.scope.eq("all")]
+    t.check(len(base)==62 and set(zip(base.window_id,base.arm))=={(w,a) for w in WINDOWS for a in ("L-TT-S","D-Live")},
+            "two-arm 31-window coverage incomplete")
+    t.json_write(portal/"complete.json",dict(status="PASS",contract_sha256=r["contract_sha256"],windows=31,
+        arms=["L-TT-S","D-Live"],fit_count=0,not_applicable=["J1 A/A","inference-clock bridge","train-clock isolation","C1 contrast"],
+        outputs={p.name:t.sha_file(p) for p in sorted(portal.iterdir()) if p.is_file() and p.name!="complete.json"}))
+
+
+def supervise(r, parallel, *, windows=PENDING, arms="all", output=None, data=DATA, provision_override=None):
     t.check(1<=parallel<=25, "max-parallel must be 1..25")
-    _,done,queue=output_map(OUT,OLD,r)
+    output=OUT if output is None else output
+    output.mkdir(parents=True,exist_ok=True)
+    if arms=="all":
+        _,done,queue=output_map(OUT,OLD,r)
+        done=[w for w in done if w in windows];queue=[w for w in queue if w in windows]
+    else:
+        done=[w for w in windows if strict_verified(w,output,r)]
+        queue=[w for w in windows if w not in done]
     active={}; start=time.monotonic()
     history=[v["wall_seconds"] for v in r["reused"].values()]
     provision=math.ceil(max(v["peak_rss_mib"] for v in r["reused"].values())*1.12)
+    if arms=="TT-S":
+        parity=read(OUT/"tt_s_parity"/t.SMOKE/"train_receipt.json")
+        history=[parity["wall_seconds"]]
+        # 不能把一个较早窗口的 RSS 直接外推到其余更大训练集。默认保留原保守上限。
+        provision=max(provision,math.ceil(parity["peak_rss_mib"]*1.25))
+    if provision_override is not None:
+        t.check(provision_override>=provision,"provision overrides may only increase reserves")
+        provision=provision_override
     initial=list(done); peaks={}
     def progress(state,reason=None):
         elapsed=time.monotonic()-start
@@ -67,14 +213,14 @@ def supervise(r, parallel):
         eta=(len(queue)+len(active))*float(np.median(history))/parallel
         stages={}
         for w,(p,h,at) in active.items():
-            rec=OUT/w/"train_receipt.json"
+            rec=output/w/"train_receipt.json"
             g=read(rec).get("current","准备数据") if rec.exists() else "准备数据"
             stages[w]=dict(pid=p.pid,group=g,elapsed_s=round(time.monotonic()-at,1))
-        print(f"[{len(done)}/25] {state} current={stages} elapsed={elapsed/60:.1f}m ETA~{eta/60:.1f}m"+
+        print(f"[{len(done)}/{len(windows)}] {state} current={stages} elapsed={elapsed/60:.1f}m ETA~{eta/60:.1f}m"+
               (f" {reason}" if reason else ""),flush=True)
-        t.json_write(OUT/"control_receipt.json",dict(status=state,contract_sha256=r["contract_sha256"],
+        t.json_write(output/"control_receipt.json",dict(status=state,contract_sha256=r["contract_sha256"],
             frozen_reused=6,resumed_complete=initial,done=done,remaining=queue,active=stages,reason=reason,
-            max_parallel=parallel,threads_per_worker=1,logical_budget=75,process_peak_mib=peaks,
+            max_parallel=parallel,threads_per_worker=1,logical_budget=75 if arms=="all" else len(windows),process_peak_mib=peaks,
             provision_per_worker_mib=provision,elapsed_s=elapsed,estimated_remaining_s=eta))
     try:
         progress("RUNNING")
@@ -93,7 +239,12 @@ def supervise(r, parallel):
                     continue
                 log.close();del active[w]
                 t.check(code==0,f"{w}: exit {code}; inspect {w}.log, no automatic retry")
-                z=verify_window(OUT/w,w,r["contract_sha256"]);history.append(z["wall_seconds"]);done.append(w)
+                if arms=="all":
+                    z=verify_window(output/w,w,r["contract_sha256"])
+                else:
+                    t.check(strict_verified(w,output,r), f"{w}: missing successful TT-S receipt")
+                    z=read(output/w/"train_receipt.json")
+                history.append(z["wall_seconds"]);done.append(w)
             reason=None
             if queue and len(active)<parallel:
                 reserved=0.
@@ -101,8 +252,10 @@ def supervise(r, parallel):
                     try: reserved+=max(0,provision-psutil.Process(p.pid).memory_info().rss/MIB)
                     except psutil.NoSuchProcess: pass
                 if psutil.virtual_memory().available/MIB>=1536+provision+reserved:
-                    w=queue.pop(0);log=(OUT/(w+".log")).open("a",encoding="utf-8")
-                    args=[sys.executable,"-u","-B","-m","scripts.v34_phase1b","worker","--window",w]
+                    w=queue.pop(0);log=(output/(w+".log")).open("a",encoding="utf-8")
+                    args=[sys.executable,"-u","-B","-m","scripts.v34_phase1b","worker","--window",w,"--arms",arms,
+                          "--data-root",str(data)]
+                    if data.resolve()!=DATA.resolve(): args.append("--bundle")
                     try:
                         p=subprocess.Popen(args, cwd=t.ROOT,stdout=log,stderr=subprocess.STDOUT,
                            creationflags=subprocess.BELOW_NORMAL_PRIORITY_CLASS if os.name=="nt" else 0)
@@ -152,29 +305,73 @@ def evaluate31(r):
 
 
 def main(argv=None):
+    from pathlib import Path
     ap=argparse.ArgumentParser(description=__doc__); sub=ap.add_subparsers(dest="command",required=True)
     sub.add_parser("preflight");sc=sub.add_parser("train");sc.add_argument("--max-parallel",type=int,default=4)
+    co=sub.add_parser("collect");co.add_argument("--from-root",type=Path,required=True);co.add_argument("--shard",required=True)
+    sc.add_argument("--windows");sc.add_argument("--shard")
     wk=sub.add_parser("worker");wk.add_argument("--window",required=True,choices=PENDING)
-    sub.add_parser("evaluate");args=ap.parse_args(argv)
+    ev=sub.add_parser("evaluate");pa=sub.add_parser("parity")
+    for parser in (sc,wk,ev,pa):
+        parser.add_argument("--arms",choices=("all","TT-S"),default="all" if parser is not pa else "TT-S")
+        parser.add_argument("--data-root",type=Path,default=DATA)
+        parser.add_argument("--bundle",action="store_true",help="portable TT-S only; own local parity required")
+    args=ap.parse_args(argv)
     t.check(t.ROOT.resolve()!=DATA.resolve() and OUT.parent.parent==t.ROOT,"research outputs are not isolated")
     if os.name=="nt": psutil.Process().nice(psutil.BELOW_NORMAL_PRIORITY_CLASS)
     OUT.mkdir(parents=True,exist_ok=True)
+    if args.command=="preflight":
+        with t.window_lock(OUT/"phase1b.controller.lock"): preflight(DATA,OLD,OUT)
+        return
+    r=admitted(OUT)
+    if args.command=="collect":
+        with t.window_lock(OUT/"phase1b.controller.lock"):collect_strict(r,args.from_root,args.shard)
+        return
+    arms=args.arms
+    output=strict_out(OUT) if arms=="TT-S" else OUT
+    data=args.data_root
+    t.check(not args.bundle or arms=="TT-S","portable mode only supports TT-S")
+    if arms=="TT-S" and not args.bundle and data.resolve()==DATA.resolve():
+        t.check(not any(t.arm_paths(OUT/w,"TT-S")[2].exists() for w in PENDING),
+                "old full-five-arm run already spent a TT-S group; reconcile before switching")
+    if arms=="all" and args.command in {"train","worker"}:
+        t.check(not any(t.arm_paths(strict_out(OUT)/w,"TT-S")[2].exists() for w in PENDING),
+                "TT-S-only study already consumed pending-window fits; reconcile before expanding")
+    if args.bundle:
+        from importlib.metadata import version
+        manifest=read(data/"bundle_manifest.json")
+        t.check(manifest["contract"]==r["contract_sha256"] and manifest["source_sha256"]==r["t_source_sha256"] and
+                all(t.sha_file(t.ROOT/k)==h for k,h in manifest["files"].items()) and
+                all(version(k)==v for k,v in manifest["packages"].items()),
+                "portable code/dependency bytes differ from frozen bundle")
     if args.command=="worker":
-        r=admitted(OUT)
-        t.main(args.window,DATA,phase1b=r)
+        if arms=="TT-S":
+            parity_gate(r,OUT)
+            t.strict_worker(args.window,data,output,r)
+        else:
+            t.main(args.window,data,phase1b=r)
         return
     with t.window_lock(OUT/"phase1b.controller.lock"):
-        if args.command=="preflight":
-            preflight(DATA,OLD,OUT)
-        else:
-            r=admitted(OUT)
-            if args.command=="train":
-                # Verify current inputs, historical anchor and the same immutable contract before admitting a child.
+        if args.command=="parity":
+            t.check(arms=="TT-S","parity applies to TT-S")
+            if args.bundle:
+                anchor=data/"phase1b_anchor/TT-S.parquet"
+                t.check(t.sha_file(anchor)==r["reused"][t.SMOKE]["group_sha256"]["TT-S"],"anchor digest mismatch")
+                if not strict_verified(t.SMOKE,OUT/"tt_s_parity",r):
+                    t.strict_worker(t.SMOKE,data,OUT/"tt_s_parity",r,parity_anchor=anchor)
+                parity_gate(r,OUT)
+            else: strict_parity(r,OUT)
+        elif args.command=="train":
+            windows=selected_windows(args.windows,args.shard)
+            if arms=="all":
                 newer=preflight(DATA,OLD,OUT,receipt_name="pretrain_recheck.json")
-                t.check(newer["contract_sha256"]==r["contract_sha256"],"31w preflight generation changed; inspect before training")
-                supervise(r,args.max_parallel)
+                t.check(newer["contract_sha256"]==r["contract_sha256"],"31w preflight generation changed")
             else:
-                evaluate31(r)
+                parity_gate(r,OUT)
+            supervise(r,args.max_parallel,windows=windows,arms=arms,output=output,data=data)
+        elif args.command=="evaluate":
+            t.check(not args.bundle,"collect verified shards locally first")
+            strict_eval(r) if arms=="TT-S" else evaluate31(r)
 
 
 if __name__=="__main__":
