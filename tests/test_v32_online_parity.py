@@ -136,3 +136,75 @@ def test_prematch_verified_f14_dtype_and_missing_output_fails_closed(tmp_path, f
     monkeypatch.setattr(nf, "compute_event_edge_features", lambda rows, **kw: pd.DataFrame(index=rows.index))
     with pytest.raises(ValueError, match="missing or non-finite"):
         build_v2_prematch_rows(matches, frozen_f14_bytes=raw, **opts)
+
+
+def test_live_shadow_signed_release_to_real_54_column_inputs(tmp_path, fixture_db, monkeypatch):
+    """真实走签署 Release→合成比赛/SQLite→冻结 F14→独立断言/54 列验证，而非传入成品表。"""
+    import joblib
+    import yaml
+    from pathlib import Path
+    from hashlib import sha256
+
+    from app import v4_live_shadow as shadow
+    from model.features.v2_prematch import build_v2_prematch_rows
+    from test_ckpt_only_parity import ODDS
+    from test_v4_candidate_bundle_versioning import build, CODE, SOURCE, MEMBERS
+
+    root = Path(__file__).resolve().parents[1]
+    names = yaml.safe_load((root / "configs/research_base_v1.yaml").read_text(encoding="utf-8"))["tracks"]["big5_live"]["full_features"]
+    assert len(names) == 54
+    release, _ = build(tmp_path, "live", feature_schema=[[c, "float64"] for c in names])
+    at = "2026-07-10T19:40:00Z"
+    snap = dict(lane="live", asof_utc=at, available_at_utc=at, snapshot_sha256="c"*64)
+    ckpt = tmp_path / "state.joblib"
+    joblib.dump({}, ckpt)
+    matches = [dict(fixture_id=1999, match_id="1999", kickoff_utc="2026-07-10T20:00:00Z", league="英超",
+                    home="A", away="B", odds_json=ODDS)]
+    inputs = dict(db_path=fixture_db, ckpt_path=ckpt, kappa_profile="v31")
+    auth = dict(release_id=release["sha256"], expected_members=[(n, sha256(f"live-{n}".encode()).hexdigest()) for n in MEMBERS],
+                selector_bytes=b"synthetic candidate selector", code_commit=CODE, source_data_sha256=SOURCE,
+                decision_at_utc=at, dynamic_causal_state=snap, realtime_decision_input=snap)
+    before = build_v2_prematch_rows(matches, track="live", as_of_utc=pd.Timestamp(at), feature_version="v3",
+                                    use_context_cache=False, **inputs)
+    # 51 列从独立跑出的现役路径对照；3 列来自已冻结的合成比赛数值，不从待验表回填。
+    cols = list(nf.EVENT_EDGE_COLUMNS)
+    gold = {"goal_line": [0.2123197317123413, -0.001908333390019834, -0.5205251574516296],
+            "corner_line": [0.8977401852607727, -0.015266667120158672, -4.0]}
+    expected = before[names].astype("float64").copy()
+    for i, row in before.iterrows():
+        expected.loc[i, cols] = np.array(gold[row.market_key]) * (1 if row.side_tag == "over" else -1)
+
+    def evidence(frame):
+        for idx, row in frame.iterrows():
+            yield idx, {k: dict(source_id="synthetic-parity-oracle", available_at=at,
+                                value=None if pd.isna(v) else float(v)) for k, v in row.items()}
+
+    def no_refit(*_, **__):
+        pytest.fail("临场 Shadow 不得拟合 F14")
+    monkeypatch.setattr(nf, "_fit_attack_defense_params", no_refit)
+    path = tmp_path / release["path"]
+
+    def run(obs, **args):
+        return shadow.build_live_shadow_inputs(path, matches, evidence=obs, **{**inputs, **auth, **args})
+
+    with pytest.raises(ValueError, match="T-20"):
+        run([], decision_at_utc="2026-07-10T19:40:00.000000001Z")
+    wrong = expected.copy()
+    wrong.loc[0, cols[0]] += 1
+    with pytest.raises(ValueError, match="evidence value"):
+        run(evidence(wrong))
+
+    raw_builder = shadow.build_v2_prematch_rows
+    def remove_disk_copy(*args, **kwargs):
+        (tmp_path / "live/F14").unlink()
+        return raw_builder(*args, **kwargs)
+    monkeypatch.setattr(shadow, "build_v2_prematch_rows", remove_disk_copy)
+    result = run(evidence(expected))
+    assert result["feature_receipt"]["rows"] == len(before) == 4
+    assert result["assets"]["lane"] == "live"
+    pd.testing.assert_frame_equal(result["features"], expected, check_exact=True)
+    pd.testing.assert_frame_equal(result["opportunities"].drop(columns=cols), before.drop(columns=cols), check_exact=True)
+    assert before[cols].dtypes.eq("float32").all() and result["features"][cols].dtypes.eq("float64").all()
+    after = build_v2_prematch_rows(matches, track="live", as_of_utc=pd.Timestamp(at), feature_version="v3",
+                                   use_context_cache=False, **inputs)
+    pd.testing.assert_frame_equal(before, after, check_exact=True)

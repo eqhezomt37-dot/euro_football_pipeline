@@ -33,7 +33,7 @@ def frozen_f14():
     }}
 
 
-def build(root, lane):
+def build(root, lane, *, feature_schema=None):
     # 实例的特征、权重表及先验都由清单寻址，不把任何策略参数写入模型目录。
     model_dir = root / lane
     model_dir.mkdir()
@@ -42,7 +42,8 @@ def build(root, lane):
     f14 = write(model_dir / "F14", frozen_f14())
     prior = write(model_dir / "prior", b"synthetic frozen historical prior")
     model = write(model_dir / "model.json", {"lane": lane, "frozen_learned_assets": {
-        "feature_schema": [["F14", "float64"]], "model_weights": weights,
+        "feature_schema": feature_schema if feature_schema is not None else [["F14", "float64"]],
+        "model_weights": weights,
         "feature_generators": {"F14": dict(f14, fit_cutoff_utc=CUTOFF)},
         "learned_prior": {"enabled": True, "asset": dict(prior, fit_cutoff_utc=CUTOFF)},
         "calibrator": {"enabled": False}, "training": {"fit_cutoff_utc": CUTOFF,

@@ -726,3 +726,59 @@ def test_backup_records_fifa_warning_without_failing_core(tmp_path, monkeypatch)
     saved = json.loads(state_path.read_text(encoding='utf-8'))['jobs'][job['job_key']]
     assert outcome == 'success' and saved['status'] == 'success'
     assert saved['upstream']['FIFA国脚损耗']['status'] == 'UNKNOWN'
+
+
+def test_standalone_fifa_offline_staging_and_atomic_failure(tmp_path, monkeypatch, capsys):
+    """真实子进程搬运合成完整 CSV；校验前不换发布文件，且 --fifa-only 不触发排程、主库或外网。"""
+    import csv
+    from datetime import timedelta, timezone
+    from app import check_freshness as fresh
+
+    monkeypatch.setattr(scheduler, "ROOT", tmp_path)
+    monkeypatch.setattr(scheduler, "load_env", lambda: None)
+    monkeypatch.setattr(scheduler, "build_plan", lambda *a, **kw: pytest.fail("不该读主库或跑其他调度"))
+    monkeypatch.delenv("CLOUD_FIFA_SYNC_COMMAND", raising=False)
+    monkeypatch.delenv("CLOUD_FIFA_SYNC", raising=False)
+    incoming = tmp_path / "trusted-export.csv"
+    monkeypatch.setenv("CLOUD_FIFA_SYNC_SOURCE", str(incoming))
+    assert scheduler.main(["--fifa-only"]) == 0 and not list(tmp_path.iterdir())
+    assert json.loads(capsys.readouterr().out) == {"status": "OFF"}
+
+    today = datetime.now(timezone.utc).date()
+    old, new, future = [str(today + timedelta(days=x)) for x in (-20, -5, 30)]
+    cal, target = tmp_path / fresh.FIFA_CALENDAR, tmp_path / fresh.FIFA_TABLE
+    cal.parent.mkdir(parents=True)
+    target.parent.mkdir(parents=True)
+    cal.write_text("赛季,开始日期,结束日期\n" + "".join(f"TEST,{x},{x}\n" for x in (old, new, future)), encoding="utf-8-sig")
+    def export(path, windows):
+        with path.open("w", encoding="utf-8-sig", newline="") as f:
+            out = csv.DictWriter(f, fresh.FIFA_REQUIRED)
+            out.writeheader()
+            for win in windows:
+                out.writerow({**dict.fromkeys(fresh.FIFA_REQUIRED, "0"), "球队": "甲队", "赛季": "TEST",
+                              "最晚国脚出场UTC": "", "窗口开始日期": win, "窗口结束日期": win})
+    export(target, [old])
+    original = target.read_bytes()
+    monkeypatch.setenv("CLOUD_FIFA_SYNC", "1")
+    # 失败的真实子进程、能搬运但不合格的文件，都不得破坏旧字节。
+    for truncated in (False, True):
+        if truncated:
+            incoming.write_bytes(b"truncated")
+        assert scheduler.main(["--fifa-only"]) == 1
+        assert json.loads(capsys.readouterr().out)["action"] == "kept_previous"
+        assert target.read_bytes() == original and list(target.parent.iterdir()) == [target]
+    export(incoming, [old, new])
+    assert scheduler.main(["--fifa-only"]) == 0
+    report = json.loads(capsys.readouterr().out)
+    assert (report["status"], report["action"], report["rows"]) == ("OK", "replaced", 2)
+    assert target.read_bytes() == incoming.read_bytes() and list(target.parent.iterdir()) == [target]
+
+
+def test_late_backup_does_not_fetch_fifa(tmp_path, monkeypatch):
+    monkeypatch.setattr(scheduler, "backup_database", lambda *_: "mock")
+    monkeypatch.setattr(scheduler, "_refresh_upstream_context_tables", lambda: {})
+    monkeypatch.setattr(scheduler, "_refresh_fifa", lambda _: pytest.fail("过低峰不补抓 FIFA"))
+    monkeypatch.setattr(scheduler.subprocess, "run", lambda *a, **kw: None)
+    job = {"job_key": "backup:2025-06-11", "kind": "backup"}
+    assert scheduler.run_job(job, date(2025, 6, 11), tmp_path / "db", tmp_path / "backup", tmp_path / "state",
+                             tmp_path / "lock", now=datetime(2025, 6, 12, 9, tzinfo=scheduler.BJT)) == "success"

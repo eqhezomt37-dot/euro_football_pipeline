@@ -568,10 +568,14 @@ def _refresh_fifa(now):
     previous_keys, next_keys = set(), set()
     current = check_fifa_freshness(ROOT, now_utc=now, _keys=previous_keys)
     raw = os.getenv("CLOUD_FIFA_SYNC_COMMAND", "").strip()
-    if not raw:
+    if not raw and not os.getenv("CLOUD_FIFA_SYNC_SOURCE", "").strip():
         return {**current, "action": "health_only"}
     try:
-        argv = json.loads(raw)
+        # 默认关闭；显式提供完整导出源时才内置搬运。保留已有部署的自定义生成命令。
+        argv = (json.loads(raw) if raw else [
+            sys.executable, "-B", str(Path(__file__).resolve().parents[1] / "ingest" / "stage_fifa_csv.py"),
+            "{output}",
+        ])
         if (not isinstance(argv, list) or not argv or not all(isinstance(x, str) and x for x in argv)
                 or "{output}" not in argv[1:]):
             raise ValueError('CLOUD_FIFA_SYNC_COMMAND 必须是含独立 "{output}" 参数的 JSON argv')
@@ -755,7 +759,8 @@ def run_job(job: dict, target_day: date, db_path: Path, backup_dir: Path,
                 upstream_summary = _refresh_upstream_context_tables()
                 # FIFA 旁路只影响 V4 Shadow 的健康状态；失败也不得改变五线任务或备份结果。
                 try:
-                    fifa = _refresh_fifa(now)
+                    # 迟到的备份可补跑，FIFA 可选同步不能因此拖进日间。
+                    fifa = _refresh_fifa(now) if now.astimezone(BJT).hour == 8 else None
                 except Exception as exc:
                     fifa = {"status": "UNKNOWN", "reason": type(exc).__name__}
                 if fifa is not None:
@@ -930,10 +935,15 @@ def main(argv: list[str] | None = None) -> int:
     modes = parser.add_mutually_exclusive_group(required=True)
     modes.add_argument("--dry-run", action="store_true", help="只读输出当日排程，不执行或写状态")
     modes.add_argument("--once", action="store_true", help="执行当前到期任务一次")
+    modes.add_argument("--fifa-only", action="store_true", help="仅同步/检查 FIFA 影子参考表，不读主库、不跑其他调度")
     modes.add_argument("--backup-only", action="store_true", help="立即执行一次 SQLite 在线备份")
     modes.add_argument("--test-alert", action="store_true", help="立即发送一封测试告警邮件并退出")
     parser.add_argument("--date", type=date.fromisoformat, help="指定销售日 YYYY-MM-DD")
     args = parser.parse_args(argv)
+    if args.fifa_only:
+        report = _refresh_fifa(datetime.now(BJT))
+        print(json.dumps(report or {"status": "OFF"}, ensure_ascii=False))
+        return 0 if report is None or report["status"] == "OK" else 1
     if args.test_alert:
         now_text = datetime.now(BJT).isoformat(timespec="seconds")
         ok = send_alert_email(
