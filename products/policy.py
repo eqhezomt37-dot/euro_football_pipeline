@@ -4,6 +4,7 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime
+from functools import cached_property
 from math import isclose, isfinite
 import warnings
 from typing import Any, Mapping, Sequence
@@ -1244,10 +1245,13 @@ def _ratio_capacity(schedule, day, at, ratio, hard_cap):
 
 
 def _prepare_online(candidates, history, mode, history_maturity, history_unit,
-                    history_ev_floor, history_water_min, exec_water_min, mirror_sym=False):
+                    history_ev_floor, history_water_min, exec_water_min, mirror_sym=False, *, check_replay_water=False):
     """共享候选排序、历史成熟边界和逐波同场去重；不含分位数/滚动窗/容量。"""
     order = ["ev_unit", "match_id", "opportunity_key"]
     raw_pool = _online_pool(candidates, mode, mirror_sym=mirror_sym)
+    if check_replay_water and not raw_pool.empty and ("hk_odds" not in raw_pool or
+            not np.isfinite(pd.to_numeric(raw_pool.hk_odds, errors="coerce")).all()):
+        raise ValueError("invalid replay water")
     if mirror_sym:
         raw_pool = mirror_five_state(raw_pool)
     eligible_pool = raw_pool.copy()
@@ -1322,27 +1326,52 @@ def _fast_waves(pool, history_rows, ready_ns):
 
 def _fast_thresholds(prepared, quantiles, history_days, enabled, history_fixtures=None, fixture_clock=None):
     starts, _, dec, _, _, hist_ev, hist_dec, ready_ns, hist_ids = prepared
-    lookback_ns = pd.Timedelta(days=int(history_days)).value if history_days is not None else None
-    clock_sorted = lookback_ns is not None and np.all(hist_dec[:-1] <= hist_dec[1:])
+    at = dec[starts[:-1]]
+    if not enabled or not len(at):
+        return [(None,) * len(at) for _ in quantiles]
+    # 批量定位所有波次的严格成熟右边界：恰在当前时刻成熟的行仍不可见。
+    ends = np.searchsorted(ready_ns, at, side="left")
+    left = np.zeros(len(at), dtype=np.int64)
+    floors = cuts = fixture_ends = None
+    if history_days is not None:
+        span = pd.Timedelta(days=int(history_days)).value
+        floors = np.maximum(at, np.iinfo(np.int64).min + span) - span
+        # 成熟次序不一定等于决策次序；前缀最大值只排除肯定过期的前缀，不能直接二分乱序列。
+        left = np.searchsorted(np.maximum.accumulate(hist_dec), floors)
+        if np.all(hist_dec[:-1] <= hist_dec[1:]):
+            floors = None
+    if history_fixtures is not None:
+        ids, times = fixture_clock
+        # 同场同刻多个盘口只占一个名额；同刻按ID排序，与独立慢参考相同。
+        keep = np.r_[True, (ids[1:] != ids[:-1]) | (times[1:] != times[:-1])] if len(ids) else slice(None)
+        ids, times = ids[keep], times[keep]
+        fixture_ends = np.searchsorted(times, at, side="left")
+        if len(ids) and len(np.unique(ids)) == len(ids):
+            cuts = np.maximum(fixture_ends - history_fixtures, 0)
+            left = np.searchsorted(ready_ns, times[cuts])
     cache = {}
     rows = []
-    for pos in starts[:-1]:
-        at = int(dec[pos])
-        end = int(np.searchsorted(ready_ns, at, side="left"))
-        floor = at - lookback_ns if lookback_ns is not None else None
-        first = int(np.searchsorted(hist_dec[:end], floor)) if clock_sorted else 0
-        fixture_end = (int(np.searchsorted(fixture_clock[1],at,side="left")) if history_fixtures is not None else None)
-        key = (end, first if (clock_sorted or floor is None) else floor, fixture_end)
+    for i, end in enumerate(ends):
+        lo = left[i]
+        floor = None if floors is None else floors[i]
+        cut = None if cuts is None else cuts[i]
+        fend = None if fixture_ends is None else fixture_ends[i]
+        key = (lo, end, floor, cut, fend)
         if key not in cache:
-            values = hist_ev[first:end]
-            if floor is not None and not clock_sorted:
-                values = values[hist_dec[:end] >= floor]
-            if history_fixtures is not None:
-                values = values[np.isin(hist_ids[:end], _recent_fixture_ids(fixture_clock, fixture_end, history_fixtures))]
-            cache[key] = (tuple(float(q) for q in np.quantile(values, quantiles))
-                          if enabled and len(values) else (None,) * len(quantiles))
+            values = hist_ev[lo:end]
+            if floor is not None:
+                values = values[hist_dec[lo:end] >= floor]
+            elif cut is not None:
+                if cut and times[cut] == times[cut-1]:
+                    values = values[(ready_ns[lo:end] > times[cut]) | (hist_ids[lo:end] >= ids[cut])]
+            elif fend is not None:
+                # 改期/迟报导致同场多次成熟时，已入选场次的较早行也必须保留。
+                selected = _recent_fixture_ids((ids, times), fend, history_fixtures)
+                values = values[np.isin(hist_ids[lo:end], selected)]
+            cache[key] = (tuple(float(v) for v in np.quantile(values, quantiles))
+                          if len(values) else (None,) * len(quantiles))
         rows.append(cache[key])
-    return list(zip(*rows)) if rows else [()] * len(quantiles)
+    return list(zip(*rows))
 
 
 def _fast_pick(prepared, thresholds, capacity, ev_min, comparison, enabled, warmup,
@@ -1379,41 +1408,63 @@ def _fast_pick(prepared, thresholds, capacity, ev_min, comparison, enabled, warm
     return chosen
 
 
+class _LiveReplay:
+    """单个模型/报价池/镜像合同的私有上下文；不跨来源缓存或改变在线选择器。"""
+
+    def __init__(self, candidates, *, ev_floor, water_min, mirror_sym=False):
+        if not isinstance(mirror_sym, bool):
+            raise ValueError("mirror_sym must be bool")
+        _history_rows(pd.DataFrame(), None, "mature_only", None, ev_floor, water_min)
+        _, self.eligible, self.pool, self.source, history, ready = _prepare_online(
+            candidates, None, "live_wave", "mature_only", "wave_fixture_best",
+            ev_floor, water_min, water_min, mirror_sym, check_replay_water=True)
+        self.ev_floor, self.water_min = ev_floor, water_min
+        self.waves = None if self.pool.empty else _fast_waves(self.pool, history, ready)
+        self._quantiles = {}
+
+    @cached_property
+    def visible(self):
+        return _visible_schedule(self.eligible)
+
+    @cached_property
+    def clock(self):
+        return _fixture_clock(self.source, self.water_min)
+
+    def thresholds(self, days, n, qs):
+        by_q = self._quantiles.setdefault((days, n), {})
+        missing = tuple(q for q in dict.fromkeys(qs) if q not in by_q)
+        if missing:
+            by_q.update(zip(missing, _fast_thresholds(self.waves, missing, days, True, n,
+                                                       self.clock if n is not None else None)))
+        return by_q
+
+    def run(self, cells, *, history_fixtures=None, cap_mode="fixed", cap_ratio=None):
+        for days, q, cap in cells:
+            _validate_new_history(days, history_fixtures)
+            _validate_q_quantile(q)
+            _validate_capacity(cap_mode, cap_ratio, cap, cap)
+            if days is not None and (isinstance(days, bool) or not isinstance(days, (int, np.integer)) or days < 1):
+                raise ValueError("invalid history days")
+        if self.pool.empty:
+            return {k: (self.pool.copy(), None) for k in cells}
+        result = {}
+        for days in dict.fromkeys(k[0] for k in cells):
+            group = [k for k in cells if k[0] == days]
+            thresholds = self.thresholds(days, history_fixtures, (k[1] for k in group))
+            for key in group:
+                _, q, cap = key
+                th = thresholds[q]
+                idx = _fast_pick(self.waves, th, _bounded_cap(cap), self.ev_floor, ">=", True, "ev_only",
+                                 self.visible if cap_mode == "ratio" else None, cap_ratio, cap)
+                result[key] = self.pool.iloc[idx].reset_index(drop=True), th[-1] if th else None
+        return result
+
+
 def _batch_live_replay(candidates, *, ev_floor, water_min, cells, history_fixtures=None,
                        cap_mode="fixed", cap_ratio=None, mirror_sym=False):
-    """同候选下的历史固定合同研究；cell为(days,q,固定cap或比例硬上限)。"""
-    if not isinstance(mirror_sym, bool):
-        raise ValueError("mirror_sym must be bool")
-    for days,q,cap in cells:
-        _validate_new_history(days,history_fixtures)
-        _validate_q_quantile(q)
-        _validate_capacity(cap_mode,cap_ratio,cap,cap)
-        if days is not None and (isinstance(days, bool) or not isinstance(days, (int, np.integer)) or days < 1):
-            raise ValueError("invalid history days")
-    raw = _online_pool(candidates, "live_wave")
-    if not raw.empty and ("hk_odds" not in raw or
-                         not np.isfinite(pd.to_numeric(raw.hk_odds, errors="coerce")).all()):
-        raise ValueError("invalid replay water")
-    _history_rows(pd.DataFrame(), None, "mature_only", None, ev_floor, water_min)
-    _, eligible, pool, source, h, ready = _prepare_online(candidates, None, "live_wave", "mature_only",
-                                            "wave_fixture_best", ev_floor, water_min, water_min, mirror_sym)
-    if pool.empty:
-        return {k: (pool.copy(), None) for k in cells}
-    prepared = _fast_waves(pool, h, ready)
-    visible = _visible_schedule(eligible) if cap_mode == "ratio" else None
-    fixture_clock = _fixture_clock(source,water_min) if history_fixtures is not None else None
-    result = {}
-    for days in dict.fromkeys(k[0] for k in cells):
-        qs = tuple(dict.fromkeys(k[1] for k in cells if k[0] == days))
-        thresholds = dict(zip(qs, _fast_thresholds(prepared, qs, days, True, history_fixtures, fixture_clock)))
-        for d, q, cap in cells:
-            if d != days:
-                continue
-            th = thresholds[q]
-            idx = _fast_pick(prepared, th, _bounded_cap(cap), ev_floor, ">=", True, "ev_only",
-                             visible, cap_ratio, cap)
-            result[d,q,cap] = (pool.iloc[idx].reset_index(drop=True), th[-1] if th else None)
-    return result
+    """旧批量入口保持不变；同源多窗口/容量扫描可直接持有一个 _LiveReplay。"""
+    return _LiveReplay(candidates, ev_floor=ev_floor, water_min=water_min, mirror_sym=mirror_sym).run(
+        cells, history_fixtures=history_fixtures, cap_mode=cap_mode, cap_ratio=cap_ratio)
 
 
 def select_v4_online(candidates, *, mode, cap=5, hard_cap=5, ev_min=.02,

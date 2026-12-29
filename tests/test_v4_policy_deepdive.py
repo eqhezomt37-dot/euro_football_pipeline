@@ -191,3 +191,62 @@ def test_mirror_dedup_must_not_hide_conflicting_probability():
     dup["p_loss"]-=delta;dup["p_win"]-=delta;dup["p_push"]+=2*delta
     mixed=pd.concat([g,dup],ignore_index=True)
     with pytest.raises(ValueError,match="conflicting duplicate opportunity"):go(mixed,True,mirror_sym=True)
+
+
+def _bits(values):
+    # None 与浮点分开编码；不可用 approx 掩盖末位或正负零漂移。
+    return [None if x is None else np.float64(x).tobytes() for x in values]
+
+
+@pytest.mark.parametrize("scope", ["all","observed_only"])
+@pytest.mark.parametrize("mirror", [False,True])
+def test_cached_replay_matches_every_slow_wave(scope, mirror):
+    from products.policy import _LiveReplay
+    g = paired()
+    g = g if scope=="all" else g.loc[g.price_origin.eq("observed")]
+    ctx = _LiveReplay(g, ev_floor=.0, water_min=.60, mirror_sym=mirror)
+    for days,n in ((None,None),(1,None),(None,1),(None,2)):
+        for mode,ratio in (("fixed",None),("ratio",.2)):
+            for cap in (2,None):
+                cells = [(days,.25,cap),(days,.7,cap)]
+                results = ctx.run(cells, history_fixtures=n,cap_mode=mode,cap_ratio=ratio)
+                for (k,q,_),(z,th) in results.items():
+                    ref,m = select_v4_online(g, mode="live_wave", ev_min=0.,history_ev_floor=0.,
+                        history_water_min=.6,exec_water_min=.6, q_quantile=q, history_days=k,
+                        history_fixtures=n,cap=cap,hard_cap=cap,cap_mode=mode,cap_ratio=ratio,
+                        mirror_sym=mirror,include_wave_receipts=True)
+                    assert _bits(ctx.thresholds(k,n,(q,))[q]) == _bits(w["q_threshold"] for w in m["waves"])
+                    assert _bits([th]) == _bits([m["q_threshold"]])
+                    pd.testing.assert_frame_equal(z,ref,check_exact=True)
+
+
+def test_repeated_fixture_with_new_maturity_retains_older_positive_rows():
+    from products.policy import _LiveReplay
+    g=frame([(1,"2025-01-01 10:00",.2,"2025-01-01 13:00"),
+             (2,"2025-01-02 10:00",.6,"2025-01-02 13:00"),
+             (1,"2025-01-03 10:00",.8,"2025-01-03 13:00"),
+             (3,"2025-01-04 10:00",.4,"2025-01-04 13:00")])
+    ctx=_LiveReplay(g,ev_floor=.02,water_min=.6)
+    ref,m=go(g,False,history_fixtures=1,q_quantile=.5)
+    z,t=ctx.run([(None,.5,5)],history_fixtures=1)[None,.5,5]
+    assert _bits(ctx.thresholds(None,1,(.5,))[.5]) == _bits(w["q_threshold"] for w in m["waves"])
+    assert t == m["q_threshold"] == .5
+    pd.testing.assert_frame_equal(z,ref,check_exact=True)
+
+
+def test_spawn_workers_match_serial_and_output_bytes(tmp_path):
+    from scripts import v4_live_policy_deepdive as v
+    g=paired().assign(season="2024-25",sales_day=lambda x:(x.decision_at-pd.Timedelta(hours=4)).dt.strftime("%Y-%m-%d"),
+                      mcat="card",hit=lambda x:x.pure_unit.gt(0),unbeaten=lambda x:x.pure_unit.ge(0))
+    g[v.a.D]=g.ev_unit
+    g.index=np.arange(20,20+len(g),dtype=np.int64)
+    args=([v.a.D],True,.02,.25,.6)
+    serial=v.scan(g,*args,workers=1)
+    parallel=v.scan(g,*args,workers=2)
+    assert serial==parallel
+    for name,rec in (("serial",serial),("parallel",parallel)):
+        v.save(tmp_path/name,g,rec,{"source":"test"})
+    for output in (tmp_path/"serial").iterdir():
+        assert output.read_bytes()==(tmp_path/"parallel"/output.name).read_bytes()
+    with pytest.raises(ValueError,match="workers"):
+        v.scan(g,*args,workers=0)
