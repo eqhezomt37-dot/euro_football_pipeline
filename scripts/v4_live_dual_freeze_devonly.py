@@ -39,6 +39,7 @@ def main():
     f,_,cols,cfg,_,_=c.load()
     end=c.t.h.CUTOFF;start=end-pd.DateOffset(months=36)
     tr=f.loc[f._ready.ge(start)&f._ready.lt(end)].copy()
+    tr,dropped_neg=d.drop_negative_total_rows(tr)
     a.check(len(tr) and tr._decision.lt(end).all() and tr.season.isin(c.t.TRAIN).all(),"冻结窗口非法")
     train=b4.enrich(b4.contract_quotes(tr),"B04_B_5state_init_score")
     mask=b4.geometry(train)[2];y=np.searchsorted(a.UNIT,train.unit.to_numpy())
@@ -71,7 +72,7 @@ def main():
                 n+=1;elapsed=time.monotonic()-begin
                 print(f"[{n}/10] 冻结同源D | 已用 {elapsed:.1f}s | 预计剩余 {elapsed*(10-n)/n:.0f}s",flush=True)
         rec=dict(identity=d.identity(),freeze_script_sha=d.code_sha(__file__),fit_count=n,exposure_rows=0,fit_cutoff=end.isoformat(),max_ready=tr._ready.max().isoformat(),
-                 rows=len(tr),features=cols,sha256={p.name:a.sha(p) for p in stage.iterdir()})
+                 rows=len(tr),dropped_negative_total_rows=dropped_neg,features=cols,sha256={p.name:a.sha(p) for p in stage.iterdir()})
         (stage/"manifest.json").write_text(json.dumps(rec,ensure_ascii=False,indent=2),"utf-8")
         got=c.t.h.predict_dual(sample,cols,static_from(stage,rec))
         want=np.mean(np.stack(expected),axis=0)

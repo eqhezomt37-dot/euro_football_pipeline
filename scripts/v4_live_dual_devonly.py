@@ -29,9 +29,16 @@ BASE="6de7e342f2c372baac259842fabe98f4b6eb6217"
 META=list(dict.fromkeys(s.KEY+["season","kind","mcat","market","is_half","kickoff_utc","decision_at","label_available_at",
                               "hk_odds","unit","y_unb","league","team_played_min","pool_tag"]))
 def code_sha(p):return hashlib.sha256(Path(p).read_bytes().replace(b"\r\n",b"\n")).hexdigest()
+def drop_negative_total_rows(df):
+    """按 M3-D0 合同剔除非法负总盘脏行（total/team_total 且 line < 0），不触碰让球/让牌盘。"""
+    bad=df["kind"].isin(("total","team_total"))&df["line"].lt(0)
+    dropped=int(bad.sum())
+    return (df.loc[~bad].copy() if dropped else df),dropped
+
 def identity():
     return dict(version="dual_devonly_v2",dev_sha=c.DEV_SHA,config_sha=cd.CFG_SHA,windows=list(WINDOWS),
         seeds=list(SEEDS),members=[list(x) for x in MEMBERS],history_months=36,exposure_rows=0,
+        drop_negative_total_lines=True,
         source_sha={Path(p).name:code_sha(p) for p in (Path(__file__),Path(b4.__file__),Path(c.__file__),
                         Path(b4.b3.__file__),Path(b4.base.__file__))})
 
@@ -91,6 +98,7 @@ def run_window(w,smoke=False):
     if not smoke and folder.exists():return verified(w,folder)
     a.check(not folder.exists(),"单种子Smoke已存在，不重复")
     f,plan,cols,cfg,_,_=c.load();ti,vi=plan[w];tr,va=f.loc[ti].copy(),f.loc[vi].copy()
+    tr,dropped_tr=drop_negative_total_rows(tr);va,dropped_va=drop_negative_total_rows(va)
     cut=min(pd.Timestamp(w[-7:]+"-01",tz="UTC"),va._decision.min())
     a.check(tr._ready.lt(cut).all() and tr._decision.lt(cut).all() and not set(tr.match_id)&set(va.match_id)
         and va.season.eq(w[:7]).all() and va.kickoff_utc.dt.strftime("%Y-%m").eq(w[-7:]).all(),"训练窗口/成熟边界")
@@ -109,6 +117,7 @@ def run_window(w,smoke=False):
         proof=c.agreement(q,pd.read_parquet(p));a.check(proof["exact"],"新D和新C仍不是同一母池")
     else:proof={"exact":None,"reason":"C分片尚未完成；full31联合再核"}
     rec=dict(identity=identity(),window=w,seeds=list(seeds),diagnostic_only=smoke,physical_fits=n,rows=len(out),train_rows=len(tr),
+        dropped_negative_total_train=dropped_tr,dropped_negative_total_valid=dropped_va,
         cutoff=cut.isoformat(),max_ready=tr._ready.max().isoformat(),illegal_mass=0.,card_comparison=proof,
         seconds=time.monotonic()-start,peak_worker_mib=cd.t.strict_peak_mib(psutil.Process()))
     directory.mkdir(parents=True,exist_ok=True)
@@ -144,7 +153,9 @@ def main():
     if args.mode=="full31":
         from scripts.v4_live_policy_tighten import write_json
         p=DEST/"summary.json";r=dict(identity=identity(),partitions={w:a.sha(DEST/w/"receipt.json") for w in WINDOWS},
-             rows=sum(x["rows"] for x in records.values()),physical_fits_total=sum(x["physical_fits"] for x in records.values()),illegal_mass=0.)
+             rows=sum(x["rows"] for x in records.values()),
+             dropped_negative_total_valid_total=sum(int(x.get("dropped_negative_total_valid",0)) for x in records.values()),
+             physical_fits_total=sum(x["physical_fits"] for x in records.values()),illegal_mass=0.)
         if p.exists():a.check(json.loads(p.read_bytes())==r,"新D已存在不同汇总")
         else:write_json(p,r,exclusive=True)
 if __name__=="__main__":main()

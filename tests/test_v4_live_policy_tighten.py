@@ -205,3 +205,19 @@ def test_fixed_pressure_profiles_prespecified_no_duplicates():
     keys=a.fixed()
     assert len(keys)==len(set(keys))==28 and all(k.arm==study.a.D and k.cap==5 for k in keys)
     assert sum(k==k.base() for k in keys)==6
+
+
+def test_drop_negative_total_rows_keeps_valid_handicaps_and_totals():
+    from scripts import v4_live_dual_devonly as d2
+    df=pd.DataFrame(dict(
+        match_id=np.arange(2**31+1,2**31+7,dtype=np.int64),
+        kind=["total","total","team_total","team_total","ah","ah"],
+        line=[-0.75,2.5,-0.5,1.5,-0.75,0.25],
+    ))
+    clean,dropped=d2.drop_negative_total_rows(df)
+    assert dropped==2
+    assert clean.match_id.dtype==np.int64
+    assert clean.match_id.tolist()==[2**31+2,2**31+4,2**31+5,2**31+6]
+    # 无脏行时返回原行数且 dropped == 0
+    clean2,dropped2=d2.drop_negative_total_rows(clean)
+    assert dropped2==0 and len(clean2)==4
