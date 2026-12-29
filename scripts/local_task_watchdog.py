@@ -56,7 +56,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--match", required=True, help="目标主进程命令行关键字（用于定位进程树）")
     ap.add_argument("--log-file", default="", help="可选：目标任务日志路径，用于检测日志停滞")
-    ap.add_argument("--poll-sec", type=int, default=60, help="巡检间隔秒数（默认 60s）")
+    ap.add_argument("--poll-sec", type=int, default=15, help="巡检间隔秒数（默认 15s，连续 2 轮即 30s 极速唤醒）")
     ap.add_argument("--stall-sec", type=int, default=900, help="日志无更新停滞阈值秒数（默认 900s=15分钟）")
     ap.add_argument("--ram-limit", type=float, default=88.0, help="物理内存告警线百分比（默认 88%）")
     ap.add_argument("--swap-ram-gate", type=float, default=78.0, help="配合 Swap>=95% 触发换页告警的物理内存门槛")
