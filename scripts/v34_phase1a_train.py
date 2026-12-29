@@ -32,7 +32,7 @@ from model.core.raw_oof_store import RawOOFStore, _raw_frame
 from prediction import v34_recipe as vr
 from products.settlement import settlement_pnl
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(os.environ.get("V4_RESEARCH_ROOT", Path(__file__).resolve().parents[1])).resolve()
 OUT = ROOT / "artifacts/v4_phase1a_live6w"
 SMOKE = "2024-25_2024-11"
 LEGACY_SPENT = 3

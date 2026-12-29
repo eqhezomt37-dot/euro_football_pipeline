@@ -2,6 +2,7 @@
 import argparse
 import hashlib
 import json
+import os
 import time
 from pathlib import Path
 
@@ -11,7 +12,7 @@ import pyarrow.parquet as pq
 
 from products.settlement import settlement_pnl
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(os.environ.get("V4_RESEARCH_ROOT", Path(__file__).resolve().parents[1])).resolve()
 BUS = Path("D:/dot_bus")
 BASE = ROOT / "artifacts/v4_cards_catchup"
 LEG, D, X = "L-TT-S", "D-Live", "C_resid_reg_xgb"

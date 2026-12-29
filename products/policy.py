@@ -1103,6 +1103,157 @@ def _prior_positive_scores(history, at, maturity, days):
     return history.loc[keep, "ev_unit"]
 
 
+def _prepare_online(candidates, history, mode, history_maturity, history_unit,
+                    history_ev_floor, history_water_min, exec_water_min):
+    """共享候选排序、历史成熟边界和逐波同场去重；不含分位数/滚动窗/容量。"""
+    order = ["ev_unit", "match_id", "opportunity_key"]
+    raw_pool = _online_pool(candidates, mode)
+    eligible_pool = raw_pool.copy()
+    for column in ("legal_mask", "legal_mask_b", "legal_mask_c"):
+        if column in eligible_pool:
+            eligible_pool = eligible_pool.loc[pd.to_numeric(eligible_pool[column], errors="coerce").gt(0)].copy()
+    pool = eligible_pool.copy()
+    if exec_water_min is not None and not pool.empty:
+        pool = pool.loc[pd.to_numeric(pool.hk_odds, errors="coerce").ge(exec_water_min)].copy()
+    order = ["ev_unit", "match_id", "opportunity_key"]
+    if not pool.empty:
+        pool = pool.sort_values(["decision_at", *order], ascending=[True, False, True, True]).reset_index(drop=True)
+    history_input = _online_pool(history, mode) if history is not None else raw_pool.iloc[:0].copy()
+    history_source = pd.concat([history_input, raw_pool], ignore_index=True)
+    # 空历史池与非空候选拼接时 pandas 可能把全 NaT 时间列降为 naive/object；恢复统一 UTC dtype。
+    for column in ("decision_at", "kickoff_utc", "label_available_at"):
+        if column in history_source:
+            history_source[column] = pd.to_datetime(history_source[column], utc=True, errors="coerce")
+    if mode == "early_batch" and not history_source.empty:
+        # 同一计划批次只有一个实际截点；先合看历史与候选，防止拆成两波抢占日容量。
+        if history_source.groupby("batch_id")["decision_at"].nunique().gt(1).any():
+            raise ValueError("Early batch must have exactly one decision_at per planned sales_day")
+    history_keys = ["decision_at", "match_id", "opportunity_key"]
+    history_fields = [*history_keys, "ev_unit", "label_available_at", "kickoff_utc"]
+    history_source = history_source.drop_duplicates(history_fields)
+    if history_source.duplicated(history_keys).any():
+        raise ValueError("conflicting opportunity history")
+    if not history_source.empty:
+        history_rows = _history_rows(history_source, pd.Timestamp.max.tz_localize("UTC"), history_maturity,
+                                     None, history_ev_floor, history_water_min)
+        if history_unit == "wave_fixture_best" and not history_rows.empty:
+            # 同一决策波/比赛时钟冲突已在上方拒收，故成熟后 Top1 可安全预先确定。
+            history_rows = history_rows.sort_values(order, ascending=[False, True, True]).drop_duplicates(
+                ["decision_at", "match_id"])
+        if not history_rows.empty:
+            if history_maturity == "mature_only":
+                history_rows["_history_ready_at"] = np.maximum(
+                    history_rows.label_available_at.astype("int64").to_numpy(),
+                    (history_rows.kickoff_utc + pd.Timedelta(minutes=150)).astype("int64").to_numpy())
+                history_rows["_history_ready_at"] = pd.to_datetime(
+                    history_rows["_history_ready_at"], utc=True
+                ).astype("datetime64[ns, UTC]")
+            else:
+                history_rows["_history_ready_at"] = pd.to_datetime(
+                    history_rows.decision_at, utc=True
+                ).astype("datetime64[ns, UTC]")
+            history_rows = history_rows.sort_values("_history_ready_at").reset_index(drop=True)
+            ready_ns = history_rows["_history_ready_at"].astype("datetime64[ns, UTC]").array.asi8
+        else:
+            ready_ns = np.array([], dtype="int64")
+    else:
+        history_rows = history_source.copy()
+        ready_ns = np.array([], dtype="int64")
+    return raw_pool, eligible_pool, pool, history_source, history_rows, ready_ns
+
+
+def _fast_waves(pool, history_rows, ready_ns):
+    dec = pool.decision_at.array.asi8
+    days = pool.sales_day.to_numpy(copy=False)
+    changes = np.flatnonzero((dec[1:] != dec[:-1]) | (days[1:] != days[:-1])) + 1
+    starts = np.r_[0, changes, len(pool)] if len(pool) else np.array([0], dtype=np.int64)
+    hist_ev = history_rows.ev_unit.to_numpy(np.float64, copy=False)
+    hist_dec = history_rows.decision_at.astype("datetime64[ns, UTC]").array.asi8
+    return (starts, days, dec, pool.ev_unit.to_numpy(np.float64, copy=False),
+            pool.match_id.to_numpy(np.int64, copy=False), hist_ev, hist_dec, ready_ns)
+
+
+def _fast_thresholds(prepared, quantiles, history_days, enabled):
+    starts, _, dec, _, _, hist_ev, hist_dec, ready_ns = prepared
+    lookback_ns = pd.Timedelta(days=int(history_days)).value if history_days is not None else None
+    clock_sorted = lookback_ns is not None and np.all(hist_dec[:-1] <= hist_dec[1:])
+    cache = {}
+    rows = []
+    for pos in starts[:-1]:
+        at = int(dec[pos])
+        end = int(np.searchsorted(ready_ns, at, side="left"))
+        floor = at - lookback_ns if lookback_ns is not None else None
+        first = int(np.searchsorted(hist_dec[:end], floor)) if clock_sorted else 0
+        key = (end, first if (clock_sorted or floor is None) else floor)
+        if key not in cache:
+            values = hist_ev[first:end]
+            if floor is not None and not clock_sorted:
+                values = values[hist_dec[:end] >= floor]
+            cache[key] = (tuple(float(q) for q in np.quantile(values, quantiles))
+                          if enabled and len(values) else (None,) * len(quantiles))
+        rows.append(cache[key])
+    return list(zip(*rows)) if rows else [()] * len(quantiles)
+
+
+def _fast_pick(prepared, thresholds, capacity, ev_min, comparison, enabled, warmup):
+    starts, days, _, ev, ids, *_ = prepared
+    issued = set()
+    chosen = []
+    current = None
+    remaining = capacity
+    for wi, (w0, w1) in enumerate(zip(starts[:-1], starts[1:])):
+        day = days[w0]
+        if day != current:
+            current, remaining = day, capacity
+        if remaining <= 0:
+            continue
+        q = thresholds[wi]
+        threshold = (float("inf") if q is None and enabled and warmup == "no_action"
+                     else max(ev_min, q) if q is not None else ev_min)
+        w_ev = ev[w0:w1]
+        pass_q = w_ev >= threshold if comparison == ">=" else w_ev > threshold
+        for pos in np.flatnonzero(pass_q & (w_ev > ev_min)):
+            mid = int(ids[w0 + pos])
+            if mid not in issued:
+                chosen.append(int(w0 + pos))
+                issued.add(mid)
+                remaining -= 1
+                if remaining <= 0:
+                    break
+    return chosen
+
+
+def _batch_live_replay(candidates, *, ev_floor, water_min, cells):
+    """仅供同候选的历史固定合同研究。每组一次权威预处理；返回原始行和精确分位。"""
+    raw = _online_pool(candidates, "live_wave")
+    if not raw.empty and ("hk_odds" not in raw or
+                         not np.isfinite(pd.to_numeric(raw.hk_odds, errors="coerce")).all()):
+        raise ValueError("invalid replay water")
+    _history_rows(pd.DataFrame(), None, "mature_only", None, ev_floor, water_min)
+    _, _, pool, _, h, ready = _prepare_online(candidates, None, "live_wave", "mature_only",
+                                            "wave_fixture_best", ev_floor, water_min, water_min)
+    if pool.empty:
+        return {k: (pool.copy(), None) for k in cells}
+    prepared = _fast_waves(pool, h, ready)
+    result = {}
+    for days in dict.fromkeys(k[0] for k in cells):
+        if days is not None and (isinstance(days, bool) or not isinstance(days, (int, np.integer)) or days < 1):
+            raise ValueError("invalid history days")
+        qs = tuple(dict.fromkeys(k[1] for k in cells if k[0] == days))
+        for q in qs:
+            _validate_q_quantile(q)
+        thresholds = dict(zip(qs, _fast_thresholds(prepared, qs, days, True)))
+        for d, q, cap in cells:
+            if d != days:
+                continue
+            if isinstance(cap, bool) or not isinstance(cap, (int, np.integer)) or cap < 0:
+                raise ValueError("invalid capacity")
+            th = thresholds[q]
+            idx = _fast_pick(prepared, th, cap, ev_floor, ">=", True, "ev_only")
+            result[d,q,cap] = (pool.iloc[idx].reset_index(drop=True), th[-1] if th else None)
+    return result
+
+
 def select_v4_online(candidates, *, mode, cap=5, hard_cap=5, ev_min=.02,
                      q25_mode="prior_positive_ev_q25", q_quantile: float = 0.25, history_maturity="mature_only",
                      history_days=None, history=None, schedule=None, density_per_slot=None,
@@ -1170,58 +1321,9 @@ def select_v4_online(candidates, *, mode, cap=5, hard_cap=5, ev_min=.02,
         raise ValueError("oracle must not claim an online remaining-capacity quality threshold")
     _history_rows(pd.DataFrame(), None, history_maturity, history_days, history_ev_floor, history_water_min)
     order = ["ev_unit", "match_id", "opportunity_key"]
-    raw_pool = _online_pool(candidates, mode)
-    eligible_pool = raw_pool.copy()
-    for column in ("legal_mask", "legal_mask_b", "legal_mask_c"):
-        if column in eligible_pool:
-            eligible_pool = eligible_pool.loc[pd.to_numeric(eligible_pool[column], errors="coerce").gt(0)].copy()
-    pool = eligible_pool.copy()
-    if exec_water_min is not None and not pool.empty:
-        pool = pool.loc[pd.to_numeric(pool.hk_odds, errors="coerce").ge(exec_water_min)].copy()
-    order = ["ev_unit", "match_id", "opportunity_key"]
-    if not pool.empty:
-        pool = pool.sort_values(["decision_at", *order], ascending=[True, False, True, True]).reset_index(drop=True)
-    history_input = _online_pool(history, mode) if history is not None else raw_pool.iloc[:0].copy()
-    history_source = pd.concat([history_input, raw_pool], ignore_index=True)
-    # 空历史池与非空候选拼接时 pandas 可能把全 NaT 时间列降为 naive/object；恢复统一 UTC dtype。
-    for column in ("decision_at", "kickoff_utc", "label_available_at"):
-        if column in history_source:
-            history_source[column] = pd.to_datetime(history_source[column], utc=True, errors="coerce")
-    if mode == "early_batch" and not history_source.empty:
-        # 同一计划批次只有一个实际截点；先合看历史与候选，防止拆成两波抢占日容量。
-        if history_source.groupby("batch_id")["decision_at"].nunique().gt(1).any():
-            raise ValueError("Early batch must have exactly one decision_at per planned sales_day")
-    history_keys = ["decision_at", "match_id", "opportunity_key"]
-    history_fields = [*history_keys, "ev_unit", "label_available_at", "kickoff_utc"]
-    history_source = history_source.drop_duplicates(history_fields)
-    if history_source.duplicated(history_keys).any():
-        raise ValueError("conflicting opportunity history")
-    if not history_source.empty:
-        history_rows = _history_rows(history_source, pd.Timestamp.max.tz_localize("UTC"), history_maturity,
-                                     None, history_ev_floor, history_water_min)
-        if history_unit == "wave_fixture_best" and not history_rows.empty:
-            # 同一决策波/比赛时钟冲突已在上方拒收，故成熟后 Top1 可安全预先确定。
-            history_rows = history_rows.sort_values(order, ascending=[False, True, True]).drop_duplicates(
-                ["decision_at", "match_id"])
-        if not history_rows.empty:
-            if history_maturity == "mature_only":
-                history_rows["_history_ready_at"] = np.maximum(
-                    history_rows.label_available_at.astype("int64").to_numpy(),
-                    (history_rows.kickoff_utc + pd.Timedelta(minutes=150)).astype("int64").to_numpy())
-                history_rows["_history_ready_at"] = pd.to_datetime(
-                    history_rows["_history_ready_at"], utc=True
-                ).astype("datetime64[ns, UTC]")
-            else:
-                history_rows["_history_ready_at"] = pd.to_datetime(
-                    history_rows.decision_at, utc=True
-                ).astype("datetime64[ns, UTC]")
-            history_rows = history_rows.sort_values("_history_ready_at").reset_index(drop=True)
-            ready_ns = history_rows["_history_ready_at"].astype("datetime64[ns, UTC]").array.asi8
-        else:
-            ready_ns = np.array([], dtype="int64")
-    else:
-        history_rows = history_source.copy()
-        ready_ns = np.array([], dtype="int64")
+    raw_pool, eligible_pool, pool, history_source, history_rows, ready_ns = _prepare_online(
+        candidates, history, mode, history_maturity, history_unit, history_ev_floor,
+        history_water_min, exec_water_min)
     window_ready = {}
     if history_scope == "prior_mature_windows" and not history_source.empty:
         window_col = "window_id" if "window_id" in history_source else "window_idx"
@@ -1257,83 +1359,15 @@ def select_v4_online(candidates, *, mode, cap=5, hard_cap=5, ev_min=.02,
     # 批量离线回放快速通道：跳过逐波全量历史排序与 SHA256 字符串拼接，纯 NumPy 切片保持逐单严格等价。
     if (not include_wave_receipts and not oracle_hindsight and not dynamic_quality
             and density_per_slot is None and history_scope == "expanding"):
-        capacity = min(hard_cap, cap)
-        hist_ev = history_rows.ev_unit.to_numpy(dtype="float64", copy=False) if not history_rows.empty else np.empty(0, dtype="float64")
-        pool_days = pool.sales_day.to_numpy(copy=False)
-        pool_dec_ns = pool.decision_at.array.asi8
-        pool_ev = pool.ev_unit.to_numpy(dtype="float64", copy=False)
-        pool_ids = pool.match_id.to_numpy(dtype="int64", copy=False)
-        n_pool = len(pool)
-        # pool 已按 decision_at 升序排列，sales_day 随 decision_at 单调非降，直接按连续段切波。
-        wave_starts = np.empty(n_pool, dtype="int64")
-        n_waves = 0
-        if n_pool:
-            wave_starts[0] = 0
-            n_waves = 1
-            change = np.flatnonzero((pool_dec_ns[1:] != pool_dec_ns[:-1]) | (pool_days[1:] != pool_days[:-1])) + 1
-            wave_starts[1:1 + len(change)] = change
-            n_waves += len(change)
-        # 成熟时间排序不保证决策时间有序；按决策时间含左界裁剪，不能拿出赛顺序冒充成熟顺序。
-        lookback_ns = pd.Timedelta(days=int(history_days)).value if history_days is not None else None
-        hist_dec = (history_rows.decision_at.astype("datetime64[ns, UTC]").array.asi8
-                    if lookback_ns is not None and not history_rows.empty else np.empty(0, dtype="int64"))
-        clock_sorted = lookback_ns is not None and np.all(hist_dec[:-1] <= hist_dec[1:])
-        q_cache = {}
-        issued_fast: set[int] = set()
-        chosen_all: list[int] = []
-        cur_day = None
-        remaining = capacity
-        last_q = None
-        waves_meta = []
-        for wi in range(n_waves):
-            w0 = int(wave_starts[wi])
-            w1 = int(wave_starts[wi + 1]) if wi + 1 < n_waves else n_pool
-            day = pool_days[w0]
-            if day != cur_day:
-                cur_day = day
-                remaining = capacity
-            at_ns = int(pool_dec_ns[w0])
-            history_end = int(np.searchsorted(ready_ns, at_ns, side="left"))
-            floor = at_ns - lookback_ns if lookback_ns is not None else None
-            first = int(np.searchsorted(hist_dec[:history_end], floor)) if clock_sorted else 0
-            cache_key = (history_end, first if (clock_sorted or floor is None) else floor)
-            if cache_key in q_cache:
-                q_threshold = q_cache[cache_key]
-            else:
-                values = hist_ev[first:history_end]
-                if floor is not None and not clock_sorted:
-                    values = values[hist_dec[:history_end] >= floor]
-                q_threshold = (float(np.quantile(values, q_quantile))
-                               if q25_mode != "disabled" and len(values) else None)
-                q_cache[cache_key] = q_threshold
-            last_q = q_threshold
-            waves_meta.append({"sales_day": day, "decision_at_ns": at_ns})
-            if remaining <= 0:
-                continue
-            if q_threshold is None and q25_mode != "disabled" and warmup_action == "no_action":
-                threshold = float("inf")
-            else:
-                threshold = max(ev_min, q_threshold) if q_threshold is not None else ev_min
-            w_ev = pool_ev[w0:w1]
-            w_ids = pool_ids[w0:w1]
-            pass_q = w_ev >= threshold if q_comparison == ">=" else w_ev > threshold
-            passing = pass_q & (w_ev > ev_min)
-            if not passing.any():
-                continue
-            seen_matches: set[int] = set()
-            for pos in np.flatnonzero(passing):
-                mid = int(w_ids[pos])
-                if mid in issued_fast or mid in seen_matches:
-                    continue
-                chosen_all.append(w0 + int(pos))
-                seen_matches.add(mid)
-                issued_fast.add(mid)
-                remaining -= 1
-                if remaining <= 0:
-                    break
-        meta["q_threshold"] = last_q
-        meta["waves"] = waves_meta
-        return (pool.iloc[chosen_all].reset_index(drop=True) if chosen_all else pool.iloc[:0].copy()), meta
+        prepared = _fast_waves(pool, history_rows, ready_ns)
+        enabled = q25_mode != "disabled"
+        thresholds = _fast_thresholds(prepared, (q_quantile,), history_days, enabled)[0]
+        indices = _fast_pick(prepared, thresholds, min(hard_cap, cap), ev_min, q_comparison,
+                             enabled, warmup_action)
+        meta["q_threshold"] = thresholds[-1] if thresholds else None
+        meta["waves"] = [{"sales_day": prepared[1][i], "decision_at_ns": int(prepared[2][i])}
+                         for i in prepared[0][:-1]]
+        return pool.iloc[indices].reset_index(drop=True), meta
     def best(frame):
         return frame.sort_values(order, ascending=[False, True, True]).drop_duplicates("match_id")
 
