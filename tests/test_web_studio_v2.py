@@ -238,7 +238,16 @@ def test_frontend_has_status_board_guides_footer_and_complete_example_feed():
         assert phrase in html
     feed = json.loads((ROOT / "web_studio" / "example_feed.json").read_text(encoding="utf-8"))
     assert html.count(">19:00 定</i>") == 2
-    assert "公众号</span>" in html and "<small>" not in html.split('class="social-pills"')[1].split("</div>")[0]
+    # 顶栏只展示可用入口，已封公众号只在弹窗中提示。
+    social_pills = html.split('class="social-pills">', 1)[1].split("</div>", 1)[0]
+    assert social_pills.count("data-follow") == 2
+    assert "有米记单</span>" in social_pills and "快手 · 唯一私信</span>" in social_pills
+    assert "公众号" not in social_pills and "<small>" not in social_pills
+    follow_modal = html.split('id="followShade">', 1)[1].split('id="refreshToast"', 1)[0]
+    copy_targets = [part.split('"', 1)[0] for part in follow_modal.split('data-copy="')[1:]]
+    assert copy_targets == ["有米记单", "站长情报站"]
+    assert follow_modal.index("快手 · 唯一私信处") < follow_modal.index("公众号 · 已封（请转快手联系）")
+    assert '<button class="follow-ch-btn" disabled>已封</button>' in follow_modal
     assert "最稳" not in html and "搏冷" not in html and "核心主票" not in html
     statuses = {pick["track_status"] for pick in feed["picks"]}
     assert {"confirmed", "line_shifted", "added", "early_only", "attenuated", "cancelled", "reversed"} <= statuses

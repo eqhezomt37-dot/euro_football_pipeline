@@ -382,6 +382,10 @@ tbody tr:last-child td{border-bottom:0}
 .follow-ch-sub{font-size:11px;color:#64748b;font-weight:600;margin-top:1px}
 .follow-ch-btn{border:0;border-radius:8px;background:#0d4a35;color:#fef08a;padding:6px 11px;font-size:12px;font-weight:800;white-space:nowrap;flex:none}
 .follow-ch-btn.copied{background:#059669;color:#fff}
+/* 已停用的渠道保留联系提示，按钮用原生 disabled 禁止操作。 */
+.follow-ch.closed{filter:grayscale(1);opacity:.75}
+.follow-ch.closed .follow-ch-name{text-decoration:line-through}
+.follow-ch-btn:disabled{background:#e2e8f0;color:#475569;cursor:default}
 .login-card{width:min(360px,100%);padding:24px;background:#fff;border-radius:15px;box-shadow:0 24px 60px rgba(7,26,19,.28)}
 .login-card h2{font-size:18px;margin:0 0 6px;color:#0f172a}
 .login-card p{font-size:12.5px;color:#64748b;margin:0 0 14px}
@@ -610,7 +614,8 @@ body{background:#f3f5f5;color:#162821;font-variant-numeric:tabular-nums}
 .pulse{display:none}
 .top-promo-inner{padding-block:0}
 .top-promo-left,.social-pills{width:100%}
-.social-pills{display:grid;grid-template-columns:repeat(3,1fr);gap:0;max-width:620px;margin:auto}
+/* 两个渠道入口在窄屏和桌面均平分一行。 */
+.social-pills{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0;max-width:620px;margin:auto}
 .social-pill{border:0;border-radius:0;background:none;min-height:40px;font-size:14px;font-weight:600;gap:6px;padding:0;justify-content:center}
 .social-pill+.social-pill{border-left:1px solid #edf0ef}
 .table-card,.chart-card,.zc-recap-card,.kpi-hero-card,.acc-day-list,.zc-log-card,.controls,.empty,.recap-controls,.guide{border-radius:8px;border-color:#e5eae8}
@@ -741,12 +746,8 @@ body{background:#f3f5f5;color:#162821;font-variant-numeric:tabular-nums}
           <span>有米记单</span>
         </button>
         <button class="social-pill" data-follow>
-          <span class="social-ico" aria-hidden="true"><svg viewBox="0 0 24 24"><rect width="24" height="24" rx="5.5" fill="#07c160"/><path d="M9.7 5.6c-3.1 0-5.6 2.1-5.6 4.8 0 1.5.8 2.8 2.1 3.7l-.5 1.7 1.9-1c.7.2 1.4.3 2.1.3 3.1 0 5.6-2.1 5.6-4.7S12.8 5.6 9.7 5.6Z" fill="#fff"/><circle cx="7.9" cy="9.4" r=".85" fill="#07c160"/><circle cx="11.5" cy="9.4" r=".85" fill="#07c160"/><path d="M15.1 10.6c-2.6 0-4.8 1.8-4.8 4s2.2 4 4.8 4c.6 0 1.2-.1 1.7-.3l1.5.8-.4-1.4c1.2-.8 2-1.9 2-3.1 0-2.2-2.2-4-4.8-4Z" fill="#fff" stroke="#07c160" stroke-width=".9"/><circle cx="13.6" cy="14" r=".75" fill="#07c160"/><circle cx="16.6" cy="14" r=".75" fill="#07c160"/></svg></span>
-          <span>公众号</span>
-        </button>
-        <button class="social-pill" data-follow>
           <span class="social-ico" aria-hidden="true"><svg viewBox="0 0 24 24"><rect width="24" height="24" rx="5.5" fill="#ff4906"/><circle cx="8.6" cy="8.2" r="2.7" fill="#fff"/><circle cx="14.2" cy="8.2" r="2.7" fill="#fff"/><circle cx="8.6" cy="8.2" r=".95" fill="#ff4906"/><circle cx="14.2" cy="8.2" r=".95" fill="#ff4906"/><rect x="5.4" y="10.8" width="10.8" height="7.4" rx="2.2" fill="#fff"/><path d="M16.2 12.7l3.4-1.8v7.2l-3.4-1.8Z" fill="#fff"/></svg></span>
-          <span>快手</span>
+          <span>快手 · 唯一私信</span>
         </button>
       </div>
     </div>
@@ -835,19 +836,19 @@ body{background:#f3f5f5;color:#162821;font-variant-numeric:tabular-nums}
         </div>
         <button class="follow-ch-btn" data-copy="有米记单" data-copied-text="已复制 ✓">复制</button>
       </div>
-      <div class="follow-ch">
-        <div class="follow-ch-left">
-          <span class="social-ico" aria-hidden="true"><svg viewBox="0 0 24 24"><rect width="24" height="24" rx="5.5" fill="#07c160"/><path d="M9.7 5.6c-3.1 0-5.6 2.1-5.6 4.8 0 1.5.8 2.8 2.1 3.7l-.5 1.7 1.9-1c.7.2 1.4.3 2.1.3 3.1 0 5.6-2.1 5.6-4.7S12.8 5.6 9.7 5.6Z" fill="#fff"/><circle cx="7.9" cy="9.4" r=".85" fill="#07c160"/><circle cx="11.5" cy="9.4" r=".85" fill="#07c160"/><path d="M15.1 10.6c-2.6 0-4.8 1.8-4.8 4s2.2 4 4.8 4c.6 0 1.2-.1 1.7-.3l1.5.8-.4-1.4c1.2-.8 2-1.9 2-3.1 0-2.2-2.2-4-4.8-4Z" fill="#fff" stroke="#07c160" stroke-width=".9"/><circle cx="13.6" cy="14" r=".75" fill="#07c160"/><circle cx="16.6" cy="14" r=".75" fill="#07c160"/></svg></span>
-          <div><div class="follow-ch-name">站长的小站</div><div class="follow-ch-sub">公众号 · 点关注不走丢</div></div>
-        </div>
-        <button class="follow-ch-btn" data-copy="站长的小站" data-copied-text="已复制 ✓">复制</button>
-      </div>
-      <div class="follow-ch">
+      <div class="follow-ch" style="border-color:#f2c7aa;background:#fffaf5">
         <div class="follow-ch-left">
           <span class="social-ico" aria-hidden="true"><svg viewBox="0 0 24 24"><rect width="24" height="24" rx="5.5" fill="#ff4906"/><circle cx="8.6" cy="8.2" r="2.7" fill="#fff"/><circle cx="14.2" cy="8.2" r="2.7" fill="#fff"/><circle cx="8.6" cy="8.2" r=".95" fill="#ff4906"/><circle cx="14.2" cy="8.2" r=".95" fill="#ff4906"/><rect x="5.4" y="10.8" width="10.8" height="7.4" rx="2.2" fill="#fff"/><path d="M16.2 12.7l3.4-1.8v7.2l-3.4-1.8Z" fill="#fff"/></svg></span>
-          <div><div class="follow-ch-name">站长情报站</div><div class="follow-ch-sub">快手 · 备用防封</div></div>
+          <div><div class="follow-ch-name">站长情报站</div><div class="follow-ch-sub">快手 · 唯一私信处</div></div>
         </div>
         <button class="follow-ch-btn" data-copy="站长情报站" data-copied-text="已复制 ✓">复制</button>
+      </div>
+      <div class="follow-ch closed">
+        <div class="follow-ch-left">
+          <span class="social-ico" aria-hidden="true"><svg viewBox="0 0 24 24"><rect width="24" height="24" rx="5.5" fill="#07c160"/><path d="M9.7 5.6c-3.1 0-5.6 2.1-5.6 4.8 0 1.5.8 2.8 2.1 3.7l-.5 1.7 1.9-1c.7.2 1.4.3 2.1.3 3.1 0 5.6-2.1 5.6-4.7S12.8 5.6 9.7 5.6Z" fill="#fff"/><circle cx="7.9" cy="9.4" r=".85" fill="#07c160"/><circle cx="11.5" cy="9.4" r=".85" fill="#07c160"/><path d="M15.1 10.6c-2.6 0-4.8 1.8-4.8 4s2.2 4 4.8 4c.6 0 1.2-.1 1.7-.3l1.5.8-.4-1.4c1.2-.8 2-1.9 2-3.1 0-2.2-2.2-4-4.8-4Z" fill="#fff" stroke="#07c160" stroke-width=".9"/><circle cx="13.6" cy="14" r=".75" fill="#07c160"/><circle cx="16.6" cy="14" r=".75" fill="#07c160"/></svg></span>
+          <div><div class="follow-ch-name">站长的小站</div><div class="follow-ch-sub">公众号 · 已封（请转快手联系）</div></div>
+        </div>
+        <button class="follow-ch-btn" disabled>已封</button>
       </div>
     </div>
   </div>
