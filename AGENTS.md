@@ -73,8 +73,8 @@
 - **并行检索与读取**：同一轮把互不依赖的搜索、目录查看与文件读取合并并行发出，减少来回轮次；小文件一次读完，大文件按需读区段，不重复读取未改动内容。
 - **阶段进度汇报**：多步骤任务在关键节点（开跑前、拿到核心发现或切方向、改完文件）同步用 Mcp Hand 进度报备与任务清单推送简短里程碑至侧边栏卡片，不逐条命令刷流水账。
 - **计算与复用**：优先向量化与按需读列（禁用 `iterrows` 与可向量化逐行 `apply`），优先复用历史产物并支持断点续跑；所有提速须与生产口径数值等价。
-- **防线程爆炸**：多进程前强制设 `OMP_NUM_THREADS=1`、`OPENBLAS_NUM_THREADS=1`、`MKL_NUM_THREADS=1`、`NUMEXPR_NUM_THREADS=1`，Windows 进程优先级设 `BelowNormal`（用 PowerShell `Start-Process` 启动须加 `-NoNewWindow` 防弹黑框）；用 `initializer` 按需加载数据，禁止跨进程传大表与嵌套并行。
-- **资源上限**：重型计算全局默认 6–12 进程，资源吃紧时降并发或分批，异常及时止损（无缓存执行与并行检索细则见下方文档、测试与工具执行）。
+- **防线程爆炸与核配比**：总核预算控制为 `workers × threads ≈ 逻辑核数 × 75%`（16 核机约 12 核，留核给系统防卡顿），严禁 `多进程 × 多线程` 超过总核预算；Windows 进程优先级设 `BelowNormal`（用 PowerShell `Start-Process` 启动须加 `-NoNewWindow` 防弹黑框）；用 `initializer` 按需加载数据，禁止跨进程传大表与嵌套并行。
+- **分类并发上限**：**重内存树模型训练**（LightGBM / XGBoost）采用「少进程 × 多线程」（如 `3 进程 × 4 线程` 或 `4 进程 × 3 线程`，仅锁 `OPENBLAS/MKL/NUMEXPR_NUM_THREADS=1`，`OMP_NUM_THREADS` 随 `threads` 放开，兼顾省内存与拉满 CPU）；**轻内存纯 Python / Pandas 扫描回放**（受 GIL 限制）采用「多进程 × 单线程」（`6–8 进程 × 1 线程`，四项 `*_NUM_THREADS` 全锁 `1`）。资源吃紧时降并发或分批，异常及时止损（无缓存执行与并行检索细则见下方文档、测试与工具执行）。
 - **Codex 子智能体模型**：Codex 执行任务时如需自行派生子智能体（sub-agent），默认统一使用 `gpt-6-luna`、推理强度 `high`，禁止派生高倍率主模型层层嵌套耗尽额度。
 - **Gemini Web 异步子代理派单（手动触发）**：需将独立调研、代码审计、数据核查或隔离改动外包给 Gemini Web 时，在 `Gemini-web/prompt/` 写入时间戳命名的 `.md`（如 `YYYYMMDD_HHMM_<短任务名>.md`），开头须写明 `mode`（`read-only` 可多文件并发 / `edit` 串行）、`scope`（精确读写路径，越界禁改）、`context`（自包含背景）、`verify`（Windows PowerShell 验收命令，用 `;` 连接）与 `goal`；写完后向用户报出文件名以便手动通知 Gemini Web 执行，完成后读 `Gemini-web/out/<同前缀>.result.md` 的 `Status` / `TL;DR` / `Next Action for Orchestrator`（`BLOCKED` 时原文件会留在 `prompt/`，须先修正或移出再重跑）。
 
