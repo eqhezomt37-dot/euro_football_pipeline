@@ -61,7 +61,7 @@ def test_prespecified_dev_slate():
     for k,r in zip(keys,rows):
         if k in pair:r["main"].update(unb=.61,pure=11)
     assert study.anchored_choices(rows)==[cand]
-    rows[keys.index(cand)]["season"][study.SEASONS[-1]]["n"]=22  # <80%，不能靠最后一季断供取胜
+    rows[keys.index(cand)]["season"][study.SEASONS[-1]]["n"]=10  # <35%，三档均不能靠单季断供取胜
     assert not study.anchored_choices(rows)
     with pytest.raises(ValueError):study.anchored_choices(rows[:-1])
 
@@ -168,3 +168,40 @@ def test_legacy_d_import_checks_signed_frozen_cache(tmp_path,monkeypatch):
     gauge(k).unlink();target.write_text("{}",encoding="utf-8")
     with pytest.raises(ValueError):s.reuse_legacy_d(new,[k],gauge)
     assert target.read_text("utf-8")=="{}" and not gauge(k).exists()
+
+def test_three_tier_independent_coverage_and_freeze():
+    keys=study.frozen_grid([study.a.D,study.a.X])
+    def sample(k):
+        return {"key":list(k),"main":{"n":100,"pure":10,"unb":.6,"dd":4,"loss":3,"days":3},"observed_w":2,
+                "season":{y:{"n":100,"pure":2} for y in study.SEASONS}}
+    rows=[sample(k) for k in keys]
+    # 三档都有不同可选项；仅真实报价过门而全池失败，不得入档。
+    for count,q,rate in ((80,.50,.61),(60,.70,.63),(40,.85,.66),(30,.90,.90)):
+        for scope in ("observed_only","all"):
+            k=study.Cell(study.a.D,scope,.04,q,30,5,.6)
+            r=rows[keys.index(k)]
+            r["main"].update(n=count,unb=rate,pure=11)
+            for y in study.SEASONS:r["season"][y]["n"]=count
+    result=study.tier_choices(rows)
+    assert {name:[k.q for k in ks] for name,ks in result.items()}=={"high":[.5],"middle":[.7],"selective":[.85]}
+    mid=study.Cell(study.a.D,"all",.04,.7,30,5,.6)
+    rows[keys.index(mid)]["season"][study.SEASONS[0]]["n"]=54
+    assert study.tier_choices(rows)["middle"][0].q==.5
+
+
+def test_new_dual_member_mask_and_seed_budget():
+    from scripts import v4_live_dual_devonly as d2
+    assert d2.SEEDS==(42,2024,7,100,2025) and len(d2.MEMBERS)*len(d2.SEEDS)==10
+    # 合法格点为 FL/FW；双树概率平均，不是把旧EV掩码后冒充五态。
+    p=np.array([[.3,0,0,0,.7]])
+    q=np.array([[.5,0,0,0,.5]])
+    assert np.array_equal(d2.validate_members([p,q],np.array([17],dtype=np.int64),np.array([1.])),.5*(p+q))
+    q=np.array([[.5,.2,0,0,.3]])
+    with pytest.raises((ValueError,AssertionError)):d2.validate_members([p,q],np.array([17],dtype=np.int64),np.array([1.]))
+
+
+def test_fixed_pressure_profiles_prespecified_no_duplicates():
+    from scripts import v4_live_d_stress_fixed as a
+    keys=a.fixed()
+    assert len(keys)==len(set(keys))==28 and all(k.arm==study.a.D and k.cap==5 for k in keys)
+    assert sum(k==k.base() for k in keys)==6

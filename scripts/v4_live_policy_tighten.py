@@ -25,6 +25,7 @@ from scripts import v4_cards_full_template as template, v4_live_recover_oof as r
 s=template.s; a=s.a; old=s.old
 OUT=recovery.OUT
 CARD_SOURCE="signed_v1"
+DUAL_SOURCE="signed_v1"
 CODE_ROOT=Path(__file__).resolve().parents[1]
 LEGACY_BASE="87199ba0ee568fd37c4cb508acaa089733820f8e"
 ORIGINAL_FULL="5572d933d31168a87f4bfff57924d8b4b839497e996b9f75a354fbe379671222"
@@ -64,11 +65,21 @@ def cache_once(path,r):
         a.check(all(previous[k]==r[k] for k in fields),"同格两次科学结果不同，拒绝覆盖")
 
 def load_dev(with_x):
-    data,_=s.dev_inputs(with_card=False)
+    if DUAL_SOURCE=="devonly_v2":
+        from scripts import v4_live_dual_devonly as d2
+        data=d2.get_full()
+    else:
+        data,_=s.dev_inputs(with_card=False)
     a.check(data.decision_at.lt(template.h.CUTOFF).all() and data.label_available_at.lt(template.h.CUTOFF).all(),"Dev 有跨界标签")
     if with_x:
         parts=[]
-        if CARD_SOURCE=="devonly_v2":
+        if DUAL_SOURCE=="devonly_v2":
+            from scripts import v4_live_dual_devonly as d2
+            a.check(CARD_SOURCE=="devonly_v2","新D不得嫁接旧C")
+            parts=[d2.read_card_v2()]
+            proof=d2.c.agreement(data.loc[data.mcat.eq("card")],parts[0])
+            a.check(proof["exact"],"新D/C源强键、价格、时钟或结算不符")
+        elif CARD_SOURCE=="devonly_v2":
             from scripts import v4_live_devonly_oof as v2
             v2.get_verified()  # 新旧母池不一致时先退出，不读压力季、不套旧签名。
             for w in v2.WINDOWS:
@@ -126,7 +137,7 @@ def init(frame,cells):
 
 def summarize_cell(k,sel,th,t):
     a.check(not sel.match_id.duplicated().any() and sel.groupby("sales_day").size().le(k.cap).all(),"同场重复或超日容量")
-    if k==k.base() and (k.arm==a.D or CARD_SOURCE=="signed_v1"):
+    if DUAL_SOURCE=="signed_v1" and k==k.base() and (k.arm==a.D or CARD_SOURCE=="signed_v1"):
         s.verify_selected(sel,ARCH[(k.pool,k.water,k.cap,k.arm)])
     return dict(key=list(k),main=stats(sel),season=periods(sel,SEASONS),market=market(sel),
         observed_w=float(sel.loc[sel.price_origin.eq("observed"),"pnl_w"].sum()),last_threshold=th,
@@ -147,9 +158,10 @@ def grouped(keys):
     return [summarize_cell(k,pool.loc[pred[cell][0].rowid.to_numpy(np.int64)],pred[cell][1],t0)
             for k,cell in zip(keys,cells)]
 
-def init_worker(with_x,card_source,archive):
-    global CARD_SOURCE
+def init_worker(with_x,card_source,dual_source,archive):
+    global CARD_SOURCE,DUAL_SOURCE
     CARD_SOURCE=card_source
+    DUAL_SOURCE=dual_source
     frame=load_dev(with_x)
     init(frame[SLIM+[a.D]+([a.X] if with_x else [])],archive)
 
@@ -181,35 +193,41 @@ def reuse_legacy_d(folder,keys,gauge):
         cache_once(gauge(k),r);reused+=1
     return reused
 
-def anchored_choices(records):
-    """预注册，不回看开放季；与同模型、日上限、最低港水和同池基线匹配。"""
-    data={Cell(*r["key"]):r for r in records}
-    expected=set(frozen_grid([a.D,a.X]))
+TIERS={"high":.75,"middle":.55,"selective":.35}
+
+def tier_choices(records):
+    """三个独立下限，每档每模型最多一项；覆盖较高同一项可重复入档，压力回放只算一次。"""
+    data={Cell(*r["key"]):r for r in records}; expected=set(frozen_grid([a.D,a.X]))
     a.check(len(records)==len(expected) and set(data)==expected,"开发网格未全，不能封单")
-    def passes(r,b):
-        x,y=r["main"],b["main"]; seasons=r["season"]; base=b["season"]
+    def passes(r,b,minimum):
+        x,y=r["main"],b["main"];seasons=r["season"];base=b["season"]
         return (x["n"]>0 and x["unb"] is not None and y["unb"] is not None and x["unb"]>=y["unb"]
             and x["pure"]>=y["pure"] and (x["pure"]>y["pure"] or x["unb"]>y["unb"]) and r["observed_w"]>0
             and x["dd"]<=y["dd"] and x["loss"]<=y["loss"] and x["days"]<=y["days"]
-            and all(seasons[t]["pure"]>0 and seasons[t]["n"]>=.8*base[t]["n"] for t in SEASONS))
-    winners=[]
-    for arm in (a.D,a.X):
-        valid=[]
-        for k,r in data.items():
-            if k.arm!=arm or k.pool!="observed_only" or k==k.base():continue
-            km=k._replace(pool="all");b=data[k.base()]
-            if passes(r,b) and passes(data[km],data[km.base()]):
-                valid.append((r["main"]["unb"]-b["main"]["unb"],r["main"]["pure"]-b["main"]["pure"],k))
-        # 不把相同基线重复计作候选；僵局靠注册的格序解决，最多每模型一格。
-        if valid:winners.append(sorted(valid,key=lambda v:(-v[0],-v[1],v[2]))[0][2])
+            and all(seasons[t]["pure"]>0 and seasons[t]["n"]>=minimum*base[t]["n"] for t in SEASONS))
+    winners={}
+    for band,minimum in TIERS.items():
+        winners[band]=[]
+        for arm in (a.D,a.X):
+            valid=[]
+            for k,r in data.items():
+                if k.arm!=arm or k.pool!="observed_only" or k==k.base():continue
+                km=k._replace(pool="all");b=data[k.base()]
+                if passes(r,b,minimum) and passes(data[km],data[km.base()],minimum):
+                    valid.append((r["main"]["unb"]-b["main"]["unb"],r["main"]["pure"]-b["main"]["pure"],
+                                  r["observed_w"]-b["observed_w"],k))
+            if valid:winners[band].append(sorted(valid,key=lambda v:(-v[0],-v[1],-v[2],v[3]))[0][3])
     return winners
+
+def anchored_choices(records):
+    return list(dict.fromkeys(k for keys in tier_choices(records).values() for k in keys))
 
 def rules():
     paths=[Path(__file__),CODE_ROOT/"products/policy.py",Path(s.__file__),Path(recovery.__file__),Path(template.__file__)]
-    return dict(card_source=CARD_SOURCE,card_v2_sha=(a.sha(a.BASE/"resid_xgb_31w_devonly_v2/summary.json") if CARD_SOURCE=="devonly_v2" and (a.BASE/"resid_xgb_31w_devonly_v2/summary.json").is_file() else None),code_sha={p.name:a.sha(p) for p in paths},dual_sha=a.DUAL,card_map_sha=recovery.REF_SHA,template_sha=ORIGINAL_FULL,
+    return dict(dual_source=DUAL_SOURCE,dual_v2_sha=(a.sha(a.BASE/"dual_31w_devonly_v2/summary.json") if DUAL_SOURCE=="devonly_v2" else None),coverage_tiers=TIERS,card_source=CARD_SOURCE,card_v2_sha=(a.sha(a.BASE/"resid_xgb_31w_devonly_v2/summary.json") if CARD_SOURCE=="devonly_v2" and (a.BASE/"resid_xgb_31w_devonly_v2/summary.json").is_file() else None),code_sha={p.name:a.sha(p) for p in paths},dual_sha=a.DUAL,card_map_sha=recovery.REF_SHA,template_sha=ORIGINAL_FULL,
         seasons=list(SEASONS),floors="ev_min and history_ev_floor coupled; not independent effects",
         prior_unit="strictly mature past wave/fixture best; left day inclusive; threshold ties allowed, EV floor strict",
-        rule="Both actual-only and all: unbeaten and total Unit >= matched control (one strictly better); daily Unit DD, losing streak/days no worse; observed W >0; each season Unit >0 and >=80% control count. Rank on actual-only by unbeaten gain then Unit gain then stable grid key; max 1 per model. Historical exploratory, not a significance claim.")
+        rule="Both actual-only and all: unbeaten and total Unit >= matched control (one strictly better); daily Unit DD, losing streak/days no worse; observed W >0; each season Unit >0 and per-season count >= tier minimum (75%, 55%, 35%). Rank on actual-only by unbeaten gain, then Unit gain, then actual water gain, then stable key. Max one per model per independent tier, duplicate contracts replayed once. Historical exploratory, not a significance claim.")
 
 def identity():return hashlib.sha256(json.dumps(rules(),sort_keys=True).encode()).hexdigest()[:16]
 
@@ -303,8 +321,8 @@ def scan(step,workers):
     if step=="baseline":keys=[k for k in keys if k==k.base()]
     code=identity(); folder=OUT/("cache_"+code);folder.mkdir(parents=True,exist_ok=True)
     gauge=lambda k: folder/(hashlib.sha256(json.dumps(list(k)).encode()).hexdigest()+".json")
-    legacy=legacy_control(g) if not smoke else None
-    reused=reuse_legacy_d(folder,keys,gauge)
+    legacy=legacy_control(g) if not smoke and DUAL_SOURCE=="signed_v1" else None
+    reused=reuse_legacy_d(folder,keys,gauge) if DUAL_SOURCE=="signed_v1" else 0
     slim=g[SLIM+list(arms)]; jobs=[k for k in keys if not gauge(k).is_file()]
     init(slim,cells)
     def save(k,r):
@@ -321,7 +339,7 @@ def scan(step,workers):
         for b in batches:accept(grouped(b))
     elif jobs:
         with ProcessPoolExecutor(max_workers=workers,initializer=init_worker,
-                                 initargs=(a.X in arms,CARD_SOURCE,cells)) as pool:
+                                 initargs=(a.X in arms,CARD_SOURCE,DUAL_SOURCE,cells)) as pool:
             pending=[]
             for i,b in enumerate(batches):
                 if i and i<workers:time.sleep(1)
@@ -329,12 +347,14 @@ def scan(step,workers):
             for f in as_completed(pending):accept(f.result())
     records=[json.loads(gauge(k).read_bytes()) for k in keys]
     a.check(all(r["key"]==list(k) for k,r in zip(keys,records)),"缓存工单键不符")
-    targets=anchored_choices(records) if len(arms)==2 else []
+    tiers=tier_choices(records) if len(arms)==2 else {}
+    targets=list(dict.fromkeys(k for ks in tiers.values() for k in ks))
+    tiers={name:[list(k) for k in ks] for name,ks in tiers.items()}
     slate=sorted({k for k in keys if k==k.base()}|{z for k in targets for z in (k,k._replace(pool="all"))})
     shown=records+signed_card_baselines(cells) if step=="baseline" and CARD_SOURCE=="signed_v1" else records
     paths=render(shown,den,stem=step,legacy=legacy)
     rec=dict(role="dev_only",mode=step,grid_cells=len(keys),computed_now=len(jobs),exposure_rows=0,physical_fits=0,
-             reused_signed_d_cells=reused,seconds=time.monotonic()-start,worker_peak_mib=max(r["peak_mib"] for r in records),denom=den,chosen=[list(k) for k in targets],
+             reused_signed_d_cells=reused,seconds=time.monotonic()-start,worker_peak_mib=max(r["peak_mib"] for r in records),denom=den,chosen=[list(k) for k in targets],tier_choices=tiers,
              keys=[list(k) for k in slate],rule=rules(),evidence=paths,source_hash=a.sha(source),record_keys_sha={gauge(k).name:a.sha(gauge(k)) for k in keys})
     if smoke:rec["measured"]=records
     if step=="baseline":
@@ -342,7 +362,7 @@ def scan(step,workers):
                    native_control=(legacy[0] if legacy is not None else "缺原生记录"),retry_after="恢复 31 个逐窗字节后运行 scan，再运行 stress")
     write_json(OUT/(step+"_summary.json"),rec)
     if step=="scan":
-        lock=OUT/"dev_lock.json";doc={"code":code,"scan_sha":a.sha(OUT/"scan_summary.json"),"keys":rec["keys"]}
+        lock=OUT/"dev_lock.json";doc={"code":code,"scan_sha":a.sha(OUT/"scan_summary.json"),"keys":rec["keys"],"tiers":tiers}
         if lock.exists():a.check(json.loads(lock.read_bytes())==doc,"不同的开发单已封，拒绝覆写")
         else:write_json(lock,doc,exclusive=True)
     print(f"已完成 {len(records)} 格，开发季留存 {len(targets)} 个比较项；本步 0 fits、0 压力季行",flush=True)
@@ -352,30 +372,36 @@ def stress():
     a.check(seal["code"]==identity() and a.sha(scan_path)==seal["scan_sha"],"封单或回放代码已改变")
     rec=json.loads(scan_path.read_bytes());keys=[Cell(*k) for k in seal["keys"]];folder=OUT/("cache_"+identity());records=[]
     for k,digest in rec["record_keys_sha"].items():records.append(a.signed(folder/k,digest))
+    tiers=tier_choices(records);a.check(seal["tiers"]=={n:[list(k) for k in ks] for n,ks in tiers.items()},"三档封单改变")
     accepted=anchored_choices(records);base={k for k in frozen_grid((a.D,a.X)) if k==k.base()}
     a.check(set(keys)==base|{x for k in accepted for x in (k,k._replace(pool="all"))},"压力季名单不等于开发封单")
     g=load_dev(True);template_receipt=a.signed(template.OUT/"summary.json",ORIGINAL_FULL)
     for rel,digest in template_receipt["frozen_sources"].items():a.check(a.sha(template.OUT/rel)==digest,"冻结源变化")
     a.check(a.sha(s.RAW)==s.RAW_SHA,"正式源身份变化")
-    static=template.h.frozen_d()
-    write_json(OUT/"stress_started.json",{"dev_lock_sha":a.sha(lock),"locked_contracts":len(keys)},exclusive=True)
+    if DUAL_SOURCE=="devonly_v2":
+        from scripts import v4_live_dual_freeze_devonly as f2
+        static=f2.static()
+    else:
+        static=template.h.frozen_d()
+    write_json(OUT/"stress_started.json",{"dev_lock_sha":a.sha(lock),"locked_contracts":len(keys),"frozen_d_id":static["model_asset_id"]},exclusive=True)
     target,scored=template.score_stress(template.OUT,static)
     a.check(scored["card"] and scored["legacy"] and scored["illegal_mass"]==0 and set(target.season)=={s.EXP},"压力季冻结模型不全")
     joined=pd.concat([g[SLIM+[a.D,a.X]],target[SLIM+[a.D,a.X]]],ignore_index=True);out={};start=time.monotonic()
     for i,k in enumerate(keys,1):
         t=time.monotonic();sel,_=choose(joined,k);z=sel.loc[sel.season.eq(s.EXP)];out[k]={"main":stats(z),"market":market(z)}
         timer(start,i,len(keys),k.human(),time.monotonic()-t)
-    paths=render(records,rec["denom"],stress=out,stress_den=source_denoms(target),stem="final",legacy=legacy_control(g,target))
+    paths=render(records,rec["denom"],stress=out,stress_den=source_denoms(target),stem="final",legacy=(legacy_control(g,target) if DUAL_SOURCE=="signed_v1" else None))
     write_json(OUT/"summary.json",dict(status="FROZEN_HISTORICAL_REPLAY",holdout="previously exposed historical stress, not unseen",model_fit=0,
         dev_lock_sha=a.sha(lock),heldout_contracts=len(keys),exposure_fixtures=target.match_id.nunique(),output_sha=paths,
         strict_online_snapshot=False,raw_sha=s.RAW_SHA,card_illegal_probability=0,dev_cards_bytes_checked=31),exclusive=True)
 
 if __name__=="__main__":
     p=argparse.ArgumentParser(description=__doc__);p.add_argument("--step",choices=["smoke","baseline","scan-d","scan","stress"],required=True)
-    p.add_argument("--workers",type=int,choices=range(1,9),default=6);p.add_argument("--card-source",choices=["signed_v1","devonly_v2"],default="devonly_v2");cfg=p.parse_args()
+    p.add_argument("--workers",type=int,choices=range(1,9),default=6);p.add_argument("--card-source",choices=["signed_v1","devonly_v2"],default="devonly_v2");p.add_argument("--dual-source",choices=["signed_v1","devonly_v2"],default="signed_v1");cfg=p.parse_args()
     CARD_SOURCE=cfg.card_source
+    DUAL_SOURCE=cfg.dual_source
     # 新程序不写旧后台任务目录；与旧D仅只读签名回执共享。
-    OUT=a.BASE/("live_policy_tighten_"+("v2" if CARD_SOURCE=="devonly_v2" else "v1_fast_replay"))
+    OUT=a.BASE/("live_policy_tighten_aligned_v2_3tiers" if DUAL_SOURCE=="devonly_v2" else "live_policy_tighten_old_d_3tiers_"+CARD_SOURCE)
     OUT.mkdir(parents=True,exist_ok=True)
     if cfg.step=="stress":stress()
     else:scan(cfg.step,cfg.workers)

@@ -106,7 +106,7 @@ def attach_target_labels(f):
     f["label_available_at"]=pd.concat([f.kickoff_utc+pd.Timedelta(minutes=150),observed],axis=1).max(axis=1)
     return s.prepare(f)
 
-def score_stress(out,static,*,sample=False):
+def score_stress(out,static,*,sample=False,include_card=True):
     from model.core.v2_engine import predict_v2_spec_bundle
     from model.core.serving import load_v2_model_package
     f=input_frame("stress",cols_of(static),labels=False)
@@ -117,7 +117,7 @@ def score_stress(out,static,*,sample=False):
     e=h.b4.enrich(h.b4.contract_quotes(f),"B04_B_5state_init_score")
     feat=[x[0] for x in static["model"]["feature_schema"]]
     geom=h.b4.geometry(e)[2]; probs=h.predict_dual(e,feat,static)
-    card=out/"frozen_card"; pnew=probs.copy(); has_card=(card/"manifest.json").is_file() and not sample
+    card=out/"frozen_card"; pnew=probs.copy(); has_card=include_card and (card/"manifest.json").is_file() and not sample
     if has_card:
         _,rec=verified_dev(out); prior,booster=h.load_card(card,feat,rec["dev_sha"])
         flag=f.mcat.eq("card"); pnew[flag]=h.predict_card(e.loc[flag],feat,prior,booster)
