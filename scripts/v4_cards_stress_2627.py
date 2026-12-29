@@ -17,7 +17,7 @@ from scripts import v4_cards_stress_head as h
 from scripts import v4_fullmarket_online_replay as old
 
 R=a.ROOT; OUT=a.BASE/"stress_2627_new15col_v1"
-CACHE=Path("D:/euro_football_pipeline_v34_h2h/artifacts/m3_v34_h2h/cache/v4_live_t20_dual_oof.parquet")
+CACHE=R/"artifacts/m3_v34_h2h/cache/v4_live_t20_dual_oof.parquet"
 RAW=R/"model/artifacts/datasets/big5_v32_live_t20_train_clean.parquet"
 RAW_SHA="d731ab748c45cf02718f93e952160b7f887c3dd07d6cfe70a062db0ba984df95"
 DEV=("2023-24","2024-25","2025-26"); EXP="2026-27"
@@ -50,7 +50,7 @@ def prepare(g):
     return g
 
 
-def dev_inputs():
+def dev_inputs(*, with_card=True):
     a.check(a.sha(CACHE)==a.DUAL,"双树 OOF 身份不符")
     g=prepare(pd.read_parquet(CACHE))
     a.check(len(g)==184534 and g.match_id.nunique()==5247 and set(g.season)==set(DEV)
@@ -61,7 +61,7 @@ def dev_inputs():
     source,_=a.archived()
     flags={"dual_oof":str(CACHE),"dual_sha256":a.DUAL,"archived_summary":str(source),"card_31w_complete":False}
     folder=old.frozen.CARD; summary=folder/"summary.json"
-    if summary.is_file():
+    if with_card and summary.is_file():
         rec=a.signed(summary,old.frozen.CARD_SHA)
         parts=[]
         for w in old.cd.c.WINDOWS:

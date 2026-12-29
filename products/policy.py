@@ -1256,7 +1256,7 @@ def select_v4_online(candidates, *, mode, cap=5, hard_cap=5, ev_min=.02,
         return pool.reset_index(drop=True), meta
     # 批量离线回放快速通道：跳过逐波全量历史排序与 SHA256 字符串拼接，纯 NumPy 切片保持逐单严格等价。
     if (not include_wave_receipts and not oracle_hindsight and not dynamic_quality
-            and density_per_slot is None and history_scope == "expanding" and history_days is None):
+            and density_per_slot is None and history_scope == "expanding"):
         capacity = min(hard_cap, cap)
         hist_ev = history_rows.ev_unit.to_numpy(dtype="float64", copy=False) if not history_rows.empty else np.empty(0, dtype="float64")
         pool_days = pool.sales_day.to_numpy(copy=False)
@@ -1273,7 +1273,12 @@ def select_v4_online(candidates, *, mode, cap=5, hard_cap=5, ev_min=.02,
             change = np.flatnonzero((pool_dec_ns[1:] != pool_dec_ns[:-1]) | (pool_days[1:] != pool_days[:-1])) + 1
             wave_starts[1:1 + len(change)] = change
             n_waves += len(change)
-        q_cache: dict[int, float | None] = {}
+        # 成熟时间排序不保证决策时间有序；按决策时间含左界裁剪，不能拿出赛顺序冒充成熟顺序。
+        lookback_ns = pd.Timedelta(days=int(history_days)).value if history_days is not None else None
+        hist_dec = (history_rows.decision_at.astype("datetime64[ns, UTC]").array.asi8
+                    if lookback_ns is not None and not history_rows.empty else np.empty(0, dtype="int64"))
+        clock_sorted = lookback_ns is not None and np.all(hist_dec[:-1] <= hist_dec[1:])
+        q_cache = {}
         issued_fast: set[int] = set()
         chosen_all: list[int] = []
         cur_day = None
@@ -1289,14 +1294,18 @@ def select_v4_online(candidates, *, mode, cap=5, hard_cap=5, ev_min=.02,
                 remaining = capacity
             at_ns = int(pool_dec_ns[w0])
             history_end = int(np.searchsorted(ready_ns, at_ns, side="left"))
-            if history_end in q_cache:
-                q_threshold = q_cache[history_end]
+            floor = at_ns - lookback_ns if lookback_ns is not None else None
+            first = int(np.searchsorted(hist_dec[:history_end], floor)) if clock_sorted else 0
+            cache_key = (history_end, first if (clock_sorted or floor is None) else floor)
+            if cache_key in q_cache:
+                q_threshold = q_cache[cache_key]
             else:
-                if q25_mode != "disabled" and history_end > 0:
-                    q_threshold = float(np.quantile(hist_ev[:history_end], q_quantile))
-                else:
-                    q_threshold = None
-                q_cache[history_end] = q_threshold
+                values = hist_ev[first:history_end]
+                if floor is not None and not clock_sorted:
+                    values = values[hist_dec[:history_end] >= floor]
+                q_threshold = (float(np.quantile(values, q_quantile))
+                               if q25_mode != "disabled" and len(values) else None)
+                q_cache[cache_key] = q_threshold
             last_q = q_threshold
             waves_meta.append({"sales_day": day, "decision_at_ns": at_ns})
             if remaining <= 0:
