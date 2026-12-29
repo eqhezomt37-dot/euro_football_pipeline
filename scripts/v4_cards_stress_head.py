@@ -50,7 +50,7 @@ def predict_card(f, cols, state, booster):
                         b4.geometry(f)[2])
 
 
-def freeze_card(out):
+def freeze_card(out, *, authorized_frame=None, source_sha=None):
     """调用原实现，捕获同一次拟合的系数和 Booster，不复制训练器或重跑 31 窗。"""
     # 包括重复触发在内，任何已有权重目录一律在读取训练包之前停住。
     check(not out.exists(),f"已有牌头目录，禁止重复拟合或覆写：{out}")
@@ -62,14 +62,21 @@ def freeze_card(out):
         print(f"[{step}/6] {label} | 本步 {now-last:.1f}s | 预计剩余 {(now-start)*(6-step)/step:.1f}s",flush=True)
         last=now
     pack = PACK
-    check(pack.is_file() and sha(pack) == cd.PACK_SHA, f"缺指定开发季包或 SHA 不符：{pack} (期望 {cd.PACK_SHA})")
+    if authorized_frame is None:
+        check(pack.is_file() and sha(pack) == cd.PACK_SHA, f"缺指定开发季包或 SHA 不符：{pack} (期望 {cd.PACK_SHA})")
+        source_sha=cd.PACK_SHA
+    else:
+        check(isinstance(source_sha,str) and len(source_sha)==64,"新授权训练切片必须带真实指纹")
     cfgfile = cd.PACK/"research_base_v1.yaml"
     if not cfgfile.exists():
         cfgfile = cd.t.ROOT/"configs/research_base_v1.yaml"
     cfg = b4.base.load_config(cfgfile)
     check(b4.base.semantic(cfg) == cd.CFG_SHA, "训练配置签名不符")
-    g, _ = b4._track_plan(pack, cd.PACK_SHA, "big5_live", json.dumps(cfg), True, 0, True)
-    check(g.season.isin(cd.t.DEV).all() and g.match_id.dtype == np.int64
+    if authorized_frame is None:
+        g, _ = b4._track_plan(pack, cd.PACK_SHA, "big5_live", json.dumps(cfg), True, 0, True)
+    else:
+        g=authorized_frame
+    check(g.season.isin(cd.t.DEV if authorized_frame is None else (*cd.t.DEV,"2022-23")).all() and g.match_id.dtype == np.int64
           and g._decision.eq(g.kickoff_utc-pd.Timedelta(minutes=20)).all()
           and g.kickoff_utc.lt(CUTOFF).all() and g._ready.lt(CUTOFF).all()
           and g._ready.ge(g.kickoff_utc+pd.Timedelta(minutes=150)).all(), "开发季或成熟边界错误")
@@ -110,7 +117,7 @@ def freeze_card(out):
     check(np.allclose(p,expected,rtol=0,atol=1e-14),"重载路径与原训练器投影不符")
     import tempfile
     out.parent.mkdir(parents=True,exist_ok=True)
-    manifest=dict(arm=original.XGB,dev_sha=cd.PACK_SHA,config_sha=cd.CFG_SHA,fit_cutoff_exclusive=CUTOFF.isoformat(),
+    manifest=dict(arm=original.XGB,dev_sha=source_sha,config_sha=cd.CFG_SHA,fit_cutoff_exclusive=CUTOFF.isoformat(),
         max_ready=f._ready.max().isoformat(),seasons=sorted(f.season.unique()),features=cols,card_rows=len(f),
         physical_fits={"forward_prior":len(folds),"deployment_prior":1,"residual_xgb":1},folds=folds,
         exposure_rows=0,calibration_fits=0,illegal_mass_dev_smoke=float(np.max(np.where(
@@ -121,19 +128,19 @@ def freeze_card(out):
         np.savez(stage/"prior.npz",**state);cached["booster"].save_model(stage/"xgb.json")
         manifest["sha256"]={n:sha(stage/n) for n in ("prior.npz","xgb.json")}
         (stage/"manifest.json").write_text(json.dumps(manifest,ensure_ascii=False,indent=2),"utf-8")
-        stored,fitted=load_card(stage,cols)
+        stored,fitted=load_card(stage,cols,source_sha)
         check(np.allclose(predict_card(tiny,cols,stored,fitted),p,rtol=0,atol=1e-14),"落盘重载概率不符")
         stage.rename(out)
     progress(6,"权重已重新加载比对并原子冻结")
     return manifest
 
 
-def load_card(directory, cols):
+def load_card(directory, cols, expected_sha=cd.PACK_SHA):
     import xgboost as xgb
     m=json.loads((directory/"manifest.json").read_bytes())
-    check(m["arm"]==original.XGB and m["dev_sha"]==cd.PACK_SHA and m["config_sha"]==cd.CFG_SHA
+    check(m["arm"]==original.XGB and m["dev_sha"]==expected_sha and m["config_sha"]==cd.CFG_SHA
           and m["features"]==cols and m["exposure_rows"]==0 and pd.Timestamp(m["max_ready"])<CUTOFF
-          and set(m["seasons"])<=set(cd.t.DEV) and m["physical_fits"]["residual_xgb"]==1
+          and set(m["seasons"])<=set(cd.t.DEV if expected_sha==cd.PACK_SHA else (*cd.t.DEV,"2022-23")) and m["physical_fits"]["residual_xgb"]==1
           and set(m["sha256"])=={"prior.npz","xgb.json"} and all(sha(directory/n)==h for n,h in m["sha256"].items()),"冻结牌头验签失败")
     with np.load(directory/"prior.npz",allow_pickle=False) as z: params=dict(z)
     b=xgb.Booster(params={"nthread":1});b.load_model(directory/"xgb.json")
