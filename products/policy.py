@@ -926,7 +926,7 @@ def _sales_day(at):
     return (at - pd.Timedelta(hours=4)).date().isoformat()
 
 
-def _online_pool(frame, mode):
+def _online_pool(frame, mode, *, mirror_sym=False):
     """输入为单产品的时点快照，而不是包含赛后修订的最新全量状态。"""
     out = frame.copy().reset_index(drop=True)
     if not out.empty:
@@ -953,11 +953,11 @@ def _online_pool(frame, mode):
     def utc_column(values):
         # 已规范 UTC 的列走矢量路径；混合/对象输入仍逐项验证时区，不接受 naive 时间。
         if isinstance(values.dtype, pd.DatetimeTZDtype):
-            return values.dt.tz_convert("UTC")
+            return values.dt.tz_convert("UTC").astype("datetime64[ns, UTC]")
         if values.isna().all():
             return pd.Series(pd.NaT, index=values.index, dtype="datetime64[ns, UTC]")
         parsed = values.map(lambda t: pd.NaT if pd.isna(t) else _wave_utc(t))
-        return pd.to_datetime(parsed, utc=True)
+        return pd.to_datetime(parsed, utc=True).astype("datetime64[ns, UTC]")
 
     out["kickoff_utc"] = utc_column(out.kickoff_utc)
     if mode == "early_batch":
@@ -992,7 +992,10 @@ def _online_pool(frame, mode):
     out["label_available_at"] = utc_column(ready)
     keys = ["decision_at", "match_id", "opportunity_key"]
     # 重复投递不占两手、也不重复进入历史分布；同身份的矛盾证据不能按输入行序裁决。
-    out = out.drop_duplicates(keys + ["ev_unit", "label_available_at", "kickoff_utc"])
+    evidence = keys + ["ev_unit", "label_available_at", "kickoff_utc"]
+    if mirror_sym:
+        evidence += [c for c in _MIRROR_EVIDENCE if c in out and c not in evidence]
+    out = out.drop_duplicates(evidence)
     if out.duplicated(keys).any():
         raise ValueError("conflicting duplicate opportunity")
     return out
@@ -1031,7 +1034,7 @@ def _prior_ev_quantiles(history, at, maturity, days, quantile, *,
     return q25, q25 if quantile == .25 else float(scores.quantile(quantile))
 
 
-def _history_rows(history, at, maturity, days, ev_floor, water_min):
+def _history_rows(history, at, maturity, days, ev_floor, water_min, *, filter_ev=True):
     """按历史合同筛选；执行水门由在线算子在独立候选副本上处理。"""
     if (isinstance(ev_floor, bool) or not isinstance(ev_floor, (int, float, np.number))
             or not isfinite(float(ev_floor))):
@@ -1077,7 +1080,7 @@ def _history_rows(history, at, maturity, days, ev_floor, water_min):
                  & out.kickoff_utc.add(pd.Timedelta(minutes=150)).lt(at))
     elif maturity != "prior_waves":
         raise ValueError("unknown history_maturity")
-    return out.loc[keep & out.ev_unit.gt(ev_floor)].copy()
+    return out.loc[keep & out.ev_unit.gt(ev_floor) if filter_ev else keep].copy()
 
 
 def _prior_positive_scores(history, at, maturity, days):
@@ -1103,11 +1106,150 @@ def _prior_positive_scores(history, at, maturity, days):
     return history.loc[keep, "ev_unit"]
 
 
+_FIVE_P = ("p_loss", "p_half_loss", "p_push", "p_half_win", "p_win")
+_MIRROR_EVIDENCE = (*_FIVE_P, "market_key", "kind", "side_tag", "line", "is_star", "is_half",
+                    "price_origin", "hk_odds", "legal_mask", "pair_id", "pool_tag", "snapshot_id",
+                    "quote_bookmaker", "bookmaker", "source_bookmaker", "quote_timestamp",
+                    "quote_time", "quote_timing", "model_id", "model_recipe_id")
+
+
+def mirror_five_state(frame):
+    """同一冻结报价身份下互补双边的无参数五态投影；缺对侧不编造机会。"""
+    if frame.empty:
+        return frame.copy()
+    from products.settlement import five_state_geometry
+    keys = ["match_id", "market_key", "kind", "is_star", "price_origin", "decision_at", "kickoff_utc"]
+    required = set(keys + ["line", "side_tag", "legal_mask", "ev_unit", *_FIVE_P])
+    if not required <= set(frame) or not frame.columns.is_unique:
+        raise ValueError("mirror requires explicit five-state identity, line and mask")
+    out = frame.copy()
+    valid = pd.to_numeric(out.legal_mask, errors="raise").gt(0).to_numpy()
+    part = out.iloc[np.flatnonzero(valid)].reset_index(drop=True)
+    if part.empty:
+        return out
+    if part.match_id.dtype != np.int64 or part.match_id.le(0).any():
+        raise ValueError("mirror fixture_id must be positive int64")
+    if part[keys + ["line","side_tag"]].isna().any().any():
+        raise ValueError("missing mirror identity")
+    if not part.price_origin.isin(("observed", "model_derived")).all():
+        raise ValueError("unknown price_origin")
+    # 让球是本侧定向盘口；派生阈值可能是非1/4线，保留精确原线，绝不近邻归并。
+    geometry = five_state_geometry(part.assign(side=part.side_tag))[2]
+    if not np.array_equal(geometry, part.legal_mask.to_numpy()):
+        raise ValueError("mirror geometry does not match legal_mask")
+    p = part.loc[:, list(_FIVE_P)].to_numpy(np.float64, copy=True)
+    legal = (geometry[:, None] & (1 << np.arange(5))) != 0
+    if not np.isfinite(p).all() or (p < 0).any() or p[~legal].any() or not np.allclose(p.sum(1), 1, atol=1e-12, rtol=0):
+        raise ValueError("invalid mirror five-state probability")
+    hcap = part.kind.isin(("hcap", "handicap"))
+    first = part.side_tag.isin(("home", "over")).to_numpy()
+    k = part[keys].copy()
+    for col in ("is_half", "pool_tag", "pair_id", "snapshot_id", "quote_bookmaker",
+                "bookmaker", "source_bookmaker", "quote_timestamp", "quote_time", "quote_timing", "model_id", "model_recipe_id"):
+        if col in part:
+            k[col] = part[col]
+    k["_line"] = np.where(hcap & part.side_tag.eq("away"), -part.line.astype(np.float64), part.line.astype(np.float64))
+    k["_first"] = first
+    index = pd.MultiIndex.from_frame(k)
+    if not index.is_unique:
+        raise ValueError("ambiguous mirror pair direction")
+    # 若明确 pair_id 下只有两个反方向但定向线不同，就是错配而非缺对偶。
+    if "pair_id" in k:
+        explicit = k.loc[k.pair_id.notna()]
+        base_key = [col for col in k if col not in ("_line", "_first")]
+        if len(explicit):
+            grouped = explicit.groupby(base_key, dropna=False, sort=False).agg(
+                n=("_first","size"), sides=("_first","nunique"), lines=("_line","nunique"))
+            if ((grouped.n == 2) & (grouped.sides == 2) & (grouped.lines != 1)).any():
+                raise ValueError("explicit mirror pair has conflicting lines")
+    reverse = k.copy()
+    reverse["_first"] = ~first
+    peer = pd.Series(np.arange(len(part), dtype=np.int64), index=index).reindex(pd.MultiIndex.from_frame(reverse))
+    left = np.flatnonzero(first & peer.notna().to_numpy())
+    if not len(left):
+        return out
+    right = peer.iloc[left].to_numpy(np.int64)
+    if not np.array_equal(legal[left], legal[right, ::-1]):
+        raise ValueError("mirror masks are not complementary")
+    # 只计算一次再反序写回，对称逐位成立；原来缺对侧的行和分数均逐位保留。
+    sym = .5 * (p[left] + p[right, ::-1])
+    p[left], p[right] = sym, sym[:, ::-1]
+    positions = np.flatnonzero(valid)[np.r_[left, right]]
+    changed = np.r_[left, right]
+    out.iloc[positions, out.columns.get_indexer(_FIVE_P)] = p[changed]
+    out.iloc[positions, out.columns.get_loc("ev_unit")] = p[changed] @ np.array([-1., -.5, 0., .5, 1.])
+    return out
+
+
+def _validate_new_history(history_days, history_fixtures, maturity="mature_only", scope="expanding"):
+    if history_fixtures is not None:
+        if (isinstance(history_fixtures, (bool, np.bool_)) or not isinstance(history_fixtures, (int, np.integer))
+                or history_fixtures < 1 or history_days is not None or maturity != "mature_only" or scope != "expanding"):
+            raise ValueError("history_fixtures requires positive N, mature_only and no competing history window")
+
+
+def _fixture_clock(history_source, water_min):
+    # N场先计成熟可用比赛，后在窗口内筛正边际；负分比赛也占N场。
+    recent = _history_rows(history_source, pd.Timestamp.max.tz_localize("UTC"), "mature_only",
+                           None, 0., water_min, filter_ev=False)
+    if recent.empty:
+        return np.empty(0, dtype=np.int64), np.empty(0, dtype=np.int64)
+    ids = recent.match_id.to_numpy(np.int64)
+    ready = np.maximum(recent.label_available_at.astype("datetime64[ns, UTC]").array.asi8,
+                       (recent.kickoff_utc + pd.Timedelta(minutes=150)).astype("datetime64[ns, UTC]").array.asi8)
+    order = np.lexsort((ids, ready))
+    return ids[order], ready[order]
+
+
+def _recent_fixture_ids(clock, end, n):
+    """clock 已按成熟时刻/ID升序，取最后N个不同比赛（同刻ID大的在后）。"""
+    reverse = clock[0][:end][::-1]
+    if len(reverse) <= n:
+        return reverse
+    _, first = np.unique(reverse, return_index=True)
+    return reverse[np.sort(first)[:n]]
+
+
+def _bounded_cap(*caps):
+    known = [c for c in caps if c is not None]
+    return min(known) if known else math.inf
+
+
+def _validate_capacity(cap_mode, ratio, cap, hard_cap):
+    if cap_mode not in ("fixed", "ratio"):
+        raise ValueError("unknown cap_mode")
+    if cap_mode == "ratio":
+        if (isinstance(ratio, (bool, np.bool_)) or not isinstance(ratio, (int, float, np.number))
+                or not isfinite(float(ratio)) or not 0 < ratio <= 1):
+            raise ValueError("cap_ratio must be finite in (0, 1]")
+    elif ratio is not None:
+        raise ValueError("cap_ratio requires ratio cap_mode")
+    for c in (cap, hard_cap):
+        if c is not None and (isinstance(c, (bool, np.bool_)) or not isinstance(c, (int, np.integer)) or c < 0):
+            raise ValueError("capacity must be non-negative int or None")
+
+
+def _visible_schedule(eligible):
+    # 只统计截至当前决策波已出现的合法机会所证明的不同比赛。不读全日未来场数、赛果或水位。
+    if eligible.empty:
+        return {}
+    first = eligible.groupby(["sales_day", "match_id"], sort=False).decision_at.min().reset_index()
+    return {day: np.sort(group.decision_at.astype("datetime64[ns, UTC]").array.asi8)
+            for day, group in first.groupby("sales_day", sort=False)}
+
+
+def _ratio_capacity(schedule, day, at, ratio, hard_cap):
+    n = int(np.searchsorted(schedule.get(day, ()), at, side="right"))
+    return _bounded_cap(max(2, math.ceil(n * ratio)), hard_cap), n
+
+
 def _prepare_online(candidates, history, mode, history_maturity, history_unit,
-                    history_ev_floor, history_water_min, exec_water_min):
+                    history_ev_floor, history_water_min, exec_water_min, mirror_sym=False):
     """共享候选排序、历史成熟边界和逐波同场去重；不含分位数/滚动窗/容量。"""
     order = ["ev_unit", "match_id", "opportunity_key"]
-    raw_pool = _online_pool(candidates, mode)
+    raw_pool = _online_pool(candidates, mode, mirror_sym=mirror_sym)
+    if mirror_sym:
+        raw_pool = mirror_five_state(raw_pool)
     eligible_pool = raw_pool.copy()
     for column in ("legal_mask", "legal_mask_b", "legal_mask_c"):
         if column in eligible_pool:
@@ -1118,7 +1260,9 @@ def _prepare_online(candidates, history, mode, history_maturity, history_unit,
     order = ["ev_unit", "match_id", "opportunity_key"]
     if not pool.empty:
         pool = pool.sort_values(["decision_at", *order], ascending=[True, False, True, True]).reset_index(drop=True)
-    history_input = _online_pool(history, mode) if history is not None else raw_pool.iloc[:0].copy()
+    history_input = _online_pool(history, mode, mirror_sym=mirror_sym) if history is not None else raw_pool.iloc[:0].copy()
+    if mirror_sym and not history_input.empty:
+        history_input = mirror_five_state(history_input)
     history_source = pd.concat([history_input, raw_pool], ignore_index=True)
     # 空历史池与非空候选拼接时 pandas 可能把全 NaT 时间列降为 naive/object；恢复统一 UTC dtype。
     for column in ("decision_at", "kickoff_utc", "label_available_at"):
@@ -1130,6 +1274,8 @@ def _prepare_online(candidates, history, mode, history_maturity, history_unit,
             raise ValueError("Early batch must have exactly one decision_at per planned sales_day")
     history_keys = ["decision_at", "match_id", "opportunity_key"]
     history_fields = [*history_keys, "ev_unit", "label_available_at", "kickoff_utc"]
+    if mirror_sym:
+        history_fields += [c for c in _MIRROR_EVIDENCE if c in history_source and c not in history_fields]
     history_source = history_source.drop_duplicates(history_fields)
     if history_source.duplicated(history_keys).any():
         raise ValueError("conflicting opportunity history")
@@ -1143,8 +1289,8 @@ def _prepare_online(candidates, history, mode, history_maturity, history_unit,
         if not history_rows.empty:
             if history_maturity == "mature_only":
                 history_rows["_history_ready_at"] = np.maximum(
-                    history_rows.label_available_at.astype("int64").to_numpy(),
-                    (history_rows.kickoff_utc + pd.Timedelta(minutes=150)).astype("int64").to_numpy())
+                    history_rows.label_available_at.astype("datetime64[ns, UTC]").array.asi8,
+                    (history_rows.kickoff_utc + pd.Timedelta(minutes=150)).astype("datetime64[ns, UTC]").array.asi8)
                 history_rows["_history_ready_at"] = pd.to_datetime(
                     history_rows["_history_ready_at"], utc=True
                 ).astype("datetime64[ns, UTC]")
@@ -1163,18 +1309,19 @@ def _prepare_online(candidates, history, mode, history_maturity, history_unit,
 
 
 def _fast_waves(pool, history_rows, ready_ns):
-    dec = pool.decision_at.array.asi8
+    dec = pool.decision_at.astype("datetime64[ns, UTC]").array.asi8
     days = pool.sales_day.to_numpy(copy=False)
     changes = np.flatnonzero((dec[1:] != dec[:-1]) | (days[1:] != days[:-1])) + 1
     starts = np.r_[0, changes, len(pool)] if len(pool) else np.array([0], dtype=np.int64)
     hist_ev = history_rows.ev_unit.to_numpy(np.float64, copy=False)
     hist_dec = history_rows.decision_at.astype("datetime64[ns, UTC]").array.asi8
     return (starts, days, dec, pool.ev_unit.to_numpy(np.float64, copy=False),
-            pool.match_id.to_numpy(np.int64, copy=False), hist_ev, hist_dec, ready_ns)
+            pool.match_id.to_numpy(np.int64, copy=False), hist_ev, hist_dec, ready_ns,
+            history_rows.match_id.to_numpy(np.int64, copy=False))
 
 
-def _fast_thresholds(prepared, quantiles, history_days, enabled):
-    starts, _, dec, _, _, hist_ev, hist_dec, ready_ns = prepared
+def _fast_thresholds(prepared, quantiles, history_days, enabled, history_fixtures=None, fixture_clock=None):
+    starts, _, dec, _, _, hist_ev, hist_dec, ready_ns, hist_ids = prepared
     lookback_ns = pd.Timedelta(days=int(history_days)).value if history_days is not None else None
     clock_sorted = lookback_ns is not None and np.all(hist_dec[:-1] <= hist_dec[1:])
     cache = {}
@@ -1184,27 +1331,35 @@ def _fast_thresholds(prepared, quantiles, history_days, enabled):
         end = int(np.searchsorted(ready_ns, at, side="left"))
         floor = at - lookback_ns if lookback_ns is not None else None
         first = int(np.searchsorted(hist_dec[:end], floor)) if clock_sorted else 0
-        key = (end, first if (clock_sorted or floor is None) else floor)
+        fixture_end = (int(np.searchsorted(fixture_clock[1],at,side="left")) if history_fixtures is not None else None)
+        key = (end, first if (clock_sorted or floor is None) else floor, fixture_end)
         if key not in cache:
             values = hist_ev[first:end]
             if floor is not None and not clock_sorted:
                 values = values[hist_dec[:end] >= floor]
+            if history_fixtures is not None:
+                values = values[np.isin(hist_ids[:end], _recent_fixture_ids(fixture_clock, fixture_end, history_fixtures))]
             cache[key] = (tuple(float(q) for q in np.quantile(values, quantiles))
                           if enabled and len(values) else (None,) * len(quantiles))
         rows.append(cache[key])
     return list(zip(*rows)) if rows else [()] * len(quantiles)
 
 
-def _fast_pick(prepared, thresholds, capacity, ev_min, comparison, enabled, warmup):
-    starts, days, _, ev, ids, *_ = prepared
+def _fast_pick(prepared, thresholds, capacity, ev_min, comparison, enabled, warmup,
+               visible=None, cap_ratio=None, hard_cap=None):
+    starts, days, dec, ev, ids, *_ = prepared
     issued = set()
     chosen = []
     current = None
     remaining = capacity
+    used = 0
     for wi, (w0, w1) in enumerate(zip(starts[:-1], starts[1:])):
         day = days[w0]
         if day != current:
-            current, remaining = day, capacity
+            current, remaining, used = day, capacity, 0
+        if visible is not None:
+            cap_at, _ = _ratio_capacity(visible, day, int(dec[w0]), cap_ratio, hard_cap)
+            remaining = max(0, cap_at - used)
         if remaining <= 0:
             continue
         q = thresholds[wi]
@@ -1217,39 +1372,46 @@ def _fast_pick(prepared, thresholds, capacity, ev_min, comparison, enabled, warm
             if mid not in issued:
                 chosen.append(int(w0 + pos))
                 issued.add(mid)
+                used += 1
                 remaining -= 1
                 if remaining <= 0:
                     break
     return chosen
 
 
-def _batch_live_replay(candidates, *, ev_floor, water_min, cells):
-    """仅供同候选的历史固定合同研究。每组一次权威预处理；返回原始行和精确分位。"""
+def _batch_live_replay(candidates, *, ev_floor, water_min, cells, history_fixtures=None,
+                       cap_mode="fixed", cap_ratio=None, mirror_sym=False):
+    """同候选下的历史固定合同研究；cell为(days,q,固定cap或比例硬上限)。"""
+    if not isinstance(mirror_sym, bool):
+        raise ValueError("mirror_sym must be bool")
+    for days,q,cap in cells:
+        _validate_new_history(days,history_fixtures)
+        _validate_q_quantile(q)
+        _validate_capacity(cap_mode,cap_ratio,cap,cap)
+        if days is not None and (isinstance(days, bool) or not isinstance(days, (int, np.integer)) or days < 1):
+            raise ValueError("invalid history days")
     raw = _online_pool(candidates, "live_wave")
     if not raw.empty and ("hk_odds" not in raw or
                          not np.isfinite(pd.to_numeric(raw.hk_odds, errors="coerce")).all()):
         raise ValueError("invalid replay water")
     _history_rows(pd.DataFrame(), None, "mature_only", None, ev_floor, water_min)
-    _, _, pool, _, h, ready = _prepare_online(candidates, None, "live_wave", "mature_only",
-                                            "wave_fixture_best", ev_floor, water_min, water_min)
+    _, eligible, pool, source, h, ready = _prepare_online(candidates, None, "live_wave", "mature_only",
+                                            "wave_fixture_best", ev_floor, water_min, water_min, mirror_sym)
     if pool.empty:
         return {k: (pool.copy(), None) for k in cells}
     prepared = _fast_waves(pool, h, ready)
+    visible = _visible_schedule(eligible) if cap_mode == "ratio" else None
+    fixture_clock = _fixture_clock(source,water_min) if history_fixtures is not None else None
     result = {}
     for days in dict.fromkeys(k[0] for k in cells):
-        if days is not None and (isinstance(days, bool) or not isinstance(days, (int, np.integer)) or days < 1):
-            raise ValueError("invalid history days")
         qs = tuple(dict.fromkeys(k[1] for k in cells if k[0] == days))
-        for q in qs:
-            _validate_q_quantile(q)
-        thresholds = dict(zip(qs, _fast_thresholds(prepared, qs, days, True)))
+        thresholds = dict(zip(qs, _fast_thresholds(prepared, qs, days, True, history_fixtures, fixture_clock)))
         for d, q, cap in cells:
             if d != days:
                 continue
-            if isinstance(cap, bool) or not isinstance(cap, (int, np.integer)) or cap < 0:
-                raise ValueError("invalid capacity")
             th = thresholds[q]
-            idx = _fast_pick(prepared, th, cap, ev_floor, ">=", True, "ev_only")
+            idx = _fast_pick(prepared, th, _bounded_cap(cap), ev_floor, ">=", True, "ev_only",
+                             visible, cap_ratio, cap)
             result[d,q,cap] = (pool.iloc[idx].reset_index(drop=True), th[-1] if th else None)
     return result
 
@@ -1263,9 +1425,16 @@ def select_v4_online(candidates, *, mode, cap=5, hard_cap=5, ev_min=.02,
                      q_comparison=">=", pool_rule_id="ALL20_LEGAL",
                      history_water_min=None, exec_water_min=None, model_id=None,
                      history_model_id=None, warmup_action="ev_only",
-                     include_wave_receipts: bool = True):
+                     include_wave_receipts: bool = True, history_fixtures=None,
+                     cap_mode="fixed", cap_ratio=None, mirror_sym=False):
     """V4 唯一在线选择器；历史池与当前执行池始终从独立输入副本构造。"""
     _validate_q_quantile(q_quantile)
+    _validate_new_history(history_days, history_fixtures, history_maturity, history_scope)
+    _validate_capacity(cap_mode, cap_ratio, cap, hard_cap)
+    if not isinstance(mirror_sym, bool):
+        raise ValueError("mirror_sym must be bool")
+    if cap_mode == "ratio" and (density_per_slot is not None or dynamic_quality or oracle_hindsight):
+        raise ValueError("causal ratio cannot combine with full schedule or oracle modes")
     if mode not in {"early_batch", "live_wave"} or q25_mode not in {"disabled", "prior_positive_ev_q25"}:
         raise ValueError("unknown mode or q25_mode")
     if history_scope not in {"expanding", "prior_mature_windows"}:
@@ -1309,7 +1478,7 @@ def select_v4_online(candidates, *, mode, cap=5, hard_cap=5, ev_min=.02,
     if history_scope == "prior_mature_windows" and not ({"window_id", "window_idx"} & set(candidates.columns)):
         raise ValueError("prior_mature_windows requires window_id or window_idx")
     for name, x, minimum in (("cap", cap, 0), ("hard_cap", hard_cap, 0), ("density_per_slot", density_per_slot, 1)):
-        if (x is not None or name != "density_per_slot") and (
+        if x is not None and (
                 isinstance(x, bool) or not isinstance(x, (int, np.integer)) or x < minimum):
             raise ValueError(f"invalid {name}")
     if (isinstance(ev_min, bool) or not isinstance(ev_min, (int, float, np.number)) or not isfinite(float(ev_min))
@@ -1323,7 +1492,7 @@ def select_v4_online(candidates, *, mode, cap=5, hard_cap=5, ev_min=.02,
     order = ["ev_unit", "match_id", "opportunity_key"]
     raw_pool, eligible_pool, pool, history_source, history_rows, ready_ns = _prepare_online(
         candidates, history, mode, history_maturity, history_unit, history_ev_floor,
-        history_water_min, exec_water_min)
+        history_water_min, exec_water_min, mirror_sym)
     window_ready = {}
     if history_scope == "prior_mature_windows" and not history_source.empty:
         window_col = "window_id" if "window_id" in history_source else "window_idx"
@@ -1354,19 +1523,31 @@ def select_v4_online(candidates, *, mode, cap=5, hard_cap=5, ev_min=.02,
             "ev_min": ev_min, "hard_cap": hard_cap, "history_days": history_days,
             "q_quantile": float(q_quantile), "q_threshold": None,
             "density_per_slot": density_per_slot, "dynamic_quality": dynamic_quality, "waves": []}
+    if history_fixtures is not None:
+        meta["history_fixtures"] = int(history_fixtures)
+    if mirror_sym:
+        meta["mirror_sym"] = True
+    if cap_mode == "ratio":
+        meta.update(cap_mode=cap_mode, cap_ratio=float(cap_ratio), capacity_basis="visible_eligible_fixtures")
     if pool.empty:
         return pool.reset_index(drop=True), meta
+    visible = _visible_schedule(eligible_pool) if cap_mode == "ratio" else None
+    fixture_clock = _fixture_clock(history_source,history_water_min) if history_fixtures is not None else None
     # 批量离线回放快速通道：跳过逐波全量历史排序与 SHA256 字符串拼接，纯 NumPy 切片保持逐单严格等价。
     if (not include_wave_receipts and not oracle_hindsight and not dynamic_quality
             and density_per_slot is None and history_scope == "expanding"):
         prepared = _fast_waves(pool, history_rows, ready_ns)
         enabled = q25_mode != "disabled"
-        thresholds = _fast_thresholds(prepared, (q_quantile,), history_days, enabled)[0]
-        indices = _fast_pick(prepared, thresholds, min(hard_cap, cap), ev_min, q_comparison,
-                             enabled, warmup_action)
+        thresholds = _fast_thresholds(prepared, (q_quantile,), history_days, enabled, history_fixtures, fixture_clock)[0]
+        indices = _fast_pick(prepared, thresholds, _bounded_cap(hard_cap, cap), ev_min, q_comparison,
+                             enabled, warmup_action, visible, cap_ratio, hard_cap)
         meta["q_threshold"] = thresholds[-1] if thresholds else None
         meta["waves"] = [{"sales_day": prepared[1][i], "decision_at_ns": int(prepared[2][i])}
                          for i in prepared[0][:-1]]
+        if visible is not None:
+            for wave in meta["waves"]:
+                cv, n = _ratio_capacity(visible, wave["sales_day"], wave["decision_at_ns"], cap_ratio, hard_cap)
+                wave.update(cap=cv, visible_fixtures=n)
         return pool.iloc[indices].reset_index(drop=True), meta
     def best(frame):
         return frame.sort_values(order, ascending=[False, True, True]).drop_duplicates("match_id")
@@ -1383,16 +1564,25 @@ def select_v4_online(candidates, *, mode, cap=5, hard_cap=5, ev_min=.02,
             times = sorted(_wave_utc(t) for t in schedule[day])
             if any(_sales_day(t) != day for t in times):
                 raise ValueError("schedule timestamp outside sales day")
-        capacity = min(hard_cap, cap if density_per_slot is None else math.ceil(len(times) / density_per_slot))
+        capacity = _bounded_cap(hard_cap, cap if density_per_slot is None else math.ceil(len(times) / density_per_slot))
         remaining, hindsight = capacity, []
+        used = 0
         by_at = {}
         for at, wave in day_pool.groupby("decision_at", sort=True):
+            if visible is not None:
+                capacity, visible_n = _ratio_capacity(visible, day, at.value, cap_ratio, hard_cap)
+                remaining = max(0, capacity - used)
             history_end = int(np.searchsorted(ready_ns, at.value, side="left"))
             past = history_rows.iloc[:history_end]
             day_floor = None
             if history_days is not None and not past.empty:
                 day_floor = at - pd.Timedelta(days=int(history_days))
                 past = past.loc[past.decision_at.ge(day_floor)]
+            fixture_end = None
+            if history_fixtures is not None:
+                fixture_end = int(np.searchsorted(fixture_clock[1], at.value, side="left"))
+                ids = _recent_fixture_ids(fixture_clock, fixture_end, history_fixtures)
+                past = past.loc[past.match_id.isin(ids)]
             window_key = None
             if history_scope == "prior_mature_windows" and not past.empty:
                 window_col = "window_id" if "window_id" in past else "window_idx"
@@ -1401,7 +1591,7 @@ def select_v4_online(candidates, *, mode, cap=5, hard_cap=5, ev_min=.02,
                                        if key < current and ready_at < at)[-history_lookback_windows:]
                 window_key = tuple(prior_windows)
                 past = past.loc[past[window_col].isin(prior_windows)]
-            cache_key = (history_end, window_key, None if day_floor is None else day_floor.value)
+            cache_key = (history_end, window_key, None if day_floor is None else day_floor.value, fixture_end)
             cached = history_receipts.get(cache_key)
             if cached is None:
                 if q25_mode != "disabled" and not past.empty:
@@ -1439,8 +1629,11 @@ def select_v4_online(candidates, *, mode, cap=5, hard_cap=5, ev_min=.02,
                        "history_n": history_n, "history_unique_matches": history_unique,
                        "history_keys_sha256": history_sha,
                        "q_quantile": float(q_quantile), "q_threshold": q_threshold, "q25": q25,
-                       "threshold": threshold, "cap": capacity, "remaining_before": None if oracle_hindsight else remaining,
+                       "threshold": threshold, "cap": None if math.isinf(capacity) else capacity,
+                       "remaining_before": None if oracle_hindsight or math.isinf(remaining) else remaining,
                        "remaining_after": None, "selected_keys": []}
+            if visible is not None:
+                receipt["visible_fixtures"] = visible_n
             if mode == "early_batch":
                 receipt["batch_id"] = wave["batch_id"].iat[0]
             else:
@@ -1478,12 +1671,13 @@ def select_v4_online(candidates, *, mode, cap=5, hard_cap=5, ev_min=.02,
                 continue
             issued.update(selected.match_id)
             remaining -= len(selected)
+            used += len(selected)
             receipt["selected_keys"] = list(zip(selected.match_id, selected.opportunity_key))
-            receipt["remaining_after"] = remaining
+            receipt["remaining_after"] = None if math.isinf(remaining) else remaining
             parts.append(selected)
         if oracle_hindsight:
             candidates_for_oracle = pd.concat(hindsight) if hindsight else pool.iloc[:0]
-            selected = best(candidates_for_oracle).head(capacity)
+            selected = best(candidates_for_oracle).head(capacity if not math.isinf(capacity) else len(candidates_for_oracle))
             for at, group in selected.groupby("decision_at"):
                 by_at[at]["selected_keys"] = list(zip(group.match_id, group.opportunity_key))
             issued.update(selected.match_id)
