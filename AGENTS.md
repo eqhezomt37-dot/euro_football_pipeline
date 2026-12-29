@@ -73,7 +73,7 @@
 - **并行检索与读取**：同一轮把互不依赖的搜索、目录查看与文件读取合并并行发出，减少来回轮次；小文件一次读完，大文件按需读区段，不重复读取未改动内容。
 - **阶段进度汇报**：多步骤任务在关键节点（开跑前、拿到核心发现或切方向、改完文件）同步用 Mcp Hand 进度报备与任务清单推送简短里程碑至侧边栏卡片，不逐条命令刷流水账。
 - **计算与复用**：优先向量化与按需读列（禁用 `iterrows` 与可向量化逐行 `apply`），优先复用历史产物并支持断点续跑；所有提速须与生产口径数值等价。
-- **防线程爆炸与核配比**：总核预算控制为 `workers × threads ≈ 逻辑核数 × 75%`（16 核机约 12 核，留核给系统防卡顿），严禁 `多进程 × 多线程` 超过总核预算；Windows 进程优先级设 `BelowNormal`（用 PowerShell `Start-Process` 启动须加 `-NoNewWindow` 防弹黑框）；用 `initializer` 按需加载数据，禁止跨进程传大表与嵌套并行。
+- **防线程爆炸与核配比**：总核预算控制为 `workers × threads ≈ 逻辑核数 × 75%`（16 核机约 12 核，硬留 25% 空核保前台流畅），严禁 `多进程 × 多线程` 超过总核预算；单线程批任务可设 Windows 进程优先级 `BelowNormal`（PowerShell `Start-Process` 须加 `-NoNewWindow`），**多线程树训练（`threads >= 2`）一律保持正常优先级**避免 OpenMP 栅栏饥饿；多进程池遇首个异常须立刻 `shutdown(wait=False, cancel_futures=True)` fail-fast 退出，不让其余进程白跑干等；用 `initializer` 按需加载数据，禁止跨进程传大表与嵌套并行。
 - **分类并发上限**：**重内存树模型训练**（LightGBM / XGBoost）采用「少进程 × 多线程」（如 `3 进程 × 4 线程` 或 `4 进程 × 3 线程`，仅锁 `OPENBLAS/MKL/NUMEXPR_NUM_THREADS=1`，`OMP_NUM_THREADS` 随 `threads` 放开，兼顾省内存与拉满 CPU）；**轻内存纯 Python / Pandas 扫描回放**（受 GIL 限制）采用「多进程 × 单线程」（`6–8 进程 × 1 线程`，四项 `*_NUM_THREADS` 全锁 `1`）。资源吃紧时降并发或分批，异常及时止损（无缓存执行与并行检索细则见下方文档、测试与工具执行）。
 - **Codex 子智能体模型**：Codex 执行任务时如需自行派生子智能体（sub-agent），默认统一使用 `gpt-6-luna`、推理强度 `high`，禁止派生高倍率主模型层层嵌套耗尽额度。
 - **Gemini Web 异步子代理派单（手动触发）**：需将独立调研、代码审计、数据核查或隔离改动外包给 Gemini Web 时，在 `Gemini-web/prompt/` 写入时间戳命名的 `.md`（如 `YYYYMMDD_HHMM_<短任务名>.md`），开头须写明 `mode`（`read-only` 可多文件并发 / `edit` 串行）、`scope`（精确读写路径，越界禁改）、`context`（自包含背景）、`verify`（Windows PowerShell 验收命令，用 `;` 连接）与 `goal`；写完后向用户报出文件名以便手动通知 Gemini Web 执行，完成后读 `Gemini-web/out/<同前缀>.result.md` 的 `Status` / `TL;DR` / `Next Action for Orchestrator`（`BLOCKED` 时原文件会留在 `prompt/`，须先修正或移出再重跑）。
@@ -89,7 +89,7 @@
 - 本仓库未入库的本地 SQLite 主库、超大实验 CSV（>=10MB）及 `research/**/*.npz` 统一通过 `scripts/generate_data_catalog.py` 自动生成主文档 `docs/数据表结构与样本全览.md`（供 GitHub 与线上 ChatGPT 读取，勿手工编辑）；新建或修改会写入数据库或产出大 CSV/`.npz` 的数据管道与实验脚本时，在主入口末尾调用 `from scripts.generate_data_catalog import safe_update_data_catalog; safe_update_data_catalog()`（本地 `.git/hooks/pre-commit` 亦会在提交前自动增量刷新）。
 - 运行本地 Python 测试和语法检查时使用无缓存方式（如 `python -B`、`PYTHONDONTWRITEBYTECODE=1` 或 `ast.parse`），不依赖也不残留 `__pycache__`、`.pytest_cache` 等缓存目录；运行全仓或批量 `pytest` 一律直接使用 `python -B -m pytest -q` 走 `pytest.ini` 默认无缓存自适应并行加速（`-p no:cacheprovider -n auto --dist worksteal`），禁止使用 `-o addopts=""` 覆写清空并行配置（仅在明确排障需要串行时才显式加 `-n 0`）。
 - 测试统一分为三层：FAST 日常运行 `python -B -m pytest -q -m "not slow and not research"`；FULL 默认运行 `python -B -m pytest -q`（自动排除 `research`）；RESEARCH 按需运行 `python -B -m pytest -q -m research`。默认 xdist 使用 `worksteal`，最多 6 个 worker；设 `PYTEST_WORKERS` 可覆写。
-- 运行预计耗时超过 15 秒的后台命令或脚本时，强制使用无缓冲输出（如 `python -u`、`flush=True`），并在启动时及每个子步完成时实时打印 `[已完成/总数]` 进度、本步耗时与预计剩余时间，避免界面长时间显示“空日志”。
+- 运行预计耗时超过 15 秒的后台命令或脚本时，强制使用无缓冲输出（如 `python -u`、`flush=True`），在启动时、每个子阶段（如每模型族）及每个子步完成时实时打印带 `[HH:MM:SS]` 时间戳的 `[已完成/总数]` 进度、本步耗时与预计剩余时间，避免界面长时间显示“空日志”。
 - 命令或测试报错时，把已暴露的问题一次性全修完再重跑验证。
 - 没有新改动时，不要重复跑已通过的测试或 diff；也绝不为了省轮次而跳过必要验证。
 - 调用工具时传入的状态摘要参数（如 `toolSummary`）统一使用简短中文，便于界面直接展示。
