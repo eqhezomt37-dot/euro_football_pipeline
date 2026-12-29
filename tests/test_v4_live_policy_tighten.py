@@ -221,3 +221,18 @@ def test_drop_negative_total_rows_keeps_valid_handicaps_and_totals():
     # 无脏行时返回原行数且 dropped == 0
     clean2,dropped2=d2.drop_negative_total_rows(clean)
     assert dropped2==0 and len(clean2)==4
+
+
+def test_tree_threads_context_overrides_only_when_gt_one(monkeypatch):
+    import lightgbm as lgb
+    import xgboost as xgb
+    from scripts import v4_live_dual_devonly as d2
+    seen=[]
+    monkeypatch.setattr(lgb,"train",lambda p,*a,**kw:seen.append(("lgb",p.get("num_threads"))))
+    monkeypatch.setattr(xgb,"train",lambda p,*a,**kw:seen.append(("xgb",p.get("nthread"))))
+    monkeypatch.setattr(xgb,"DMatrix",lambda *a,**kw:seen.append(("dm",kw.get("nthread"))))
+    with d2.tree_threads(1):
+        lgb.train({"num_threads":1});xgb.train({"nthread":1});xgb.DMatrix(nthread=1)
+    with d2.tree_threads(4):
+        lgb.train({"num_threads":1});xgb.train({"nthread":1});xgb.DMatrix(nthread=1)
+    assert seen==[("lgb",1),("xgb",1),("dm",1),("lgb",4),("xgb",4),("dm",4)]

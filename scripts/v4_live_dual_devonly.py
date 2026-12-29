@@ -1,10 +1,13 @@
 """新授权开发表的完整 D 双树五种子重算，独立新模型身份。"""
 import os
-for name in ("OMP_NUM_THREADS","OPENBLAS_NUM_THREADS","MKL_NUM_THREADS","NUMEXPR_NUM_THREADS"):
+THREADS=max(1,int(os.environ.get("V4_DUAL_THREADS","1")))
+os.environ["OMP_NUM_THREADS"]=str(THREADS)
+for name in ("OPENBLAS_NUM_THREADS","MKL_NUM_THREADS","NUMEXPR_NUM_THREADS"):
     os.environ[name]="1"
 if __name__=="__main__":
     os.environ.setdefault("V4_RESEARCH_ROOT","D:/euro_football_pipeline")
 import argparse
+from contextlib import contextmanager
 import hashlib
 import json
 import time
@@ -61,21 +64,41 @@ def read_card_v2():
         f=pd.read_parquet(p);a.check(f.window_id.eq(w).all() and len(f)==rec["rows"],"C分片窗口或行数变化");parts.append(f)
     return pd.concat(parts,ignore_index=True)
 
-def prepare(tr,va,cols,cfg,seeds):
+@contextmanager
+def tree_threads(n):
+    """运行期无侵入放开 LightGBM/XGBoost 线程数，不修改冻结的 b4 训练脚本。"""
+    n=max(1,int(n))
+    if n<=1:
+        yield;return
+    import lightgbm as lgb
+    import xgboost as xgb
+    real_lgb,real_xgb,real_dm=lgb.train,xgb.train,xgb.DMatrix
+    def lgb_train(params,*args,**kw):
+        p=dict(params);p["num_threads"]=n;return real_lgb(p,*args,**kw)
+    def xgb_train(params,*args,**kw):
+        p=dict(params);p["nthread"]=n;return real_xgb(p,*args,**kw)
+    def xgb_dmatrix(*args,**kw):
+        kw=dict(kw);kw["nthread"]=n;return real_dm(*args,**kw)
+    with patch.object(lgb,"train",side_effect=lgb_train),patch.object(xgb,"train",side_effect=xgb_train),patch.object(xgb,"DMatrix",side_effect=xgb_dmatrix):
+        yield
+
+def prepare(tr,va,cols,cfg,seeds,threads=None):
     # 原权威 Batch-4 实现：每族独立同折矩阵缓存，先验按当前训练折。
+    t=THREADS if threads is None else max(1,int(threads))
     train=b4.enrich(b4.contract_quotes(tr),"B04_B_5state_init_score")
     valid=b4.enrich(b4.contract_quotes(va),"B04_B_5state_init_score")
     mask=b4.geometry(valid)[2];probs=[];fits=0
-    for exp,family in MEMBERS:
-        cache={};ev=b4._make_eval_ctx(valid,cols)
-        predictions={}
-        for seed in seeds:
-            fn,n=b4.fit_seed(tr,exp,cols,cfg,seed,family,"cpu",train,_train_cache=cache)
-            prediction=fn(valid,_ctx=ev)
-            c.rt.aa.check_probs(prediction,(mask[:,None]&(1<<np.arange(5)))!=0,valid.unit.to_numpy())
-            predictions[seed]=prediction;fits+=n
-        scores=b4.b3.score_frame(predictions,seeds,"5STATE",valid.index)
-        probs.append(scores[a.P5].to_numpy())
+    with tree_threads(t):
+        for exp,family in MEMBERS:
+            cache={};ev=b4._make_eval_ctx(valid,cols)
+            predictions={}
+            for seed in seeds:
+                fn,n=b4.fit_seed(tr,exp,cols,cfg,seed,family,"cpu",train,_train_cache=cache)
+                prediction=fn(valid,_ctx=ev)
+                c.rt.aa.check_probs(prediction,(mask[:,None]&(1<<np.arange(5)))!=0,valid.unit.to_numpy())
+                predictions[seed]=prediction;fits+=n
+            scores=b4.b3.score_frame(predictions,seeds,"5STATE",valid.index)
+            probs.append(scores[a.P5].to_numpy())
     a.check(fits==len(seeds)*2,"双树拟合物理数量变化")
     return probs,mask,fits
 
@@ -116,7 +139,7 @@ def run_window(w,smoke=False):
         rec=json.loads((p.parent/"receipt.json").read_bytes());a.check(a.sha(p)==rec["prediction_sha256"],"同源C分片损坏")
         proof=c.agreement(q,pd.read_parquet(p));a.check(proof["exact"],"新D和新C仍不是同一母池")
     else:proof={"exact":None,"reason":"C分片尚未完成；full31联合再核"}
-    rec=dict(identity=identity(),window=w,seeds=list(seeds),diagnostic_only=smoke,physical_fits=n,rows=len(out),train_rows=len(tr),
+    rec=dict(identity=identity(),window=w,seeds=list(seeds),threads=THREADS,diagnostic_only=smoke,physical_fits=n,rows=len(out),train_rows=len(tr),
         dropped_negative_total_train=dropped_tr,dropped_negative_total_valid=dropped_va,
         cutoff=cut.isoformat(),max_ready=tr._ready.max().isoformat(),illegal_mass=0.,card_comparison=proof,
         seconds=time.monotonic()-start,peak_worker_mib=cd.t.strict_peak_mib(psutil.Process()))
@@ -136,7 +159,9 @@ def get_full():
     a.check(x.decision_at.lt(c.t.h.CUTOFF).all() and x.label_available_at.lt(c.t.h.CUTOFF).all() and set(x.season)==set(s.DEV),"新D读到跨季行");return x
 
 def main():
-    q=argparse.ArgumentParser(__doc__);q.add_argument("--mode",choices=["smoke","full31"],required=True);q.add_argument("--workers",type=int,choices=range(1,7),default=1);args=q.parse_args()
+    global THREADS
+    q=argparse.ArgumentParser(__doc__);q.add_argument("--mode",choices=["smoke","full31"],required=True);q.add_argument("--workers",type=int,choices=range(1,7),default=1);q.add_argument("--threads",type=int,choices=range(1,9),default=THREADS);args=q.parse_args()
+    THREADS=args.threads;os.environ["V4_DUAL_THREADS"]=str(THREADS);os.environ["OMP_NUM_THREADS"]=str(THREADS)
     windows=WINDOWS[:1] if args.mode=="smoke" else WINDOWS;start=time.monotonic();records={}
     def done(v):
         records[v["window"]]=v;n=len(records)
@@ -152,7 +177,7 @@ def main():
             for f in as_completed(jobs):done(f.result())
     if args.mode=="full31":
         from scripts.v4_live_policy_tighten import write_json
-        p=DEST/"summary.json";r=dict(identity=identity(),partitions={w:a.sha(DEST/w/"receipt.json") for w in WINDOWS},
+        p=DEST/"summary.json";r=dict(identity=identity(),threads=THREADS,partitions={w:a.sha(DEST/w/"receipt.json") for w in WINDOWS},
              rows=sum(x["rows"] for x in records.values()),
              dropped_negative_total_valid_total=sum(int(x.get("dropped_negative_total_valid",0)) for x in records.values()),
              physical_fits_total=sum(x["physical_fits"] for x in records.values()),illegal_mass=0.)
