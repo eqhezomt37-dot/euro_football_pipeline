@@ -33,8 +33,8 @@ META=list(dict.fromkeys(s.KEY+["season","kind","mcat","market","is_half","kickof
                               "hk_odds","unit","y_unb","league","team_played_min","pool_tag"]))
 def code_sha(p):return hashlib.sha256(Path(p).read_bytes().replace(b"\r\n",b"\n")).hexdigest()
 def drop_negative_total_rows(df):
-    """按 M3-D0 合同剔除非法负总盘脏行（total/team_total 且 line < 0），不触碰让球/让牌盘。"""
-    bad=df["kind"].isin(("total","team_total"))&df["line"].lt(0)
+    """按 M3-D0 合同剔除非正总盘脏行（total/team_total 且 line <= 0），不触碰让球/让牌盘（含 ah 0.0 平手盘）。"""
+    bad=df["kind"].isin(("total","team_total"))&df["line"].le(0)
     dropped=int(bad.sum())
     return (df.loc[~bad].copy() if dropped else df),dropped
 
@@ -82,7 +82,7 @@ def tree_threads(n):
     with patch.object(lgb,"train",side_effect=lgb_train),patch.object(xgb,"train",side_effect=xgb_train),patch.object(xgb,"DMatrix",side_effect=xgb_dmatrix):
         yield
 
-def prepare(tr,va,cols,cfg,seeds,threads=None):
+def prepare(tr,va,cols,cfg,seeds,threads=None,window_label=""):
     # 原权威 Batch-4 实现：每族独立同折矩阵缓存，先验按当前训练折。
     t=THREADS if threads is None else max(1,int(threads))
     train=b4.enrich(b4.contract_quotes(tr),"B04_B_5state_init_score")
@@ -90,6 +90,7 @@ def prepare(tr,va,cols,cfg,seeds,threads=None):
     mask=b4.geometry(valid)[2];probs=[];fits=0
     with tree_threads(t):
         for exp,family in MEMBERS:
+            f0=time.monotonic()
             cache={};ev=b4._make_eval_ctx(valid,cols)
             predictions={}
             for seed in seeds:
@@ -99,6 +100,8 @@ def prepare(tr,va,cols,cfg,seeds,threads=None):
                 predictions[seed]=prediction;fits+=n
             scores=b4.b3.score_frame(predictions,seeds,"5STATE",valid.index)
             probs.append(scores[a.P5].to_numpy())
+            if window_label:
+                print(f"[{time.strftime('%H:%M:%S')}] {window_label} | {family} {len(seeds)}/{len(seeds)} 完成 ({time.monotonic()-f0:.1f}s)",flush=True)
     a.check(fits==len(seeds)*2,"双树拟合物理数量变化")
     return probs,mask,fits
 
@@ -126,7 +129,7 @@ def run_window(w,smoke=False):
     a.check(tr._ready.lt(cut).all() and tr._decision.lt(cut).all() and not set(tr.match_id)&set(va.match_id)
         and va.season.eq(w[:7]).all() and va.kickoff_utc.dt.strftime("%Y-%m").eq(w[-7:]).all(),"训练窗口/成熟边界")
     seeds=(42,) if smoke else SEEDS
-    probs,mask,n=prepare(tr,va,cols,cfg,seeds);both=validate_members(probs,mask,va.unit.to_numpy())
+    probs,mask,n=prepare(tr,va,cols,cfg,seeds,window_label=w);both=validate_members(probs,mask,va.unit.to_numpy())
     out=va[META].copy();out["window_id"]=w;out["legal_mask"]=mask
     for suffix,p in zip(("lgbm","xgb"),probs):
         out["ev_unit_"+suffix]=p@a.UNIT;out[[k+"_"+suffix for k in a.P5]]=p
@@ -165,16 +168,23 @@ def main():
     windows=WINDOWS[:1] if args.mode=="smoke" else WINDOWS;start=time.monotonic();records={}
     def done(v):
         records[v["window"]]=v;n=len(records)
-        print(f"[{n}/{len(windows)}] {v['window']} | 本步 {v['seconds']:.1f}s | 预计剩余 {(time.monotonic()-start)*(len(windows)-n)/n:.0f}s",flush=True)
+        print(f"[{time.strftime('%H:%M:%S')}] [{n}/{len(windows)}] {v['window']} | 本步 {v['seconds']:.1f}s | 预计剩余 {(time.monotonic()-start)*(len(windows)-n)/n:.0f}s",flush=True)
+    print(f"[{time.strftime('%H:%M:%S')}] 启动新双树 {args.mode} | 共 {len(windows)} 窗 | workers={args.workers} threads={THREADS}",flush=True)
     if args.workers==1 or args.mode=="smoke":
         for w in windows:done(run_window(w,args.mode=="smoke"))
     else:
-        with ProcessPoolExecutor(max_workers=args.workers) as ex:
+        ex=ProcessPoolExecutor(max_workers=args.workers)
+        try:
             jobs=[]
             for i,w in enumerate(windows):
                 if i and i<args.workers:time.sleep(1)
                 jobs.append(ex.submit(run_window,w))
             for f in as_completed(jobs):done(f.result())
+        except Exception:
+            ex.shutdown(wait=False,cancel_futures=True)
+            raise
+        else:
+            ex.shutdown(wait=True)
     if args.mode=="full31":
         from scripts.v4_live_policy_tighten import write_json
         p=DEST/"summary.json";r=dict(identity=identity(),threads=THREADS,partitions={w:a.sha(DEST/w/"receipt.json") for w in WINDOWS},

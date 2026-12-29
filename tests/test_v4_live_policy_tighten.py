@@ -210,17 +210,17 @@ def test_fixed_pressure_profiles_prespecified_no_duplicates():
 def test_drop_negative_total_rows_keeps_valid_handicaps_and_totals():
     from scripts import v4_live_dual_devonly as d2
     df=pd.DataFrame(dict(
-        match_id=np.arange(2**31+1,2**31+7,dtype=np.int64),
-        kind=["total","total","team_total","team_total","ah","ah"],
-        line=[-0.75,2.5,-0.5,1.5,-0.75,0.25],
+        match_id=np.arange(2**31+1,2**31+9,dtype=np.int64),
+        kind=["total","total","total","team_total","team_total","ah","ah","ah"],
+        line=[-0.75,0.0,2.5,-0.5,1.5,-0.75,0.0,0.25],
     ))
     clean,dropped=d2.drop_negative_total_rows(df)
-    assert dropped==2
+    assert dropped==3
     assert clean.match_id.dtype==np.int64
-    assert clean.match_id.tolist()==[2**31+2,2**31+4,2**31+5,2**31+6]
+    assert clean.match_id.tolist()==[2**31+3,2**31+5,2**31+6,2**31+7,2**31+8]
     # 无脏行时返回原行数且 dropped == 0
     clean2,dropped2=d2.drop_negative_total_rows(clean)
-    assert dropped2==0 and len(clean2)==4
+    assert dropped2==0 and len(clean2)==5
 
 
 def test_tree_threads_context_overrides_only_when_gt_one(monkeypatch):
