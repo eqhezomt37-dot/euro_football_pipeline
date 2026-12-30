@@ -110,6 +110,11 @@ def main(full=False):
                     "WHERE source='PitchAPI' AND season=? AND kind='referee'", (SEASON,))}
         leagues = all_leagues()
         big5_refs = load_big5_cached_refs(conn)
+        has_pr = bool(conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='pitch_raw'").fetchone())
+        pr_cached = (
+            {(r[0], r[1]) for r in conn.execute("SELECT pitch_id, kind FROM pitch_raw WHERE kind IN ('stats','advanced')")}
+            if has_pr else set()
+        )
         jobs, failures = [], []
         sealed = 0
         now = datetime.now(timezone.utc)
@@ -149,6 +154,11 @@ def main(full=False):
                 # 11 个联赛完赛比赛增量提取精简的临场主帅与阵型，存为 kind='coach' 避免干扰欧战球员分钟导出。
                 if finished and name in leagues and (name, mid, 'coach') not in cached:
                     jobs.append((name, match, 'coach'))
+                # 五大联赛完赛同步补齐 stats/advanced（xG/PPDA 等），防止线上 luck_overperf / xg_edge_all 静默滞后。
+                if finished and name in BIG5_LEAGUES:
+                    for kind in ('stats', 'advanced'):
+                        if (name, mid, kind) not in cached and (mid, kind) not in pr_cached:
+                            jobs.append((name, match, kind))
                 previous, stamp = refs.get((name, mid), ({}, 0))
                 starts_dt = datetime.fromisoformat(match['time_utc'].replace('Z', '+00:00'))
                 starts_ts = starts_dt.timestamp()
@@ -204,6 +214,11 @@ def main(full=False):
                     },
                 }
                 return name, match_id, kind, compact
+            if kind in ('stats', 'advanced'):
+                payload, _ = pitch_get(f'/matches/{match_id}/{kind}', key, timeout=(5, 15), getter=session_get)
+                if not payload or not isinstance(payload.get('data'), dict) or payload['data'].get('match_id') != match_id:
+                    return name, match_id, kind, None
+                return name, match_id, kind, {'home_id': (match.get('home_team') or {}).get('id'), 'raw': payload}
             data = get(f'/matches/{match_id}/{kind}')
             if data is None or data.get('match_id') != match_id:
                 return name, match_id, kind, None

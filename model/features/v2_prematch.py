@@ -72,6 +72,26 @@ REAL_ASIAN_MARKETS: tuple[tuple[str, str, str, str, int], ...] = (
 )
 
 
+def valid_v4_quote(kind, line, first, second, *, is_star=False):
+    """冻结训练使用的原盘口合法性。先隔离无效盘口，避免一个坏总盘影响整场推算。"""
+    try:
+        value=float(line)
+        if not math.isfinite(value) or (kind in ("total","team_total") and value<=0):
+            return False
+        return all(v is not None and math.isfinite(float(v)) and float(v)>1 for v in (first,second)) and (
+            is_star or abs(value*4-round(value*4))<=1e-8)
+    except (TypeError, ValueError, OverflowError):
+        return False
+
+
+def v4_clean_odds(odds_json):
+    out=dict(odds_json)
+    for _,kind,key,_,_ in REAL_ASIAN_MARKETS:
+        if key in out and not valid_v4_quote(kind,*_extract_market_quote(out,key)):
+            out.pop(key,None)
+    return out
+
+
 def _v3_market_specs(odds_json: dict[str, Any], kappa_profile: Mapping[str, float] | str | None = None) -> list[tuple]:
     """按离线构表公式生成 V3 合成盘口的报价与元信息。"""
     use_poisson_kappa = kappa_profile == "poisson"
@@ -868,7 +888,8 @@ def _load_schedule_window(
     target_cn_names: set[str] | None = None,
 ):
     schedule: dict[str, list[tuple[datetime, str]]] = defaultdict(list)
-    start = (min_ko_dt - pd.Timedelta(days=25)).isoformat()
+    # 放宽回看窗口至 45 天以覆盖冬歇期/国际比赛日，并与离线 build_big5_v2.py 对齐排除取消/延期场次。
+    start = (min_ko_dt - pd.Timedelta(days=45)).isoformat()
     end = (max_ko_dt + pd.Timedelta(days=10)).isoformat()
     seen_events: set[tuple[str, datetime]] = set()
     league_ids = set(FIVEDOLLAR_LEAGUES.values())
@@ -895,7 +916,9 @@ def _load_schedule_window(
 
     _collect(
         cur.execute(
-            "SELECT league_id, kickoff_utc, home_team, away_team FROM fixtures WHERE kickoff_utc >= ? AND kickoff_utc <= ?",
+            "SELECT league_id, kickoff_utc, home_team, away_team FROM fixtures "
+            "WHERE kickoff_utc >= ? AND kickoff_utc <= ? "
+            "AND lower(COALESCE(status,'')) NOT IN ('canceled','cancelled','postponed','abandoned')",
             (start, end),
         ),
         lambda lg_id: int(lg_id) in league_ids,
@@ -978,6 +1001,7 @@ def build_v2_prematch_rows(
     strict_early_1900: bool = False,
     frozen_f14_bytes: bytes | None = None,
     s_tier_dtype: str = "float32",
+    strict_v4_quotes: bool = False,
 ) -> pd.DataFrame:
     """基于滚动状态和赛前快照构表；显式 profile 会贯穿所有等效线与派生线计算。"""
     if s_tier_dtype not in ("float32", "float64"):
@@ -1268,6 +1292,8 @@ def build_v2_prematch_rows(
         odds_json = m.get("odds_json") or snap_odds_map.get(int(m["snapshot_id"])) if m.get("snapshot_id") else m.get("odds_json")
         if not isinstance(odds_json, dict) or not odds_json:
             continue
+        if strict_v4_quotes:
+            odds_json=v4_clean_odds(odds_json)
 
         ref_values = ref_df.loc[fid].to_dict() if fid in ref_df.index else {}
         if isinstance(ref_df.loc[fid], pd.DataFrame) if fid in ref_df.index else False:
@@ -1466,9 +1492,13 @@ def build_v2_prematch_rows(
                               else _extract_market_quote(odds_json, m_key))
             if ln_raw is None:
                 continue
+            if strict_v4_quotes and not valid_v4_quote(kind,ln_raw,o1,o2,is_star=bool(is_star)):
+                continue
             ln_dec = Decimal(str(round(float(ln_raw) * 4.0) / 4.0)).quantize(Decimal("0.00"))
             hk1 = dec_to_hk(o1) if o1 is not None else None
             hk2 = dec_to_hk(o2) if o2 is not None else None
+            if strict_v4_quotes and kind in ("total","team_total") and ln_dec<=0:
+                continue
             eff_val = (forced_eff if forced_eff is not None else poisson_eff.get(m_key)
                        if kappa_profile == "poisson" else effective_line(float(ln_dec), o1, o2, m_key, kappas=kappas))
 
@@ -1694,7 +1724,9 @@ def build_v2_prematch_rows(
                     "ppda_edge": side_features["ppda_edge"],
                     "field_tilt_edge": side_features["field_tilt_edge"],
                     "box_touches_edge": side_features["box_touches_edge"],
-                    **{name: (np.nan if live_xi_missing and name != "has_live_xi_mask" else value)
+                    # 签名 V4 Dev 底表在真实缺首发 mask=0 时这十列为中性 0；不向其它缺测特征推广。
+                    **{name: (0.0 if strict_v4_quotes and live_xi_missing and name != "has_live_xi_mask"
+                              else np.nan if live_xi_missing and name != "has_live_xi_mask" else value)
                        for name, value in live_side.items()},
                     "has_pitch_mask": 1.0 if not math.isnan(side_features["xg_edge_all"]) else 0.0,
                     "has_ev11_mask": 1.0 if has_ev_hist else 0.0,

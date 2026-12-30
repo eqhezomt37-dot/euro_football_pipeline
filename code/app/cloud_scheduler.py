@@ -295,7 +295,9 @@ def build_plan(
         marker = state_read(snapshots / f"run_status_{target_day}.json").get("early") or {}
         pending_early = marker.get("pending_publish") is True and (snapshots / f"early_{target_day}.csv").is_file()
     if fixtures is not None or pending_early:
-        plan.append({"job_key": f"early:{target_day}", "kind": "early", "at": early, "fixtures": []})
+        plan.append({"job_key": f"early:{target_day}", "kind": "early", "at": early, "fixtures": [],
+                     "early_roster": None if fixtures is None else [f["fixture_id"] for f in fixtures
+                        if f["kickoff"]>early+timedelta(minutes=5)]})
     # 同时到期先跑耗时较短的传足，随后早盘复用同一销售日。
     try:
         onsale = _load_zc_onsale_for_sales_day(lot_db, target_day)
@@ -802,6 +804,14 @@ def run_job(job: dict, target_day: date, db_path: Path, backup_dir: Path,
                     env["CLOUD_SCORE_IDS"] = json.dumps(scope)
                 if kind == "zc_score":
                     env["CLOUD_SHARED_IDS"] = ",".join(job.get("shared_ids", []))
+                if kind == "live":
+                    env["V4_LIVE_WAVE_FIXTURES"] = json.dumps([f["fixture_id"] for f in job.get("fixtures",[])])
+                    env["V4_LIVE_WAVE_JOB_KEY"] = job["job_key"]
+                if kind == "early":
+                    env.pop("V4_EARLY_WAVE_FIXTURES",None)
+                    if job.get("early_roster") is not None:
+                        env["V4_EARLY_WAVE_FIXTURES"] = json.dumps(job["early_roster"])
+                    env["V4_EARLY_WAVE_JOB_KEY"] = job["job_key"]
                 env["CLOUD_MANAGES_FAILURE_ALERT"] = "1"
                 env["CLOUD_SCHEDULED_AT_UTC"] = job.get("at", now).astimezone(timezone.utc).isoformat()
                 # football 无权读系统 journal，直接保留子任务 stderr，同时保留 stdout 实时日志。
@@ -810,6 +820,9 @@ def run_job(job: dict, target_day: date, db_path: Path, backup_dir: Path,
                         subprocess.run(command_for(kind, target_day, job), cwd=ROOT, env=env,
                                        check=True, timeout=timeout, stderr=stderr)
                     finally:
+                        if kind == "live" and os.getenv("V4_M06_ARCHIVE_ROOT"):
+                            # Private sidecar runs after the forecast and publication. It cannot relabel a late quote as T-20.
+                            _capture_live_raw(db_path, job, env)
                         stderr.seek(0)
                         for raw in stderr:
                             line = raw.decode("utf-8", errors="replace").rstrip()
@@ -872,6 +885,17 @@ def run_job(job: dict, target_day: date, db_path: Path, backup_dir: Path,
                 body="\n".join(body_lines),
             )
             raise
+
+
+def _capture_live_raw(db, job, env):
+    try:
+        raw_env = {**env, "PYTHONPATH": os.pathsep.join(filter(None, (str(ROOT/"code"), str(ROOT), env.get("PYTHONPATH"))))}
+        packet = {"kind":"live", "job_key":job["job_key"], "fixtures":[
+            {**item, "kickoff":item["kickoff"].isoformat()} for item in job["fixtures"]]}
+        subprocess.run([sys.executable,"-B","-m","app.v4_raw_wave",str(db)], cwd=ROOT, env=raw_env,
+                       input=json.dumps(packet).encode(), check=True, timeout=8)
+    except Exception as exc:
+        print(f"[M0.06] raw input pending: {exc}", file=sys.stderr, flush=True)
 
 
 def _m06_sidecar(task):

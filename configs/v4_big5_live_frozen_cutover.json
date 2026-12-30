@@ -1,0 +1,30 @@
+{
+  "schema": "big5_live_cutover_v1",
+  "lane": "big5_live",
+  "clock": "live_t_minus_20",
+  "scope": "ALL20_LEGAL",
+  "dual_manifest": "14f05089490eca3f4094f7834767b1c3f82b8a2ed27e114f066b7518bbad6bf8",
+  "card_manifest": "9a322cf3fe7c3f77a32f2c95e8b9258e46f230ea96cf43b2e577fe4b1b237ef4",
+  "f14_sha256": "8a7434eb4d5a816716a669d283f33cdaf14e3b49366850930b7abdee7e526f57",
+  "selection": {
+    "mode": "live_wave",
+    "min_season_round": 5,
+    "ev_min": 0.06,
+    "history_ev_floor": 0.06,
+    "exec_water_min": 0.7,
+    "history_water_min": 0.7,
+    "history_days": 60,
+    "q_quantile": 0.7,
+    "q25_mode": "prior_positive_ev_q25",
+    "history_maturity": "mature_only",
+    "history_unit": "wave_fixture_best",
+    "q_comparison": ">=",
+    "cap_mode": "ratio",
+    "cap_ratio": 0.3,
+    "cap": null,
+    "hard_cap": null,
+    "mirror_sym": true,
+    "warmup_action": "ev_only",
+    "pool_rule_id": "ALL20_LEGAL"
+  }
+}

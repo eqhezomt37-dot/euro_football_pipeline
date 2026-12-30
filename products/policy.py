@@ -1467,6 +1467,25 @@ def _batch_live_replay(candidates, *, ev_floor, water_min, cells, history_fixtur
         cells, history_fixtures=history_fixtures, cap_mode=cap_mode, cap_ratio=cap_ratio)
 
 
+def season_round_pool(frame, minimum):
+    """Filter both current and historical opportunities *before* mirror, q and capacity."""
+    if minimum is None:
+        return frame
+    if isinstance(minimum, (bool, np.bool_)) or not isinstance(minimum, (int, np.integer)) or minimum < 1:
+        raise ValueError("invalid min_season_round")
+    if frame is None or frame.empty:
+        return frame
+    if "team_played_min" not in frame:
+        raise ValueError("min_season_round needs causal team_played_min")
+    played = pd.to_numeric(frame.team_played_min, errors="coerce")
+    valid = played.notna() & np.isfinite(played) & played.ge(0) & played.mod(1).eq(0)
+    complete = valid.groupby(frame.match_id).transform("all")
+    consistent = played.groupby(frame.match_id).transform("nunique").eq(1)
+    if not (complete & consistent).all():
+        raise ValueError("unknown or inconsistent pre-match team games played")
+    return frame.loc[played.ge(minimum - 1)].copy()
+
+
 def select_v4_online(candidates, *, mode, cap=5, hard_cap=5, ev_min=.02,
                      q25_mode="prior_positive_ev_q25", q_quantile: float = 0.25, history_maturity="mature_only",
                      history_days=None, history=None, schedule=None, density_per_slot=None,
@@ -1477,8 +1496,10 @@ def select_v4_online(candidates, *, mode, cap=5, hard_cap=5, ev_min=.02,
                      history_water_min=None, exec_water_min=None, model_id=None,
                      history_model_id=None, warmup_action="ev_only",
                      include_wave_receipts: bool = True, history_fixtures=None,
-                     cap_mode="fixed", cap_ratio=None, mirror_sym=False):
+                     cap_mode="fixed", cap_ratio=None, mirror_sym=False, min_season_round=None):
     """V4 唯一在线选择器；历史池与当前执行池始终从独立输入副本构造。"""
+    candidates = season_round_pool(candidates, min_season_round)
+    history = season_round_pool(history, min_season_round)
     _validate_q_quantile(q_quantile)
     _validate_new_history(history_days, history_fixtures, history_maturity, history_scope)
     _validate_capacity(cap_mode, cap_ratio, cap, hard_cap)
@@ -1574,6 +1595,8 @@ def select_v4_online(candidates, *, mode, cap=5, hard_cap=5, ev_min=.02,
             "ev_min": ev_min, "hard_cap": hard_cap, "history_days": history_days,
             "q_quantile": float(q_quantile), "q_threshold": None,
             "density_per_slot": density_per_slot, "dynamic_quality": dynamic_quality, "waves": []}
+    if min_season_round is not None:
+        meta["min_season_round"] = min_season_round
     if history_fixtures is not None:
         meta["history_fixtures"] = int(history_fixtures)
     if mirror_sym:
