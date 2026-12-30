@@ -234,8 +234,11 @@ def _fixture_pk(columns):
     return None
 
 
+FIXTURE_META_COLS = {'fetched_at', 'updated_at', 'created_at', 'synced_at', 'collected_at', 'raw_json'}
+
+
 def _merge_fixture_rows(delta, local, table, counts, dry_run):
-    """只追加或补 NULL；同键不同非空值保留原值并记录冲突。"""
+    """只追加或补 NULL；同键业务字段不同非空值保留原值并记录冲突（忽略抓取时间戳差异）。"""
     columns = table_info(delta, table)
     has_local = _has_table(local, table)
     local_columns = table_info(local, table) if has_local else columns
@@ -260,8 +263,8 @@ def _merge_fixture_rows(delta, local, table, counts, dry_run):
             continue
         fills = {col: new for col, old, new in zip(usable, existing_row, row)
                  if old is None and new is not None}
-        counts[3] += any(old is not None and new is not None and old != new
-                         for old, new in zip(existing_row, row))
+        counts[3] += any(col not in FIXTURE_META_COLS and old is not None and new is not None and old != new
+                         for col, old, new in zip(usable, existing_row, row))
         if fills:
             if not dry_run:
                 assignments = ','.join(f'"{col}"=?' for col in fills)
