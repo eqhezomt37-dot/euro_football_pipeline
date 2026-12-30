@@ -799,7 +799,7 @@ def update_data_catalog(
             "数据防泄漏口径与采集命令见 [数据口径与运行手册](数据口径与运行手册.md)，"
             "异常与例外见 [数据已知事实与例外台账](数据已知事实与例外台账.md)，"
             "模型特征定义见 [特征中文辞典](generated/feature_dictionary.md)，"
-            "当前线上状态见 [HANDOFF.md](../HANDOFF.md)。"
+            "当前线上状态见 [V4 HANDOFF](nextgen/HANDOFF.md)。"
         ),
         "",
         "## 概览清单（未入库的本地大文件）",

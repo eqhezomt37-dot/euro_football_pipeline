@@ -2,14 +2,14 @@
 
 整理欧洲五大联赛、欧洲非五大联赛、国内杯赛、欧战和国家队赛事的赛果、盘口、阵容与进阶统计，并内置零泄露预测模型。荷乙（Eerste Divisie）永久排除。代码、配置与测试优先于文档。
 
-- 项目里程碑、版本原则、`M1–M4` 多生态路线与研究定级：[研究发现与模型全景](docs/研究发现与模型全景.md)。
+- 项目里程碑、版本原则、`M1–M4` 多生态路线与研究定级：[研究发现与模型全景](docs/archive/研究发现与模型全景.md)。
 - 模型评估与 A/B 实验规范：[模型评估与实验规范](docs/模型评估与实验规范.md)。
-- 统一北极星成绩与晋级记录：[模型实验冠军总榜](docs/模型实验冠军总榜.md)。
+- 统一北极星成绩与晋级记录：[模型实验冠军总榜](docs/archive/模型实验冠军总榜.md)。
 - 数据口径和运行命令（含机器特征辞典入口）：[数据口径与运行手册](docs/数据口径与运行手册.md)。
 - 本地未入库数据库、大体积 CSV 与模型检查点的表结构、行数、分布和样例（自动生成）：[数据表结构与样本全览](docs/数据表结构与样本全览.md)。
 - 数据例外与审计台账：[数据已知事实与例外台账](docs/数据已知事实与例外台账.md)。
 - 线上部署、运维排障、回滚与套餐备忘：[线上运维与排障手册](docs/线上运维与排障手册.md)。
-- 生产交接与当前任务：[HANDOFF.md](HANDOFF.md)。
+- V3.4 历史交接（归档）：[HANDOFF.md](docs/archive/HANDOFF_v34_legacy.md)。
 - V4 独立离线重构进度、下一阶段与接手命令：[V4 重构接手手册](docs/nextgen/HANDOFF.md)。
 - 机器自动生成真源视图：[当前部署](docs/generated/current_deployment.md)、[模型配方](docs/generated/model_evolution.md)、[特征中文辞典](docs/generated/feature_dictionary.md)、[实验总账](docs/generated/research_ledger.md)。
 - 实验统一账本与归档：[research/ledger.csv](research/ledger.csv)（长模型 ID 注册表见 `model/registry/__init__.py`）。
