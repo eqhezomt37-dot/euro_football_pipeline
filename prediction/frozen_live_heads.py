@@ -11,7 +11,7 @@ PRIOR = ("pFL_mkt", "pHL_mkt", "pP_mkt", "pHW_mkt", "pFW_mkt")
 UNIT = np.array([-1., -.5, 0., .5, 1.])
 
 
-def predict(rows, columns, dual, card, mask):
+def predict(rows, columns, dual, card, mask, *, seeds=SEEDS):
     import lightgbm as lgb
     import xgboost as xgb
 
@@ -47,7 +47,7 @@ def predict(rows, columns, dual, card, mask):
         return b
 
     result = np.empty_like(p)
-    is_card = rows.mcat.eq("card").to_numpy()
+    is_card = rows.mcat.eq("card").to_numpy() if card is not None else np.zeros(len(rows), dtype=bool)
     if not rows.mcat.isin(("card", "corner", "goal")).all():
         raise ValueError("unknown market category")
     use = ~is_card
@@ -57,12 +57,12 @@ def predict(rows, columns, dual, card, mask):
         mat = dm(x[use], np.log(np.maximum(hist, 1e-35)))
         bsum = np.zeros_like(hist)
         csum = np.zeros_like(hist)
-        for seed in SEEDS:
+        for seed in seeds:
             tree = lgb.Booster(model_str=dual[f"b04b_lgbm_seed_{seed}"].decode())
             bsum += restrict(tree.predict(x[use], raw_score=True, num_threads=1) + theory[use], legal[use])
             raw = booster(dual[f"b04c_xgb_seed_{seed}"]).predict(mat, output_margin=True)
             csum += restrict(raw.astype(np.float64), legal[use])
-        result[use] = .5 * (bsum + csum) / len(SEEDS)
+        result[use] = .5 * (bsum + csum) / len(seeds)
     if is_card.any():
         with np.load(BytesIO(card["prior.npz"]), allow_pickle=False) as z:
             x1 = x[is_card]

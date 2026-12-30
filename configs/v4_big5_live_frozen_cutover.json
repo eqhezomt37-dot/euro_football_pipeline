@@ -8,6 +8,7 @@
   "f14_sha256": "8a7434eb4d5a816716a669d283f33cdaf14e3b49366850930b7abdee7e526f57",
   "selection": {
     "mode": "live_wave",
+    "min_season_round": 5,
     "ev_min": 0.06,
     "history_ev_floor": 0.06,
     "exec_water_min": 0.7,

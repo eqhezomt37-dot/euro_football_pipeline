@@ -28,23 +28,48 @@ C = Path("v4_cards_catchup/full_template_v34_v4_v1/frozen_card")
 F = Path("m3_strategy_conv/track_f/candidate_live")
 
 
-def recipe():
-    obj = json.loads(CONFIG.read_bytes())
+EARLY_PREFIX = "v4.big5_early.cutover."
+EARLY_CONFIG = CONFIG.with_name("v4_big5_early_frozen_cutover.json")
+EARLY_SOURCE = "4c13f4ca6871c604a354c113778c3aaaea5e716fb592bd7cf7971af297e663de"
+
+
+def early_config():
+    return json.loads(EARLY_CONFIG.read_bytes())
+
+
+def recipe(lane="live", manifest_sha=None):
+    if lane not in ("early","live"):
+        raise ValueError("invalid cutover lane")
+    obj = json.loads((CONFIG if lane=="live" else EARLY_CONFIG).read_bytes())
+    if lane=="early":
+        if not isinstance(manifest_sha,str) or len(manifest_sha)!=64 or any(c not in "0123456789abcdef" for c in manifest_sha):
+            raise ValueError("explicit Early frozen manifest SHA required")
+        obj["manifest_sha256"] = manifest_sha
     code = {n: sha256((CONFIG.parents[1]/n).read_bytes().replace(b"\r\n",b"\n")).hexdigest() for n in (
         "products/policy.py","prediction/frozen_live_heads.py","verification/live_cutover.py","code/app/v4_cutover_wave.py")}
     digest = sha256(json.dumps([obj,code], sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+    if lane=="early":
+        return EARLY_PREFIX + manifest_sha + "." + digest, obj
     return PREFIX + digest, obj
 
 
 def assets(root, expected_release):
     root = Path(root)
+    if expected_release.startswith(EARLY_PREFIX):
+        return early_assets(root, expected_release)
     identity, cfg = recipe()
     if identity != expected_release:
         raise ValueError("unknown or changed live cutover release")
-    d = json.loads(_verified(root/D/"manifest.json", cfg["dual_manifest"]))
-    c = json.loads(_verified(root/C/"manifest.json", cfg["card_manifest"]))
-    schema = json.loads(_verified(root/F/"model_manifest.json", LEGACY_SCHEMA))["frozen_learned_assets"]
-    f14 = _verified(root/F/"f14_dev_frozen_20260701.json", cfg["f14_sha256"])
+    # AGY staged the verified files under v4_prod/big5_live_v4; keep explicit research layout for old dry runs.
+    packaged = root/"big5_live_v4" if (root/"big5_live_v4").is_dir() else root
+    if (packaged/"dual"/"manifest.json").is_file():
+        dual_dir,card_dir,f14_dir=packaged/"dual",packaged/"card",packaged
+    else:
+        dual_dir,card_dir,f14_dir=root/D,root/C,root/F
+    d = json.loads(_verified(dual_dir/"manifest.json", cfg["dual_manifest"]))
+    c = json.loads(_verified(card_dir/"manifest.json", cfg["card_manifest"]))
+    schema = json.loads(_verified(f14_dir/"model_manifest.json", LEGACY_SCHEMA))["frozen_learned_assets"]
+    f14 = _verified(f14_dir/"f14_dev_frozen_20260701.json", cfg["f14_sha256"])
     _valid_f14(f14, schema["feature_generators"]["F14"]["fit_cutoff_utc"])
     cols = d["features"]
     if not (d["fit_count"] == 10 and d["identity"]["seeds"] == list(SEEDS)
@@ -59,9 +84,34 @@ def assets(root, expected_release):
     if set(d["sha256"]) != names or set(c["sha256"]) != {"prior.npz", "xgb.json"}:
         raise ValueError("incomplete frozen heads")
     def read(folder, m):
-        return {name: _verified(root/folder/name, sig) for name, sig in m["sha256"].items()}
+        return {name: _verified(folder/name, sig) for name, sig in m["sha256"].items()}
     return dict(release=identity, columns=cols, schema=schema, f14=f14, cfg=cfg,
-                dual=read(D, d), card=read(C, c))
+                dual=read(dual_dir,d), card=read(card_dir,c))
+
+
+def early_assets(root, expected_release, *, smoke=False):
+    root = Path(root)
+    folder = root/"big5_early_v4" if (root/"big5_early_v4").is_dir() else root
+    manifest = expected_release.removeprefix(EARLY_PREFIX).split(".",1)[0]
+    identity,cfg = recipe("early",manifest)
+    if expected_release != identity:
+        raise ValueError("Early recipe or manifest pin mismatch")
+    d = json.loads(_verified(folder/"MANIFEST.json",manifest))
+    want_seeds = (42,) if smoke else SEEDS
+    if not (d["schema"]=="early43f_frozen_v1" and d["smoke"] is smoke and d["seeds"]==list(want_seeds)
+            and d["data_sha256"]==EARLY_SOURCE and d["research_config"]==cfg["research_config"]
+            and d["features"]==cfg["features"] and len(set(d["features"]))==43
+            and d["exposure_rows"]==0 and d["fit_count"]==2*len(want_seeds)
+            and d["full_dev_rows"]==182056 and (smoke or d["rows"]==182056)
+            and _time(d["fit_cutoff"])==CUTOFF and _time(d["max_ready"])<CUTOFF
+            and d["parity_max_abs"]<=1e-12 and d["illegal_mass"]==0):
+        raise ValueError("invalid Early frozen pack")
+    names={prefix+str(seed) for prefix in ("b04b_lgbm_seed_","b04c_xgb_seed_") for seed in want_seeds}|{"prior.json"}
+    if set(d["sha256"])!=names:
+        raise ValueError("missing Early frozen member")
+    dual={n:_verified(folder/"dual"/n,h) for n,h in d["sha256"].items()}
+    schema={"feature_schema":[[c,"float64"] for c in cfg["features"]],"missing_and_cold_start":{"missing":"native_nan"}}
+    return dict(release=identity,columns=cfg["features"],schema=schema,f14=None,cfg=cfg,dual=dual,card=None,seeds=want_seeds)
 
 
 def score_wave(rows, proof, bundle, at):
@@ -79,15 +129,20 @@ def score_wave(rows, proof, bundle, at):
     _validate_built_frame(bundle["schema"], rows[cols])
     checked = set()
     for r in rows.to_dict("records"):
-        if _time(r["decision_at"]) != at or _time(r["kickoff_utc"])-pd.Timedelta(minutes=20) != at:
-            raise ValueError("not this exact T-20 wave")
+        early=bundle["cfg"]["selection"]["mode"]=="early_batch"
+        ko=_time(r["kickoff_utc"])
+        planned=(ko-pd.Timedelta(hours=4)).normalize()+pd.Timedelta(hours=11) if early else ko-pd.Timedelta(minutes=20)
+        clock_ok=(planned-pd.Timedelta(minutes=5)<=at<=planned<ko) if early else at==planned
+        if _time(r["decision_at"]) != at or not clock_ok or at>=ko:
+            raise ValueError("not this exact lane cutoff")
         key = str(r["match_id"]) + "/" + r["opportunity_key"]
         if key in checked or key not in proof:
             raise ValueError("duplicate opportunity or missing upstream evidence")
         checked.add(key)
         evidence = proof[key]
+        rounds=("team_played_min",) if bundle["cfg"]["selection"].get("min_season_round") is not None else ()
         for name in (*cols, *PRIOR, "line", "hk_odds", "market_key", "mcat", "kind", "side_tag",
-                     "is_star", "price_origin", "kickoff_utc", "decision_at"):
+                     "is_star", "price_origin", "kickoff_utc", "decision_at", *rounds):
             ob = evidence[name]
             if not isinstance(ob.get("source_id"), str) or not ob["source_id"].strip() or _time(ob["available_at"]) > at:
                 raise ValueError("missing or post-cutoff observation: " + name)
@@ -107,7 +162,7 @@ def score_wave(rows, proof, bundle, at):
     out["available_at"] = at
     out["model_recipe_id"] = bundle["release"]
     out["legal_mask"] = five_state_geometry(out.assign(side=out.side_tag))[2]
-    p = predict(out, cols, bundle["dual"], bundle["card"], out.legal_mask.to_numpy())
+    p = predict(out, cols, bundle["dual"], bundle["card"], out.legal_mask.to_numpy(), **({"seeds":bundle["seeds"]} if "seeds" in bundle else {}))
     out[list(_FIVE_P)] = p
     out["ev_unit"] = p @ UNIT
     return out
@@ -122,6 +177,8 @@ def decide(current, earlier_today, history, issued, bundle, at):
             raise ValueError("nonempty input bound to a different scorer")
     if not current.empty and not current.decision_at.map(_time).eq(at).all():
         raise ValueError("current wave mismatch")
+    if bundle["cfg"]["selection"]["mode"]=="early_batch" and (not earlier_today.empty or issued):
+        raise ValueError("Early has a single batch; recomputation of prior issue forbidden")
     if not earlier_today.empty and not earlier_today.decision_at.map(_time).between(start, at, inclusive="left").all():
         raise ValueError("earlier ledger is not the current sales day prefix")
     candidates = pd.concat([f for f in (earlier_today, current) if not f.empty], ignore_index=True) if (

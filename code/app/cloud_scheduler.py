@@ -295,7 +295,9 @@ def build_plan(
         marker = state_read(snapshots / f"run_status_{target_day}.json").get("early") or {}
         pending_early = marker.get("pending_publish") is True and (snapshots / f"early_{target_day}.csv").is_file()
     if fixtures is not None or pending_early:
-        plan.append({"job_key": f"early:{target_day}", "kind": "early", "at": early, "fixtures": []})
+        plan.append({"job_key": f"early:{target_day}", "kind": "early", "at": early, "fixtures": [],
+                     "early_roster": None if fixtures is None else [f["fixture_id"] for f in fixtures
+                        if f["kickoff"]>early+timedelta(minutes=5)]})
     # 同时到期先跑耗时较短的传足，随后早盘复用同一销售日。
     try:
         onsale = _load_zc_onsale_for_sales_day(lot_db, target_day)
@@ -805,6 +807,11 @@ def run_job(job: dict, target_day: date, db_path: Path, backup_dir: Path,
                 if kind == "live":
                     env["V4_LIVE_WAVE_FIXTURES"] = json.dumps([f["fixture_id"] for f in job.get("fixtures",[])])
                     env["V4_LIVE_WAVE_JOB_KEY"] = job["job_key"]
+                if kind == "early":
+                    env.pop("V4_EARLY_WAVE_FIXTURES",None)
+                    if job.get("early_roster") is not None:
+                        env["V4_EARLY_WAVE_FIXTURES"] = json.dumps(job["early_roster"])
+                    env["V4_EARLY_WAVE_JOB_KEY"] = job["job_key"]
                 env["CLOUD_MANAGES_FAILURE_ALERT"] = "1"
                 env["CLOUD_SCHEDULED_AT_UTC"] = job.get("at", now).astimezone(timezone.utc).isoformat()
                 # football 无权读系统 journal，直接保留子任务 stderr，同时保留 stdout 实时日志。

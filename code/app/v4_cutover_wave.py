@@ -5,7 +5,7 @@ import json
 import os
 import pandas as pd
 
-from verification.live_cutover import assets, decide, score_wave, _time, _verified
+from verification.live_cutover import assets, decide, score_wave, _time, _verified, EARLY_PREFIX
 from dataprep.clock import fixture_int64
 
 
@@ -42,8 +42,10 @@ def confirm_built(current, matches, bundle, stamp, db_path, ckpt):
     from model.features.v2_prematch import build_v2_prematch_rows
     from pandas.testing import assert_frame_equal
     from verification.live_cutover import _validate_built_frame
+    early=bundle["cfg"]["selection"]["mode"]=="early_batch"
     raw = build_v2_prematch_rows(matches, db_path=db_path, ckpt_path=ckpt, as_of_utc=_time(stamp),
-                               track="live",feature_version="v3",kappa_profile="poisson",use_context_cache=False,
+                               track="early" if early else "live",feature_version="v3",kappa_profile="poisson",use_context_cache=False,
+                               strict_early_1900=early, include_event_edges=not early,
                                frozen_f14_bytes=bundle["f14"],s_tier_dtype="float64")
     if raw.empty:
         raise ValueError("raw builder produced no independently matched candidates")
@@ -58,26 +60,38 @@ def confirm_built(current, matches, bundle, stamp, db_path, ckpt):
     cols=bundle["columns"]
     _validate_built_frame(bundle["schema"],actual[cols])
     assert_frame_equal(actual[cols],target[cols],check_dtype=True,check_exact=True)
+    if bundle["cfg"]["selection"].get("min_season_round") is not None:
+        assert_frame_equal(actual[["team_played_min"]],target[["team_played_min"]],check_dtype=False,check_exact=True)
 
 
 def run(release, target_day, output, as_of, *, db_path):
     if not output:
         raise ValueError("live cutover requires a staged CSV destination")
-    stamp = os.environ["CLOUD_SCHEDULED_AT_UTC"]
-    at = _time(stamp)
+    early=release.startswith(EARLY_PREFIX)
+    lane="early" if early else "live"
+    base="V4_"+lane.upper()
+    scheduled = _time(os.environ["CLOUD_SCHEDULED_AT_UTC"])
     executed = _time(as_of)
-    if not at <= executed < at + pd.Timedelta(minutes=20):
-        raise ValueError("outside current pre-kickoff wave")
+    if early:
+        planned=pd.Timestamp(target_day,tz="UTC")+pd.Timedelta(hours=11)
+        if scheduled != planned-pd.Timedelta(minutes=5) or not scheduled<=executed<=planned:
+            raise ValueError("Early frozen input must be from this 18:55-19:00 batch")
+        at=executed  # as_of is the immutable presnap freeze, not wall-clock publication
+    else:
+        at=scheduled
+        if not at<=executed<at+pd.Timedelta(minutes=20):
+            raise ValueError("outside current pre-kickoff wave")
+    stamp=at.isoformat()
     if (at-pd.Timedelta(hours=4)).date() != target_day:
         raise ValueError("wave/sales day mismatch")
-    ids = json.loads(os.environ["V4_LIVE_WAVE_FIXTURES"])
-    if not isinstance(ids,list) or len(ids)!=len(set(ids)) or not ids:
+    ids = json.loads(os.environ[base+"_WAVE_FIXTURES"])
+    if not isinstance(ids,list) or len(ids)!=len(set(ids)) or (not early and not ids):
         raise ValueError("explicit unique scheduled fixture roster required")
-    rows,prev,hist,proof,matches,doc,sha = _packet(os.environ["V4_LIVE_INPUT_ROOT"], stamp, ids, release)
-    bundle = assets(os.environ["V4_LIVE_ASSETS_ROOT"],release)
+    rows,prev,hist,proof,matches,doc,sha = _packet(os.environ[base+"_INPUT_ROOT"], stamp, ids, release)
+    bundle = assets(os.environ[base+"_ASSETS_ROOT"],release)
     if doc.get("f14_sha256") != bundle["cfg"]["f14_sha256"]:
         raise ValueError("missing frozen F14 identity")
-    confirm_built(rows,matches,bundle,stamp,db_path,os.environ["V4_LIVE_CHECKPOINT"])
+    confirm_built(rows,matches,bundle,stamp,db_path,os.environ[base+"_CHECKPOINT"])
     scored = score_wave(rows, proof, bundle, stamp)
     picks,meta = decide(scored,prev,hist,doc["issued"],bundle,stamp)
     from app.publish_to_modelscope import project_pick
@@ -87,7 +101,7 @@ def run(release, target_day, output, as_of, *, db_path):
     else:
         picks = picks.assign(decision_type="official_pick",signal_track="main",score=picks.ev_unit,stake_units=1.0)
         for row in picks.to_dict("records"):
-            item = project_pick(row,target_day,"live","big5")
+            item = project_pick(row,target_day,lane,"big5")
             if item is None:
                 raise ValueError("publisher cannot project one or more selected candidates")
             public.append([item[0][k] for k in ("pick_id","line","hk_odds","stake_units")])
@@ -103,10 +117,10 @@ def run(release, target_day, output, as_of, *, db_path):
     if os.getenv("V4_M06_ARCHIVE_ROOT"):
         # Bind published/settled records to the SAME prediction snapshot. Raw archive has its own source digest.
         try:
-            ctx = {"run_id":"big5_live:cutover:"+sha,"input_snapshot":sha,"slot":"live","day":str(target_day),
-                   "scheduled_at":at.isoformat(),"executed_at":executed.isoformat(),"data_asof":executed.isoformat(),
+            ctx = {"run_id":"big5_"+lane+":cutover:"+sha,"input_snapshot":sha,"slot":lane,"day":str(target_day),
+                   "scheduled_at":scheduled.isoformat(),"executed_at":pd.Timestamp.now(tz="UTC").isoformat(),"data_asof":executed.isoformat(),
                    "decision_cutoff":at.isoformat(),"expected_picks":public,"recipe_id":release,
-                   "scheduled_job":os.getenv("V4_LIVE_WAVE_JOB_KEY", "UNKNOWN")}
+                   "scheduled_job":os.getenv(base+"_WAVE_JOB_KEY", "UNKNOWN")}
             path.with_suffix(".m06.json").write_text(json.dumps(ctx,ensure_ascii=False),encoding="utf-8")
         except (OSError,ValueError,TypeError) as exc:
             import sys

@@ -27,7 +27,7 @@ def candidates(n=1):
             market=("goal_line","corner_line","card_line")[i%3]
             arr.append(dict(match_id=np.int64(ID+i),fixture_id=np.int64(ID+i),market_key=market,
                  opportunity_key=market+"/"+side,mcat=("goal","corner","card")[i%3],market="全场大小球",matchup="A vs B",
-                 kind="total",is_star=0,side_tag=side,price_origin="observed",line=2.5,hk_odds=.9,
+                 kind="total",is_star=0,side_tag=side,price_origin="observed",line=2.5,hk_odds=.9,team_played_min=4,
                  decision_at=AT,kickoff_utc=KO,legal_mask=17,model_recipe_id=v.recipe()[0],ev_unit=ev,
                  **dict(zip(v._FIVE_P,[(1-ev)/2,0.,0.,0.,(1+ev)/2]))))
     return pd.DataFrame(arr)
@@ -156,40 +156,49 @@ def test_switch_rollback_exact_bytes(tmp_path,monkeypatch):
     assert p.read_bytes()==original and b.read_bytes()==original
 
 
-def test_synthetic_packet_through_selected_csv_and_handoff(tmp_path,monkeypatch):
+@pytest.mark.parametrize("early_mode",[False,True])
+def test_synthetic_packet_through_selected_csv_and_handoff(tmp_path,monkeypatch,early_mode):
     """Only input recorder and learned scorer are fixtures. Real packet SHA, checks, ranking and export remain."""
     bundle = contract() | {"columns":["x"],"schema":{"feature_schema":[["x","float64"]],"missing_and_cold_start":{"missing":"native_nan"}},
                            "f14":b"fixture","dual":{},"card":{}}
+    lane="early" if early_mode else "live"
+    at="2026-11-05T10:58:00+00:00" if early_mode else AT
+    scheduled="2026-11-05T10:55:00+00:00" if early_mode else AT
     c=candidates(1).assign(x=np.float64(1.5))
+    if early_mode:
+        bundle.update(release=v.recipe("early","b"*64)[0],cfg=v.early_config(),f14=None)
+        c=c.assign(decision_at=at,kickoff_utc="2026-11-05T14:00:00+00:00",model_recipe_id=bundle["release"])
     for k,w in zip(v.PRIOR,(.5,0.,0.,0.,.5)): c[k]=w
     def source(row):
-        return {n:{"value":row[n],"source_id":"isolated-fixture-provider","available_at":AT}
-                for n in ("x",*v.PRIOR,"line","hk_odds","market_key","mcat","kind","side_tag","is_star","price_origin","kickoff_utc","decision_at")}
+        return {n:{"value":row[n],"source_id":"isolated-fixture-provider","available_at":at}
+                for n in ("x",*v.PRIOR,"line","hk_odds","market_key","mcat","kind","side_tag","is_star","price_origin","kickoff_utc","decision_at","team_played_min")}
     proof={str(r["match_id"])+"/"+r["opportunity_key"]:source(r) for r in c.to_dict("records")}
-    path=tmp_path/str(pd.Timestamp(AT).value);path.mkdir()
+    path=tmp_path/str(pd.Timestamp(at).value);path.mkdir()
     c.to_parquet(path/"current.parquet")
     for n in ("day_prefix","mature_history"): pd.DataFrame().to_parquet(path/(n+".parquet"))
     (path/"matches.json").write_text(json.dumps([{"fixture_id":int(ID)}]))
     (path/"proof.json").write_text(json.dumps(proof))
     names=("current.parquet","day_prefix.parquet","mature_history.parquet","matches.json","proof.json")
-    doc=dict(schema="cutover_wave_v1",release=bundle["release"],decision_at=AT,prior_day_prefix_complete=True,
+    doc=dict(schema="cutover_wave_v1",release=bundle["release"],decision_at=at,prior_day_prefix_complete=True,
              history_inventory_complete=True,quote_pool="ALL20_LEGAL",fixtures={str(ID):"available"},issued=[],
              f14_sha256=bundle["cfg"]["f14_sha256"],files={n:sha256((path/n).read_bytes()).hexdigest() for n in names})
     data=json.dumps(doc).encode();(path/"packet.json").write_bytes(data);(path/"packet.ready").write_text(sha256(data).hexdigest())
-    for name,val in dict(CLOUD_SCHEDULED_AT_UTC=AT,V4_LIVE_WAVE_FIXTURES=json.dumps([str(ID)]),V4_LIVE_INPUT_ROOT=str(tmp_path),
+    for name,val in dict(CLOUD_SCHEDULED_AT_UTC=scheduled,V4_LIVE_WAVE_FIXTURES=json.dumps([str(ID)]),V4_LIVE_INPUT_ROOT=str(tmp_path),
                          V4_LIVE_ASSETS_ROOT="fixture",V4_LIVE_CHECKPOINT="fixture",V4_M06_ARCHIVE_ROOT=str(tmp_path/"archive")).items():
+        if early_mode: name=name.replace("V4_LIVE_", "V4_EARLY_")
         monkeypatch.setenv(name,val)
     monkeypatch.setattr(adapter,"assets",lambda *_: bundle)
     monkeypatch.setattr(adapter,"confirm_built",lambda *_: None)
     monkeypatch.setattr(v,"predict",lambda frame,*args: frame[list(v._FIVE_P)].to_numpy())
     out=tmp_path/"selected.csv"
-    picks=adapter.run(bundle["release"],date(2026,11,5),out,AT,db_path="fixture")
+    picks=adapter.run(bundle["release"],date(2026,11,5),out,at,db_path="fixture")
     assert len(picks)==len(pd.read_csv(out))==1 and picks.iloc[0].side_tag=="over"
     assert len(pd.read_csv(tmp_path/"selected_scores.csv"))==2
     m06=json.loads(out.with_suffix(".m06.json").read_bytes())
     assert len(m06["expected_picks"])==1 and m06["input_snapshot"]==sha256(data).hexdigest()
-    k=next(iter(proof));proof[k]["x"]["available_at"]=(pd.Timestamp(AT)+pd.Timedelta(seconds=1)).isoformat()
-    with pytest.raises(ValueError,match="post-cutoff"): v.score_wave(c,proof,bundle,AT)
+    assert m06["slot"]==lane
+    k=next(iter(proof));proof[k]["x"]["available_at"]=(pd.Timestamp(at)+pd.Timedelta(seconds=1)).isoformat()
+    with pytest.raises(ValueError,match="post-cutoff"): v.score_wave(c,proof,bundle,at)
 
 
 def test_preflight_rejects_fake_ecs_and_wrong_release(tmp_path):
@@ -202,3 +211,73 @@ def test_preflight_rejects_fake_ecs_and_wrong_release(tmp_path):
         with pytest.raises(ValueError,match="isolated cutover"): ctl.qualified_evidence(p,sha256(blob).hexdigest(),"id","old")
     blob=json.dumps(good).encode();p.write_bytes(blob)
     ctl.qualified_evidence(p,sha256(blob).hexdigest(),"id","old")
+
+def test_season_round_pre_filter_history_and_capacity():
+    from products.policy import select_v4_online
+    f=candidates(20)
+    f.loc[f.match_id.lt(ID+10),"team_played_min"]=3
+    # Ten high score prior fixtures from first four rounds must not raise threshold.
+    old=candidates(10).assign(team_played_min=2,decision_at="2026-11-01T12:00:00Z",
+                              kickoff_utc="2026-11-01T12:20:00Z",label_available_at="2026-11-01T15:00:00Z")
+    old["match_id"]+=200
+    for p in v._FIVE_P:old[p]=0.
+    old.loc[old.side_tag.eq("over"),v._FIVE_P[-1]]=1.
+    old.loc[old.side_tag.eq("under"),v._FIVE_P[0]]=1.
+    old["ev_unit"]=np.where(old.side_tag.eq("over"),1.,-1.)
+    selection=contract()["cfg"]["selection"]
+    z,meta=select_v4_online(f,history=old,model_id=v.recipe()[0],**selection)
+    assert len(z)==3 and z.team_played_min.eq(4).all() and meta["waves"][0]["cap"]==3
+    assert meta["waves"][0]["q_threshold"] is None
+    with pytest.raises(ValueError,match="team games"):
+        select_v4_online(f.assign(team_played_min=np.nan),**selection)
+
+
+def test_early_clock_one_batch_and_no_prior_repicks():
+    cfg=v.early_config()
+    rid=v.recipe("early","a"*64)[0]
+    bundle=dict(cfg=cfg,release=rid)
+    early_at="2026-11-05T10:58:00+00:00"
+    f=candidates(10).assign(model_recipe_id=rid,decision_at=early_at,kickoff_utc="2026-11-05T14:00:00+00:00")
+    z,meta=v.decide(f,pd.DataFrame(),pd.DataFrame(),[],bundle,early_at)
+    assert len(z)==3 and meta["waves"][0]["cap"]==3
+    assert meta["min_season_round"]==5
+    with pytest.raises(ValueError,match="single batch"):
+        v.decide(f,pd.DataFrame(),pd.DataFrame(),[[int(ID),"anything"]],bundle,early_at)
+
+
+def test_switch_two_lanes_preserve_all_bytes_arbitrary_rollback_order(tmp_path,monkeypatch):
+    p=tmp_path/"active.json"; live=tmp_path/"live.backup"; early=tmp_path/"early.backup"
+    blob=b'\xef\xbb\xbf{\r\n  "prod":"big5.closing_proxy_early.multi.v34_clean-v3.4.0", "ww":"W",\r\n   "prod_live": "big5.closing_proxy_live.multi.v34_clean-v3.4.0", "jc": 2, "zc": "Z"\r\n}\r\n'
+    p.write_bytes(blob)
+    monkeypatch.setattr(ctl,"assets",lambda *_:{})
+    rid=v.recipe("early","a"*64)[0];lv=v.recipe()[0]
+    root=sha256(blob).hexdigest()
+    a=ctl.change(p,live,root,tmp_path,lane="live",release=lv)
+    b=ctl.change(p,early,a,tmp_path,lane="early",release=rid)
+    assert json.loads(p.read_bytes())["prod"]==rid
+    c=ctl.change(p,live,b,tmp_path,True,root,lane="live",release=lv)
+    assert json.loads(p.read_bytes())["prod"]==rid
+    ctl.change(p,early,c,tmp_path,True,a,lane="early",release=rid)
+    assert p.read_bytes()==blob
+
+
+def test_early_manifest_pin_and_smoke_production_mismatch(tmp_path):
+    m=tmp_path/"MANIFEST.json"; payload=json.dumps(dict(schema="early43f_frozen_v1",smoke=True)).encode()
+    m.write_bytes(payload)
+    rid=v.recipe("early",sha256(payload).hexdigest())[0]
+    with pytest.raises(ValueError,match="invalid Early"):
+        v.early_assets(tmp_path,rid)
+    m.write_bytes(b"{}")
+    with pytest.raises(ValueError,match="mismatch"):
+        v.early_assets(tmp_path,rid)
+
+
+def test_early_route_is_opt_in_and_legacy_live_remains(monkeypatch,tmp_path):
+    rid=v.recipe("early","b"*64)[0]
+    monkeypatch.setattr(daily,"load_active_deployment",lambda p:{"prod":rid,"prod_live":"legacy"})
+    sentinel=object()
+    monkeypatch.setattr(adapter,"run",lambda *args,**kw: sentinel)
+    monkeypatch.setattr(daily,"_select_track_deployment",lambda a,t: (_ for _ in ()).throw(RuntimeError("legacy")))
+    assert daily.run_daily_v2(date(2026,11,5),track="early",csv_out=tmp_path/"x",no_report=True,record=True) is sentinel
+    with pytest.raises(RuntimeError,match="legacy"):
+        daily.run_daily_v2(date(2026,11,5),track="live",no_report=True)
