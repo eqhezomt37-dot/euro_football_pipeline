@@ -46,7 +46,8 @@ def recipe(lane="live", manifest_sha=None):
             raise ValueError("explicit Early frozen manifest SHA required")
         obj["manifest_sha256"] = manifest_sha
     code = {n: sha256((CONFIG.parents[1]/n).read_bytes().replace(b"\r\n",b"\n")).hexdigest() for n in (
-        "products/policy.py","prediction/frozen_live_heads.py","verification/live_cutover.py","code/app/v4_cutover_wave.py")}
+        "products/policy.py","prediction/frozen_live_heads.py","verification/live_cutover.py","code/app/v4_cutover_wave.py",
+        "code/app/v4_cutover_input.py","verification/v4_inference_bundle.py","model/features/v2_prematch.py")}
     digest = sha256(json.dumps([obj,code], sort_keys=True, separators=(",", ":")).encode()).hexdigest()
     if lane=="early":
         return EARLY_PREFIX + manifest_sha + "." + digest, obj
@@ -114,8 +115,8 @@ def early_assets(root, expected_release, *, smoke=False):
     return dict(release=identity,columns=cfg["features"],schema=schema,f14=None,cfg=cfg,dual=dual,card=None,seeds=want_seeds)
 
 
-def score_wave(rows, proof, bundle, at):
-    """proof: independent records from recorder, keyed by immutable row identity (never derived here)."""
+def validate_wave(rows, proof, bundle, at):
+    """核验正式源证据和业务关键字段；特征 NaN 与身份/价格异常分离。"""
     at = _time(at)
     if at < CUTOFF:
         raise ValueError("model not frozen at requested decision")
@@ -126,6 +127,8 @@ def score_wave(rows, proof, bundle, at):
     cols = bundle["columns"]
     if rows.match_id.dtype != np.int64 or rows.match_id.le(0).any() or not rows.columns.is_unique:
         raise ValueError("positive int64 fixture and unique schema required")
+    if "fixture_id" not in rows or rows.fixture_id.dtype!=np.int64 or not rows.fixture_id.eq(rows.match_id).all():
+        raise ValueError("fixture identity mismatch")
     _validate_built_frame(bundle["schema"], rows[cols])
     checked = set()
     for r in rows.to_dict("records"):
@@ -142,7 +145,7 @@ def score_wave(rows, proof, bundle, at):
         evidence = proof[key]
         rounds=("team_played_min",) if bundle["cfg"]["selection"].get("min_season_round") is not None else ()
         for name in (*cols, *PRIOR, "line", "hk_odds", "market_key", "mcat", "kind", "side_tag",
-                     "is_star", "price_origin", "kickoff_utc", "decision_at", *rounds):
+                     "is_star", "price_origin", "kickoff_utc", "decision_at", "referee_valid", *rounds):
             ob = evidence[name]
             if not isinstance(ob.get("source_id"), str) or not ob["source_id"].strip() or _time(ob["available_at"]) > at:
                 raise ValueError("missing or post-cutoff observation: " + name)
@@ -152,8 +155,14 @@ def score_wave(rows, proof, bundle, at):
         if r["price_origin"] not in ("observed", "model_derived") or r["is_star"] not in (0, 1) or (
                 r["price_origin"] == "model_derived") != bool(r["is_star"]):
             raise ValueError("quote origin mismatch")
-        if not np.isfinite(r["hk_odds"]) or r["hk_odds"] <= 0:
+        if not np.isfinite(r["hk_odds"]) or r["hk_odds"] <= 0 or not np.isfinite(r["line"]):
             raise ValueError("invalid executable quote")
+        if r["kind"] in ("total","team_total") and r["line"]<=0:
+            raise ValueError("nonpositive total quote")
+        if r["referee_valid"] not in ("0","1"):
+            raise ValueError("referee identity requires verified presence/absence")
+        if rounds and (not np.isfinite(r["team_played_min"]) or r["team_played_min"]<0 or r["team_played_min"]%1):
+            raise ValueError("invalid causal season round")
     if set(proof) != checked:
         raise ValueError("extra feature evidence")
     out = rows.copy()
@@ -162,9 +171,38 @@ def score_wave(rows, proof, bundle, at):
     out["available_at"] = at
     out["model_recipe_id"] = bundle["release"]
     out["legal_mask"] = five_state_geometry(out.assign(side=out.side_tag))[2]
-    p = predict(out, cols, bundle["dual"], bundle["card"], out.legal_mask.to_numpy(), **({"seeds":bundle["seeds"]} if "seeds" in bundle else {}))
+    priors=out[list(PRIOR)].to_numpy(np.float64)
+    legal=(out.legal_mask.to_numpy()[:,None]&(1<<np.arange(5)))!=0
+    known=np.isfinite(priors)
+    complete=known.all(axis=1)
+    if (np.isinf(priors).any() or (priors[known]<0).any() or np.any((~legal)&known&(priors!=0))
+            or not np.allclose(priors[complete].sum(1),1,atol=1e-8,rtol=0)):
+        raise ValueError("invalid market prior (NaN only permits frozen fallback)")
+    return out
+
+
+def score_wave(rows, proof, bundle, at):
+    out=validate_wave(rows,proof,bundle,at)
+    if out.empty:
+        return out
+    p = predict(out, bundle["columns"], bundle["dual"], bundle["card"], out.legal_mask.to_numpy(), **({"seeds":bundle["seeds"]} if "seeds" in bundle else {}))
     out[list(_FIVE_P)] = p
     out["ev_unit"] = p @ UNIT
+    return card_gate(out)
+
+
+def card_gate(frame):
+    # 原现役业务无可核裁判的资料排除；不扩大到其它市场或改变评分/旧默认路径。
+    if frame.empty:
+        return frame
+    out=frame.copy()
+    if "referee_valid" not in out or not out.referee_valid.isin(("0","1")).all():
+        raise ValueError("missing referee eligibility provenance")
+    out["card_ref_blocked"]=np.where(out.mcat.eq("card") & out.referee_valid.eq("0"),"1","0")
+    eligible=out.get("eligible",pd.Series(True,index=out.index))
+    if not eligible.map(lambda v:isinstance(v,(bool,np.bool_))).all():
+        raise ValueError("non-boolean eligibility")
+    out["eligible"]=eligible & out.card_ref_blocked.eq("0")
     return out
 
 
@@ -181,6 +219,7 @@ def decide(current, earlier_today, history, issued, bundle, at):
         raise ValueError("Early has a single batch; recomputation of prior issue forbidden")
     if not earlier_today.empty and not earlier_today.decision_at.map(_time).between(start, at, inclusive="left").all():
         raise ValueError("earlier ledger is not the current sales day prefix")
+    current,earlier_today,history=map(card_gate,(current,earlier_today,history))
     candidates = pd.concat([f for f in (earlier_today, current) if not f.empty], ignore_index=True) if (
         not current.empty or not earlier_today.empty) else pd.DataFrame()
     picks, meta = select_v4_online(candidates, history=history, model_id=bundle["release"], **bundle["cfg"]["selection"])

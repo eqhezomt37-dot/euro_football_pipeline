@@ -55,6 +55,9 @@ def source(path):
 
 def tagged(g):
     g=g.copy().reset_index(drop=True)
+    # Parquet-derived provenance can be a list of actual contributors. Make it hashable without dropping source or conflating sets.
+    if "source_bookmaker" in g:
+        g["source_bookmaker"]=g.source_bookmaker.map(lambda x:tuple(x.tolist()) if isinstance(x,np.ndarray) else tuple(x) if isinstance(x,list) else x)
     g["opportunity_key"]=g.market_key+"|"+g.kind+"|"+g.side_tag+"|"+g.line.astype(str)+"|"+g.is_star.astype(str)
     g["sales_day"]=(g.decision_at-pd.Timedelta(hours=4)).dt.strftime("%Y-%m-%d")
     g["ev_unit"]=g[list(_FIVE_P)].to_numpy()@UNIT

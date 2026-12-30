@@ -27,7 +27,7 @@ def candidates(n=1):
             market=("goal_line","corner_line","card_line")[i%3]
             arr.append(dict(match_id=np.int64(ID+i),fixture_id=np.int64(ID+i),market_key=market,
                  opportunity_key=market+"/"+side,mcat=("goal","corner","card")[i%3],market="全场大小球",matchup="A vs B",
-                 kind="total",is_star=0,side_tag=side,price_origin="observed",line=2.5,hk_odds=.9,team_played_min=4,
+                 kind="total",is_star=0,side_tag=side,price_origin="observed",line=2.5,hk_odds=.9,team_played_min=4,referee_valid="1",
                  decision_at=AT,kickoff_utc=KO,legal_mask=17,model_recipe_id=v.recipe()[0],ev_unit=ev,
                  **dict(zip(v._FIVE_P,[(1-ev)/2,0.,0.,0.,(1+ev)/2]))))
     return pd.DataFrame(arr)
@@ -171,7 +171,7 @@ def test_synthetic_packet_through_selected_csv_and_handoff(tmp_path,monkeypatch,
     for k,w in zip(v.PRIOR,(.5,0.,0.,0.,.5)): c[k]=w
     def source(row):
         return {n:{"value":row[n],"source_id":"isolated-fixture-provider","available_at":at}
-                for n in ("x",*v.PRIOR,"line","hk_odds","market_key","mcat","kind","side_tag","is_star","price_origin","kickoff_utc","decision_at","team_played_min")}
+                for n in ("x",*v.PRIOR,"line","hk_odds","market_key","mcat","kind","side_tag","is_star","price_origin","kickoff_utc","decision_at","team_played_min","referee_valid")}
     proof={str(r["match_id"])+"/"+r["opportunity_key"]:source(r) for r in c.to_dict("records")}
     path=tmp_path/str(pd.Timestamp(at).value);path.mkdir()
     c.to_parquet(path/"current.parquet")

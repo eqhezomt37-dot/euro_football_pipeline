@@ -25,7 +25,9 @@ def predict(rows, columns, dual, card, mask, *, seeds=SEEDS):
         raise ValueError("empty legal support")
     p = rows.loc[:, list(PRIOR)].to_numpy(dtype=np.float64, copy=True)
     # B04's documented masked-uniform fallback applies to unavailable market priors only.
-    missing = ~np.isfinite(p).all(axis=1)
+    if np.isinf(p).any() or (p[np.isfinite(p)]<0).any() or np.any((~legal)&np.isfinite(p)&(p!=0)):
+        raise ValueError("invalid numeric market prior")
+    missing = np.isnan(p).any(axis=1)
     p[missing] = legal[missing] / legal[missing].sum(axis=1, keepdims=True)
     if (p < 0).any() or p[~legal].any() or not np.allclose(p.sum(1), 1., rtol=0, atol=1e-8):
         raise ValueError("invalid market prior")

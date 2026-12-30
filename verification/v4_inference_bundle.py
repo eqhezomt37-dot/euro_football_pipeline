@@ -173,7 +173,9 @@ def _validate_built_frame(model, features):
     for name, col in features.items():
         if not pd.api.types.is_numeric_dtype(col.dtype) or not np.isfinite(col.dropna()).all():
             raise ValueError(f"non-numeric or infinite feature: {name}")
-        if col.isna().any() and model["missing_and_cold_start"]["missing"] != "native_nan":
+        # 同一冻结合同两种既有名字均只许可模型特征原生 NaN，绝不放宽其它数值或身份列。
+        if col.isna().any() and model["missing_and_cold_start"]["missing"] not in (
+                "native_nan", "native_tree_nan_and_uniform_legal_prior_fallback"):
             raise ValueError(f"missing feature not allowed by signed rule: {name}")
 
 
