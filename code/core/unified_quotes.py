@@ -26,6 +26,11 @@ PROXY_SOURCE = "titan_corner_odds"
 EARLY = "early_1900"
 T20 = "strict_t20"
 
+# Bet365 历史半场大小球串入让球（含负线和看似正常的正线）。
+# UTC 首条异常至 113 条总盘集中恢复，右端开放。只按原始报价时间判定。
+_HALF_GOAL_FAULT_START = datetime(2024, 10, 7, 14, 9, tzinfo=timezone.utc)
+_HALF_GOAL_RECOVERY = datetime(2024, 10, 25, 12, 44, 20, tzinfo=timezone.utc)
+
 
 @dataclass(frozen=True)
 class SourceQuote:
@@ -225,6 +230,9 @@ def tick(blob, key, cutoff):
         except (KeyError,ValueError,TypeError,OverflowError):
             values.add(None)
     if best is None:return None,"no_eligible_record"
+    # 先确定截点末笔再隔离，禁止回退旧价或将故障父盘传给单队派生盘。
+    if key == "goal_line_half" and _HALF_GOAL_FAULT_START <= best < _HALF_GOAL_RECOVERY:
+        return None,"quarantined_half_goal_feed"
     if len(values)!=1:return None,"conflicting_last_timestamp"
     v=next(iter(values))
     if v is None:return None,"invalid_or_closed_last_tick"
