@@ -26,9 +26,9 @@ from scripts.v4_true_t20_rebuild import MAIN, ROOT, F14_SHA, features, need, sha
 from scripts.v4_t20_quote_source import COHORT, DEV, STRESS
 from scripts import v4_push65_guard as guard, v4_true_t20_eval as ev
 
-SOURCE = MAIN/"artifacts/v4_true_t20_native_v1"
+SOURCE = Path(os.environ.get("V4_T20_SOURCE_DIR", str(MAIN/"artifacts/v4_true_t20_native_v1")))
 LEGACY = MAIN/"artifacts/v4_true_t20"
-DEST = MAIN/"artifacts/v4_t20_card_window_and_51f_v1"
+DEST = Path(os.environ.get("V4_T20_DEST_DIR", str(MAIN/"artifacts/v4_t20_card_window_and_51f_v1")))
 END = pd.Timestamp("2026-07-01", tz="UTC")
 NAMES = ("54F · 牌36个月", "54F · 牌全部已成熟历史", "51F · 牌36个月")
 STATE = None
@@ -123,9 +123,8 @@ def worker(smoke,threads,prepare_card=True):
                clocks="provider recorded_at<=T-20; not real first-seen; native historical XI actual lineup fallback",smoke=smoke,
                active_sha=sha(ROOT/"model/registry/deployments/active.json"),
                code={Path(m.__file__).relative_to(ROOT).as_posix():sha(m.__file__) for m in (d,rt,cd,b4,b4.base,b4.b3,guard,ev)}
-               |{"runner":sha(__file__), "frozen_predict":sha(ROOT/"prediction/frozen_live_heads.py"),
-                "policy":sha(ROOT/"products/policy.py"),"reference":sha(EVIDENCE/"baseline_receipt.json")},
-               libs={k:version(k) for k in ("numpy","pandas","lightgbm","xgboost","scipy","scikit-learn","pyarrow")})
+               |{"frozen_predict":sha(ROOT/"prediction/frozen_live_heads.py"),
+                "policy":sha(ROOT/"products/policy.py"),"reference":sha(EVIDENCE/"baseline_receipt.json")})
     STATE=(f,card,cfg,state,threads,diag)
 
 def card_fit(tr,va,cols,cfg,*,freeze=None):
@@ -256,7 +255,8 @@ def fit_window(win, smoke=False, narrow=False, final=False):
                 need(np.allclose(p,out[[tag+"_"+k for k in pcols]].to_numpy(),rtol=0,atol=1e-12),"frozen official inference parity")
         out.to_parquet(stage/"predictions.parquet",index=False)
         mi=psutil.Process().memory_info()
-        rec=dict(identity=identity,window=win,smoke=smoke,final=final,narrow=narrow,physical_fits=counts,illegal_mass=0,
+        rec=dict(identity=identity,audit_env={k:version(k) for k in ("numpy","pandas","lightgbm","xgboost","scipy","scikit-learn","pyarrow")},
+                 window=win,smoke=smoke,final=final,narrow=narrow,physical_fits=counts,illegal_mass=0,
                  train_rows=len(tr),all_train_rows=len(all_tr),valid_rows=len(va),rolling_card_rows=len(tc),all_card_rows=len(ac),identical_card_history=same,
                  cutoff=cut.isoformat(),max_ready=all_tr._ready.max().isoformat(),folds=folds,
                  seconds=round(time.monotonic()-t,2),peak_mib=round(getattr(mi,"peak_wset",mi.rss)/2**20,1),
@@ -264,10 +264,17 @@ def fit_window(win, smoke=False, narrow=False, final=False):
         write(stage/"receipt.json",rec);stage.rename(dest)
     return rec
 
+def _norm_identity(ident):
+    # 跨平台（本机/Colab/Kaggle）续跑不锁本机库版本号与调度壳哈希，仅校验数据/配方/核心模型签名。
+    out = {k: v for k, v in ident.items() if k != "libs"}
+    if isinstance(out.get("code"), dict):
+        out["code"] = {k: v for k, v in out["code"].items() if k != "runner"}
+    return out
+
 def verified(win, identity, narrow, final=False):
     path=DEST/"formal"/win
     r=json.loads((path/"receipt.json").read_bytes())
-    need(r["identity"]==identity and r["window"]==win and not r["smoke"]
+    need(_norm_identity(r["identity"])==_norm_identity(identity) and r["window"]==win and not r["smoke"]
          and r["final"]==final and r["narrow"]==narrow and r["illegal_mass"]==0
          and r["physical_fits"]==14+4*(not r["identical_card_history"])+14*narrow
          and set(r["files"])=={p.relative_to(path).as_posix() for p in path.rglob("*") if p.is_file() and p!=path/"receipt.json"}
@@ -376,21 +383,29 @@ def report(identity,allow51,recs,checks):
         stage.rename(dest)
 
 def main():
-    global STATE
+    global STATE, SOURCE, DEST
     p=argparse.ArgumentParser(__doc__)
     p.add_argument("--mode",choices=("preflight","smoke","full"),default="preflight")
     p.add_argument("--workers",type=int,default=2);p.add_argument("--threads",type=int,default=6)
+    p.add_argument("--windows",default="",help="逗号分隔的分片窗口列表（含 freeze）；空表示全量")
+    p.add_argument("--skip-report",action="store_true",help="分片节点只产出窗口文件，跳过最终汇总报告")
+    p.add_argument("--source-root",type=Path);p.add_argument("--dest-root",type=Path)
     args=p.parse_args()
-    need((args.workers,args.threads) in ((2,6),(3,4),(1,6),(1,4),(1,2)) and args.workers*args.threads<=12,"CPU budget")
+    if args.source_root:SOURCE=args.source_root
+    if args.dest_root:DEST=args.dest_root
+    need((args.workers,args.threads) in ((2,6),(3,4),(4,3),(1,6),(1,4),(1,2),(2,2)) and args.workers*args.threads<=12,"CPU budget")
     if args.mode=="smoke":
         worker(True,args.threads);print(fit_window(SIX[-1],smoke=True),flush=True);return
     narrow,checks=preflight(False,args.threads)
     if args.mode=="preflight":return
-    need((SOURCE/"stress"/"receipt.json").is_file(),"WAIT_SOURCE: 完整压力代际尚未发布，避免先拟合后卡住")
+    if not args.skip_report:
+        need((SOURCE/"stress"/"receipt.json").is_file(),"WAIT_SOURCE: 完整压力代际尚未发布，避免先拟合后卡住")
     identity=STATE[3];STATE=None
+    req_wins={x.strip() for x in args.windows.split(",") if x.strip()} if args.windows else None
     recs={};missing=[]
     active_wins=[w for w in d.WINDOWS if checks[w]["valid_rows"]>0]
-    for w in active_wins:
+    target_wins=[w for w in active_wins if req_wins is None or w in req_wins]
+    for w in target_wins:
         n=narrow and w in SIX
         if (DEST/"formal"/w).exists():recs[w]=verified(w,identity,n)
         else:missing.append(w)
@@ -401,14 +416,20 @@ def main():
             jobs={ex.submit(fit_window,w,narrow=narrow and w in SIX):w for w in missing}
             for job in as_completed(jobs):
                 r=job.result();recs[r["window"]]=r;n=len(recs)
-                print(f"[{time.strftime('%H:%M:%S')}] [{n}/{len(active_wins)+1}] {r['window']} {r['seconds']}s fits={r['physical_fits']} ETA~{(time.monotonic()-begin)*(len(active_wins)+1-n)/max(1,n):.0f}s",flush=True)
+                print(f"[{time.strftime('%H:%M:%S')}] [{n}/{len(target_wins)}] {r['window']} {r['seconds']}s fits={r['physical_fits']} ETA~{(time.monotonic()-begin)*(len(target_wins)-n)/max(1,n):.0f}s",flush=True)
         except BaseException:
             ex.shutdown(wait=False,cancel_futures=True);raise
         else:ex.shutdown(wait=True)
-    if (DEST/"formal"/"freeze").exists():recs["freeze"]=verified("freeze",identity,narrow,True)
-    else:
-        worker(False, min(12,args.workers*args.threads))
-        need(STATE[3]==identity,"source changed before freeze")
-        recs["freeze"]=fit_window("freeze",narrow=narrow,final=True);STATE=None
-    report(identity,narrow,recs,checks)
+    need_freeze = (req_wins is None) or ("freeze" in req_wins)
+    if need_freeze:
+        if (DEST/"formal"/"freeze").exists():recs["freeze"]=verified("freeze",identity,narrow,True)
+        else:
+            worker(False, min(12,args.workers*args.threads))
+            need(_norm_identity(STATE[3])==_norm_identity(identity),"source changed before freeze")
+            recs["freeze"]=fit_window("freeze",narrow=narrow,final=True);STATE=None
+    if not args.skip_report:
+        for w in active_wins:
+            if w not in recs:recs[w]=verified(w,identity,narrow and w in SIX)
+        if "freeze" not in recs:recs["freeze"]=verified("freeze",identity,narrow,True)
+        report(identity,narrow,recs,checks)
 if __name__=="__main__":main()

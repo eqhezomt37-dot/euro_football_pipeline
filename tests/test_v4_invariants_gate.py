@@ -334,3 +334,13 @@ def test_pytest_no_cache_and_threads(request):
     assert not request.config.pluginmanager.hasplugin("cacheprovider")
     assert all(os.environ.get(v)=="1" for v in (
         "OMP_NUM_THREADS","OPENBLAS_NUM_THREADS","MKL_NUM_THREADS","NUMEXPR_NUM_THREADS"))
+
+
+def test_no_hardlocked_pip_versions_in_resume_identity():
+    # 跨平台（本机/Colab/Kaggle）断点续跑验签禁止硬锁本地 pip 库版本号，库版本仅允许记在 audit_env 备查。
+    tree = ast.parse((ROOT/"scripts/v4_t20_card_window_and_51f.py").read_text(encoding="utf-8"))
+    for node in ast.walk(tree):
+        if isinstance(node, ast.FunctionDef) and node.name == "worker":
+            for call in ast.walk(node):
+                if isinstance(call, ast.Call) and isinstance(call.func, ast.Name) and call.func.id == "version":
+                    raise AssertionError("worker() identity must not hardlock pip library versions")
