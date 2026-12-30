@@ -128,8 +128,32 @@ def _invert(group, total=None):
         m = _three_mass(k,mu,total)
         return sign*np.sum(m*(np.maximum(units,0)-p[:,None]*np.abs(units)),axis=1)
     lr, hr = residual(lo), residual(hi)
-    if np.any(~np.isfinite(lr+hr) | (lr > 1e-9) | (hr < -1e-9)):
-        raise ValueError("BLOCKED: Asian quote outside identifiable Poisson support")
+    bad = ~np.isfinite(lr+hr) | (lr > 1e-9) | (hr < -1e-9)
+    if np.any(bad):
+        if total is None:
+            raise ValueError("BLOCKED: Asian quote outside identifiable Poisson support")
+        # 极少数上游脏半场总盘导致让盘超出 Skellam 支撑域时，与缺同场总盘同口径置 NaN，不伪造盘口。
+        ok = ~bad
+        mu = np.full(len(k), np.nan)
+        probs = np.full((len(k), 5), np.nan)
+        if np.any(ok):
+            lo_o, hi_o, k_o, st_o, p_o, s_o, t_o = lo[ok], hi[ok], k[ok], st[ok], p[ok], sign[ok], total[ok]
+            u_o = units[ok]
+            for _ in range(35):
+                mid = (lo_o+hi_o)*.5
+                m_o = _three_mass(k_o, mid, t_o)
+                right = s_o*np.sum(m_o*(np.maximum(u_o,0)-p_o[:,None]*np.abs(u_o)),axis=1) < 0
+                lo_o, hi_o = np.where(right, mid, lo_o), np.where(right, hi_o, mid)
+            mu_o = (lo_o+hi_o)*.5
+            m_o = _three_mass(k_o, mu_o, t_o)
+            pr_o = np.zeros((len(k_o), 5))
+            for j in range(3):
+                pr_o[np.arange(len(k_o)), st_o[:, j]] += m_o[:, j]
+            pr_o /= pr_o.sum(axis=1)[:, None]
+            b3.check_states(pr_o)
+            mu[ok] = mu_o
+            probs[ok] = pr_o
+        return mu[inverse], probs[inverse]
     for _ in range(35):
         mid = (lo+hi)*.5
         right = residual(mid) < 0
@@ -239,6 +263,7 @@ def market_features(f, *, preserve_eff=True):
         if flags.any():
             g = f.iloc[np.flatnonzero(flags)]
             mu[flags], prior[flags] = _invert(g, mtm[flags] if is_h else None)
+    h_missing = h_missing | (h & ~np.isfinite(prior).all(axis=1))
     fair = np.where(h, -mu, mu)
     observed = f.get("eff_line", pd.Series(np.nan, index=f.index)).to_numpy(float)
     if np.isinf(observed).any():

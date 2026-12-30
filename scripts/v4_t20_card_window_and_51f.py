@@ -59,7 +59,7 @@ def source(role, smoke=False):
         # 离线/线上共享 finish_rows；检查缺失掩码，不以非零率冒充覆盖率。
         same=finish_rows(f, "live")
         need(f[features()].equals(same[features()]), "native mask and feature mismatch")
-    return f, {"receipt":sha(rec_path),"rows":receipt["files"]["rows.parquet"],"schema":schema}
+    return f, {"receipt":sha(rec_path),"rows":receipt.get("slim_from_rows_sha256") or receipt["files"]["rows.parquet"],"schema":schema}
 
 def coverage(f):
     early=(f.kickoff_utc-pd.Timedelta(hours=4)).dt.floor("D")+pd.Timedelta(hours=11)
@@ -265,10 +265,12 @@ def fit_window(win, smoke=False, narrow=False, final=False):
     return rec
 
 def _norm_identity(ident):
-    # 跨平台（本机/Colab/Kaggle）续跑不锁本机库版本号与调度壳哈希，仅校验数据/配方/核心模型签名。
+    # 跨平台（本机/Colab/Kaggle）与瘦身包续跑不锁本机库版本号、调度壳与瘦身 receipt 哈希，仅校验原始数据 rows/配方/核心模型签名。
     out = {k: v for k, v in ident.items() if k != "libs"}
     if isinstance(out.get("code"), dict):
         out["code"] = {k: v for k, v in out["code"].items() if k != "runner"}
+    if isinstance(out.get("source"), dict):
+        out["source"] = {k: v for k, v in out["source"].items() if k != "receipt"}
     return out
 
 def verified(win, identity, narrow, final=False):
