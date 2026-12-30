@@ -1,0 +1,41 @@
+{
+  "status": "BLOCKED_NO_TIME_PROVEN_FORM",
+  "denominator": "finished retrospective roster, not quoted-row denominator",
+  "windows": {
+    "warmup_and_dev": {
+      "roster": 7070,
+      "with_any_matching_espn_snapshot_at_cutoff": 0
+    },
+    "dev": {
+      "roster": 5250,
+      "with_any_matching_espn_snapshot_at_cutoff": 0
+    },
+    "2023-24_2023-11": {
+      "roster": 144,
+      "with_any_matching_espn_snapshot_at_cutoff": 0
+    },
+    "2023-24_2024-03": {
+      "roster": 180,
+      "with_any_matching_espn_snapshot_at_cutoff": 0
+    },
+    "2024-25_2024-11": {
+      "roster": 167,
+      "with_any_matching_espn_snapshot_at_cutoff": 0
+    },
+    "2024-25_2025-03": {
+      "roster": 164,
+      "with_any_matching_espn_snapshot_at_cutoff": 0
+    },
+    "2025-26_2025-11": {
+      "roster": 188,
+      "with_any_matching_espn_snapshot_at_cutoff": 0
+    },
+    "2025-26_2026-03": {
+      "roster": 166,
+      "with_any_matching_espn_snapshot_at_cutoff": 0
+    }
+  },
+  "physical_fits": 0,
+  "elapsed_sec": 7.11,
+  "source": "lineup_snapshots/ESPN; exact fixture/league/kickoff, collected_at <= KO-20m"
+}

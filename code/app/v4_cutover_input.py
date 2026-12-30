@@ -31,7 +31,18 @@ def _key(r):
     return str(r["match_id"])+"/"+r["opportunity_key"]
 
 
-def _require_source(db_path, match, at):
+LIVE_CAPTURE_TTL = pd.Timedelta(minutes=5)  # V4 cutover only, bound collection age, not provider update age
+
+
+def check_live_quote(quote, at):
+    age = _time(at) - _time(quote["collected_at"])
+    if str(quote.get("source","")).strip().casefold() != "5dollar" or str(quote.get("bookmaker","")).strip().casefold() != "bet365":
+        raise ValueError("live quote must be captured 5Dollar/Bet365")
+    if not pd.Timedelta(0) <= age <= LIVE_CAPTURE_TTL:
+        raise ValueError("live quote not freshly collected within five minutes of T-20")
+
+
+def _require_source(db_path, match, at, *, live=False):
     # 重新读实际收集表，严禁仅信传入 CSV 的手填来源；同一源/赛程/原 payload。
     item=dict(fixture_id=_id(match["fixture_id"]),league=match["league"],home=match["home"],away=match["away"],
               kickoff=_utc(match["kickoff_utc"]))
@@ -45,6 +56,8 @@ def _require_source(db_path, match, at):
           and _json(q["raw_payload"])==match.get("odds_json")]
     if len(hits)!=1:
         raise ValueError("raw source quote unavailable or mismatched at cutoff")
+    if live:
+        check_live_quote(hits[0], at)
     # 阵容/裁判的时间和原件单独保留；未取到阵容允许训练合同的缺失值，不认历史补造。
     if match.get("home_xi") or match.get("away_xi"):
         if not any(all((l.get("xi",{}).get(s,{}) or {}).get("reported_starters")==11 for s in ("home","away")) for l in lineups):
@@ -139,7 +152,7 @@ def produce(capture_root, input_root, at, ids, bundle, db, ckpt):
             issues[k]="no actual captured raw source; never confirmed empty"
             continue
         try:
-            m=by_id[k];raw[k]=_require_source(db,m,at);good[k]=m
+            m=by_id[k];raw[k]=_require_source(db,m,at,live=bundle["cfg"]["selection"]["mode"]!="early_batch");good[k]=m
         except (ValueError,KeyError,TypeError,OverflowError,sqlite3.Error,OSError) as exc:
             states[k]="unavailable";issues[k]=type(exc).__name__+": "+str(exc)[:250]
     # 正常波只共享一次滚动状态。仅在真实构表错误时拆到单场定位。

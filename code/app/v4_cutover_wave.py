@@ -34,6 +34,17 @@ def _packet(folder, stamp, ids, release):
         raise ValueError("current opportunities disagree with the roster")
     if unavailable and not present:
         raise ValueError("not a confirmed empty packet")
+    empty=[k for k,v in doc["fixtures"].items() if v=="confirmed_empty"]
+    if empty and not release.startswith(EARLY_PREFIX):
+        if not doc.get("capture_sha256"):
+            raise ValueError("Live empty fixture lacks independent fresh raw snapshot")
+        from app.v4_cutover_input import check_live_quote
+        source=json.loads(read("raw.json"))
+        for k in empty:
+            q=(source.get(k) or {}).get("quote") or {}
+            if str(q.get("source_fixture_identifier"))!=k:
+                raise ValueError("Live empty snapshot belongs to another fixture")
+            check_live_quote(q,at)
     if doc.get("capture_sha256"):
         read("raw.json")
         led=json.loads(read("ledger.json"))
@@ -51,7 +62,11 @@ def confirm_built(current, matches, bundle, stamp, db_path, ckpt):
         return
     from pandas.testing import assert_frame_equal
     from verification.live_cutover import _validate_built_frame
-    from app.v4_cutover_input import _frame
+    from app.v4_cutover_input import _frame, _require_source
+    if bundle["cfg"]["selection"]["mode"] != "early_batch":
+        # Also recheck previously staged packets: a valid file hash alone does not prove freshness.
+        for m in matches:
+            _require_source(db_path, m, _time(stamp), live=True)
     raw=_frame(matches,bundle,_time(stamp),db_path,ckpt)
     if raw.empty:
         raise ValueError("raw builder produced no independently matched candidates")

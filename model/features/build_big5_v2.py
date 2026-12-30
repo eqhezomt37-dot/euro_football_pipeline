@@ -236,6 +236,7 @@ def build_big5_v2_dataset(
     ckpt_only: bool = False,
     ckpt_path: Path | str | None = None,
     strict_early_1900: bool = False,
+    t20_replay=None,
 ) -> pd.DataFrame:
     """构建五大联赛统一零泄露底表；V3 使用独立文件，默认 V2 输出保持不变。"""
     if feature_version not in {"v2", "v3"}:
@@ -259,6 +260,8 @@ def build_big5_v2_dataset(
             sort_keys=True, separators=(",", ":"),
         ).encode("utf-8")
     ).hexdigest()
+    if t20_replay is not None and (feature_version != "v3" or not use_poisson_kappa or incremental or ckpt_only or strict_early_1900 or decision_as_of_utc is not None):
+        raise ValueError("T20 replay requires a fresh, in-memory V3/Poisson history")
     if strict_early_1900:
         if feature_version != "v3" or not use_poisson_kappa:
             raise ValueError("严格 Early 六列来源应与 V32 基座同 V3/poisson 合同")
@@ -341,8 +344,11 @@ def build_big5_v2_dataset(
         return df_existing
     print("[v2_builder] 1/5 加载比赛脊柱、裁判多周期与跨季状态底座...", flush=True)
     spine = build_match_spine(db_path=db_path, leagues=BIG5_LEAGUES)
-    spine = spine[spine["status"] == "finished"].copy()
-    if strict_early_1900:
+    if t20_replay is None:
+        spine = spine[spine["status"] == "finished"].copy()
+    if t20_replay is not None:
+        spine = t20_replay.spine(spine)
+    elif strict_early_1900:
         # 12:00 BJT 切销售日；19:00 前已经开球的场次只作为后续成熟历史。
         ko = pd.to_datetime(spine["kickoff_utc"], format="mixed", utc=True)
         early = (ko - pd.Timedelta(hours=4)).dt.floor("D") + pd.Timedelta(hours=11)
@@ -456,7 +462,10 @@ def build_big5_v2_dataset(
 
         # 2. fixture_odds.bet365_json
         b365_map: dict[int, dict] = {}
-        for ids in _id_batches(fids):
+        quote_fids = fids if t20_replay is None else set()
+        if t20_replay is not None:
+            b365_map = t20_replay.load(conn, target_spine)
+        for ids in _id_batches(quote_fids):
             marks = ",".join("?" for _ in ids)
             for fid, bj in cur.execute(f"SELECT fixture_id, bet365_json FROM fixture_odds WHERE fixture_id IN ({marks}) AND bet365_json IS NOT NULL", ids):
                 try:
@@ -475,7 +484,7 @@ def build_big5_v2_dataset(
         close_cols = ("corner_ah_close_line", "corner_ah_close_h", "corner_ah_close_a")
         selected_cols = open_cols if early_titan_track else close_cols
         line_col = selected_cols[0]
-        for ids in _id_batches(fids):
+        for ids in _id_batches(quote_fids):
             marks = ",".join("?" for _ in ids)
             for fd_id, bookmaker, open_line, open_h, open_a, close_line, close_h, close_a in cur.execute(
                 f"SELECT fivedollar_id, bookmaker, {', '.join(open_cols)}, {', '.join(close_cols)} "
@@ -507,7 +516,7 @@ def build_big5_v2_dataset(
         if not ckpt_only:
             # 4. fixture_odds_multi 仅取 opening 跨庄分歧（严禁读 closing）
             multi_open: dict[int, dict[str, list[float]]] = defaultdict(lambda: defaultdict(list))
-            for ids in _id_batches(fids):
+            for ids in _id_batches(quote_fids):
                 marks = ",".join("?" for _ in ids)
                 for fid, oj in cur.execute(f"SELECT fixture_id, odds_json FROM fixture_odds_multi WHERE fixture_id IN ({marks}) AND odds_json IS NOT NULL", ids):
                     try:
@@ -656,10 +665,11 @@ def build_big5_v2_dataset(
         fifa_by_team_ssn: dict[tuple[str, str], list[dict]] = defaultdict(list)
         fifa_by_loose_ssn: dict[tuple[str, str], list[dict]] = defaultdict(list)
         fifa_calendar = defaultdict(set)
-        if strict_early_1900 and not FIFA_CSV.is_file():
-            raise FileNotFoundError(FIFA_CSV)
-        if FIFA_CSV.is_file():
-            with open(FIFA_CSV, encoding="utf-8-sig") as f:
+        fifa_source = FIFA_CSV if t20_replay is None else t20_replay.fifa_csv
+        if (strict_early_1900 or t20_replay is not None) and not fifa_source.is_file():
+            raise FileNotFoundError(fifa_source)
+        if fifa_source.is_file():
+            with open(fifa_source, encoding="utf-8-sig") as f:
                 for r in csv.DictReader(f):
                     end_d = _parse_iso_dt(r.get("窗口结束日期"))
                     if end_d is None:
@@ -883,7 +893,7 @@ def build_big5_v2_dataset(
                 label_available_at=getattr(row, "label_available_at", None),
             ).isoformat()
 
-        if ssn not in season_snapshots:
+        if t20_replay is None and ssn not in season_snapshots:
             # 先记录赛季边界状态，再处理该场，确保快照不含本场或同时间比赛更新。
             season_snapshots[ssn] = {"start_kickoff": str(k_utc), "state": _capture_rolling_state()}
         ht, at = row.norm_home, row.norm_away
@@ -927,6 +937,9 @@ def build_big5_v2_dataset(
         # 裁判名称与名单进入历史状态，数值上下文只服务于构表。
         ref_r = ref_df.loc[fid] if fid in ref_df.index else None
         ref_norm = str(ref_r["referee_norm"]) if (ref_r is not None and pd.notna(ref_r["referee_norm"])) else ""
+        mature_ref_norm = ref_norm
+        if t20_replay is not None and not t20_replay.referee_known(fid, ref_norm):
+            ref_r, ref_norm = None, ""
         # 裁判名有效性是逐场元数据；占位文本不得被当作真实主裁。
         referee_valid = bool(ref_norm.strip() and ref_norm.strip().casefold() not in {"unknown", "unk", "none", "null", "n/a", "na", "tbd", "待定", "未知", "无"})
         if not ckpt_only:
@@ -936,13 +949,15 @@ def build_big5_v2_dataset(
         pid = str(row.pitch_id) if pd.notna(row.pitch_id) and row.pitch_id else ""
         eid = str(row.espn_event_id) if pd.notna(row.espn_event_id) and row.espn_event_id else ""
         xi_match = espn_lineups.get(eid, {})
+        # Postgame ESPN lineup may update a later matured history; never use it as the target lineup.
+        forecast_xi = xi_match if t20_replay is None else t20_replay.xi.get(fid, {})
 
         # 主帅与阵容连续性门控（精准对齐 tm_clubs 俱乐部名）
         coach_ids: dict[str, str] = {"home": "", "away": ""}
         cont_w: dict[str, float] = {"home": 0.0, "away": 0.0}
         new_coach_w5: dict[str, float] = {"home": 0.0, "away": 0.0}
         k_date_str = str(row.kickoff_date or "")[:10]
-        strict_clock = effective_as_of if strict_early_1900 else None
+        strict_clock = effective_as_of if strict_early_1900 or t20_replay is not None else None
         for side, raw_nm, tname in (("home", row.home_team, ht), ("away", row.away_team, at)):
             cid_tm = (
                 tm_club_by_lg_team.get((lg, tname))
@@ -1038,7 +1053,7 @@ def build_big5_v2_dataset(
                         schedule_history_missing = False
                     sched_f[side] = compute_schedule_load(schedule, schedule_dates, k_dt, decision_as_of_dt=sched_cutoff)
                     fifa_rows = fifa_by_team_ssn.get((tname, ssn))
-                    if not fifa_rows and strict_early_1900:
+                    if not fifa_rows and (strict_early_1900 or t20_replay is not None):
                         fifa_rows = (
                             fifa_by_team_ssn.get((raw_nm, ssn))
                             or fifa_by_loose_ssn.get((loose_key(raw_nm or ""), ssn))
@@ -1046,12 +1061,12 @@ def build_big5_v2_dataset(
                             or ()
                         )
                     fifa_f[side] = fifa_window_features(fifa_rows or (), k_dt,
-                                                        effective_as_of if strict_early_1900 else None,
+                                                        effective_as_of if strict_early_1900 or t20_replay is not None else None,
                                                         season_window_ends=fifa_calendar[ssn])
 
             # 临场首发特征保留主/客原值，按市场物理语义分别投影（离线与在线共用同一算子）。
             live_sides = compute_live_xi_sides(
-                xi_match, team_recent_xi, team_last_gk, team_last_form, player_hist_stats,
+                forecast_xi, team_recent_xi, team_last_gk, team_last_form, player_hist_stats,
                 unavailable_player_ids=missing_eids,
                 league=lg, home_team=ht, away_team=at,
             )
@@ -1208,7 +1223,7 @@ def build_big5_v2_dataset(
             m_hist_key = market_key if kind != "team_total" else f"{mcat}_{'h1' if is_half else 'ft'}_tt"
             # 更新入队（完赛后才能入库）
             # 合成半场让角与 Derived_Star 不能污染全场让角共享的裁判市场桶。
-            ref_update = _ref_mkt_update(ref_norm, mcat, kind, out_1, is_star)
+            ref_update = _ref_mkt_update(mature_ref_norm, mcat, kind, out_1, is_star)
             if ref_update is not None:
                 ref_mkt_updates.append(ref_update)
             if kind == "hcap":
@@ -1564,7 +1579,7 @@ def build_big5_v2_dataset(
                 # 临场首发特征按市场物理语义投影（让盘差值、单队盘自身、大小盘双队均值）。
                 live_side = project_live_xi_features(live_sides, kind, market_key, dir_sign, sgn)
                 row_d.update({
-                    name: (np.nan if live_xi_missing and name != "has_live_xi_mask" else value)
+                    name: ((0.0 if t20_replay is not None else np.nan) if live_xi_missing and name != "has_live_xi_mask" else value)
                     for name, value in live_side.items()
                 })
                 rows_out.append(row_d)
@@ -1660,6 +1675,10 @@ def build_big5_v2_dataset(
 
     print(f"[v2_builder] 阶段耗时：特征时序展开 {time.monotonic() - phase_t:.1f}s；新增行={len(rows_out):,}", flush=True)
     phase_t = time.monotonic()
+    if t20_replay is not None:
+        if db_stat != _db_stat_fingerprint(db_path):
+            raise RuntimeError("SQLite generation changed; do not publish")
+        return t20_replay.finalize(pd.DataFrame(rows_out), Path(db_path))
     if not ckpt_only:
         df_new = pd.DataFrame(rows_out)
         if feature_version == "v3" and not strict_early_1900:

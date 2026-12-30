@@ -1,0 +1,237 @@
+"""Build a new signed Dev/pressure generation without reading predictions or selecting bets."""
+from __future__ import annotations
+import argparse
+from collections import Counter
+from contextlib import closing
+from datetime import timedelta
+import hashlib
+import json
+import os
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import time
+
+import numpy as np
+import pandas as pd
+import psutil
+from core.common import BIG5_LEAGUES, FIVEDOLLAR_LEAGUES, normalize_season
+from core.settlement import load_finished_fixtures, settle_contract_unit
+from model.features import build_big5_v2 as b
+from model.features.v2_prematch import _normalize_xi_input, v4_clean_odds
+from model.features.v2_schedule_reader import _extract_xi, _extract_referee_name
+from core.team_lookup import loose_key
+from model.features.v32_new_features import compute_event_edge_features, EVENT_EDGE_COLUMNS
+from scripts.v4_t20_quote_source import (COHORT, DEV, STRESS, EXPECTED, NATIVE, MISSING, quote_map,
+                                         read_quotes, stable, universe, utc)
+from app.v4_raw_wave import markets
+
+ROOT=Path(__file__).resolve().parents[1]
+MAIN=Path("D:/euro_football_pipeline")
+DB=MAIN/"data/europe_football.sqlite3"
+PREVIOUS=MAIN/"artifacts/v4_cards_catchup/full_template_v34_v4_v1/dev_only.parquet"
+OLD_SHA="12a9c9f25ad33ea858d79a422749d9d540e0cd841fb06917f768d78c80ccaf3b"
+OUT=MAIN/"artifacts/v4_true_t20"
+F14=MAIN/"model/artifacts/v4_prod/big5_live_v4/f14_dev_frozen_20260701.json"
+F14_SHA="8a7434eb4d5a816716a669d283f33cdaf14e3b49366850930b7abdee7e526f57"
+ID=["match_id","market_key","side_tag","price_origin"]
+KEY=ID+["line"]
+UNIT=np.array([-1.,-.5,0.,.5,1.])
+MODE="provider_last_tick_reconstruction"
+def need(ok,msg):
+    if not ok:raise ValueError(msg)
+def sha(path):
+    with Path(path).open("rb") as src:return hashlib.file_digest(src,"sha256").hexdigest()
+def write(path,obj):
+    path.write_text(json.dumps(obj,ensure_ascii=False,indent=2,default=str,allow_nan=False),encoding="utf-8")
+def dt(s):
+    return pd.to_datetime(s,utc=True,format="mixed")
+def features():
+    import yaml
+    return yaml.safe_load((ROOT/"configs/research_base_v1.yaml").read_bytes())["tracks"]["big5_live"]["full_features"]
+
+
+class Replay:
+    def __init__(self, role, limit=None):
+        self.role,self.limit=role,limit
+        self.xi={};self.referee={};self.fifa_csv=MAIN/"output"/"分析基础"/"球队FIFA国脚损耗.csv";self.capture={};self.priced=[];self.stamps={};self.conflicts=Counter();self.expected=[];self.roster_counts={}
+    def spine(self,f):
+        f=f.copy()
+        periods=f.season.map(normalize_season)
+        f=f.loc[periods.isin(COHORT if self.role=="dev" else COHORT+(STRESS,))].copy()
+        self.roster_counts={str(k):int(v) for k,v in f.loc[f.season.map(normalize_season).eq(STRESS) if self.role=="stress" else f.season.map(normalize_season).isin(COHORT),"status"].value_counts(dropna=False).items()}
+        f=f.loc[f.status.eq("finished")].copy()
+        f["effective_as_of_utc"]=dt(f.kickoff_utc)-pd.Timedelta(minutes=20)
+        f["decision_as_of_utc"]=f.effective_as_of_utc
+        f=f.sort_values(["effective_as_of_utc","fixture_id"],kind="stable")
+        if self.limit:
+            # Deliberately narrow computational smoke, not usable as a training population.
+            choice="2023-24" if self.role=="dev" else STRESS
+            f=f.loc[f.season.map(normalize_season).eq(choice)].head(self.limit).copy()
+        return f
+    def load(self,db,spine):
+        cut={int(fid):t.to_pydatetime() for fid,t in zip(spine.fixture_id,spine.effective_as_of_utc)}
+        meta=spine.set_index("fixture_id",verify_integrity=True).to_dict("index")
+        q,stats,self.stamps=read_quotes(db,cut); self.conflicts.update(stats)
+        # Only link known ESPN fixture IDs. Distinct conflicting equal-time objects are not ordered by rowid.
+        by_espn={(str(z["espn_event_id"]),z["league"],utc(z["kickoff_utc"])):i for i,z in meta.items() if pd.notna(z["espn_event_id"])}
+        latest={}
+        for key,lg,ko,ts,blob in db.execute("SELECT fixture_id,league,kickoff_utc,collected_at,payload FROM lineup_snapshots WHERE source='ESPN'"):
+            fid=by_espn.get((str(key),lg,utc(ko)));t=utc(ts)
+            if fid is None or t is None or t>cut[fid]:continue
+            if fid not in latest or t>latest[fid][0]:latest[fid]=(t,{blob})
+            elif t==latest[fid][0]:latest[fid][1].add(blob)
+        for fid,(_,blobs) in latest.items():
+            if len(blobs)!=1:continue
+            raw=json.loads(next(iter(blobs)));sides={}
+            ref=_extract_referee_name(raw)
+            if ref and loose_key(str(ref)):self.referee[fid]=loose_key(str(ref))
+            for side in ("home","away"):
+                part=raw.get(side) or {}
+                if part.get("confirmed") is not True:break
+                form,players,_=_extract_xi(part,"",{},trust_raw_id=True)
+                ids,gk=_normalize_xi_input(players)
+                if len(ids)!=11 or len(set(ids))!=11:break
+                sides[side]=dict(starters=ids,gk=gk,formation=form)
+            if len(sides)==2:self.xi[fid]=sides
+        # Cross-check actual capture separately. A matched historical price is not evidence of every feature's time.
+        if self.role=="stress":
+            for key,lg,ko,ts,blob in db.execute("SELECT fixture_id,league,kickoff_utc,collected_at,odds_json FROM odds_snapshots WHERE lower(source)='5dollar' AND lower(bookmaker)='bet365'"):
+                try:fid=int(key)
+                except (ValueError,TypeError):continue
+                t=utc(ts)
+                if fid not in cut or str(meta[fid]["league"])!=lg or normalize_season(meta[fid]["season"])!=STRESS or utc(ko)!=utc(meta[fid]["kickoff_utc"]) or t is None or not timedelta(0)<=cut[fid]-t<=timedelta(minutes=5):continue
+                old=self.capture.get(fid)
+                if old is None or t>old[0]:self.capture[fid]=(t,{blob})
+                elif t==old[0]:old[1].add(blob)
+        for i,fid in enumerate(q):
+            period=normalize_season(meta[fid]["season"])
+            self.expected.append((fid,period))
+            if self.role=="stress" and period!=STRESS:continue
+            legs=universe(fid,q[fid]); live=self.capture.get(fid); actual={}
+            if live and len(live[1])==1:
+                clean=v4_clean_odds(json.loads(next(iter(live[1]))))
+                actual={(v["market_key"],v["side"]):(v["line"],v["hk_odds"]) for v in markets(clean)}
+            for r in legs:
+                rp=actual.get((r["market_key"],r["side_tag"]))
+                r.update(season=period,capture_price_match=rp is not None and bool(np.allclose(rp,(r["line"],r["hk_odds"]),atol=1e-8,rtol=0)),
+                         independent_capture_at=live[0].isoformat() if live and len(live[1])==1 else None,
+                         confirmed_xi_at_cutoff=fid in self.xi)
+            self.priced.extend(legs)
+            if i and i%500==0:print(f"[{time.strftime('%H:%M:%S')}] [{i}/{len(q)}] cutoff quotes",flush=True)
+        return {fid:quote_map(v) for fid,v in q.items()}
+
+    def referee_known(self,fid,terminal_name):
+        ref=self.referee.get(fid)
+        return bool(ref and ref==loose_key(terminal_name or ""))
+    def finalize(self,f,db):
+        prices=pd.DataFrame(self.priced)
+        need(not f.empty and not prices.empty,"No priced and settled rows; do not publish an empty generation")
+        if self.role=="stress":f=f[f.season.eq(STRESS)].copy()
+        f["match_id"]=f.match_id.astype(np.int64);prices["match_id"]=prices.match_id.astype(np.int64)
+        f=f[f.market_key.isin(EXPECTED)].copy()
+        # Legacy round-to-quarter projection is the signed emissions contract; never join a different line/price.
+        prices["line"]=np.round(prices.line.to_numpy(float)*4)/4
+        need(not f.duplicated(ID).any() and not prices.duplicated(ID).any(),"ambiguous candidate side")
+        j=f.merge(prices,on=KEY+["season"],how="left",validate="one_to_one",indicator=True,suffixes=("","_source"))
+        need(j._merge.eq("both").all(),"unexpected side/line vs independent pre-outcome ALL20 quote universe")
+        need(np.allclose(j.hk_odds,j.hk_odds_source,atol=1e-6,rtol=0),"source price differs")
+        j=j.drop(columns=["_merge","hk_odds_source"])
+        j["match_id"]=j.match_id.astype(np.int64)
+        j["quote_time"]=dt(j.quote_time);j["kickoff_utc"]=dt(j.kickoff_utc)
+        j["label_available_at"]=dt(j.label_available_at);j["decision_at"]=j.kickoff_utc-pd.Timedelta(minutes=20)
+        for c in ("decision_as_of_utc","live_cutoff_utc","_decision","_when"):j[c]=j.decision_at
+        j["_ready"]=j.label_available_at
+        need(j._ready.ge(j.kickoff_utc+pd.Timedelta(minutes=150)).all() and j.quote_time.le(j.decision_at).all(),"clock or maturity violation")
+        pairs=j.groupby(["match_id","market_key"],sort=False)
+        need(pairs.size().eq(2).all(),"unpaired price")
+        j["opp_hk_odds"]=pairs.hk_odds.transform("sum")-j.hk_odds
+        j["quote_timing"]=MODE;j["side"]=j.side_tag;j["bookmaker"]=np.where(j.price_origin.eq("observed"),"Bet365","model_derived");j["quote_bookmaker"]=j.bookmaker
+        j["source_bookmaker"]=j.bookmaker;j["quote_timestamp"]=j.quote_time;j["snapshot_id"]=None
+        # Explicitly price-conditioned F09/F14. Never use a July frozen F14 in a historical Dev month.
+        raw=j.copy();raw["eff_line"]=raw["_s_tier_eff_line_raw"].fillna(raw.eff_line)
+        clocks=dict(zip(j.match_id,j.decision_at));frozen=None
+        if self.role=="stress":
+            need(sha(F14)==F14_SHA,"wrong pre-season frozen F14")
+            frozen=F14.read_bytes()
+        edges=compute_event_edge_features(raw,db_path=db,as_of_utc=clocks,frozen_f14_bytes=frozen,s_tier_dtype="float64")
+        for c in EVENT_EDGE_COLUMNS:j[c]=edges[c].to_numpy(np.float64)
+        j["open_bm_spread"]=np.nan;j["open_line_shift_abs"]=np.nan
+        fcols=features();need(len(fcols)==len(set(fcols))==54 and not np.isinf(j[fcols].to_numpy(dtype=float)).any(),"non-finite or wrong feature contract")
+        # Independent settlement pass, comparing physical U at new line, not historical frozen labels.
+        with closing(b.open_readonly_db(db)) as con:
+            ids=j.match_id.unique().tolist();actual={}
+            for ix in range(0,len(ids),350):actual.update(load_finished_fixtures(con,ids[ix:ix+350]))
+        result=np.array([settle_contract_unit(actual[str(r.match_id)],{"exec_line":r.line},
+                    {"market_key":r.market_key,"mcat":r.mcat,"kind":r.kind,"side_tag":r.side_tag,"is_half":r.is_half})[0] for r in j.itertuples()],dtype=float)
+        need(np.isfinite(result).all() and np.array_equal(result,j.unit.to_numpy()),"new-line settlement disagrees with independent settlement core")
+        from scripts.v4_live_dual_devonly import b4
+        mask=b4.geometry(j)[2]
+        need((mask & (1<<np.searchsorted(UNIT,result)) !=0).all(),"settled state impossible at new line")
+        j["legal_mask"]=mask;j["evidence_scope"]=MODE
+        self.census=prices
+        self.omitted_settlements=int(len(prices)-len(j))
+        return j.drop(columns=["_s_tier_eff_line_raw"]).sort_values(["kickoff_utc",*ID],kind="stable").reset_index(drop=True)
+
+
+def compare(old,new):
+    j=old[KEY+["hk_odds","unit"]].merge(new[KEY+["hk_odds","unit"]],on=ID,how="outer",suffixes=("_old","_new"),validate="one_to_one",indicator=True)
+    both=j._merge.eq("both");same=both&np.isclose(j.line_old,j.line_new,atol=1e-8,rtol=0)
+    return dict(old=len(old),new=len(new),shared_market_side=int(both.sum()),shared_strong_key=int(same.sum()),
+             missing_side=int(j._merge.eq("left_only").sum()),added_side=int(j._merge.eq("right_only").sum()),
+             changed_line=int((both&~same).sum()),changed_water_same_line=int((same&~np.isclose(j.hk_odds_old,j.hk_odds_new,atol=1e-6,rtol=0)).sum()),
+             changed_settlement=int((both&j.unit_old.ne(j.unit_new)).sum()),same_line_different_settlement=int((same&j.unit_old.ne(j.unit_new)).sum()))
+
+
+def run(role,limit=None):
+    import sqlite3
+    begin=time.monotonic(); tag=(f"smoke-{role}-{limit}" if limit else role);dest=OUT/tag
+    need(not dest.exists(),"generation exists; verify or select a new explicit generation, never overwrite")
+    OUT.mkdir(exist_ok=True,parents=True)
+    rep=Replay(role,limit);need(DB.is_file() and DB.stat().st_size>1000,"missing authoritative SQLite")
+    print(f"[{time.strftime('%H:%M:%S')}] [0/3] {tag} provider history, no old predictions",flush=True)
+    with TemporaryDirectory(prefix=".t20-",dir=OUT) as temp:
+        stage=Path(temp)/"gen";stage.mkdir()
+        frame=b.build_big5_v2_dataset(db_path=DB,out_path=stage/"unused.parquet",checkpoint_dir=stage,feature_version="v3",water_kappas="poisson",t20_replay=rep)
+        need((frame.season.isin(COHORT) if role=="dev" else frame.season.eq(STRESS)).all(),"mixed output season roles")
+        need(not frame.duplicated(KEY).any() and frame.match_id.dtype==np.int64,"wrong strong key")
+        need(sha(PREVIOUS)==OLD_SHA,"old reference signature changed")
+        filters=[("season","in",list(COHORT))]
+        oldpath=PREVIOUS
+        if role=="stress":
+            from scripts.v4_cards_stress_2627 import RAW,RAW_SHA
+            need(sha(RAW)==RAW_SHA,"old exposure price source changed")
+            oldpath=RAW;filters=[("season","==",STRESS)]
+        old=pd.read_parquet(oldpath,columns=KEY+["season","hk_odds","unit"],filters=filters)
+        old=old.loc[old.market_key.isin(EXPECTED)&old.hk_odds.gt(0)].copy()
+        if limit:old=old[old.match_id.isin([fid for fid,_ in rep.expected])]
+        diff=compare(old,frame)
+        frame.to_parquet(stage/"rows.parquet",index=False)
+        rep.census.to_parquet(stage/"all_candidates_before_labels.parquet",index=False)
+        # Snapshot provenance is inventoried separately, including fixtures with no eligible quote.
+        ids=[(int(i),p) for i,p in rep.expected if role=="dev" or p==STRESS]
+        n=frame.groupby("match_id").size().to_dict()
+        pd.DataFrame([dict(match_id=np.int64(i),season=p,settled_rows=n.get(i,0),has_independent_fresh_capture=i in rep.capture and len(rep.capture[i][1])==1,
+                   confirmed_xi_at_cutoff=i in rep.xi) for i,p in ids]).to_parquet(stage/"roster.parquet",index=False)
+        pd.DataFrame([(np.int64(i),k,*v) for (i,k),v in rep.stamps.items() if role=="dev" or i in n],
+              columns=["match_id","market","latest_provider_at","values_sha256","archive_fetched_at"]).to_parquet(stage/"source_endpoints.parquet",index=False)
+        rec=dict(schema="v4_t20_replay_v2", code_sha256={n:sha(ROOT/n) for n in ("scripts/v4_true_t20_rebuild.py","scripts/v4_t20_quote_source.py","model/features/build_big5_v2.py")},role=role,probe=bool(limit),science_fits=0,
+                 maturity="frozen schedule reconstruction; no independent historical first_seen for provider ticks",
+                 sqlite=str(DB),empty_named_db_bytes=(MAIN/"data/football.db").stat().st_size if (MAIN/"data/football.db").exists() else None,
+                 selection="latest eligible provider timestamp; identical duplicates coalesce; conflicting/invalid last timestamp unavailable",
+                 wrong_1900_lock_count=rep.conflicts["erroneous_early_locks"],observed_dates_are_not_capture=True,full_spine_by_status=rep.roster_counts, executable_archive="not_established", fixtures_roster=len(ids),rows=len(frame),priced_before_labels=len(rep.census),
+                 missing_or_unknown_settlement=rep.omitted_settlements,market_count=int(frame.market_key.nunique()),markets_sorted=sorted(frame.market_key.unique()),
+                 rows_with_fresh_capture_same_price=int(frame.capture_price_match.sum()),source_diagnostics=rep.conflicts,
+                 confirmed_xi_fixtures=int(frame.loc[frame.confirmed_xi_at_cutoff,"match_id"].nunique()),features=features(),
+                 fifa_csv_sha256=sha(rep.fifa_csv), ref_previous_sha256=sha(oldpath),diff=diff,f14_frozen_sha256=F14_SHA if role=="stress" else None,
+                 files={p.name:sha(p) for p in stage.glob("*.parquet")},seconds=round(time.monotonic()-begin,2),
+                 peak_mib=round(getattr(psutil.Process().memory_info(),"peak_wset",psutil.Process().memory_info().rss)/1048576,1))
+        write(stage/"receipt.json",rec)
+        stage.rename(dest)
+    print(f"[{time.strftime('%H:%M:%S')}] [3/3] {dest} {len(frame)} rows {rec['seconds']}s {rec['peak_mib']}MiB",flush=True)
+
+
+if __name__=="__main__":
+    p=argparse.ArgumentParser();p.add_argument("--role",choices=("dev","stress"),required=True);p.add_argument("--smoke",type=int)
+    a=p.parse_args()
+    if a.smoke is not None:need(1<=a.smoke<=30,"smoke is 1..30 fixtures")
+    run(a.role,a.smoke)
