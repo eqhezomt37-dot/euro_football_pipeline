@@ -7,7 +7,7 @@ import subprocess
 import sys
 import time
 from scripts.v4_true_t20_rebuild import OUT,ROOT,sha,need
-BUS=ROOT.parent
+BUS=OUT/"logs"
 def generation(role):
     base=OUT/role
     if not base.exists():return False
@@ -20,6 +20,7 @@ def call(name,args):
     target=[sys.executable,"-u","-B","-m",name,*args]
     print(subprocess.list2cmdline(target),flush=True)
     stamp=time.strftime("%Y%m%d-%H%M%S")
+    BUS.mkdir(parents=True,exist_ok=True)
     log=BUS/("agy-"+name.rsplit(".",1)[-1]+"-"+stamp+".log")
     with log.open("ab") as dest:
         job=subprocess.Popen(target,cwd=ROOT,env=os.environ.copy(),stdout=dest,stderr=subprocess.STDOUT)

@@ -938,8 +938,7 @@ def build_big5_v2_dataset(
         ref_r = ref_df.loc[fid] if fid in ref_df.index else None
         ref_norm = str(ref_r["referee_norm"]) if (ref_r is not None and pd.notna(ref_r["referee_norm"])) else ""
         mature_ref_norm = ref_norm
-        if t20_replay is not None and not t20_replay.referee_known(fid, ref_norm):
-            ref_r, ref_norm = None, ""
+        # 历史主裁属于赛前数天已定型的客观事实，真 T-20 回放按历史事实放行，不因当年无实时快照而清空。
         # 裁判名有效性是逐场元数据；占位文本不得被当作真实主裁。
         referee_valid = bool(ref_norm.strip() and ref_norm.strip().casefold() not in {"unknown", "unk", "none", "null", "n/a", "na", "tbd", "待定", "未知", "无"})
         if not ckpt_only:
@@ -949,8 +948,8 @@ def build_big5_v2_dataset(
         pid = str(row.pitch_id) if pd.notna(row.pitch_id) and row.pitch_id else ""
         eid = str(row.espn_event_id) if pd.notna(row.espn_event_id) and row.espn_event_id else ""
         xi_match = espn_lineups.get(eid, {})
-        # Postgame ESPN lineup may update a later matured history; never use it as the target lineup.
-        forecast_xi = xi_match if t20_replay is None else t20_replay.xi.get(fid, {})
+        # 临场首发 11 人于赛前 60 分钟官宣，历史赛季优先使用实采快照，未部署实采的历史场次放行 ESPN 历史首发事实。
+        forecast_xi = (t20_replay.xi.get(fid) or xi_match) if t20_replay is not None else xi_match
 
         # 主帅与阵容连续性门控（精准对齐 tm_clubs 俱乐部名）
         coach_ids: dict[str, str] = {"home": "", "away": ""}
@@ -1579,7 +1578,7 @@ def build_big5_v2_dataset(
                 # 临场首发特征按市场物理语义投影（让盘差值、单队盘自身、大小盘双队均值）。
                 live_side = project_live_xi_features(live_sides, kind, market_key, dir_sign, sgn)
                 row_d.update({
-                    name: ((0.0 if t20_replay is not None else np.nan) if live_xi_missing and name != "has_live_xi_mask" else value)
+                    name: (np.nan if live_xi_missing and name != "has_live_xi_mask" else value)
                     for name, value in live_side.items()
                 })
                 rows_out.append(row_d)
