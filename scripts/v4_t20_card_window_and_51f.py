@@ -1,12 +1,15 @@
 """同一原生缺失母表上的牌头窗口、阵型三列对照。仅研究，不接入生产。"""
 from __future__ import annotations
 import argparse
+from contextlib import contextmanager
 from concurrent.futures import ProcessPoolExecutor, as_completed
 from importlib.metadata import version
 import json
 import multiprocessing as mp
 import os
 from pathlib import Path
+import shutil
+import subprocess
 from tempfile import TemporaryDirectory
 import time
 from unittest.mock import patch
@@ -32,9 +35,39 @@ DEST = Path(os.environ.get("V4_T20_DEST_DIR", str(MAIN/"artifacts/v4_t20_card_wi
 END = pd.Timestamp("2026-07-01", tz="UTC")
 NAMES = ("54F · 牌36个月", "54F · 牌全部已成熟历史", "51F · 牌36个月")
 STATE = None
+XGB_DEVICE = os.environ.get("V4_XGB_DEVICE", "auto").strip().lower()
 EVIDENCE = ROOT/"research/experiments/EXP-V4-T20-CARD-WINDOW-51F"/"receipts"
 b4 = d.b4
 cd = rt.cd
+
+def resolve_xgb_device(dev: str) -> str:
+    # auto 模式优先探测可用 CUDA GPU（零 torch 依赖），无卡自动回退 cpu。
+    mode = (dev or "auto").strip().lower()
+    if mode != "auto":
+        return mode
+    if shutil.which("nvidia-smi"):
+        try:
+            r = subprocess.run(["nvidia-smi", "-L"], capture_output=True, text=True, timeout=5)
+            if r.returncode == 0 and r.stdout.strip():
+                return "cuda"
+        except Exception:
+            pass
+    return "cpu"
+
+@contextmanager
+def xgb_device_ctx(dev):
+    if resolve_xgb_device(dev) != "cuda":
+        yield
+        return
+    import xgboost as xgb
+    real_train = xgb.train
+    def gpu_train(params, *args, **kw):
+        p = dict(params)
+        p["tree_method"] = "hist"
+        p["device"] = "cuda"
+        return real_train(p, *args, **kw)
+    with patch.object(xgb, "train", side_effect=gpu_train):
+        yield
 
 def source(role, smoke=False):
     # 只读已原子发布的完整目录；旧代际只能烟测，绝不改名冒充原生缺失。
@@ -221,11 +254,18 @@ def fit_window(win, smoke=False, narrow=False, final=False):
     dest.parent.mkdir(parents=True,exist_ok=True)
     with TemporaryDirectory(dir=dest.parent,prefix=".window-") as td:
         stage=Path(td)/"sealed";stage.mkdir()
-        out=va[list(dict.fromkeys(d.META+["quote_time","quote_timing","bookmaker","source_bookmaker","quote_timestamp","legal_mask"]))].copy()
+        meta_cols=[c for c in dict.fromkeys(d.META+["quote_time","quote_timing","bookmaker","source_bookmaker","quote_timestamp","legal_mask"]) if c in va.columns]
+        out=va[meta_cols].copy()
+        if "quote_timing" not in out.columns:
+            out["quote_timing"]="T-20"
+        if "source_bookmaker" not in out.columns and "bookmaker" in out.columns:
+            out["source_bookmaker"]=out["bookmaker"]
+        if "quote_timestamp" not in out.columns and "quote_time" in out.columns:
+            out["quote_timestamp"]=out["quote_time"]
         out["window_id"]=win
         pcols=list(_FIVE_P);m=va.mcat.eq("card").to_numpy()
         folds={};counts=0
-        with threadpool_limits(limits=1,user_api="blas"),threadpool_limits(limits=threads,user_api="openmp"),d.tree_threads(threads):
+        with threadpool_limits(limits=1,user_api="blas"),threadpool_limits(limits=threads,user_api="openmp"),xgb_device_ctx(XGB_DEVICE),d.tree_threads(threads):
             dual,n=dual_fit(tr,va,cols,cfg,seeds,threads,stage/"dual54" if seal else None);counts+=n
             base,f1=card_fit(tc,vc,cols,cfg,freeze=stage/"card36" if seal else None);counts+=4
             same=tc.index.equals(ac.index)
@@ -392,7 +432,11 @@ def main():
     p.add_argument("--windows",default="",help="逗号分隔的分片窗口列表（含 freeze）；空表示全量")
     p.add_argument("--skip-report",action="store_true",help="分片节点只产出窗口文件，跳过最终汇总报告")
     p.add_argument("--source-root",type=Path);p.add_argument("--dest-root",type=Path)
+    p.add_argument("--xgb-device",choices=("auto","cpu","cuda"),default=os.environ.get("V4_XGB_DEVICE","auto"),help="XGBoost 训练设备：auto（自动探测 CUDA 优先 GPU）/ cpu / cuda")
     args=p.parse_args()
+    global XGB_DEVICE
+    XGB_DEVICE = resolve_xgb_device(args.xgb_device)
+    os.environ["V4_XGB_DEVICE"] = XGB_DEVICE
     if args.source_root:SOURCE=args.source_root
     if args.dest_root:DEST=args.dest_root
     need((args.workers,args.threads) in ((2,6),(3,4),(4,3),(1,6),(1,4),(1,2),(2,2)) and args.workers*args.threads<=12,"CPU budget")
@@ -413,15 +457,24 @@ def main():
         else:missing.append(w)
     begin=time.monotonic()
     if missing:
-        ex=ProcessPoolExecutor(max_workers=args.workers,mp_context=mp.get_context("spawn"),initializer=worker,initargs=(False,args.threads))
-        try:
-            jobs={ex.submit(fit_window,w,narrow=narrow and w in SIX):w for w in missing}
-            for job in as_completed(jobs):
-                r=job.result();recs[r["window"]]=r;n=len(recs)
-                print(f"[{time.strftime('%H:%M:%S')}] [{n}/{len(target_wins)}] {r['window']} {r['seconds']}s fits={r['physical_fits']} ETA~{(time.monotonic()-begin)*(len(target_wins)-n)/max(1,n):.0f}s",flush=True)
-        except BaseException:
-            ex.shutdown(wait=False,cancel_futures=True);raise
-        else:ex.shutdown(wait=True)
+        if args.workers == 1:
+            # 单 worker（如 Colab 12GB RAM）直接在主进程原地运行，避免 spawn 子进程多复制一份 25 万行底表导致 OOM。
+            worker(False, args.threads)
+            for w in missing:
+                r = fit_window(w, narrow=narrow and w in SIX)
+                recs[r["window"]] = r; n = len(recs)
+                print(f"[{time.strftime('%H:%M:%S')}] [{n}/{len(target_wins)}] {r['window']} {r['seconds']}s fits={r['physical_fits']} ETA~{(time.monotonic()-begin)*(len(target_wins)-n)/max(1,n):.0f}s", flush=True)
+            STATE = None
+        else:
+            ex=ProcessPoolExecutor(max_workers=args.workers,mp_context=mp.get_context("spawn"),initializer=worker,initargs=(False,args.threads))
+            try:
+                jobs={ex.submit(fit_window,w,narrow=narrow and w in SIX):w for w in missing}
+                for job in as_completed(jobs):
+                    r=job.result();recs[r["window"]]=r;n=len(recs)
+                    print(f"[{time.strftime('%H:%M:%S')}] [{n}/{len(target_wins)}] {r['window']} {r['seconds']}s fits={r['physical_fits']} ETA~{(time.monotonic()-begin)*(len(target_wins)-n)/max(1,n):.0f}s",flush=True)
+            except BaseException:
+                ex.shutdown(wait=False,cancel_futures=True);raise
+            else:ex.shutdown(wait=True)
     need_freeze = (req_wins is None) or ("freeze" in req_wins)
     if need_freeze:
         if (DEST/"formal"/"freeze").exists():recs["freeze"]=verified("freeze",identity,narrow,True)
