@@ -33,7 +33,7 @@ JC Rule B 原始默认 leg_odds≥1.25、ticket odds 2.00–2.70、p_min=.35、e
 
 ### 1.2 实验事实（不同报告不拼收益）
 
-- [失败总账](../ledger.csv)、[HANDOFF §3](../../HANDOFF.md)、[评估规范](../../AGENTS.md) 优先于新设想。cap>1 已明确永久止损，因此不放进搜索空间；观察名单也不能借“自由调参”把被否决玩法转正式。
+- [失败总账](../ledger.csv)、[HANDOFF §3](../../docs/archive/HANDOFF_v34_legacy.md)、[评估规范](../../AGENTS.md) 优先于新设想。cap>1 已明确永久止损，因此不放进搜索空间；观察名单也不能借“自由调参”把被否决玩法转正式。
 - [ZERO-RETRAIN-PROBES 原报告](../experiments/EXP-V35-ZERO-RETRAIN-PROBES/report.md)、[视角及 Gate-0 JSON](../experiments/EXP-V35-ZERO-RETRAIN-PROBES/views_and_gate0_summary.json)、[字段 JSON](../experiments/EXP-V35-ZERO-RETRAIN-PROBES/feature_gap_l1_summary.json)：36 窗恒等式 max误差 8.88e-16；临场 Top-900 62.89→64.22% / +19u，早盘61.78→63.22% / +22u。临场 Dev 全池 IC .05830→.05786；开放季 A=.04519、B=.04013、C=.05667。**关键审计：** [run_views_and_gate0.py](../experiments/EXP-V35-ZERO-RETRAIN-PROBES/run_views_and_gate0.py) 的视角探针显式使用 `eb.FAMILY_WEIGHTS`，并非现役早盘 tree75。故早盘漂亮结果不证明现役去 L1c 改善；须按真实双轨权重重新聚合、重算参考与 zpen。共享视角具抗漂移线索，但不是已证实的因果正则。
 - 总角 H1 C=1/.2 两档 5/5 联赛及开放季败 H0，LL .69205→.69318/.69297；不做静态联赛偏置。对手诱牌 p=.2687、11v11 连角 p=.2985、回补约97.98%/96.73%，后者跨季翻号。[数据表结构](../../docs/数据表结构与样本全览.md) 的 fetched_at 不等于当时存在；两字段封存。
 - [HEALTH-AUDIT](../experiments/EXP-V34-HEALTH-AUDIT/report.md) / [DRIFT](../experiments/EXP-V34-DRIFT/report.md)：tm 伤停曾停更10日；margin_sharpe 低值须按同轮次比较，不自动报警为坏模型。牌盘 abs(skew) P90 .0526→.0395、过1.82 比例18.6→6.3%，角约8.9→2.9%。开放季 Top15% 仅描述性，不复活空场分位漏斗；旧 A8-30/强上漂/6h 删红且亏收益，不能回炉。

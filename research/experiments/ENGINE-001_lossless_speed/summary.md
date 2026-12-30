@@ -12,4 +12,4 @@
   - Raw OOF 零训练重放：单窗原配方重放 `0.1706s`（`fit_count = 0`，diff `0.000e+00`）；去掉 `xgb_reg` 并改 `zpen_gamma=0.20` 重放 `0.1758s`（`fit_count = 0`，相对 legacy 381.4x）。
 - **限制**：本次并发网格与冷/热实测覆盖 3 个真实代表窗而非完整 33 窗重跑；阶段 D（事务变更日志增量特征、BT 直接求解器、原生树分箱替换）暂列备选延后项；S10 150 分钟可用时点修复属于正确性协议更新，与 E0 无损提速分开记账。
 - **复验建议**：后续阶段 5 融合/策略/消融实验开启 `--save-raw-oof` 复用零训练重放；默认推荐 `balanced` / `4x2` 以兼顾 E0 逐位零误差与冷跑速度。
-- **运行与产物**：`research/experiments/ENGINE-001_lossless_speed/runs/engine001-bench-20261129/benchmark_summary.json`、`docs/decisions/ADR-002_严格无损计算引擎.md`。
+- **运行与产物**：`research/experiments/ENGINE-001_lossless_speed/runs/engine001-bench-20261129/benchmark_summary.json`、`docs/archive/decisions/ADR-002_严格无损计算引擎.md`。

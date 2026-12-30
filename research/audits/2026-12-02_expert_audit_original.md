@@ -1020,10 +1020,10 @@ Windows `os.kill(pid, 0)` 风险来自源码调用与 Python 官方平台语义�
 | `docs/archive/数据来源与口径.md` | 131 | 32,330 |
 | `docs/archive/运行流程.md` | 238 | 33,238 |
 | `docs/archive/项目进度与后续计划.md` | 39 | 11,612 |
-| `docs/decisions/ADR-001_核心产品北极星与阶段1至5拍板口径.md` | 42 | 6,523 |
-| `docs/decisions/ADR-002_严格无损计算引擎.md` | 32 | 2,690 |
-| `docs/decisions/ADR-003_跨庄执行与水位特征边界口径.md` | 46 | 5,094 |
-| `docs/decisions/ADR-004_V3扩池评估与双口径迭代规范.md` | 43 | 6,074 |
+| `docs/archive/decisions/ADR-001_核心产品北极星与阶段1至5拍板口径.md` | 42 | 6,523 |
+| `docs/archive/decisions/ADR-002_严格无损计算引擎.md` | 32 | 2,690 |
+| `docs/archive/decisions/ADR-003_跨庄执行与水位特征边界口径.md` | 46 | 5,094 |
+| `docs/archive/decisions/ADR-004_V3扩池评估与双口径迭代规范.md` | 43 | 6,074 |
 | `docs/generated/current_deployment.md` | 26 | 2,184 |
 | `docs/generated/feature_dictionary.md` | 1,792 | 135,798 |
 | `docs/generated/model_evolution.md` | 15 | 2,235 |
@@ -1033,7 +1033,7 @@ Windows `os.kill(pid, 0)` 风险来自源码调用与 Python 官方平台语义�
 | `docs/模型版本演进志.md` | 16 | 1,371 |
 | `docs/模型评估与实验规范.md` | 47 | 5,724 |
 | `docs/特征中文辞典.md` | 11 | 533 |
-| `docs/研究发现与模型全景.md` | 36 | 3,732 |
+| `docs/archive/研究发现与模型全景.md` | 36 | 3,732 |
 | `docs/进度说明.md` | 49 | 12,837 |
 | `docs/项目复盘与后续迭代方案.md` | 35 | 3,898 |
 | `model/configs/__init__.py` | 263 | 12,687 |

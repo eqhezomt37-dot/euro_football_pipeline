@@ -62,7 +62,7 @@ F1 的逐键 SHA-256 为 `82cc061c62169e18b4e2c054464cad0e6d698f4901241569a2e3be
 
 - 当前主仓 Early 底表 `model/artifacts/datasets/big5_v32_early1900_dataset.parquet`：45,378,063 字节，SHA-256 `1c7a4d2e68be943c74ee920cf367545917e4cdc38bdf233249e6f61cc0a744af`。
 - 该 SHA、字节数与 `research/audits/V35_RESEARCH_RESET/20261215_reset/freeze_manifest.json` 和 `archive_index.jsonl` 的冻结值相同；因此可以排除这次差异由底表在冻结审计之后被覆盖引起。OOF 36 窗窗口 valid/cal 哈希也逐窗与 metadata 锁定值相符。
-- `docs/模型实验冠军总榜.md` 将早盘生产包明确写作 `F1_tree75 + zpen=0.30 @1.85 + 停推算角`，其 714 锚点与历史重置审计的合同键摘要一致。
+- `docs/archive/模型实验冠军总榜.md` 将早盘生产包明确写作 `F1_tree75 + zpen=0.30 @1.85 + 停推算角`，其 714 锚点与历史重置审计的合同键摘要一致。
 - `v4/contracts.py` 的 `Arm` 仅能声明 `views` 与 `families` 子集，不能声明六族的非等权 weights；`champion` 用 `families=null` 时自然保留 metadata 六族全 1.0。故计划锚点值并非错记，而是 replay 缺少表达生产 Early F1 权重所需的基线合同字段。
 
 ## 根因分类与最小修复建议
@@ -75,4 +75,4 @@ F1 的逐键 SHA-256 为 `82cc061c62169e18b4e2c054464cad0e6d698f4901241569a2e3be
 
 - V4：`v4/replay.py`、`v4/contracts.py`、`v4/plans/architecture_screen.json`、`model/registry/deployments/active.json`。
 - 当前口径：`scripts/eval_benchmark.py`、`model/core/selector.py`、`model/core/raw_oof_store.py`、`model/pipelines/predict_daily.py`、`model/pipelines/paths.py`。
-- 锚点依据：`docs/模型实验冠军总榜.md`、`HANDOFF.md`、`research/audits/V35_RESEARCH_RESET/20261215_reset/MASTER_REPORT.md`、`aa_receipts.json`、`freeze_manifest.json`、`archive_index.jsonl`、`research/experiments/EXP-V34-NORTHSTAR-VERIFY/run_v34_northstar.py`。
+- 锚点依据：`docs/archive/模型实验冠军总榜.md`、`HANDOFF.md`、`research/audits/V35_RESEARCH_RESET/20261215_reset/MASTER_REPORT.md`、`aa_receipts.json`、`freeze_manifest.json`、`archive_index.jsonl`、`research/experiments/EXP-V34-NORTHSTAR-VERIFY/run_v34_northstar.py`。

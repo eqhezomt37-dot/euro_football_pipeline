@@ -13,7 +13,7 @@
 
 - V4 进度看 [docs/nextgen/HANDOFF.md](docs/nextgen/HANDOFF.md)，架构职责看 [docs/nextgen/ARCHITECTURE.md](docs/nextgen/ARCHITECTURE.md)，科学发现记入 [docs/nextgen/FINDINGS.md](docs/nextgen/FINDINGS.md)，旧决策原文见 [20261221_decisions_d01_d171.md](docs/nextgen/archive/20261221_decisions_d01_d171.md)。
 - V3.4生产维护、旧协议研究及部署必须读 [现役维护与旧研究执行规则](docs/archive/legacy_v34_agent_rules.md)，其中原根规则完整保留；生产安全、结算、时钟、验收及明确业务禁令不得绕过。
-- 事实优先核对实际代码、配置、测试及部署；现役状态查 HANDOFF.md 和 active.json，数据例外查 docs/数据已知事实与例外台账.md，评估查 docs/模型评估与实验规范.md，历史研究查 docs/研究发现与模型全景.md 和 research/ledger.csv。
+- 事实优先核对实际代码、配置、测试及部署；V4 当前进度查 docs/nextgen/HANDOFF.md，V3.4 历史状态查 docs/archive/HANDOFF_v34_legacy.md，现役部署查 active.json，数据例外查 docs/数据已知事实与例外台账.md，评估查 docs/模型评估与实验规范.md，历史研究查 docs/archive/研究发现与模型全景.md 和 research/ledger.csv。
 - 北极星：准确性（命中/不败）→稳定性（连黑/回撤）→产品收益及实水护栏；不得只按收益挑冠军。先纯预测再策略，历史研究先检索。V4按已确认新协议重验，不静默解除生产门禁或明确业务禁令。
 - **数据口径与防泄漏铁律**：
   - **防跨口径隐式复用与构表分布体检**：禁止跨业务口径复用自带默认时间/市场参数的旧取价 helper（如默认锁 `19:00` 的早盘 helper），取价与构表入口须显式传入口径模式；构表后必核查撞 `19:00` 占比与 `kickoff - quote_time` 中位数。

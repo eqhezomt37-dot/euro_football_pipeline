@@ -1,7 +1,7 @@
 # 下一代工程交接：V4 LAST-MILE 在线决策科学收官与生产工程闭环
 
-这是 V4 当前进度的唯一入口。上半场工程收敛、M2 五线历史复刻、Research Base v1 冻结、M3 全系列科研（首轮 12 格、Batch 1–4、M3-T/T2、M3-MIC、M3-FINAL-CONVERGENCE/VALIDATION、M3-S）及 **V4 LAST-MILE 在线决策科学终局研究与生产工程闭环**均已完成；当前处于 **M4 生产实机验收前准备阶段（非发布切流）**。
-现役 V3.4、`main`（`6f711fa`）、`active.json` 和生产部署保持冻结；线上实际运行状态查[根交接](../../HANDOFF.md)。
+这是 V4 当前进度的唯一入口；架构边界见[架构手册](ARCHITECTURE.md)。上半场工程收敛、M2 五线历史复刻、Research Base v1 冻结、M3 全系列科研（首轮 12 格、Batch 1–4、M3-T/T2、M3-MIC、M3-FINAL-CONVERGENCE/VALIDATION、M3-S）及 **V4 LAST-MILE 在线决策科学终局研究与生产工程闭环**均已完成；当前处于 **M4 生产实机验收前准备阶段（非发布切流）**。
+现役 V3.4、`main`（`6f711fa`）、`active.json` 和生产部署保持冻结；V3.4 历史运行状态查[归档交接](../archive/HANDOFF_v34_legacy.md)。
 
 ## 当前最新进展（2026-12-30 · V4 临场极简底座正式封板、Wave 3 联合损失证伪与一刀切上线推进）
 

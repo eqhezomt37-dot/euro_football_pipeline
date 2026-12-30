@@ -21,11 +21,12 @@ EXPECTED_CN_DOCS = {
     '数据已知事实与例外台账.md',
     '数据表结构与样本全览.md',
     '模型评估与实验规范.md',
-    '研究发现与模型全景.md',
-    '模型实验冠军总榜.md',
     '线上运维与排障手册.md',
 }
 EXPECTED_ARCHIVED_DOCS = {
+    'HANDOFF_v34_legacy.md',
+    '模型实验冠军总榜.md',
+    '研究发现与模型全景.md',
     '交接历史日志_2026-12-08至12-14.md',
 }
 OLD_V2_MODEL_IDS = (
@@ -62,7 +63,7 @@ def test_docs_directory_uses_chinese_names_only():
 
 def test_active_docs_have_standard_opening_navigation_blurb():
     """每份顶层现役文档与 HANDOFF 开头标题下必须带定位说明与站内交叉导航段。"""
-    targets = [ROOT / 'HANDOFF.md', *sorted((ROOT / 'docs').glob('*.md'))]
+    targets = [ROOT / 'docs' / 'nextgen' / 'HANDOFF.md', *sorted((ROOT / 'docs').glob('*.md'))]
     link_re = re.compile(r'\[[^\]]+\]\([^)]+\.md\)')
     for doc in targets:
         lines = [line.strip() for line in doc.read_text(encoding='utf-8').splitlines()]
@@ -88,6 +89,7 @@ def test_no_stale_english_doc_references_in_docs_or_code():
 def test_markdown_local_links_resolve():
     md_files = [
         ROOT / 'README.md',
+        *(ROOT / 'docs' / 'archive' / 'decisions').glob('*.md'),
         ROOT / 'docs' / 'nextgen' / 'HANDOFF.md',
         ROOT / 'docs' / 'nextgen' / 'ARCHITECTURE.md',
         *(ROOT / 'docs').glob('*.md'),
