@@ -1,0 +1,414 @@
+"""同一原生缺失母表上的牌头窗口、阵型三列对照。仅研究，不接入生产。"""
+from __future__ import annotations
+import argparse
+from concurrent.futures import ProcessPoolExecutor, as_completed
+from importlib.metadata import version
+import json
+import multiprocessing as mp
+import os
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import time
+from unittest.mock import patch
+
+os.environ.setdefault("V4_RESEARCH_ROOT", "D:/euro_football_pipeline")
+for key in ("OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS", "NUMEXPR_NUM_THREADS"):
+    os.environ[key] = "1"
+import numpy as np
+import pandas as pd
+import psutil
+from threadpoolctl import threadpool_limits
+from model.features.v4_missing_contract import NATIVE_NULLS, finish_rows
+from prediction.frozen_live_heads import predict
+from products.policy import mirror_five_state, _FIVE_P
+from scripts.v4_true_t20_six import d, rt, SIX, DROP, SEEDS
+from scripts.v4_true_t20_rebuild import MAIN, ROOT, F14_SHA, features, need, sha, write
+from scripts.v4_t20_quote_source import COHORT, DEV, STRESS
+from scripts import v4_push65_guard as guard, v4_true_t20_eval as ev
+
+SOURCE = MAIN/"artifacts/v4_true_t20_native_v1"
+LEGACY = MAIN/"artifacts/v4_true_t20"
+DEST = MAIN/"artifacts/v4_t20_card_window_and_51f_v1"
+END = pd.Timestamp("2026-07-01", tz="UTC")
+NAMES = ("54F · 牌36个月", "54F · 牌全部已成熟历史", "51F · 牌36个月")
+STATE = None
+EVIDENCE = ROOT/"research/experiments/EXP-V4-T20-CARD-WINDOW-51F"/"receipts"
+b4 = d.b4
+cd = rt.cd
+
+def source(role, smoke=False):
+    # 只读已原子发布的完整目录；旧代际只能烟测，绝不改名冒充原生缺失。
+    root = LEGACY if smoke else SOURCE
+    p = root/role
+    rec_path = p/"receipt.json"
+    need(rec_path.is_file(), f"WAIT_SOURCE: {role} 尚未发布完整签名")
+    receipt = json.loads(rec_path.read_bytes())
+    schema = "v4_t20_replay_v2" if smoke else "v4_t20_replay_v2_native_missing_v1"
+    need(receipt["schema"] == schema and receipt["role"] == role and not receipt["probe"]
+         and receipt["science_fits"] == 0 and receipt["wrong_1900_lock_count"] == 0
+         and receipt["market_count"] == 20 and receipt["features"] == features(), "source contract")
+    need(all(sha(p/n) == h for n,h in receipt["files"].items()), "source artifact changed")
+    if not smoke:
+        need(receipt["feature_missing_contract"] == NATIVE_NULLS and
+             all(sha(ROOT/n)==h for n,h in receipt["code_sha256"].items()), "native source code signature changed")
+    if role=="stress":need(receipt["f14_frozen_sha256"]==F14_SHA,"wrong frozen F14")
+    f = pd.read_parquet(p/"rows.parquet")
+    need(len(f)==receipt["rows"], "source row count")
+    if not smoke:
+        need(f.feature_missing_contract.eq(NATIVE_NULLS).all(), "mixed missing generations")
+        # 离线/线上共享 finish_rows；检查缺失掩码，不以非零率冒充覆盖率。
+        same=finish_rows(f, "live")
+        need(f[features()].equals(same[features()]), "native mask and feature mismatch")
+    return f, {"receipt":sha(rec_path),"rows":receipt["files"]["rows.parquet"],"schema":schema}
+
+def coverage(f):
+    early=(f.kickoff_utc-pd.Timedelta(hours=4)).dt.floor("D")+pd.Timedelta(hours=11)
+    qt=pd.to_datetime(f.quote_time,utc=True,format="mixed")
+    delay=(f.kickoff_utc-qt).dt.total_seconds()/60
+    need(qt.notna().all() and delay.ge(20).all(), "future quote")
+    out={}
+    for y,z in f.groupby("season",sort=True):
+        idx=z.index
+        obs=z.price_origin.eq("observed")
+        by=z.drop_duplicates("match_id")
+        ref=by.referee_valid.astype(str).str.lower().isin(["true","1"])
+        out[y]=dict(fixtures=len(by),rows=len(z),true_quote_rows=int(obs.sum()),ref_confirmed=int(ref.sum()),
+                    xi_model_available=int(by.has_live_xi_mask.eq(1).sum()),
+                    xi_independent_at_t20=int(by.confirmed_xi_at_cutoff.eq(True).sum()),pitch_available=int(by.has_pitch_mask.eq(1).sum()),
+                    main_market_fixtures={k:int(v) for k,v in z[obs].groupby("market_key").match_id.nunique().items()},
+                    equal_1900_pct=float(100*qt.loc[idx].eq(early.loc[idx]).mean()),quote_age_median_min=float(delay.loc[idx].median()),
+                    form_finite={c:int(z[c].notna().sum()) for c in DROP})
+    return out
+
+def eligible(f):
+    # 一个机会池：训练、验证、历史阈值、容量分母及压力都独立先过滤第1–4轮。
+    g=f.loc[guard.rounds(f).ge(5)].copy()
+    return d.drop_negative_total_rows(g)[0]
+
+def split(f, win):
+    va=f.loc[f.season.eq(win[:7]) & f.kickoff_utc.dt.strftime("%Y-%m").eq(win[-7:])]
+    end=pd.Timestamp(win[-7:]+"-01",tz="UTC")
+    if len(va):end=min(end,va._decision.min())
+    all_tr=f.loc[f._ready.lt(end) & f._decision.lt(end)]
+    rolling=all_tr.loc[all_tr._ready.ge(end-pd.DateOffset(months=36))]
+    if len(va):need(len(rolling)>=10000 and rolling.y_unb.nunique()==2 and not all_tr.match_id.isin(va.match_id).any(),"inadequate mature train slice")
+    return rolling,all_tr,va,end
+
+def formation(tr,va):
+    # 只有可用且有变化的列才能谈删除信息。历史ESPN首发事实回填不等于实际T-20独立抓取。
+    def evidence(x):
+        ok=x.has_live_xi_mask.eq(1)
+        return dict(xi_model_fixtures=int(x.loc[ok,"match_id"].nunique()),
+                    xi_independent_at_t20=int(x.loc[x.confirmed_xi_at_cutoff.eq(True),"match_id"].nunique()) if "confirmed_xi_at_cutoff" in x else 0,
+                    finite={k:int(x.loc[ok,k].notna().sum()) for k in DROP},
+                    unique={k:int(x.loc[ok,k].nunique(dropna=True)) for k in DROP})
+    a,b=evidence(tr),evidence(va)
+    yes=any(a["unique"][k]>1 and b["unique"][k]>1 for k in DROP)
+    return dict(train=a,valid=b,meaningful=yes)
+
+def worker(smoke,threads,prepare_card=True):
+    global STATE
+    f,src=source("dev",smoke)
+    d.c.valid_source(f)
+    cfg=b4.base.load_config(ROOT/"configs/research_base_v1.yaml")
+    need(b4.base.semantic(cfg)==cd.CFG_SHA,"recipe changed")
+    f=b4.base.prepare(f,"big5_live",cfg,allow_m008_floor_proxy=True)
+    need(set(f.season)==set(COHORT),"missing development seasons")
+    diag=coverage(f)
+    f=eligible(f)
+    # 报价配对理论先验仅依赖同场合约；整个开发池一次预处理，后续窗只是索引切片。
+    card=b4.enrich(b4.contract_quotes(f.loc[f.mcat.eq("card")]),"B04_B_5state_init_score") if prepare_card else None
+    state=dict(source=src, config=cd.CFG_SHA, features=features(), seeds=list(SEEDS), card_seed=42,
+               model="same DUAL_eq + C_resid_reg_xgb", round_min=5, card_history=["36m","all_mature_4_seasons"],
+               clocks="provider recorded_at<=T-20; not real first-seen; native historical XI actual lineup fallback",smoke=smoke,
+               active_sha=sha(ROOT/"model/registry/deployments/active.json"),
+               code={Path(m.__file__).relative_to(ROOT).as_posix():sha(m.__file__) for m in (d,rt,cd,b4,b4.base,b4.b3,guard,ev)}
+               |{"runner":sha(__file__), "frozen_predict":sha(ROOT/"prediction/frozen_live_heads.py"),
+                "policy":sha(ROOT/"products/policy.py"),"reference":sha(EVIDENCE/"baseline_receipt.json")},
+               libs={k:version(k) for k in ("numpy","pandas","lightgbm","xgboost","scipy","scikit-learn","pyarrow")})
+    STATE=(f,card,cfg,state,threads,diag)
+
+def card_fit(tr,va,cols,cfg,*,freeze=None):
+    # 复用同一平滑先验、两折前向和强约束残差树。只冻结最外层训练参数。
+    import xgboost as xgb
+    state,models={},[]
+    if freeze is None:
+        prior,proof=cd.smooth(tr,va,cols)
+        p,folds=rt.predict_pair(tr,va,cols,cfg,prior,(rt.XGB,))
+    else:
+        scaler,solver=cd.StandardScaler,cd.minimize
+        def save_scaler(*a,**k):
+            s=scaler(*a,**k);state["scaler"]=s;return s
+        def save_coef(*a,**k):
+            v=solver(*a,**k);state["coef"]=v.x.reshape(len(cols)+1,5);return v
+        with patch.object(cd,"StandardScaler",side_effect=save_scaler),patch.object(cd,"minimize",side_effect=save_coef):
+            prior,proof=cd.smooth(tr,va,cols)
+        x=b4._extract_f64(tr,cols)
+        state["fill"]=np.nansum(x,axis=0)/np.maximum(1,np.isfinite(x).sum(0))
+        s=state.pop("scaler");state["mean"]=s.mean_;state["scale"]=s.scale_
+        train=xgb.train
+        def save(*a,**k):
+            model=train(*a,**k);models.append(model);return model
+        with patch.object(xgb,"train",side_effect=save):
+            p,folds=rt.predict_pair(tr,va,cols,cfg,prior,(rt.XGB,))
+        need(len(models)==1,"unexpected card freeze fits")
+        freeze.mkdir()
+        np.savez(freeze/"prior.npz",**state)
+        models[0].save_model(freeze/"xgb.json")
+    need(proof["physical_head_fits"]==1 and len(folds)==2 and
+         all(pd.Timestamp(q["max_ready"])<pd.Timestamp(q["first_held"]) for q in folds),"inner folds")
+    return p[rt.XGB],folds
+
+def dual_fit(tr,va,cols,cfg,seeds,threads,freeze=None):
+    if freeze is None:
+        p,mask,n=d.prepare(tr,va,cols,cfg,seeds,threads=threads)
+        return d.validate_members(p,mask,va.unit.to_numpy()),n
+    # 复用旧权威 fit_seed；从该次训练直接导出 Booster，重载线上唯一推理函数。
+    import lightgbm as lgb
+    import xgboost as xgb
+    train=b4.enrich(b4.contract_quotes(tr),"B04_B_5state_init_score")
+    va=b4.enrich(b4.contract_quotes(va),"B04_B_5state_init_score")
+    mask=b4.geometry(train)[2]
+    y=np.searchsorted(d.a.UNIT,tr.unit.to_numpy())
+    prior=b4.causal_hist_freq_prior_fn(y,mask)
+    unique,idx=np.unique(mask,return_index=True)
+    freeze.mkdir()
+    write(freeze/"prior.json",{"legal_mask_priors":{str(int(m)):list(v) for m,v in zip(unique,prior(train.iloc[idx],unique))}})
+    predictions=[]
+    for (exp,family),prefix in zip(d.MEMBERS,("b04b_lgbm_seed_","b04c_xgb_seed_")):
+        cache={}
+        for seed in seeds:
+            m=lgb if family=="lightgbm" else xgb
+            real=m.train; models=[]
+            def capture(*args,**kw):
+                obj=real(*args,**kw);models.append(obj);return obj
+            with patch.object(m,"train",side_effect=capture):
+                fn,n=b4.fit_seed(tr,exp,cols,cfg,seed,family,"cpu",train,_train_cache=cache)
+            need(n==1 and len(models)==1,"dual freeze fits")
+            z=models[0]
+            (freeze/(prefix+str(seed))).write_bytes(z.model_to_string().encode() if family=="lightgbm" else bytes(z.save_raw(raw_format="ubj")))
+            predictions.append(fn(va))
+    got=predict(va,cols,assets(freeze),None,b4.geometry(va)[2],seeds=seeds)
+    need(np.allclose(got,np.mean(predictions,axis=0),rtol=0,atol=1e-12),"frozen dual mismatch")
+    return got,2*len(seeds)
+
+def assets(path):
+    return {p.name:p.read_bytes() for p in path.iterdir() if p.is_file()}
+
+def fit_window(win, smoke=False, narrow=False, final=False):
+    f,card,cfg,identity,threads,_=STATE
+    t=time.monotonic()
+    if final:
+        all_tr=f.loc[f._ready.lt(END)&f._decision.lt(END)]
+        tr=all_tr.loc[all_tr._ready.ge(END-pd.DateOffset(months=36))]
+        va=tr.iloc[:64].copy()
+        # 挑完整场次用作被冻结模型的回读验收，不触碰压力行。
+        va=tr.loc[tr.match_id.isin(va.match_id)]
+        cut=END
+    else:
+        tr,all_tr,va,cut=split(f,win)
+    # 短烟测只抽整场，覆盖真实历史时间折，不冒充正式窗口指标。
+    if smoke:
+        ids=all_tr.match_id.drop_duplicates()
+        keep=ids.iloc[np.linspace(0,len(ids)-1,min(len(ids),180),dtype=np.int64)]
+        tr=tr.loc[tr.match_id.isin(keep)]
+        all_tr=all_tr.loc[all_tr.match_id.isin(keep)]
+        va=va.loc[va.match_id.isin(va.match_id.drop_duplicates().iloc[:32])]
+    cols=identity["features"]; seeds=(42,) if smoke else SEEDS;seal=final or smoke
+    # 验证市场几何同源；复用全池训练语义，仅牌专头替换。
+    tc,vc,ac=(card.loc[card.index.intersection(x.index,sort=False)] for x in (tr,va,all_tr))
+    need(len(tc)>0 and len(vc)>0 and len(ac)>0,"empty card window")
+    dest=DEST/("smoke" if smoke else "formal")/win
+    dest.parent.mkdir(parents=True,exist_ok=True)
+    with TemporaryDirectory(dir=dest.parent,prefix=".window-") as td:
+        stage=Path(td)/"sealed";stage.mkdir()
+        out=va[list(dict.fromkeys(d.META+["quote_time","quote_timing","bookmaker","source_bookmaker","quote_timestamp","legal_mask"]))].copy()
+        out["window_id"]=win
+        pcols=list(_FIVE_P);m=va.mcat.eq("card").to_numpy()
+        folds={};counts=0
+        with threadpool_limits(limits=1,user_api="blas"),threadpool_limits(limits=threads,user_api="openmp"),d.tree_threads(threads):
+            dual,n=dual_fit(tr,va,cols,cfg,seeds,threads,stage/"dual54" if seal else None);counts+=n
+            base,f1=card_fit(tc,vc,cols,cfg,freeze=stage/"card36" if seal else None);counts+=4
+            same=tc.index.equals(ac.index)
+            if same:
+                alt=base;f2=f1
+            else:
+                alt,f2=card_fit(ac,vc,cols,cfg,freeze=stage/"cardall" if seal else None);counts+=4
+            # 同一组逐行概率：非牌头绝不改变；如果训练历史相同则直接复用。
+            for tag,cardp in (("base",base),("long",alt)):
+                p=dual.copy();p[m]=cardp
+                out[[tag+"_"+k for k in pcols]]=p
+            folds.update(base=f1,long=f2)
+            if narrow:
+                cc=[k for k in cols if k not in DROP]
+                p,n=dual_fit(tr,va,cc,cfg,seeds,threads,stage/"dual51" if seal else None);counts+=n
+                z,folds["narrow"]=card_fit(tc,vc,cc,cfg,freeze=stage/"card51" if seal else None);counts+=4
+                p[m]=z;out[["narrow_"+k for k in pcols]]=p
+        legal=out.legal_mask.to_numpy(np.int64)
+        for tag in ("base","long",* (("narrow",) if narrow else ())):
+            rt.aa.check_probs(out[[tag+"_"+k for k in pcols]].to_numpy(),
+                              (legal[:,None]&(1<<np.arange(5)))!=0,out.unit.to_numpy())
+        if seal:
+            x=b4.enrich(b4.contract_quotes(va),"B04_B_5state_init_score")
+            for tag,du,ca,cc in [("base","dual54","card36",cols),("long","dual54","card36" if same else "cardall",cols)]+\
+                    ([("narrow","dual51","card51",[k for k in cols if k not in DROP])] if narrow else []):
+                p=predict(x,cc,assets(stage/du),assets(stage/ca),legal,seeds=seeds)
+                need(np.allclose(p,out[[tag+"_"+k for k in pcols]].to_numpy(),rtol=0,atol=1e-12),"frozen official inference parity")
+        out.to_parquet(stage/"predictions.parquet",index=False)
+        mi=psutil.Process().memory_info()
+        rec=dict(identity=identity,window=win,smoke=smoke,final=final,narrow=narrow,physical_fits=counts,illegal_mass=0,
+                 train_rows=len(tr),all_train_rows=len(all_tr),valid_rows=len(va),rolling_card_rows=len(tc),all_card_rows=len(ac),identical_card_history=same,
+                 cutoff=cut.isoformat(),max_ready=all_tr._ready.max().isoformat(),folds=folds,
+                 seconds=round(time.monotonic()-t,2),peak_mib=round(getattr(mi,"peak_wset",mi.rss)/2**20,1),
+                 files={p.relative_to(stage).as_posix():sha(p) for p in stage.rglob("*") if p.is_file()})
+        write(stage/"receipt.json",rec);stage.rename(dest)
+    return rec
+
+def verified(win, identity, narrow, final=False):
+    path=DEST/"formal"/win
+    r=json.loads((path/"receipt.json").read_bytes())
+    need(r["identity"]==identity and r["window"]==win and not r["smoke"]
+         and r["final"]==final and r["narrow"]==narrow and r["illegal_mass"]==0
+         and r["physical_fits"]==14+4*(not r["identical_card_history"])+14*narrow
+         and set(r["files"])=={p.relative_to(path).as_posix() for p in path.rglob("*") if p.is_file() and p!=path/"receipt.json"}
+         and pd.Timestamp(r["max_ready"])<pd.Timestamp(r["cutoff"])
+         and all(sha(path/k)==h for k,h in r["files"].items()), "resume identity/hash mismatch")
+    return r
+
+def preflight(smoke,threads):
+    worker(smoke,threads,False)
+    f,_,_,identity,_,diag=STATE
+    checks={}
+    for w in d.WINDOWS:
+        tr,ac,va,_=split(f,w)
+        checks[w]=dict(train_rows=len(tr),all_rows=len(ac),valid_rows=len(va),formation=formation(tr,va),
+                       extra_card_rows=int(ac.mcat.eq("card").sum()-tr.mcat.eq("card").sum()))
+    allow51=all(checks[w]["formation"]["meaningful"] for w in SIX)
+    planned=14*(sum(q["valid_rows"]>0 for q in checks.values())+1)+4*(sum(q["valid_rows"]>0 and q["extra_card_rows"]>0 for q in checks.values())+1)+14*7*allow51
+    print(json.dumps(dict(identity=identity,coverage=diag,windows=checks,allow51=allow51,physical_fits=0,
+                          planned_fit_upper_bound=planned),ensure_ascii=False),flush=True)
+    return allow51,checks
+
+def pressure(identity,narrow,rec):
+    # 先核全部冻结权重；压力输入在本函数前从未读取。
+    z,source_id=source("stress")
+    need(set(z.season)=={STRESS} and z.decision_at.ge(END).all() and z.quote_time.le(z.decision_at).all(),"pressure role/clock")
+    z=eligible(z)
+    g=guard.s.prepare(z)
+    f=b4.enrich(b4.contract_quotes(g),"B04_B_5state_init_score")
+    folder=DEST/"formal"/"freeze"
+    out=g.copy()
+    for tag,dual,card,cols in [("base","dual54","card36",features()),("long","dual54","card36" if rec["identical_card_history"] else "cardall",features())]+\
+            ([("narrow","dual51","card51",[k for k in features() if k not in DROP])] if narrow else []):
+        p=predict(f,cols,assets(folder/dual),assets(folder/card),g.legal_mask.to_numpy(np.int64))
+        rt.aa.check_probs(p,(g.legal_mask.to_numpy(np.int64)[:,None]&(1<<np.arange(5)))!=0,g.unit.to_numpy())
+        out[[tag+"_"+k for k in _FIVE_P]]=p
+    return out,source_id
+
+def reference():
+    # 复制轻量原始证据以消除对另一个 worktree 的运行依赖；不改任何基线数字。
+    rec=json.loads((EVIDENCE/"baseline_receipt.json").read_bytes())
+    need(rec["windows"]==list(SIX),"wrong V3.4 windows")
+    need(sha(ROOT/"model/registry/deployments/active.json")=="9fa28881b2d6a3cca3cf278d06808ce19d682d0039589adfcf60977c87bdc2ac",
+         "active deployment identity changed")
+    rows=[]
+    for n,h in ev.SPEC.items():
+        p=EVIDENCE/n
+        need(sha(p)==h,"archived baseline checksum")
+        a=pd.read_csv(p);b=a[a.iloc[:,0].str.startswith("现役 V3.4 原生")]
+        need(len(b)==1,"no unique V3.4 reference")
+        row=b.iloc[0].to_dict();row[a.columns[0]]+="〔旧盘口，独立参照〕";rows.append(row)
+    return rows
+
+def report(identity,allow51,recs,checks):
+    pdir=DEST/"formal";dest=pdir/"evaluation"
+    if dest.exists():
+        r=json.loads((dest/"receipt.json").read_bytes())
+        need(r["identity"]==identity and r["partition_sha"]=={w:sha(pdir/w/"receipt.json") for w in recs}
+             and r["stress_source"]["receipt"]==sha(SOURCE/"stress"/"receipt.json")
+             and all(sha(dest/k)==h for k,h in r["files"].items()),"evaluation changed")
+        return
+    g=pd.concat([pd.read_parquet(pdir/w/"predictions.parquet") for w in d.WINDOWS if w in recs],ignore_index=True)
+    g=guard.s.prepare(g)
+    z,stress_id=pressure(identity,allow51,recs["freeze"])
+    q=pd.concat([g,z],ignore_index=True)
+    obs=guard.verify_scope(q);rows=[];obsrows=[];picked=[];stressrows=[]
+    for tag,name in zip(("base","long","narrow"),NAMES):
+        if tag=="narrow" and not allow51:
+            rows.append({guard.s.NEW[0]:name+"〔阵型不可识别，停训〕",guard.s.NEW[-1]:"未拟合/未评估"})
+            obsrows.append({ev.OBS[0]:name+"〔停训〕"})
+            continue
+        prob=q[[tag+"_"+k for k in _FIVE_P]].to_numpy(copy=True)
+        if tag=="narrow":
+            # 六窗干预：非干预月沿用同源54F成熟历史；不称51F全31窗策略。
+            other=q.season.isin(DEV)&~q.window_id.isin(SIX)
+            prob[other]=q.loc[other,["base_"+k for k in _FIVE_P]].to_numpy()
+        need(np.isfinite(prob).all(),"incomplete probabilities")
+        f=q[guard.deep._input_fields(q)].assign(rowid=q.index.to_numpy(np.int64),ev_unit=prob@d.a.UNIT)
+        f[list(_FIVE_P)]=prob;f=mirror_five_state(f)
+        for scope,idx in (("all",q.index),("observed_only",q.index[obs])):
+            ids,_=guard.select_rows(f.loc[idx],.70)
+            pick=q.loc[ids]
+            stress=pick.loc[pick.season.eq(STRESS)]
+            st=guard.p.stats(stress)
+            stressrows.append(dict(arm=name,pool=scope,n=st["n"],unbeaten_pct=100*st["unb"] if len(stress) else None,
+                                   pure_unit=st["pure"],actual_water=st["w"],pure_dd=st["dd"],actual_water_dd=st["wdd"],
+                                   roi_pct=100*st["roi"] if len(stress) else None))
+            pressure_text=f"{st['n']}单 · {100*st['unb']:.2f}% · {st['pure']:+g}U / {st['w']:+.2f}W" if len(stress) else "0单（独立重放）"
+            picked.append(pick[d.s.KEY+["season","unit","hk_odds","pnl_w","decision_at"]].assign(arm=tag,pool=scope))
+            for desc,wins in [("共同6窗",SIX)]+([("31窗",d.WINDOWS)] if tag!="narrow" else []):
+                valid=pick.loc[pick.season.isin(DEV)&pick.window_id.isin(wins)]
+                pool=q.loc[idx].loc[lambda x:x.season.isin(DEV)&x.window_id.isin(wins)]
+                weeks=guard.p.source_denoms(pool)[scope]["weeks"]
+                row=guard.row15(name+" · "+desc,valid,weeks,pressure_text)
+                if scope=="all":rows.append(row)
+                else:obsrows.append(dict(zip(ev.OBS,[row[guard.s.NEW[0]],len(valid),row["不败率"],row["纯 unit"],row["实水 PnL"],row["实际 ROI"]])))
+    ref=reference();rows.append(ref[0]);obsrows.append(ref[1])
+    with TemporaryDirectory(dir=pdir,prefix=".eval-") as td:
+        stage=Path(td)/"ready";stage.mkdir()
+        pd.DataFrame(rows,columns=guard.s.NEW).to_csv(stage/"all15.csv",index=False,encoding="utf-8-sig",float_format="%.2f")
+        pd.DataFrame(obsrows,columns=ev.OBS).to_csv(stage/"observed6.csv",index=False,encoding="utf-8-sig",float_format="%.2f")
+        pd.DataFrame(stressrows).to_csv(stage/"pressure_both.csv",index=False,encoding="utf-8-sig",float_format="%.2f")
+        pd.concat(picked,ignore_index=True).to_parquet(stage/"selected.parquet",index=False)
+        write(stage/"receipt.json",dict(identity=identity,stress_source=stress_id,pressure_for_selection=False,actual_fits=sum(x["physical_fits"] for x in recs.values()),
+              skipped_no_eligible_opportunity=[w for w,c in checks.items() if c["valid_rows"]==0],
+              partition_sha={w:sha(pdir/w/"receipt.json") for w in recs},files={p.name:sha(p) for p in stage.iterdir()}))
+        stage.rename(dest)
+
+def main():
+    global STATE
+    p=argparse.ArgumentParser(__doc__)
+    p.add_argument("--mode",choices=("preflight","smoke","full"),default="preflight")
+    p.add_argument("--workers",type=int,default=2);p.add_argument("--threads",type=int,default=6)
+    args=p.parse_args()
+    need((args.workers,args.threads) in ((2,6),(3,4),(1,6),(1,4),(1,2)) and args.workers*args.threads<=12,"CPU budget")
+    if args.mode=="smoke":
+        worker(True,args.threads);print(fit_window(SIX[-1],smoke=True),flush=True);return
+    narrow,checks=preflight(False,args.threads)
+    if args.mode=="preflight":return
+    need((SOURCE/"stress"/"receipt.json").is_file(),"WAIT_SOURCE: 完整压力代际尚未发布，避免先拟合后卡住")
+    identity=STATE[3];STATE=None
+    recs={};missing=[]
+    active_wins=[w for w in d.WINDOWS if checks[w]["valid_rows"]>0]
+    for w in active_wins:
+        n=narrow and w in SIX
+        if (DEST/"formal"/w).exists():recs[w]=verified(w,identity,n)
+        else:missing.append(w)
+    begin=time.monotonic()
+    if missing:
+        ex=ProcessPoolExecutor(max_workers=args.workers,mp_context=mp.get_context("spawn"),initializer=worker,initargs=(False,args.threads))
+        try:
+            jobs={ex.submit(fit_window,w,narrow=narrow and w in SIX):w for w in missing}
+            for job in as_completed(jobs):
+                r=job.result();recs[r["window"]]=r;n=len(recs)
+                print(f"[{time.strftime('%H:%M:%S')}] [{n}/{len(active_wins)+1}] {r['window']} {r['seconds']}s fits={r['physical_fits']} ETA~{(time.monotonic()-begin)*(len(active_wins)+1-n)/max(1,n):.0f}s",flush=True)
+        except BaseException:
+            ex.shutdown(wait=False,cancel_futures=True);raise
+        else:ex.shutdown(wait=True)
+    if (DEST/"formal"/"freeze").exists():recs["freeze"]=verified("freeze",identity,narrow,True)
+    else:
+        worker(False, min(12,args.workers*args.threads))
+        need(STATE[3]==identity,"source changed before freeze")
+        recs["freeze"]=fit_window("freeze",narrow=narrow,final=True);STATE=None
+    report(identity,narrow,recs,checks)
+if __name__=="__main__":main()
