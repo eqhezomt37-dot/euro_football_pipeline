@@ -51,7 +51,8 @@ def features():
 
 
 class Replay:
-    def __init__(self, role, limit=None):
+    def __init__(self, role, limit=None, *, feature_missing_contract=None):
+        self.feature_missing_contract = feature_missing_contract
         self.role,self.limit=role,limit
         self.xi={};self.referee={};self.fifa_csv=MAIN/"output"/"分析基础"/"球队FIFA国脚损耗.csv";self.capture={};self.priced=[];self.stamps={};self.conflicts=Counter();self.expected=[];self.roster_counts={}
     def spine(self,f):
@@ -156,6 +157,10 @@ class Replay:
         edges=compute_event_edge_features(raw,db_path=db,as_of_utc=clocks,frozen_f14_bytes=frozen,s_tier_dtype="float64")
         for c in EVENT_EDGE_COLUMNS:j[c]=edges[c].to_numpy(np.float64)
         j["open_bm_spread"]=np.nan;j["open_line_shift_abs"]=np.nan
+        if self.feature_missing_contract is not None:
+            from model.features.v4_missing_contract import require_generation, finish_rows
+            require_generation(self.feature_missing_contract)
+            j=finish_rows(j,"live")
         fcols=features();need(len(fcols)==len(set(fcols))==54 and not np.isinf(j[fcols].to_numpy(dtype=float)).any(),"non-finite or wrong feature contract")
         # Independent settlement pass, comparing physical U at new line, not historical frozen labels.
         with closing(b.open_readonly_db(db)) as con:
@@ -192,14 +197,21 @@ def compare(old,new):
              changed_settlement=int((both&j.unit_old.ne(j.unit_new)).sum()),same_line_different_settlement=int((same&j.unit_old.ne(j.unit_new)).sum()))
 
 
-def run(role,limit=None):
+def run(role,limit=None,*,feature_missing_contract=None,generation_root=None):
     import sqlite3
-    begin=time.monotonic(); tag=(f"smoke-{role}-{limit}" if limit else role);dest=OUT/tag
+    out_root=OUT
+    if feature_missing_contract is not None or generation_root is not None:
+        from model.features.v4_missing_contract import require_generation
+        require_generation(feature_missing_contract)
+        if generation_root is None or Path(generation_root).resolve().is_relative_to(OUT.resolve()):
+            raise ValueError("new missing contract requires separate explicit generation root outside the legacy tree")
+        out_root=Path(generation_root)
+    begin=time.monotonic(); tag=(f"smoke-{role}-{limit}" if limit else role);dest=out_root/tag
     need(not dest.exists(),"generation exists; verify or select a new explicit generation, never overwrite")
-    OUT.mkdir(exist_ok=True,parents=True)
-    rep=Replay(role,limit);need(DB.is_file() and DB.stat().st_size>1000,"missing authoritative SQLite")
+    out_root.mkdir(exist_ok=True,parents=True)
+    rep=Replay(role,limit,feature_missing_contract=feature_missing_contract);need(DB.is_file() and DB.stat().st_size>1000,"missing authoritative SQLite")
     print(f"[{time.strftime('%H:%M:%S')}] [0/3] {tag} provider history, no old predictions",flush=True)
-    with TemporaryDirectory(prefix=".t20-",dir=OUT) as temp:
+    with TemporaryDirectory(prefix=".t20-",dir=out_root) as temp:
         stage=Path(temp)/"gen";stage.mkdir()
         frame=b.build_big5_v2_dataset(db_path=DB,out_path=stage/"unused.parquet",checkpoint_dir=stage,feature_version="v3",water_kappas="poisson",t20_replay=rep)
         need((frame.season.isin(COHORT) if role=="dev" else frame.season.eq(STRESS)).all(),"mixed output season roles")
@@ -235,6 +247,9 @@ def run(role,limit=None):
                  fifa_csv_sha256=sha(rep.fifa_csv), ref_previous_sha256=sha(oldpath),diff=diff,f14_frozen_sha256=F14_SHA if role=="stress" else None,
                  files={p.name:sha(p) for p in stage.glob("*.parquet")},seconds=round(time.monotonic()-begin,2),
                  peak_mib=round(getattr(psutil.Process().memory_info(),"peak_wset",psutil.Process().memory_info().rss)/1048576,1))
+        if feature_missing_contract is not None:
+            rec.update(schema="v4_t20_replay_v2_native_missing_v1", feature_missing_contract=feature_missing_contract)
+            rec["code_sha256"]["model/features/v4_missing_contract.py"]=sha(ROOT/"model/features/v4_missing_contract.py")
         write(stage/"receipt.json",rec)
         stage.rename(dest)
     print(f"[{time.strftime('%H:%M:%S')}] [3/3] {dest} {len(frame)} rows {rec['seconds']}s {rec['peak_mib']}MiB",flush=True)
@@ -242,6 +257,7 @@ def run(role,limit=None):
 
 if __name__=="__main__":
     p=argparse.ArgumentParser();p.add_argument("--role",choices=("dev","stress"),required=True);p.add_argument("--smoke",type=int)
+    p.add_argument("--feature-missing-contract",choices=["v4.native_missing.v1"]);p.add_argument("--generation-root",type=Path)
     a=p.parse_args()
     if a.smoke is not None:need(1<=a.smoke<=30,"smoke is 1..30 fixtures")
-    run(a.role,a.smoke)
+    run(a.role,a.smoke,feature_missing_contract=a.feature_missing_contract,generation_root=a.generation_root)

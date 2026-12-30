@@ -237,8 +237,15 @@ def build_big5_v2_dataset(
     ckpt_path: Path | str | None = None,
     strict_early_1900: bool = False,
     t20_replay=None,
+    feature_missing_contract=None,
 ) -> pd.DataFrame:
     """构建五大联赛统一零泄露底表；V3 使用独立文件，默认 V2 输出保持不变。"""
+    if feature_missing_contract is not None:
+        from model.features.v4_missing_contract import require_generation
+        require_generation(feature_missing_contract)
+        if (not strict_early_1900 or out_path is None or Path(out_path).exists() or ckpt_path
+                or (Path(checkpoint_dir) != DEFAULT_CKPT_DIR and Path(checkpoint_dir).exists())):
+            raise ValueError("native Early six requires fresh strict output and a fresh separate checkpoint")
     if feature_version not in {"v2", "v3"}:
         raise ValueError("feature_version 仅支持 'v2' 或 'v3'")
     use_v32_expanding_kappa = isinstance(water_kappas, str) and water_kappas == "v32_expanding"
@@ -950,6 +957,12 @@ def build_big5_v2_dataset(
         xi_match = espn_lineups.get(eid, {})
         # 临场首发 11 人于赛前 60 分钟官宣，历史赛季优先使用实采快照，未部署实采的历史场次放行 ESPN 历史首发事实。
         forecast_xi = (t20_replay.xi.get(fid) or xi_match) if t20_replay is not None else xi_match
+        native_live = t20_replay is not None and getattr(t20_replay, "feature_missing_contract", None) is not None
+        if native_live:
+            from model.features.v4_missing_contract import complete_xi, require_generation, supported_coach
+            require_generation(t20_replay.feature_missing_contract)
+            if not complete_xi(forecast_xi):
+                forecast_xi = {}
 
         # 主帅与阵容连续性门控（精准对齐 tm_clubs 俱乐部名）
         coach_ids: dict[str, str] = {"home": "", "away": ""}
@@ -966,7 +979,9 @@ def build_big5_v2_dataset(
             c_id = ""
             if strict_clock is not None:
                 day = coach_cutoff_day(k_dt, strict_clock, lg)
-                c_id = select_active_coach_asof(coach_tenures.get(cid_tm, ()), day)
+                records = coach_tenures.get(cid_tm, ())
+                c_id = (supported_coach(records, k_dt, strict_clock, lg) if native_live
+                        else select_active_coach_asof(records, day))
             elif cid_tm and cid_tm in coach_tenures:
                 for coid, _, sd, ed in coach_tenures[cid_tm]:
                     if sd <= k_date_str <= ed:
@@ -1567,6 +1582,9 @@ def build_big5_v2_dataset(
                         else (titan_map[fid][4] if m_key == "corner_asian" and fid in titan_map else 0.0)
                     ),
                 }
+                if (native_live or feature_missing_contract) and not fifa_calendar.get(ssn):
+                    for col in EARLY_GUARDED_COLUMNS[:4]:
+                        row_d[col] = np.nan
                 if strict_early_1900:
                     row_d["six_feature_cutoff_utc"] = pd.Timestamp(strict_clock)
                 if feature_version == "v3":
@@ -1707,6 +1725,8 @@ def build_big5_v2_dataset(
     if strict_early_1900 and not df.empty:
         # 这是六列补丁的来源，不是可替代全部特征的第二份完整底表。
         df = df[["match_id", "market_key", "side_tag", "line", "six_feature_cutoff_utc", *EARLY_GUARDED_COLUMNS]]
+        if feature_missing_contract:
+            df = df.assign(feature_missing_contract=feature_missing_contract)
 
     # 续算中复用判定时的签名，首次建状态才签完整脊柱。
     if not match_signatures and not spine.empty:
@@ -1767,6 +1787,7 @@ def main() -> int:
     parser.add_argument("--feature-version", choices=("v2", "v3"), default="v2", help="特征版本；V3 使用独立底表与状态文件")
     parser.add_argument("--kappa-profile", choices=("v30", "v31", "v32_expanding", "poisson"), default="v30", help="水位斜率配置；V31/V32/poisson 使用独立检查点")
     parser.add_argument("--out", default=None, help="输出 parquet 路径；默认按特征版本选择独立路径")
+    parser.add_argument("--feature-missing-contract", choices=["v4.native_missing.v1"])
     parser.add_argument("--strict-early-1900", action="store_true", help="用新文件构建 19:00 截点的 43F 基座")
     parser.add_argument("--incremental", action="store_true", help="启用检查点增量模式，仅计算新增完赛场次")
     parser.add_argument("--checkpoint-dir", default=str(DEFAULT_CKPT_DIR), help="滚动状态检查点目录")
@@ -1785,6 +1806,7 @@ def main() -> int:
         checkpoint_dir=Path(args.checkpoint_dir), cutoff_utc=args.cutoff_utc,
         feature_version=args.feature_version, water_kappas=kappas,
         ckpt_only=args.ckpt_only, ckpt_path=args.ckpt_path, strict_early_1900=args.strict_early_1900,
+        feature_missing_contract=args.feature_missing_contract,
     )
     return 0
 
