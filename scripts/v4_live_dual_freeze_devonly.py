@@ -62,12 +62,12 @@ def main():
                 captured=[]
                 def save(*args,**kw):
                     fit=real(*args,**kw);captured.append(fit);return fit
-                with patch.object(mod,"train",side_effect=save):
+                with d.tree_threads(6), patch.object(mod,"train",side_effect=save):
                     fn,count=b4.fit_seed(tr,exp,cols,cfg,seed,family,"cpu",train,_train_cache=cache)
                 expected.append(fn(sample))
                 a.check(count==1 and len(captured)==1,"冻结拟合次数异常")
                 booster=captured[0];name=prefix+str(seed)
-                if family=="lightgbm":(stage/name).write_text(booster.model_to_string(),"utf-8")
+                if family=="lightgbm":(stage/name).write_bytes(booster.model_to_string().encode("utf-8"))
                 else:(stage/name).write_bytes(bytes(booster.save_raw(raw_format="ubj")))
                 n+=1;elapsed=time.monotonic()-begin
                 print(f"[{n}/10] 冻结同源D | 已用 {elapsed:.1f}s | 预计剩余 {elapsed*(10-n)/n:.0f}s",flush=True)
