@@ -43,11 +43,12 @@ b4 = baseline.b4
 need = replay.need
 sha = replay.sha
 write = replay.write
-# 非盘口状态必须逐值一致。盘口相关特征（含历史盘口统计的当前线投影）在共享历史前缀上重新计算。
+# 非盘口状态必须逐值一致。盘口相关特征（含 F09 依赖当前场 1x2 隐含概率的比分状态偏移）在共享历史前缀上重新计算。
 PRICE_FEATURES = {"tgt_margin_sharpe", "line_adv", "tgt_unit_mean", "water_edge_eff",
                   "mkt_water_skew", "imp_1x2_h_prob", "imp_1x2_d_prob", "imp_1x2_gap",
                   "xm_hcap_cor_dir", "xm_cor_to_goal", "xm_half_cor_ratio", "ev11_rate_edge",
-                  "ev11_r5_edge", "sos_edge_all", "state_adj_event_edge", "ad_event_edge"}
+                  "ev11_r5_edge", "sos_edge_all", "state_adj_event_edge",
+                  "state_adj_corner_shift", "ad_event_edge"}
 START = time.monotonic()
 STATE = None
 
