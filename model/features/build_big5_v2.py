@@ -52,6 +52,7 @@ except ImportError:
 from core.common import BIG5_LEAGUES, DB, FIVEDOLLAR_LEAGUES, normalize_season
 from core.settlement import REV_OUTCOME, SCORE_UNIT, effective_cards, settle, settle_theoretical
 from core.team_lookup import loose_key, translate_name
+from core.unified_quotes import read_titan_quotes, _titan_hk_to_decimal, _titan_corner_values
 from model.features.context_align import (
     align_tm_espn_players,
     compute_absence_decay,
@@ -126,16 +127,6 @@ def _hcap_edges(ev_h: float, ev_a: float, ev_h_r5: float, ev_a_r5: float,
         recent = (ev_h_r5 - ev_a_r5) * factor
         sos = (sos_h - sos_a) * factor + line
     return raw, recent, sos, raw + effective, raw + line
-
-
-def _titan_hk_to_decimal(value: float | None) -> float | None:
-    """Titan 让角报价字段为港水，按来源格式固定加 1 转欧赔。"""
-    return 1.0 + value if value is not None and value > 0.0 else value
-
-
-def _titan_corner_values(open_values: tuple, close_values: tuple, early_track: bool) -> tuple:
-    """早盘只取 Titan 开盘值；临盘沿用收盘值，开盘缺失时不借用终盘。"""
-    return open_values if early_track else close_values
 
 
 def _is_early_titan_track(out_path: Path) -> bool:
@@ -481,44 +472,8 @@ def build_big5_v2_dataset(
                     pass
 
         # 3. titan_corner_odds（补齐 corner_asian：球探网符号相反需取负号，且水位为港水需 +1.0 转欧赔）
-        titan_map: dict[int, tuple] = {}
-        titan_quote_rows: dict[int, list[tuple[str, float, float, float]]] = defaultdict(list)
-        titan_columns = {row[1] for row in cur.execute("PRAGMA table_info(titan_corner_odds)")}
-        open_cols = tuple(
-            name if name in titan_columns else "NULL"
-            for name in ("corner_ah_open_line", "corner_ah_open_h", "corner_ah_open_a")
-        )
-        close_cols = ("corner_ah_close_line", "corner_ah_close_h", "corner_ah_close_a")
-        selected_cols = open_cols if early_titan_track else close_cols
-        line_col = selected_cols[0]
-        for ids in _id_batches(quote_fids):
-            marks = ",".join("?" for _ in ids)
-            for fd_id, bookmaker, open_line, open_h, open_a, close_line, close_h, close_a in cur.execute(
-                f"SELECT fivedollar_id, bookmaker, {', '.join(open_cols)}, {', '.join(close_cols)} "
-                f"FROM titan_corner_odds WHERE fivedollar_id IN ({marks}) AND fivedollar_id IS NOT NULL "
-                f"AND fivedollar_id != '' AND {line_col} IS NOT NULL "
-                "AND (bookmaker LIKE '36%' OR bookmaker LIKE 'Crow%') "
-                "ORDER BY CASE WHEN bookmaker LIKE '36%' THEN 0 ELSE 1 END", ids
-            ):
-                try:
-                    fi = int(fd_id)
-                    ca_line, ca_h, ca_a = _titan_corner_values(
-                        (open_line, open_h, open_a), (close_line, close_h, close_a), early_titan_track,
-                    )
-                    ln_5d = -float(ca_line)
-                    oh_f = _sf(ca_h)
-                    oa_f = _sf(ca_a)
-                    # Titan 的两侧报价字段是港水；转换按来源格式做，不能用数值阈值猜格式。
-                    oh_dec = _titan_hk_to_decimal(oh_f)
-                    oa_dec = _titan_hk_to_decimal(oa_f)
-                    if oh_dec is not None and oa_dec is not None:
-                        titan_quote_rows[fi].append((str(bookmaker), ln_5d, oh_dec, oa_dec))
-                except (TypeError, ValueError):
-                    pass
-        for fi, quote_rows in titan_quote_rows.items():
-            selected = _select_titan_quote(quote_rows)
-            if selected is not None:
-                titan_map[fi] = selected
+        # 旧冻结 J1/历史早盘代理继续原有开/收盘合同，显式区分于新严格时钟。
+        titan_map = read_titan_quotes(conn, quote_fids, slot="open" if early_titan_track else "close", strict=False)
 
         if not ckpt_only:
             # 4. fixture_odds_multi 仅取 opening 跨庄分歧（严禁读 closing）

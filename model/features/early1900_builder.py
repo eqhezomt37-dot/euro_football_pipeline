@@ -2,7 +2,7 @@
 
 设计原则：
   1. 严格只从 fixture_odds_history 读取 Bet365 且 recorded_at <= cutoff_1900_utc 的历史报价；
-     绝不再从终盘底表回填缺失的 corner_asian 或伪造 19:00 时间戳。
+     显式 allow_open_proxy 才可使用 Titan 初盘独立研究账；绝不从终盘回填或伪造时点。
   2. 默认使用零 κ 双泊松无参数公式重算主盘等效线 eff_line 与单队派生盘 / 半场主让角。
   3. 仅对早盘截止前存在滞后完赛影响的场次按 cutoff_1900_utc 因果重放球队/裁判/SOS 状态，
      所有已覆盖的 ALL20 行按同一截点重算目标线历史与赛果结算标签。
@@ -33,7 +33,8 @@ import pandas as pd
 from core.common import BIG5_LEAGUES
 from core.settlement import SCORE_UNIT, effective_cards
 from core.team_lookup import loose_key, translate_name
-from ingest.sync_odds_history_5dollar import MARKET_KEYS, load_cutoff_market_quotes
+from core.unified_quotes import (EARLY, _read_batches, _read_odds_ticks, _extract_tick_pair,
+                                 quote_rows, read_quotes)
 from model.core.resource_scheduler import set_process_priority_windows
 from model.features.context_align import compute_match_referee_features
 from model.features.match_spine import build_match_spine, open_readonly_db
@@ -61,7 +62,6 @@ DEFAULT_MAIN_DB = PROJECT_ROOT / "data/europe_football.sqlite3"
 KEY = ["match_id", "market_key", "side_tag", "line"]
 _CATS = {"goal": 1.3, "corner": 5.0, "card": 2.0}
 _BUFFER = pd.Timedelta(minutes=150)
-_ODDS_COLS = ["match_id", "market_key", "recorded_at", "src_line", "src_first", "src_second", "src_draw"]
 _ACTUAL_COLS = ["hg", "ag", "hg_h1", "ag_h1", "hc", "ac", "hc_h1", "ac_h1", "hec", "aec"]
 _OUTCOMES = {unit: outcome for outcome, unit in SCORE_UNIT.items()}
 
@@ -83,139 +83,11 @@ def _cutoffs_1900(frame: pd.DataFrame) -> pd.Series:
     return cutoff.where(kickoff.ge(cutoff))
 
 
-def _read_batches(conn: sqlite3.Connection, sql: str, ids) -> object:
-    uniq = list(dict.fromkeys(int(fid) for fid in ids))
-    for start in range(0, len(uniq), 700):
-        batch = uniq[start:start + 700]
-        yield from conn.execute(sql.format(marks=",".join("?" for _ in batch)), batch)
-
-
-def _valid_ticks(ticks: pd.DataFrame) -> pd.DataFrame:
-    if ticks.empty:
-        return pd.DataFrame(columns=_ODDS_COLS)
-    out = ticks.copy()
-    out["recorded_at"] = _utc(out["recorded_at"])
-    for col in ("src_line", "src_first", "src_second", "src_draw"):
-        out[col] = _num(out, col)
-    three = out["market_key"].eq("1x2")
-    valid = out["market_key"].notna() & out["recorded_at"].notna()
-    valid &= np.isfinite(out["src_first"]) & out["src_first"].gt(1.0) & np.isfinite(out["src_second"]) & out["src_second"].gt(1.0)
-    valid &= np.where(three, np.isfinite(out["src_draw"]) & out["src_draw"].gt(1.0), np.isfinite(out["src_line"]))
-    return out.loc[valid]
-
-
-def _read_odds_ticks(conn: sqlite3.Connection, ids, cutoffs: pd.Series | None = None) -> pd.DataFrame:
-    """从 fixture_odds_history 只读解析 Bet365 赛前有效报价轨迹。"""
-    sql = """
-        SELECT fixture_id, market, j.value ->> 'recorded_at',
-               j.value ->> 'line',
-               COALESCE(j.value ->> 'home', j.value ->> 'over'),
-               COALESCE(j.value ->> 'away', j.value ->> 'under'), j.value ->> 'draw'
-        FROM fixture_odds_history AS f
-        CROSS JOIN json_each(CASE WHEN json_valid(f.ticks_json) THEN f.ticks_json ELSE '[]' END) AS j
-        WHERE fixture_id IN ({marks}) AND bookmaker='bet365' AND is_complete=1
-          AND j.type='object' AND j.value ->> 'minute' IS NULL
-          AND lower(COALESCE(j.value ->> 'bookmaker','bet365'))='bet365'
-        ORDER BY fixture_id, market, CAST(j.key AS INTEGER)
-    """
-    id_list = list(ids)
-    parts: list[pd.DataFrame] = []
-    for start in range(0, len(id_list), 150):
-        ticks = pd.DataFrame.from_records(_read_batches(conn, sql, id_list[start:start + 150]), columns=_ODDS_COLS)
-        if ticks.empty:
-            continue
-        ticks["market_key"] = ticks["market_key"].map(MARKET_KEYS)
-        ticks = _valid_ticks(ticks).sort_values("recorded_at", kind="stable")
-        ticks = ticks.drop_duplicates(["match_id", "market_key", "recorded_at"], keep="first")
-        if cutoffs is not None:
-            cutoff = ticks["match_id"].map(cutoffs)
-            ticks = ticks.loc[ticks["recorded_at"].le(cutoff)].drop_duplicates(["match_id", "market_key"], keep="last")
-        parts.append(ticks)
-    return pd.concat(parts, ignore_index=True) if parts else pd.DataFrame(columns=_ODDS_COLS)
-
-
-def _extract_tick_pair(key: str, tick: dict) -> tuple[float | None, float | None, float | None, float | None]:
-    """从单条 5Dollar 历史报价提取 (line, first_dec, second_dec, draw_dec)。"""
-    try:
-        if key == "1x2":
-            return (
-                np.nan,
-                float(tick["home"]) if tick.get("home") is not None else None,
-                float(tick["away"]) if tick.get("away") is not None else None,
-                float(tick["draw"]) if tick.get("draw") is not None else None,
-            )
-        if key == "btts":
-            return (
-                0.5,
-                float(tick["yes"]) if tick.get("yes") is not None else None,
-                float(tick["no"]) if tick.get("no") is not None else None,
-                np.nan,
-            )
-        if "asian" in key:
-            return (
-                float(tick["line"]) if tick.get("line") is not None else None,
-                float(tick["home"]) if tick.get("home") is not None else None,
-                float(tick["away"]) if tick.get("away") is not None else None,
-                np.nan,
-            )
-        return (
-            float(tick["line"]) if tick.get("line") is not None else None,
-            float(tick["over"]) if tick.get("over") is not None else None,
-            float(tick["under"]) if tick.get("under") is not None else None,
-            np.nan,
-        )
-    except (TypeError, ValueError):
-        return None, None, None, None
-
-
-def _opening_source(conn: sqlite3.Connection, matches: pd.DataFrame) -> pd.DataFrame:
-    """严格提取 recorded_at <= cutoff_1900_utc 的 Bet365 历史报价；绝不向终盘回退。"""
-    ids = matches.loc[matches["cutoff_1900_utc"].notna(), "match_id"].astype("int64").tolist()
-    if not ids:
-        return pd.DataFrame(columns=_ODDS_COLS)
-    snapshots: dict[int, dict] = {}
-    corrupt: list[int] = []
-    for start in range(0, len(ids), 150):
-        batch = ids[start:start + 150]
-        try:
-            snapshots.update(load_cutoff_market_quotes(conn, batch)["fixtures"])
-        except (TypeError, ValueError):
-            corrupt.extend(batch)
-    rows: list[tuple] = []
-    bad: list[tuple[int, str]] = []
-    cutoff = matches.drop_duplicates("match_id").set_index("match_id")["cutoff_1900_utc"]
-    for fid, markets in snapshots.items():
-        cut_ts = cutoff.get(fid)
-        if pd.isna(cut_ts):
-            continue
-        for key, tick in markets.items():
-            if not isinstance(tick, dict) or not tick.get("recorded_at"):
-                continue
-            try:
-                stamp = pd.Timestamp(tick["recorded_at"])
-                stamp = stamp.tz_localize("UTC") if stamp.tzinfo is None else stamp.tz_convert("UTC")
-            except (TypeError, ValueError):
-                bad.append((int(fid), str(key)))
-                continue
-            line, first, second, draw = _extract_tick_pair(str(key), tick)
-            if stamp <= cut_ts and str(tick.get("bookmaker") or "bet365").casefold() == "bet365":
-                rows.append((int(fid), str(key), stamp, line, first, second, draw))
-            else:
-                bad.append((int(fid), str(key)))
-    raw = pd.DataFrame(rows, columns=_ODDS_COLS)
-    valid = _valid_ticks(raw)
-    if not raw.empty:
-        bad.extend(raw.loc[~raw.index.isin(valid.index), ["match_id", "market_key"]].itertuples(index=False, name=None))
-    if bad:
-        keys = pd.DataFrame(bad, columns=["match_id", "market_key"]).drop_duplicates()
-        fb = _read_odds_ticks(conn, keys["match_id"].unique(), cutoff).merge(keys, on=["match_id", "market_key"])
-        fb = fb.loc[fb["recorded_at"].le(fb["match_id"].map(cutoff))]
-        fb = fb.sort_values("recorded_at", kind="stable").drop_duplicates(["match_id", "market_key"], keep="last")
-        valid = pd.concat([valid, fb], ignore_index=True)
-    if corrupt:
-        fb = _read_odds_ticks(conn, corrupt, cutoff).sort_values("recorded_at", kind="stable")
-        valid = pd.concat([valid, fb.drop_duplicates(["match_id", "market_key"], keep="last")], ignore_index=True)
-    return valid.drop_duplicates(["match_id", "market_key"], keep="last").reset_index(drop=True)
+def _opening_source(conn: sqlite3.Connection, matches: pd.DataFrame, *, allow_open_proxy: bool = False) -> pd.DataFrame:
+    """读取统一来源；只在显式开关时附加没有原始时钟的开盘代理。"""
+    cuts = matches.loc[matches["cutoff_1900_utc"].notna()].set_index("match_id")["cutoff_1900_utc"].to_dict()
+    quotes, _, _ = read_quotes(conn, cuts, mode=EARLY, allow_open_proxy=allow_open_proxy)
+    return quote_rows(quotes)
 
 
 def _settle_units(value: np.ndarray, line: np.ndarray, side_sign: np.ndarray, theoretical: np.ndarray) -> np.ndarray:
@@ -422,10 +294,43 @@ def _ready_at_series(frame: pd.DataFrame) -> pd.Series:
 
 def _opening_lookup(source: pd.DataFrame, *, native_nulls=False) -> pd.DataFrame:
     """基于 19:00 截点纯真实报价，按零 κ 无参数泊松构建主盘与派生盘查找表。"""
+    if "price_kind" in source and source["price_kind"].eq("open_proxy").any():
+        proxy = source.loc[source["price_kind"].eq("open_proxy")]
+        strict = _opening_lookup(source.loc[source["price_kind"].ne("open_proxy")], native_nulls=native_nulls)
+        # 仅计算受益场次；绝不把混合反解后的值回写真价行。
+        mixed = _opening_lookup(source.loc[source["match_id"].isin(proxy["match_id"])].drop(columns="price_kind"),
+                                native_nulls=native_nulls)
+        keys = ["match_id", "market_key", "side_tag"]
+        missing = ~pd.MultiIndex.from_frame(mixed[keys]).isin(pd.MultiIndex.from_frame(strict[keys]))
+        extra = mixed.loc[missing].copy()
+        if not extra.empty:
+            sources = proxy.set_index("match_id")["source_bookmaker"]
+            # 不仅是原始让角，所有依赖该代理的新增派生行也必须在代理账。
+            if not extra["market_key"].isin(("corner_asian", "corner_asian_half", "home_corner_ft",
+                                              "away_corner_ft", "home_corner_h1", "away_corner_h1")).all():
+                raise ValueError("unexpected non-corner proxy dependency")
+            extra["recorded_at"] = pd.Series(pd.NaT, dtype="datetime64[ns, UTC]", index=extra.index)
+            direct = extra["market_key"].eq("corner_asian")
+            extra["price_origin"] = "open_proxy"  # 权威在线策略拒绝这个研究来源
+            extra["price_kind"] = "open_proxy"
+            extra["price_source"] = np.where(direct, "titan_corner_odds", "derived_from_titan_open_proxy")
+            extra["odds_source"] = extra["price_source"]
+            extra["bookmaker"] = extra["match_id"].map(sources).where(direct, None)
+            # 保留真实伴随盘口父键，同时显式把 Titan 原始开盘时点写为 UNKNOWN。
+            parents, books = [], []
+            for row in extra.itertuples(index=False):
+                proxy_id = f"{int(row.match_id)}:titan_corner_odds:opening:UNKNOWN"
+                observed_parents = [key for key in (row.source_quote_ids or [])
+                                    if ":corner_asian:" not in key]
+                parents.append([proxy_id, *observed_parents])
+                books.append([sources.at[row.match_id], *(["Bet365"] * len(observed_parents))])
+            extra["source_quote_ids"] = parents
+            extra["source_bookmaker"] = books
+        return pd.concat((strict, extra), ignore_index=True)
     empty_cols = [
         "match_id", "market_key", "recorded_at", "side_tag",
         "opening_line", "opening_eff", "opening_hk", "opening_water_skew", "price_origin",
-        "source_quote_ids", "source_bookmaker", "odds_source", "bookmaker",
+        "source_quote_ids", "source_bookmaker", "odds_source", "bookmaker", "price_kind", "price_source",
         "i1x2_home", "i1x2_draw", "i1x2_gap", "xm_hcap_cor", "xm_cor_goal", "xm_half_cor",
     ]
     if source.empty:
@@ -556,6 +461,8 @@ def _opening_lookup(source: pd.DataFrame, *, native_nulls=False) -> pd.DataFrame
     lookup["xm_hcap_cor"] = lookup["match_id"].map(eff_piv["corner_asian"] - 2.0 * eff_piv["asian_handicap"]).fillna(np.nan if native_nulls else 0.0)
     lookup["xm_cor_goal"] = lookup["match_id"].map(eff_piv["corner_line"] / eff_piv["goal_line"].clip(lower=0.5)).fillna(np.nan if native_nulls else 3.8)
     lookup["xm_half_cor"] = lookup["match_id"].map(eff_piv["corner_line_half"] / eff_piv["corner_line"].clip(lower=1.0)).fillna(np.nan if native_nulls else 0.47)
+    lookup["price_kind"] = lookup["price_origin"]
+    lookup["price_source"] = lookup["odds_source"]
     return lookup.reindex(columns=empty_cols)
 
 
@@ -1108,8 +1015,11 @@ def build_early1900_dataset(
     spine: pd.DataFrame | None = None,
     strict_six_source: Path | pd.DataFrame | None = None,
     feature_missing_contract: str | None = None,
+    allow_open_proxy: bool = False,
 ) -> pd.DataFrame:
-    """生成严格无前视泄漏的早盘 19:00 重定价底表（零终盘让角回填）。"""
+    """默认严格 19:00；显式 opt-in 的开盘代理生成新研究资产，不冒充真实时钟。"""
+    if type(allow_open_proxy) is not bool:
+        raise ValueError("allow_open_proxy must be bool")
     if feature_missing_contract is not None:
         from model.features.v4_missing_contract import require_generation
         require_generation(feature_missing_contract)
@@ -1124,6 +1034,10 @@ def build_early1900_dataset(
     print("[1/5] 读取终盘基座并计算北京时间 19:00 截点...", flush=True)
     base = base_dataset.copy() if isinstance(base_dataset, pd.DataFrame) else pd.read_parquet(base_dataset)
     base = base.reset_index(drop=True)
+    if ("quote_contract" in base and base["quote_contract"].eq("early.open_proxy.v1").any()) or (
+        "price_origin" in base and base["price_origin"].eq("open_proxy").any()
+    ):
+        raise ValueError("proxy study output cannot become the historical base")
     base["cutoff_1900_utc"] = _cutoffs_1900(base)
     matches = base[["match_id", "kickoff_utc", "league", "season", "cutoff_1900_utc"]].drop_duplicates("match_id")
     ids = matches["match_id"].astype("int64").tolist()
@@ -1131,10 +1045,16 @@ def build_early1900_dataset(
     print(f"[2/5] 从 fixture_odds_history 只读提取 <=19:00 Bet365 历史报价 (场次={len(ids):,})...", flush=True)
     with closing(open_readonly_db(Path(main_db))) as conn:
         conn.row_factory = sqlite3.Row
-        source = _opening_source(conn, matches)
-    # 严禁从 base 回填缺失 corner_asian：无 19:00 真实报价的场次严格留空，不伪造时间戳。
+        source = (_opening_source(conn, matches, allow_open_proxy=True) if allow_open_proxy else
+                  _opening_source(conn, matches))
+    # 代理只能来自统一初盘入口，严禁从 base/终盘回填时间戳。
     teams, actuals = _load_match_teams_and_actuals(Path(main_db), ids, dict(zip(matches["match_id"], matches["league"])))
     lookup = (_opening_lookup(source, native_nulls=True) if feature_missing_contract is not None else _opening_lookup(source))
+    if allow_open_proxy:
+        expected = pd.MultiIndex.from_frame(lookup.loc[
+            lookup["price_kind"].eq("open_proxy") & lookup["market_key"].eq("corner_asian"), KEY[:3]])
+        if not expected.isin(pd.MultiIndex.from_frame(base[KEY[:3]])).all():
+            raise ValueError("opening proxy missing base opportunity: rebuild a complete base before study")
     actual = pd.DataFrame.from_dict(actuals, orient="index").reindex(columns=_ACTUAL_COLS).rename_axis("match_id").astype(float)
     if actual.empty:
         actual.index = pd.Index([], dtype="int64", name="match_id")
@@ -1148,7 +1068,7 @@ def build_early1900_dataset(
     for col in needed:
         if col not in base:
             base[col] = np.nan if col == "unit" else 0.0
-    out, coverage = _opening_frame(base, lookup.drop(columns="recorded_at"), actual.reset_index())
+    out, coverage = _opening_frame(base, lookup.drop(columns=["recorded_at", "price_kind", "price_source"], errors="ignore"), actual.reset_index())
     meta = lookup.set_index(["match_id", "market_key", "side_tag"])
     out_keys = pd.MultiIndex.from_frame(out[["match_id", "market_key", "side_tag"]])
     for column in ("price_origin", "source_quote_ids", "source_bookmaker"):
@@ -1157,6 +1077,9 @@ def build_early1900_dataset(
     out["odds_source"] = np.where(out["price_origin"].eq("model_derived"),
                                   "derived_from_fixture_odds_history", "fixture_odds_history")
     out["bookmaker"] = out["price_origin"].map({"observed": "Bet365", "model_derived": None})
+    for column in ("price_kind", "price_source", "odds_source", "bookmaker"):
+        if column in meta:
+            out[column] = meta[column].reindex(out_keys).to_numpy()
     out["quote_bookmaker"] = out["bookmaker"]
     out["decision_as_of_utc"] = out["cutoff_1900_utc"]
     covered = out["opening_covered"]
@@ -1195,8 +1118,16 @@ def build_early1900_dataset(
     for col in ("price_origin", "source_quote_ids", "source_bookmaker", "bookmaker", "quote_bookmaker", "odds_source"):
         if col in out:
             out[col] = out[col].where(covered)
-    out["quote_timing"] = np.where(covered, "early_1900", None)
+    proxy = out["price_origin"].eq("open_proxy")
+    if proxy.any() and (not allow_open_proxy or out.loc[proxy, "quote_time"].notna().any()):
+        raise ValueError("opening proxy cannot carry a strict observation timestamp")
+    out["quote_timing"] = np.where(covered, np.where(proxy, "open_proxy", "early_1900"), None)
+    for col in ("price_kind", "price_source"):
+        if col in out:
+            out[col] = out[col].where(covered)
     out["snapshot_id"] = None
+    if allow_open_proxy:
+        out["quote_contract"] = "early.open_proxy.v1"
     for col in ("open_bm_spread", "open_line_shift_abs"):
         if col in out:
             out[col] = 0.0
@@ -1222,7 +1153,9 @@ def build_early1900_dataset(
             fixtures=len(matches),
             covered_fixtures=int(out.loc[covered, "match_id"].nunique()),
             pre_1900_kickoff=int((matches["cutoff_1900_utc"].isna() & _utc(matches["kickoff_utc"]).notna()).sum()),
-            corner_asian_fallback_fixtures=0,
+            allow_open_proxy=allow_open_proxy,
+            corner_asian_fallback_fixtures=int(out.loc[covered & proxy & out["market_key"].eq("corner_asian"),
+                                                      "match_id"].nunique()),
             asof_affected_fixtures=len(affected),
             asof_seconds=round(asof_seconds, 3),
             elapsed_seconds=round(time.perf_counter() - started, 3),
@@ -1234,7 +1167,7 @@ def build_early1900_dataset(
             f"[5/5] 无泄漏早盘底表构建完成：{early_out.name} "
             f"(覆盖 {coverage['covered_rows']:,}/{coverage['rows']:,} 行, "
             f"{coverage['covered_fixtures']:,}/{coverage['fixtures']:,} 场, "
-            f"corner_asian_fallback=0, 总耗时 {coverage['elapsed_seconds']}s)",
+            f"corner_asian_fallback={coverage['corner_asian_fallback_fixtures']}, 总耗时 {coverage['elapsed_seconds']}s)",
             flush=True,
         )
     return out
@@ -1247,10 +1180,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--early-out", type=Path, default=DEFAULT_EARLY, help="无泄漏早盘输出路径")
     parser.add_argument("--main-db", type=Path, default=DEFAULT_MAIN_DB, help="只读主库路径")
     parser.add_argument("--feature-missing-contract", choices=["v4.native_missing.v1"])
+    parser.add_argument("--allow-open-proxy", action="store_true", help="独立开盘代理研究，非严格19:00报价")
     args = parser.parse_args(argv)
     if args.base_dataset.resolve() == args.early_out.resolve():
         parser.error("输入底表与输出早盘路径不能相同")
-    build_early1900_dataset(args.base_dataset, args.early_out, args.main_db, strict_six_source=args.strict_six_source, feature_missing_contract=args.feature_missing_contract)
+    build_early1900_dataset(args.base_dataset, args.early_out, args.main_db, strict_six_source=args.strict_six_source, feature_missing_contract=args.feature_missing_contract, allow_open_proxy=args.allow_open_proxy)
     return 0
 
 
