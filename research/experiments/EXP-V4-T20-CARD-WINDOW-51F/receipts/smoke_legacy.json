@@ -1,0 +1,160 @@
+{
+  "identity": {
+    "source": {
+      "receipt": "8f81634270bfc1d06f0cc96163df64b54c1c9815e2a953cf6f17af44d9981c0a",
+      "rows": "cf4b10c3895f81f30dfc8e92f0442cbc26cbba6587a7ec4660c121616d1378c7",
+      "schema": "v4_t20_replay_v2"
+    },
+    "config": "73122db62d5eb1f3ed7d2f2bd3531a3722a74ca45e4fed34f3cba3e7b96d3e69",
+    "features": [
+      "margin_mean",
+      "margin_sharpe",
+      "margin_r3",
+      "tgt_margin_sharpe",
+      "line_adv",
+      "tgt_unit_mean",
+      "is_max100",
+      "r3_unit_min",
+      "water_edge_eff",
+      "mkt_water_skew",
+      "imp_1x2_h_prob",
+      "imp_1x2_d_prob",
+      "imp_1x2_gap",
+      "xm_hcap_cor_dir",
+      "xm_cor_to_goal",
+      "xm_half_cor_ratio",
+      "ev11_rate_edge",
+      "ev11_r5_edge",
+      "sos_edge_all",
+      "xg_edge_all",
+      "luck_overperf",
+      "pts_gap_dir",
+      "rank_diff_dir",
+      "relegation_pressure_dir",
+      "euro_race_dir",
+      "rest_days_dir",
+      "games_7d_dir",
+      "games_14d_dir",
+      "fifa_callups_dir",
+      "fifa_starters_dir",
+      "fifa_longhaul_dir",
+      "fifa_mins_dir",
+      "ref_cards_bayes",
+      "ref_cards_r5",
+      "ref_home_bias_dir",
+      "ref_fouls_bayes",
+      "card_ref_inter",
+      "card_clash_edge",
+      "ref_mkt_unit",
+      "new_coach_w5_dir",
+      "continuity_w_dir",
+      "live_xi_overlap_dir",
+      "live_unexpected_out_dir",
+      "live_unexpected_in_dir",
+      "live_gk_chg_dir",
+      "live_form_chg_dir",
+      "live_form_att_dir",
+      "live_form_def_dir",
+      "live_xi_foul_dir",
+      "live_xi_cards_dir",
+      "live_xi_mins_share_dir",
+      "state_adj_event_edge",
+      "state_adj_corner_shift",
+      "ad_event_edge"
+    ],
+    "seeds": [
+      42,
+      2024,
+      7,
+      100,
+      2025
+    ],
+    "card_seed": 42,
+    "model": "same DUAL_eq + C_resid_reg_xgb",
+    "round_min": 5,
+    "card_history": [
+      "36m",
+      "all_mature_4_seasons"
+    ],
+    "clocks": "provider recorded_at<=T-20; not real first-seen",
+    "smoke": true,
+    "active_sha": "9fa28881b2d6a3cca3cf278d06808ce19d682d0039589adfcf60977c87bdc2ac",
+    "code": {
+      "scripts\\v4_live_dual_devonly.py": "1882d798431fd060da61a0b06e7c341b8f29ab98e70d87639e1bd54a3bd3ef3a",
+      "scripts\\v4_cards_resid_tree_31w.py": "ae0fcd8292c950e2ce4a56b11007ace9993b6884163b4194d186482b3f03717a",
+      "scripts\\v4_cards_decomp.py": "bb9fd6861e92833445b0dd80214ff09a9ed4a8da2bc93f70b179d38d862e3928",
+      "scripts\\kaggle_m3_batch4_runner.py": "b6d4788864742e20120a91c2059499c7d135262d9e32502c104a663512b2cc09",
+      "scripts\\kaggle_m3_six_cell_map.py": "15ec4f10188a251dd5514eaf10bfd618428df66499213b733ada3f2e88e17672",
+      "scripts\\kaggle_m3_batch3_runner.py": "0a2f3b65da77383f067f583df1ff25c4d363e1035962bd995c9ca274ad841aa5",
+      "scripts\\v4_push65_guard.py": "38a36ef7a114f5162ef05d39bccb0ea8686928eed71645692017c74916be2148",
+      "scripts\\v4_true_t20_eval.py": "0683f762a50927eef432156b9ee633caa324b9d63ccac78492d6f52cb0aa562a",
+      "runner": "49295fc23eae5935654355488b3ef319f08b0026a437035155dd892813515b21",
+      "frozen_predict": "e5f0c60a1cf595ede1f1098cce7eb3f67520bc2bc6443b6efd0b4de0b2b1207a"
+    },
+    "libs": {
+      "numpy": "1.26.4",
+      "pandas": "2.2.2",
+      "lightgbm": "4.5.0",
+      "xgboost": "2.0.3",
+      "scipy": "1.13.1",
+      "scikit-learn": "1.5.1",
+      "pyarrow": "14.0.2"
+    }
+  },
+  "window": "2025-26_2026-03",
+  "smoke": true,
+  "final": false,
+  "narrow": false,
+  "physical_fits": 10,
+  "illegal_mass": 0,
+  "train_rows": 5378,
+  "all_train_rows": 6500,
+  "valid_rows": 896,
+  "rolling_card_rows": 1144,
+  "all_card_rows": 1306,
+  "identical_card_history": false,
+  "cutoff": "2026-03-01T00:00:00+00:00",
+  "max_ready": "2026-02-28T22:35:00+00:00",
+  "folds": {
+    "base": [
+      {
+        "rows": 384,
+        "held": 384,
+        "max_ready": "2024-02-23 22:00:00+00:00",
+        "first_held": "2024-02-25 15:45:00+00:00"
+      },
+      {
+        "rows": 768,
+        "held": 376,
+        "max_ready": "2025-03-09 17:00:00+00:00",
+        "first_held": "2025-03-15 15:40:00+00:00"
+      }
+    ],
+    "long": [
+      {
+        "rows": 434,
+        "held": 440,
+        "max_ready": "2023-12-02 17:00:00+00:00",
+        "first_held": "2023-12-03 17:10:00+00:00"
+      },
+      {
+        "rows": 874,
+        "held": 432,
+        "max_ready": "2025-02-02 19:00:00+00:00",
+        "first_held": "2025-02-09 12:40:00+00:00"
+      }
+    ]
+  },
+  "seconds": 6.73,
+  "peak_mib": 1622.9,
+  "files": {
+    "predictions.parquet": "03cadb6d62de030762e60490a7836163f46422f66b598891536fa76a85038161",
+    "card36/prior.npz": "65ce14e8d859b66c71cbdc2869ad0c358d114b9f94c3452abb91291529c09542",
+    "card36/xgb.json": "272d9a8c408b5551fa912fcf3dec5aa709769fc2fb4bbdb177097f41d35c32ec",
+    "cardall/prior.npz": "76d706051679e41a7ac2b08d9419c89872b044a52112e33f9f2cacd2df2a0f17",
+    "cardall/xgb.json": "1424b26d8d237017d2163599c4a234c90369be3740e541458f059218b078420d",
+    "dual54/b04b_lgbm_seed_42": "cadf684b244a0717a41d3fd21a5356a68e1ac66def31ef585926a91eade9f51a",
+    "dual54/b04c_xgb_seed_42": "fb29c66d63bbadb63dfeb233e644365187dc947332c6e68e5ffebc9bf0d0c493",
+    "dual54/prior.json": "a4e38dbfd77d39d736736acbfc86faf3e2c2de52d2a7b3f8cbfb5d28e2f8ef1f"
+  }
+}

@@ -1,0 +1,29 @@
+{
+  "mode": "BASELINE_ONLY",
+  "source": {
+    "new_dual_sha": "b1549f8d91f62b107d0195e0b198bfd3bb41efc99f2b3d20dd04858724599e18",
+    "new_card_sha": "7e74fcfa68edb6f0d720728a2747205bcbeaf349d1db30df5beca9b75c23c1c5"
+  },
+  "reference_sha": "6d7e4af676c9ff0e1cb1b846945a9d3a8cfdcf9fdb683ef9604a7c8783143d51",
+  "windows": [
+    "2023-24_2023-11",
+    "2023-24_2024-03",
+    "2024-25_2024-11",
+    "2024-25_2025-03",
+    "2025-26_2025-11",
+    "2025-26_2026-03"
+  ],
+  "scope": "all",
+  "parts": {},
+  "pressure_candidate": "BLOCKED：候选未签发仅开发季拟合的压力冻结模型",
+  "identity": "6窗局部替换+窗间冻结原基线；31窗臂才全窗替换；两池独立重新选单",
+  "fit_this_step": 0,
+  "elapsed_seconds": 9.235000000000582,
+  "outputs_sha256": {
+    "all15.csv": "a90d5b95f62fa0d14de4677999f95880e43e31687188ba1910b0377bce6602b8",
+    "ci7d.json": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+    "dev_markets.csv": "c88646ea1c047bc9e0077a921dafb4553bfec697f6f08279b29cdb1688ef4ce0",
+    "dev_seasons.csv": "38c2da65fc9dfda502559bb2fcc1b3ae78fbf30e4b3b7b37b47858270a53da75",
+    "obs6.csv": "c3ffa706fe27071e04a1a3e9257673b5659d70f895fb11f9cac204a36cd39ceb"
+  }
+}

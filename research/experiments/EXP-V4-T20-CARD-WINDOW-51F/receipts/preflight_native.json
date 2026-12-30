@@ -1,0 +1,1368 @@
+{
+  "identity": {
+    "source": {
+      "receipt": "6ad9e58b71771e939a1b819c113f4c3ccc995ad61bb198762f180dd2b101254a",
+      "rows": "b1ec032b0adde5f97d8168205ae377d5b28d04235793f2f535385d2fd9705a04",
+      "schema": "v4_t20_replay_v2_native_missing_v1"
+    },
+    "config": "73122db62d5eb1f3ed7d2f2bd3531a3722a74ca45e4fed34f3cba3e7b96d3e69",
+    "features": [
+      "margin_mean",
+      "margin_sharpe",
+      "margin_r3",
+      "tgt_margin_sharpe",
+      "line_adv",
+      "tgt_unit_mean",
+      "is_max100",
+      "r3_unit_min",
+      "water_edge_eff",
+      "mkt_water_skew",
+      "imp_1x2_h_prob",
+      "imp_1x2_d_prob",
+      "imp_1x2_gap",
+      "xm_hcap_cor_dir",
+      "xm_cor_to_goal",
+      "xm_half_cor_ratio",
+      "ev11_rate_edge",
+      "ev11_r5_edge",
+      "sos_edge_all",
+      "xg_edge_all",
+      "luck_overperf",
+      "pts_gap_dir",
+      "rank_diff_dir",
+      "relegation_pressure_dir",
+      "euro_race_dir",
+      "rest_days_dir",
+      "games_7d_dir",
+      "games_14d_dir",
+      "fifa_callups_dir",
+      "fifa_starters_dir",
+      "fifa_longhaul_dir",
+      "fifa_mins_dir",
+      "ref_cards_bayes",
+      "ref_cards_r5",
+      "ref_home_bias_dir",
+      "ref_fouls_bayes",
+      "card_ref_inter",
+      "card_clash_edge",
+      "ref_mkt_unit",
+      "new_coach_w5_dir",
+      "continuity_w_dir",
+      "live_xi_overlap_dir",
+      "live_unexpected_out_dir",
+      "live_unexpected_in_dir",
+      "live_gk_chg_dir",
+      "live_form_chg_dir",
+      "live_form_att_dir",
+      "live_form_def_dir",
+      "live_xi_foul_dir",
+      "live_xi_cards_dir",
+      "live_xi_mins_share_dir",
+      "state_adj_event_edge",
+      "state_adj_corner_shift",
+      "ad_event_edge"
+    ],
+    "seeds": [
+      42,
+      2024,
+      7,
+      100,
+      2025
+    ],
+    "card_seed": 42,
+    "model": "same DUAL_eq + C_resid_reg_xgb",
+    "round_min": 5,
+    "card_history": [
+      "36m",
+      "all_mature_4_seasons"
+    ],
+    "clocks": "provider recorded_at<=T-20; not real first-seen; native historical XI actual lineup fallback",
+    "smoke": false,
+    "active_sha": "9fa28881b2d6a3cca3cf278d06808ce19d682d0039589adfcf60977c87bdc2ac",
+    "code": {
+      "scripts/v4_live_dual_devonly.py": "1882d798431fd060da61a0b06e7c341b8f29ab98e70d87639e1bd54a3bd3ef3a",
+      "scripts/v4_cards_resid_tree_31w.py": "ae0fcd8292c950e2ce4a56b11007ace9993b6884163b4194d186482b3f03717a",
+      "scripts/v4_cards_decomp.py": "bb9fd6861e92833445b0dd80214ff09a9ed4a8da2bc93f70b179d38d862e3928",
+      "scripts/kaggle_m3_batch4_runner.py": "b6d4788864742e20120a91c2059499c7d135262d9e32502c104a663512b2cc09",
+      "scripts/kaggle_m3_six_cell_map.py": "15ec4f10188a251dd5514eaf10bfd618428df66499213b733ada3f2e88e17672",
+      "scripts/kaggle_m3_batch3_runner.py": "0a2f3b65da77383f067f583df1ff25c4d363e1035962bd995c9ca274ad841aa5",
+      "scripts/v4_push65_guard.py": "38a36ef7a114f5162ef05d39bccb0ea8686928eed71645692017c74916be2148",
+      "scripts/v4_true_t20_eval.py": "0683f762a50927eef432156b9ee633caa324b9d63ccac78492d6f52cb0aa562a",
+      "runner": "5a870d55296e61fb29372c8a48e53cf66f6352d055e59b339df28077088d98f3",
+      "frozen_predict": "e5f0c60a1cf595ede1f1098cce7eb3f67520bc2bc6443b6efd0b4de0b2b1207a",
+      "policy": "0bf03508b0e3c84a45e43be5b69392b0689e6f6f8f62627ba23b6eec226990b9",
+      "reference": "a2070e98cc9a35c95eba56b3d5abb34c347a7f5d80788498748d9c24ff3ed835"
+    },
+    "libs": {
+      "numpy": "1.26.4",
+      "pandas": "2.2.2",
+      "lightgbm": "4.5.0",
+      "xgboost": "2.0.3",
+      "scipy": "1.13.1",
+      "scikit-learn": "1.5.1",
+      "pyarrow": "14.0.2"
+    }
+  },
+  "coverage": {
+    "2022-23": {
+      "fixtures": 1819,
+      "rows": 68152,
+      "true_quote_rows": 30470,
+      "ref_confirmed": 1819,
+      "xi_model_available": 1814,
+      "xi_independent_at_t20": 0,
+      "pitch_available": 1770,
+      "main_market_fixtures": {
+        "asian_handicap": 1819,
+        "asian_handicap_half": 1811,
+        "card_asian": 1275,
+        "card_line": 1244,
+        "corner_asian": 1819,
+        "corner_line": 1819,
+        "corner_line_half": 1819,
+        "goal_line": 1818,
+        "goal_line_half": 1811
+      },
+      "equal_1900_pct": 0.0,
+      "quote_age_median_min": 273.05833333333334,
+      "form_finite": {
+        "live_form_chg_dir": 67952,
+        "live_form_att_dir": 67952,
+        "live_form_def_dir": 67952
+      }
+    },
+    "2023-24": {
+      "fixtures": 1751,
+      "rows": 69344,
+      "true_quote_rows": 31176,
+      "ref_confirmed": 1750,
+      "xi_model_available": 1751,
+      "xi_independent_at_t20": 0,
+      "pitch_available": 1738,
+      "main_market_fixtures": {
+        "asian_handicap": 1751,
+        "asian_handicap_half": 1750,
+        "card_asian": 1668,
+        "card_line": 1668,
+        "corner_asian": 1750,
+        "corner_line": 1751,
+        "corner_line_half": 1751,
+        "goal_line": 1751,
+        "goal_line_half": 1748
+      },
+      "equal_1900_pct": 0.0,
+      "quote_age_median_min": 409.85,
+      "form_finite": {
+        "live_form_chg_dir": 69344,
+        "live_form_att_dir": 69344,
+        "live_form_def_dir": 69344
+      }
+    },
+    "2024-25": {
+      "fixtures": 1748,
+      "rows": 62970,
+      "true_quote_rows": 29946,
+      "ref_confirmed": 1747,
+      "xi_model_available": 1747,
+      "xi_independent_at_t20": 0,
+      "pitch_available": 1740,
+      "main_market_fixtures": {
+        "asian_handicap": 1748,
+        "asian_handicap_half": 1720,
+        "card_asian": 1648,
+        "card_line": 1649,
+        "corner_asian": 1268,
+        "corner_line": 1748,
+        "corner_line_half": 1746,
+        "goal_line": 1748,
+        "goal_line_half": 1698
+      },
+      "equal_1900_pct": 0.0,
+      "quote_age_median_min": 207.36666666666667,
+      "form_finite": {
+        "live_form_chg_dir": 62942,
+        "live_form_att_dir": 62942,
+        "live_form_def_dir": 62942
+      }
+    },
+    "2025-26": {
+      "fixtures": 1748,
+      "rows": 52212,
+      "true_quote_rows": 28480,
+      "ref_confirmed": 1748,
+      "xi_model_available": 1748,
+      "xi_independent_at_t20": 0,
+      "pitch_available": 1742,
+      "main_market_fixtures": {
+        "asian_handicap": 1747,
+        "asian_handicap_half": 1745,
+        "card_asian": 1741,
+        "card_line": 1741,
+        "corner_asian": 280,
+        "corner_line": 1748,
+        "corner_line_half": 1746,
+        "goal_line": 1747,
+        "goal_line_half": 1745
+      },
+      "equal_1900_pct": 0.0,
+      "quote_age_median_min": 132.76666666666665,
+      "form_finite": {
+        "live_form_chg_dir": 52212,
+        "live_form_att_dir": 52212,
+        "live_form_def_dir": 52212
+      }
+    }
+  },
+  "windows": {
+    "2023-24_2023-08": {
+      "train_rows": 61872,
+      "all_rows": 61872,
+      "valid_rows": 0,
+      "formation": {
+        "train": {
+          "xi_model_fixtures": 1617,
+          "xi_independent_at_t20": 0,
+          "finite": {
+            "live_form_chg_dir": 61672,
+            "live_form_att_dir": 61672,
+            "live_form_def_dir": 61672
+          },
+          "unique": {
+            "live_form_chg_dir": 1,
+            "live_form_att_dir": 3,
+            "live_form_def_dir": 3
+          }
+        },
+        "valid": {
+          "xi_model_fixtures": 0,
+          "xi_independent_at_t20": 0,
+          "finite": {
+            "live_form_chg_dir": 0,
+            "live_form_att_dir": 0,
+            "live_form_def_dir": 0
+          },
+          "unique": {
+            "live_form_chg_dir": 0,
+            "live_form_att_dir": 0,
+            "live_form_def_dir": 0
+          }
+        },
+        "meaningful": false
+      },
+      "extra_card_rows": 0
+    },
+    "2023-24_2023-09": {
+      "train_rows": 61872,
+      "all_rows": 61872,
+      "valid_rows": 4736,
+      "formation": {
+        "train": {
+          "xi_model_fixtures": 1617,
+          "xi_independent_at_t20": 0,
+          "finite": {
+            "live_form_chg_dir": 61672,
+            "live_form_att_dir": 61672,
+            "live_form_def_dir": 61672
+          },
+          "unique": {
+            "live_form_chg_dir": 1,
+            "live_form_att_dir": 3,
+            "live_form_def_dir": 3
+          }
+        },
+        "valid": {
+          "xi_model_fixtures": 119,
+          "xi_independent_at_t20": 0,
+          "finite": {
+            "live_form_chg_dir": 4736,
+            "live_form_att_dir": 4736,
+            "live_form_def_dir": 4736
+          },
+          "unique": {
+            "live_form_chg_dir": 1,
+            "live_form_att_dir": 3,
+            "live_form_def_dir": 3
+          }
+        },
+        "meaningful": true
+      },
+      "extra_card_rows": 0
+    },
+    "2023-24_2023-10": {
+      "train_rows": 66608,
+      "all_rows": 66608,
+      "valid_rows": 6520,
+      "formation": {
+        "train": {
+          "xi_model_fixtures": 1736,
+          "xi_independent_at_t20": 0,
+          "finite": {
+            "live_form_chg_dir": 66408,
+            "live_form_att_dir": 66408,
+            "live_form_def_dir": 66408
+          },
+          "unique": {
+            "live_form_chg_dir": 1,
+            "live_form_att_dir": 3,
+            "live_form_def_dir": 3
+          }
+        },
+        "valid": {
+          "xi_model_fixtures": 165,
+          "xi_independent_at_t20": 0,
+          "finite": {
+            "live_form_chg_dir": 6520,
+            "live_form_att_dir": 6520,
+            "live_form_def_dir": 6520
+          },
+          "unique": {
+            "live_form_chg_dir": 1,
+            "live_form_att_dir": 3,
+            "live_form_def_dir": 3
+          }
+        },
+        "meaningful": true
+      },
+      "extra_card_rows": 0
+    },
+    "2023-24_2023-11": {
+      "train_rows": 73128,
+      "all_rows": 73128,
+      "valid_rows": 5704,
+      "formation": {
+        "train": {
+          "xi_model_fixtures": 1901,
+          "xi_independent_at_t20": 0,
+          "finite": {
+            "live_form_chg_dir": 72928,
+            "live_form_att_dir": 72928,
+            "live_form_def_dir": 72928
+          },
+          "unique": {
+            "live_form_chg_dir": 1,
+            "live_form_att_dir": 3,
+            "live_form_def_dir": 3
+          }
+        },
+        "valid": {
+          "xi_model_fixtures": 144,
+          "xi_independent_at_t20": 0,
+          "finite": {
+            "live_form_chg_dir": 5704,
+            "live_form_att_dir": 5704,
+            "live_form_def_dir": 5704
+          },
+          "unique": {
+            "live_form_chg_dir": 1,
+            "live_form_att_dir": 3,
+            "live_form_def_dir": 3
+          }
+        },
+        "meaningful": true
+      },
+      "extra_card_rows": 0
+    },
+    "2023-24_2023-12": {
+      "train_rows": 78832,
+      "all_rows": 78832,
+      "valid_rows": 9104,
+      "formation": {
+        "train": {
+          "xi_model_fixtures": 2045,
+          "xi_independent_at_t20": 0,
+          "finite": {
+            "live_form_chg_dir": 78632,
+            "live_form_att_dir": 78632,
+            "live_form_def_dir": 78632
+          },
+          "unique": {
+            "live_form_chg_dir": 1,
+            "live_form_att_dir": 3,
+            "live_form_def_dir": 3
+          }
+        },
+        "valid": {
+          "xi_model_fixtures": 230,
+          "xi_independent_at_t20": 0,
+          "finite": {
+            "live_form_chg_dir": 9104,
+            "live_form_att_dir": 9104,
+            "live_form_def_dir": 9104
+          },
+          "unique": {
+            "live_form_chg_dir": 1,
+            "live_form_att_dir": 3,
+            "live_form_def_dir": 3
+          }
+        },
+        "meaningful": true
+      },
+      "extra_card_rows": 0
+    },
+    "2023-24_2024-01": {
+      "train_rows": 87936,
+      "all_rows": 87936,
+      "valid_rows": 5536,
+      "formation": {
+        "train": {
+          "xi_model_fixtures": 2275,
+          "xi_independent_at_t20": 0,
+          "finite": {
+            "live_form_chg_dir": 87736,
+            "live_form_att_dir": 87736,
+            "live_form_def_dir": 87736
+          },
+          "unique": {
+            "live_form_chg_dir": 1,
+            "live_form_att_dir": 3,
+            "live_form_def_dir": 3
+          }
+        },
+        "valid": {
+          "xi_model_fixtures": 140,
+          "xi_independent_at_t20": 0,
+          "finite": {
+            "live_form_chg_dir": 5536,
+            "live_form_att_dir": 5536,
+            "live_form_def_dir": 5536
+          },
+          "unique": {
+            "live_form_chg_dir": 1,
+            "live_form_att_dir": 3,
+            "live_form_def_dir": 3
+          }
+        },
+        "meaningful": true
+      },
+      "extra_card_rows": 0
+    },
+    "2023-24_2024-02": {
+      "train_rows": 93472,
+      "all_rows": 93472,
+      "valid_rows": 7888,
+      "formation": {
+        "train": {
+          "xi_model_fixtures": 2415,
+          "xi_independent_at_t20": 0,
+          "finite": {
+            "live_form_chg_dir": 93272,
+            "live_form_att_dir": 93272,
+            "live_form_def_dir": 93272
+          },
+          "unique": {
+            "live_form_chg_dir": 1,
+            "live_form_att_dir": 3,
+            "live_form_def_dir": 3
+          }
+        },
+        "valid": {
+          "xi_model_fixtures": 199,
+          "xi_independent_at_t20": 0,
+          "finite": {
+            "live_form_chg_dir": 7888,
+            "live_form_att_dir": 7888,
+            "live_form_def_dir": 7888
+          },
+          "unique": {
+            "live_form_chg_dir": 1,
+            "live_form_att_dir": 3,
+            "live_form_def_dir": 3
+          }
+        },
+        "meaningful": true
+      },
+      "extra_card_rows": 0
+    },
+    "2023-24_2024-03": {
+      "train_rows": 101360,
+      "all_rows": 101360,
+      "valid_rows": 7136,
+      "formation": {
+        "train": {
+          "xi_model_fixtures": 2614,
+          "xi_independent_at_t20": 0,
+          "finite": {
+            "live_form_chg_dir": 101160,
+            "live_form_att_dir": 101160,
+            "live_form_def_dir": 101160
+          },
+          "unique": {
+            "live_form_chg_dir": 1,
+            "live_form_att_dir": 3,
+            "live_form_def_dir": 3
+          }
+        },
+        "valid": {
+          "xi_model_fixtures": 180,
+          "xi_independent_at_t20": 0,
+          "finite": {
+            "live_form_chg_dir": 7136,
+            "live_form_att_dir": 7136,
+            "live_form_def_dir": 7136
+          },
+          "unique": {
+            "live_form_chg_dir": 1,
+            "live_form_att_dir": 3,
+            "live_form_def_dir": 3
+          }
+        },
+        "meaningful": true
+      },
+      "extra_card_rows": 0
+    },
+    "2023-24_2024-04": {
+      "train_rows": 108496,
+      "all_rows": 108496,
+      "valid_rows": 7972,
+      "formation": {
+        "train": {
+          "xi_model_fixtures": 2794,
+          "xi_independent_at_t20": 0,
+          "finite": {
+            "live_form_chg_dir": 108296,
+            "live_form_att_dir": 108296,
+            "live_form_def_dir": 108296
+          },
+          "unique": {
+            "live_form_chg_dir": 1,
+            "live_form_att_dir": 3,
+            "live_form_def_dir": 3
+          }
+        },
+        "valid": {
+          "xi_model_fixtures": 201,
+          "xi_independent_at_t20": 0,
+          "finite": {
+            "live_form_chg_dir": 7972,
+            "live_form_att_dir": 7972,
+            "live_form_def_dir": 7972
+          },
+          "unique": {
+            "live_form_chg_dir": 1,
+            "live_form_att_dir": 3,
+            "live_form_def_dir": 3
+          }
+        },
+        "meaningful": true
+      },
+      "extra_card_rows": 0
+    },
+    "2023-24_2024-05": {
+      "train_rows": 116468,
+      "all_rows": 116468,
+      "valid_rows": 7028,
+      "formation": {
+        "train": {
+          "xi_model_fixtures": 2995,
+          "xi_independent_at_t20": 0,
+          "finite": {
+            "live_form_chg_dir": 116268,
+            "live_form_att_dir": 116268,
+            "live_form_def_dir": 116268
+          },
+          "unique": {
+            "live_form_chg_dir": 1,
+            "live_form_att_dir": 3,
+            "live_form_def_dir": 3
+          }
+        },
+        "valid": {
+          "xi_model_fixtures": 178,
+          "xi_independent_at_t20": 0,
+          "finite": {
+            "live_form_chg_dir": 7028,
+            "live_form_att_dir": 7028,
+            "live_form_def_dir": 7028
+          },
+          "unique": {
+            "live_form_chg_dir": 1,
+            "live_form_att_dir": 3,
+            "live_form_def_dir": 3
+          }
+        },
+        "meaningful": true
+      },
+      "extra_card_rows": 0
+    },
+    "2023-24_2024-06": {
+      "train_rows": 123496,
+      "all_rows": 123496,
+      "valid_rows": 40,
+      "formation": {
+        "train": {
+          "xi_model_fixtures": 3173,
+          "xi_independent_at_t20": 0,
+          "finite": {
+            "live_form_chg_dir": 123296,
+            "live_form_att_dir": 123296,
+            "live_form_def_dir": 123296
+          },
+          "unique": {
+            "live_form_chg_dir": 1,
+            "live_form_att_dir": 3,
+            "live_form_def_dir": 3
+          }
+        },
+        "valid": {
+          "xi_model_fixtures": 1,
+          "xi_independent_at_t20": 0,
+          "finite": {
+            "live_form_chg_dir": 40,
+            "live_form_att_dir": 40,
+            "live_form_def_dir": 40
+          },
+          "unique": {
+            "live_form_chg_dir": 1,
+            "live_form_att_dir": 3,
+            "live_form_def_dir": 3
+          }
+        },
+        "meaningful": true
+      },
+      "extra_card_rows": 0
+    },
+    "2024-25_2024-08": {
+      "train_rows": 123536,
+      "all_rows": 123536,
+      "valid_rows": 0,
+      "formation": {
+        "train": {
+          "xi_model_fixtures": 3174,
+          "xi_independent_at_t20": 0,
+          "finite": {
+            "live_form_chg_dir": 123336,
+            "live_form_att_dir": 123336,
+            "live_form_def_dir": 123336
+          },
+          "unique": {
+            "live_form_chg_dir": 1,
+            "live_form_att_dir": 3,
+            "live_form_def_dir": 3
+          }
+        },
+        "valid": {
+          "xi_model_fixtures": 0,
+          "xi_independent_at_t20": 0,
+          "finite": {
+            "live_form_chg_dir": 0,
+            "live_form_att_dir": 0,
+            "live_form_def_dir": 0
+          },
+          "unique": {
+            "live_form_chg_dir": 0,
+            "live_form_att_dir": 0,
+            "live_form_def_dir": 0
+          }
+        },
+        "meaningful": false
+      },
+      "extra_card_rows": 0
+    },
+    "2024-25_2024-09": {
+      "train_rows": 123536,
+      "all_rows": 123536,
+      "valid_rows": 2760,
+      "formation": {
+        "train": {
+          "xi_model_fixtures": 3174,
+          "xi_independent_at_t20": 0,
+          "finite": {
+            "live_form_chg_dir": 123336,
+            "live_form_att_dir": 123336,
+            "live_form_def_dir": 123336
+          },
+          "unique": {
+            "live_form_chg_dir": 1,
+            "live_form_att_dir": 3,
+            "live_form_def_dir": 3
+          }
+        },
+        "valid": {
+          "xi_model_fixtures": 104,
+          "xi_independent_at_t20": 0,
+          "finite": {
+            "live_form_chg_dir": 2760,
+            "live_form_att_dir": 2760,
+            "live_form_def_dir": 2760
+          },
+          "unique": {
+            "live_form_chg_dir": 1,
+            "live_form_att_dir": 3,
+            "live_form_def_dir": 3
+          }
+        },
+        "meaningful": true
+      },
+      "extra_card_rows": 0
+    },
+    "2024-25_2024-10": {
+      "train_rows": 126296,
+      "all_rows": 126296,
+      "valid_rows": 3770,
+      "formation": {
+        "train": {
+          "xi_model_fixtures": 3278,
+          "xi_independent_at_t20": 0,
+          "finite": {
+            "live_form_chg_dir": 126096,
+            "live_form_att_dir": 126096,
+            "live_form_def_dir": 126096
+          },
+          "unique": {
+            "live_form_chg_dir": 1,
+            "live_form_att_dir": 3,
+            "live_form_def_dir": 3
+          }
+        },
+        "valid": {
+          "xi_model_fixtures": 153,
+          "xi_independent_at_t20": 0,
+          "finite": {
+            "live_form_chg_dir": 3770,
+            "live_form_att_dir": 3770,
+            "live_form_def_dir": 3770
+          },
+          "unique": {
+            "live_form_chg_dir": 1,
+            "live_form_att_dir": 3,
+            "live_form_def_dir": 3
+          }
+        },
+        "meaningful": true
+      },
+      "extra_card_rows": 0
+    },
+    "2024-25_2024-11": {
+      "train_rows": 130066,
+      "all_rows": 130066,
+      "valid_rows": 5420,
+      "formation": {
+        "train": {
+          "xi_model_fixtures": 3431,
+          "xi_independent_at_t20": 0,
+          "finite": {
+            "live_form_chg_dir": 129866,
+            "live_form_att_dir": 129866,
+            "live_form_def_dir": 129866
+          },
+          "unique": {
+            "live_form_chg_dir": 1,
+            "live_form_att_dir": 3,
+            "live_form_def_dir": 3
+          }
+        },
+        "valid": {
+          "xi_model_fixtures": 166,
+          "xi_independent_at_t20": 0,
+          "finite": {
+            "live_form_chg_dir": 5392,
+            "live_form_att_dir": 5392,
+            "live_form_def_dir": 5392
+          },
+          "unique": {
+            "live_form_chg_dir": 1,
+            "live_form_att_dir": 3,
+            "live_form_def_dir": 3
+          }
+        },
+        "meaningful": true
+      },
+      "extra_card_rows": 0
+    },
+    "2024-25_2024-12": {
+      "train_rows": 135486,
+      "all_rows": 135486,
+      "valid_rows": 7960,
+      "formation": {
+        "train": {
+          "xi_model_fixtures": 3597,
+          "xi_independent_at_t20": 0,
+          "finite": {
+            "live_form_chg_dir": 135258,
+            "live_form_att_dir": 135258,
+            "live_form_def_dir": 135258
+          },
+          "unique": {
+            "live_form_chg_dir": 1,
+            "live_form_att_dir": 3,
+            "live_form_def_dir": 3
+          }
+        },
+        "valid": {
+          "xi_model_fixtures": 199,
+          "xi_independent_at_t20": 0,
+          "finite": {
+            "live_form_chg_dir": 7960,
+            "live_form_att_dir": 7960,
+            "live_form_def_dir": 7960
+          },
+          "unique": {
+            "live_form_chg_dir": 1,
+            "live_form_att_dir": 3,
+            "live_form_def_dir": 3
+          }
+        },
+        "meaningful": true
+      },
+      "extra_card_rows": 0
+    },
+    "2024-25_2025-01": {
+      "train_rows": 143446,
+      "all_rows": 143446,
+      "valid_rows": 7352,
+      "formation": {
+        "train": {
+          "xi_model_fixtures": 3796,
+          "xi_independent_at_t20": 0,
+          "finite": {
+            "live_form_chg_dir": 143218,
+            "live_form_att_dir": 143218,
+            "live_form_def_dir": 143218
+          },
+          "unique": {
+            "live_form_chg_dir": 1,
+            "live_form_att_dir": 3,
+            "live_form_def_dir": 3
+          }
+        },
+        "valid": {
+          "xi_model_fixtures": 184,
+          "xi_independent_at_t20": 0,
+          "finite": {
+            "live_form_chg_dir": 7352,
+            "live_form_att_dir": 7352,
+            "live_form_def_dir": 7352
+          },
+          "unique": {
+            "live_form_chg_dir": 1,
+            "live_form_att_dir": 3,
+            "live_form_def_dir": 3
+          }
+        },
+        "meaningful": true
+      },
+      "extra_card_rows": 0
+    },
+    "2024-25_2025-02": {
+      "train_rows": 150798,
+      "all_rows": 150798,
+      "valid_rows": 7792,
+      "formation": {
+        "train": {
+          "xi_model_fixtures": 3980,
+          "xi_independent_at_t20": 0,
+          "finite": {
+            "live_form_chg_dir": 150570,
+            "live_form_att_dir": 150570,
+            "live_form_def_dir": 150570
+          },
+          "unique": {
+            "live_form_chg_dir": 1,
+            "live_form_att_dir": 3,
+            "live_form_def_dir": 3
+          }
+        },
+        "valid": {
+          "xi_model_fixtures": 195,
+          "xi_independent_at_t20": 0,
+          "finite": {
+            "live_form_chg_dir": 7792,
+            "live_form_att_dir": 7792,
+            "live_form_def_dir": 7792
+          },
+          "unique": {
+            "live_form_chg_dir": 1,
+            "live_form_att_dir": 3,
+            "live_form_def_dir": 3
+          }
+        },
+        "meaningful": true
+      },
+      "extra_card_rows": 0
+    },
+    "2024-25_2025-03": {
+      "train_rows": 158590,
+      "all_rows": 158590,
+      "valid_rows": 6480,
+      "formation": {
+        "train": {
+          "xi_model_fixtures": 4175,
+          "xi_independent_at_t20": 0,
+          "finite": {
+            "live_form_chg_dir": 158362,
+            "live_form_att_dir": 158362,
+            "live_form_def_dir": 158362
+          },
+          "unique": {
+            "live_form_chg_dir": 1,
+            "live_form_att_dir": 3,
+            "live_form_def_dir": 3
+          }
+        },
+        "valid": {
+          "xi_model_fixtures": 164,
+          "xi_independent_at_t20": 0,
+          "finite": {
+            "live_form_chg_dir": 6480,
+            "live_form_att_dir": 6480,
+            "live_form_def_dir": 6480
+          },
+          "unique": {
+            "live_form_chg_dir": 1,
+            "live_form_att_dir": 3,
+            "live_form_def_dir": 3
+          }
+        },
+        "meaningful": true
+      },
+      "extra_card_rows": 0
+    },
+    "2024-25_2025-04": {
+      "train_rows": 165070,
+      "all_rows": 165070,
+      "valid_rows": 8108,
+      "formation": {
+        "train": {
+          "xi_model_fixtures": 4339,
+          "xi_independent_at_t20": 0,
+          "finite": {
+            "live_form_chg_dir": 164842,
+            "live_form_att_dir": 164842,
+            "live_form_def_dir": 164842
+          },
+          "unique": {
+            "live_form_chg_dir": 1,
+            "live_form_att_dir": 3,
+            "live_form_def_dir": 3
+          }
+        },
+        "valid": {
+          "xi_model_fixtures": 203,
+          "xi_independent_at_t20": 0,
+          "finite": {
+            "live_form_chg_dir": 8108,
+            "live_form_att_dir": 8108,
+            "live_form_def_dir": 8108
+          },
+          "unique": {
+            "live_form_chg_dir": 1,
+            "live_form_att_dir": 3,
+            "live_form_def_dir": 3
+          }
+        },
+        "meaningful": true
+      },
+      "extra_card_rows": 0
+    },
+    "2024-25_2025-05": {
+      "train_rows": 173178,
+      "all_rows": 173178,
+      "valid_rows": 6386,
+      "formation": {
+        "train": {
+          "xi_model_fixtures": 4542,
+          "xi_independent_at_t20": 0,
+          "finite": {
+            "live_form_chg_dir": 172950,
+            "live_form_att_dir": 172950,
+            "live_form_def_dir": 172950
+          },
+          "unique": {
+            "live_form_chg_dir": 1,
+            "live_form_att_dir": 3,
+            "live_form_def_dir": 3
+          }
+        },
+        "valid": {
+          "xi_model_fixtures": 185,
+          "xi_independent_at_t20": 0,
+          "finite": {
+            "live_form_chg_dir": 6386,
+            "live_form_att_dir": 6386,
+            "live_form_def_dir": 6386
+          },
+          "unique": {
+            "live_form_chg_dir": 1,
+            "live_form_att_dir": 3,
+            "live_form_def_dir": 3
+          }
+        },
+        "meaningful": true
+      },
+      "extra_card_rows": 0
+    },
+    "2025-26_2025-08": {
+      "train_rows": 179564,
+      "all_rows": 179564,
+      "valid_rows": 0,
+      "formation": {
+        "train": {
+          "xi_model_fixtures": 4727,
+          "xi_independent_at_t20": 0,
+          "finite": {
+            "live_form_chg_dir": 179336,
+            "live_form_att_dir": 179336,
+            "live_form_def_dir": 179336
+          },
+          "unique": {
+            "live_form_chg_dir": 1,
+            "live_form_att_dir": 3,
+            "live_form_def_dir": 3
+          }
+        },
+        "valid": {
+          "xi_model_fixtures": 0,
+          "xi_independent_at_t20": 0,
+          "finite": {
+            "live_form_chg_dir": 0,
+            "live_form_att_dir": 0,
+            "live_form_def_dir": 0
+          },
+          "unique": {
+            "live_form_chg_dir": 0,
+            "live_form_att_dir": 0,
+            "live_form_def_dir": 0
+          }
+        },
+        "meaningful": false
+      },
+      "extra_card_rows": 0
+    },
+    "2025-26_2025-09": {
+      "train_rows": 179020,
+      "all_rows": 179564,
+      "valid_rows": 2400,
+      "formation": {
+        "train": {
+          "xi_model_fixtures": 4710,
+          "xi_independent_at_t20": 0,
+          "finite": {
+            "live_form_chg_dir": 178792,
+            "live_form_att_dir": 178792,
+            "live_form_def_dir": 178792
+          },
+          "unique": {
+            "live_form_chg_dir": 1,
+            "live_form_att_dir": 3,
+            "live_form_def_dir": 3
+          }
+        },
+        "valid": {
+          "xi_model_fixtures": 86,
+          "xi_independent_at_t20": 0,
+          "finite": {
+            "live_form_chg_dir": 2400,
+            "live_form_att_dir": 2400,
+            "live_form_def_dir": 2400
+          },
+          "unique": {
+            "live_form_chg_dir": 5,
+            "live_form_att_dir": 11,
+            "live_form_def_dir": 15
+          }
+        },
+        "meaningful": true
+      },
+      "extra_card_rows": 0
+    },
+    "2025-26_2025-10": {
+      "train_rows": 177332,
+      "all_rows": 181964,
+      "valid_rows": 4612,
+      "formation": {
+        "train": {
+          "xi_model_fixtures": 4667,
+          "xi_independent_at_t20": 0,
+          "finite": {
+            "live_form_chg_dir": 177104,
+            "live_form_att_dir": 177104,
+            "live_form_def_dir": 177104
+          },
+          "unique": {
+            "live_form_chg_dir": 5,
+            "live_form_att_dir": 11,
+            "live_form_def_dir": 15
+          }
+        },
+        "valid": {
+          "xi_model_fixtures": 165,
+          "xi_independent_at_t20": 0,
+          "finite": {
+            "live_form_chg_dir": 4612,
+            "live_form_att_dir": 4612,
+            "live_form_def_dir": 4612
+          },
+          "unique": {
+            "live_form_chg_dir": 5,
+            "live_form_att_dir": 11,
+            "live_form_def_dir": 15
+          }
+        },
+        "meaningful": true
+      },
+      "extra_card_rows": 0
+    },
+    "2025-26_2025-11": {
+      "train_rows": 172610,
+      "all_rows": 186576,
+      "valid_rows": 5264,
+      "formation": {
+        "train": {
+          "xi_model_fixtures": 4571,
+          "xi_independent_at_t20": 0,
+          "finite": {
+            "live_form_chg_dir": 172382,
+            "live_form_att_dir": 172382,
+            "live_form_def_dir": 172382
+          },
+          "unique": {
+            "live_form_chg_dir": 5,
+            "live_form_att_dir": 11,
+            "live_form_def_dir": 15
+          }
+        },
+        "valid": {
+          "xi_model_fixtures": 188,
+          "xi_independent_at_t20": 0,
+          "finite": {
+            "live_form_chg_dir": 5264,
+            "live_form_att_dir": 5264,
+            "live_form_def_dir": 5264
+          },
+          "unique": {
+            "live_form_chg_dir": 5,
+            "live_form_att_dir": 11,
+            "live_form_def_dir": 15
+          }
+        },
+        "meaningful": true
+      },
+      "extra_card_rows": 982
+    },
+    "2025-26_2025-12": {
+      "train_rows": 173298,
+      "all_rows": 191840,
+      "valid_rows": 4760,
+      "formation": {
+        "train": {
+          "xi_model_fixtures": 4643,
+          "xi_independent_at_t20": 0,
+          "finite": {
+            "live_form_chg_dir": 173070,
+            "live_form_att_dir": 173070,
+            "live_form_def_dir": 173070
+          },
+          "unique": {
+            "live_form_chg_dir": 5,
+            "live_form_att_dir": 11,
+            "live_form_def_dir": 15
+          }
+        },
+        "valid": {
+          "xi_model_fixtures": 170,
+          "xi_independent_at_t20": 0,
+          "finite": {
+            "live_form_chg_dir": 4760,
+            "live_form_att_dir": 4760,
+            "live_form_def_dir": 4760
+          },
+          "unique": {
+            "live_form_chg_dir": 5,
+            "live_form_att_dir": 11,
+            "live_form_def_dir": 15
+          }
+        },
+        "meaningful": true
+      },
+      "extra_card_rows": 1846
+    },
+    "2025-26_2026-01": {
+      "train_rows": 176546,
+      "all_rows": 196600,
+      "valid_rows": 6244,
+      "formation": {
+        "train": {
+          "xi_model_fixtures": 4775,
+          "xi_independent_at_t20": 0,
+          "finite": {
+            "live_form_chg_dir": 176318,
+            "live_form_att_dir": 176318,
+            "live_form_def_dir": 176318
+          },
+          "unique": {
+            "live_form_chg_dir": 5,
+            "live_form_att_dir": 11,
+            "live_form_def_dir": 15
+          }
+        },
+        "valid": {
+          "xi_model_fixtures": 223,
+          "xi_independent_at_t20": 0,
+          "finite": {
+            "live_form_chg_dir": 6244,
+            "live_form_att_dir": 6244,
+            "live_form_def_dir": 6244
+          },
+          "unique": {
+            "live_form_chg_dir": 5,
+            "live_form_att_dir": 11,
+            "live_form_def_dir": 15
+          }
+        },
+        "meaningful": true
+      },
+      "extra_card_rows": 2142
+    },
+    "2025-26_2026-02": {
+      "train_rows": 175364,
+      "all_rows": 202844,
+      "valid_rows": 5344,
+      "formation": {
+        "train": {
+          "xi_model_fixtures": 4810,
+          "xi_independent_at_t20": 0,
+          "finite": {
+            "live_form_chg_dir": 175136,
+            "live_form_att_dir": 175136,
+            "live_form_def_dir": 175136
+          },
+          "unique": {
+            "live_form_chg_dir": 5,
+            "live_form_att_dir": 11,
+            "live_form_def_dir": 15
+          }
+        },
+        "valid": {
+          "xi_model_fixtures": 193,
+          "xi_independent_at_t20": 0,
+          "finite": {
+            "live_form_chg_dir": 5344,
+            "live_form_att_dir": 5344,
+            "live_form_def_dir": 5344
+          },
+          "unique": {
+            "live_form_chg_dir": 5,
+            "live_form_att_dir": 11,
+            "live_form_def_dir": 15
+          }
+        },
+        "meaningful": true
+      },
+      "extra_card_rows": 3558
+    },
+    "2025-26_2026-03": {
+      "train_rows": 172572,
+      "all_rows": 208188,
+      "valid_rows": 4648,
+      "formation": {
+        "train": {
+          "xi_model_fixtures": 4800,
+          "xi_independent_at_t20": 0,
+          "finite": {
+            "live_form_chg_dir": 172544,
+            "live_form_att_dir": 172544,
+            "live_form_def_dir": 172544
+          },
+          "unique": {
+            "live_form_chg_dir": 5,
+            "live_form_att_dir": 11,
+            "live_form_def_dir": 15
+          }
+        },
+        "valid": {
+          "xi_model_fixtures": 166,
+          "xi_independent_at_t20": 0,
+          "finite": {
+            "live_form_chg_dir": 4648,
+            "live_form_att_dir": 4648,
+            "live_form_def_dir": 4648
+          },
+          "unique": {
+            "live_form_chg_dir": 5,
+            "live_form_att_dir": 11,
+            "live_form_def_dir": 15
+          }
+        },
+        "meaningful": true
+      },
+      "extra_card_rows": 5038
+    },
+    "2025-26_2026-04": {
+      "train_rows": 171404,
+      "all_rows": 212836,
+      "valid_rows": 6112,
+      "formation": {
+        "train": {
+          "xi_model_fixtures": 4819,
+          "xi_independent_at_t20": 0,
+          "finite": {
+            "live_form_chg_dir": 171376,
+            "live_form_att_dir": 171376,
+            "live_form_def_dir": 171376
+          },
+          "unique": {
+            "live_form_chg_dir": 5,
+            "live_form_att_dir": 11,
+            "live_form_def_dir": 15
+          }
+        },
+        "valid": {
+          "xi_model_fixtures": 178,
+          "xi_independent_at_t20": 0,
+          "finite": {
+            "live_form_chg_dir": 6112,
+            "live_form_att_dir": 6112,
+            "live_form_def_dir": 6112
+          },
+          "unique": {
+            "live_form_chg_dir": 5,
+            "live_form_att_dir": 11,
+            "live_form_def_dir": 15
+          }
+        },
+        "meaningful": true
+      },
+      "extra_card_rows": 6150
+    },
+    "2025-26_2026-05": {
+      "train_rows": 167228,
+      "all_rows": 218948,
+      "valid_rows": 7432,
+      "formation": {
+        "train": {
+          "xi_model_fixtures": 4737,
+          "xi_independent_at_t20": 0,
+          "finite": {
+            "live_form_chg_dir": 167200,
+            "live_form_att_dir": 167200,
+            "live_form_def_dir": 167200
+          },
+          "unique": {
+            "live_form_chg_dir": 5,
+            "live_form_att_dir": 11,
+            "live_form_def_dir": 15
+          }
+        },
+        "valid": {
+          "xi_model_fixtures": 186,
+          "xi_independent_at_t20": 0,
+          "finite": {
+            "live_form_chg_dir": 7432,
+            "live_form_att_dir": 7432,
+            "live_form_def_dir": 7432
+          },
+          "unique": {
+            "live_form_chg_dir": 5,
+            "live_form_att_dir": 11,
+            "live_form_def_dir": 15
+          }
+        },
+        "meaningful": true
+      },
+      "extra_card_rows": 8118
+    }
+  },
+  "allow51": true,
+  "physical_fits": 0,
+  "planned_fit_upper_bound": 536
+}

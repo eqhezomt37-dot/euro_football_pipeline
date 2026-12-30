@@ -1,0 +1,17 @@
+{
+  "native_preflight_log_sha256": "05956be90d50c11e1e742e9134ebf1c59d3613ae240370c8e889825ca9991b74",
+  "old_smoke_receipt_sha256": "d081ffc0daf46f24bc174e4482061213668fe6fce67adeba3c561513b811f53f",
+  "tests_final": {
+    "passed": 51,
+    "exit": 0
+  },
+  "forecast_fit_diagnostic": 10,
+  "native_science_fits": 0,
+  "files": {
+    "baseline_all15.csv": "a90d5b95f62fa0d14de4677999f95880e43e31687188ba1910b0377bce6602b8",
+    "baseline_obs6.csv": "c3ffa706fe27071e04a1a3e9257673b5659d70f895fb11f9cac204a36cd39ceb",
+    "baseline_receipt.json": "a2070e98cc9a35c95eba56b3d5abb34c347a7f5d80788498748d9c24ff3ed835",
+    "preflight_native.json": "6019b7fa7310d79e333a548c6ea4a506b28ec165f7238d7125b211ebeea2c2a8",
+    "smoke_legacy.json": "d081ffc0daf46f24bc174e4482061213668fe6fce67adeba3c561513b811f53f"
+  }
+}
