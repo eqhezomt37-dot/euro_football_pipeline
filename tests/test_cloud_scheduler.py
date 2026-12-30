@@ -782,3 +782,28 @@ def test_late_backup_does_not_fetch_fifa(tmp_path, monkeypatch):
     job = {"job_key": "backup:2025-06-11", "kind": "backup"}
     assert scheduler.run_job(job, date(2025, 6, 11), tmp_path / "db", tmp_path / "backup", tmp_path / "state",
                              tmp_path / "lock", now=datetime(2025, 6, 12, 9, tzinfo=scheduler.BJT)) == "success"
+
+@pytest.mark.parametrize("enabled,report,expected", [
+    ("0", {"status":"STALE"}, False),
+    ("1", {"status":"STALE"}, True),
+    ("1", {"status":"UNKNOWN"}, True),
+    ("yes", {"status":"OK","action":"kept_previous"}, True),
+    ("1", {"status":"OK","action":"replaced"}, False),
+])
+def test_fifa_warning_email_nonblocking_and_opt_in(tmp_path, monkeypatch, enabled, report, expected):
+    monkeypatch.setenv("CLOUD_FIFA_SYNC",enabled)
+    monkeypatch.setattr(scheduler,"backup_database",lambda *_: "mock")
+    monkeypatch.setattr(scheduler,"_refresh_upstream_context_tables",lambda: {})
+    monkeypatch.setattr(scheduler,"_refresh_fifa",lambda _: report)
+    monkeypatch.setattr(scheduler.subprocess,"run",lambda *a,**kw: None)
+    sent=[]
+    def fail_email(subject,body):
+        sent.append(body)
+        raise OSError("offline")
+    monkeypatch.setattr(scheduler,"send_alert_email",fail_email)
+    job={"job_key":"backup:2025-06-11","kind":"backup"}
+    assert scheduler.run_job(job,date(2025,6,11),tmp_path/"db",tmp_path/"backup",tmp_path/"state",tmp_path/"lock",
+                             now=datetime(2025,6,12,8,tzinfo=scheduler.BJT))=="success"
+    assert len(sent)==int(expected)
+    if expected:
+        assert "FIFA 国脚损耗" in sent[0]

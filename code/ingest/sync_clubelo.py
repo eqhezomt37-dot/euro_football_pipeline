@@ -171,9 +171,6 @@ def main(min_date: str = DEFAULT_MIN_DATE, today_only: bool = False) -> int:
 
     with connect(db_path=DB) as conn:
         write_with_retry(conn, lambda: ensure_table(conn))
-        existing_dates = {
-            r[0] for r in conn.execute('SELECT DISTINCT snapshot_date FROM elo_club_ratings').fetchall()
-        }
 
         if today_only:
             rows = fetch_web_snapshot(opener, today_iso, True, fetched_at)
@@ -187,6 +184,10 @@ def main(min_date: str = DEFAULT_MIN_DATE, today_only: bool = False) -> int:
                 )
             print(f'[ClubElo] 今日实时快照({today_iso})入库 {len(rows)} 支俱乐部。', flush=True)
             return 0 if rows else 1
+
+        existing_dates = {
+            r[0] for r in conn.execute('SELECT DISTINCT snapshot_date FROM elo_club_ratings').fetchall()
+        }
 
         archive_rows, max_archive_date = fetch_archive_rows(opener, min_date, fetched_at)
         if archive_rows:

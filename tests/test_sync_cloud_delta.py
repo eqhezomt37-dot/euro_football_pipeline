@@ -270,8 +270,8 @@ def test_cli_subprocess_contract_exit_codes_env_and_streams(tmp_path):
     assert 'trusted-authority' in bad_pair.stderr
 
 
-def test_fixtures_export_and_merge_updates_unfinished_idempotently(tmp_path):
-    """验证 --include-fixtures 只读导出近期赛程、自动补齐未完赛行，且重复合并严格幂等。"""
+def test_fixtures_export_and_merge_fills_null_without_status_overwrite(tmp_path):
+    """验证 --include-fixtures 只读导出近期赛程、仅补空，未完赛状态非空冲突不覆写，且重复合并严格幂等。"""
     fixture_sql = '''CREATE TABLE fixtures (
         fixture_id TEXT PRIMARY KEY, kickoff_utc TEXT, status TEXT,
         home_goals INTEGER, away_goals INTEGER, home_cards INTEGER)'''
@@ -301,4 +301,6 @@ def test_fixtures_export_and_merge_updates_unfinished_idempotently(tmp_path):
     check = sqlite3.connect(local_path)
     rows = dict(check.execute('SELECT fixture_id, status || ":" || home_goals || "-" || away_goals || ":" || home_cards FROM fixtures').fetchall())
     check.close()
-    assert rows == {'new-1': 'FT:2-1:4', 'new-2': 'FT:0-0:3'}
+    assert '同键冲突未覆盖 1' in first.stdout
+    assert '同键冲突未覆盖 1' in second.stdout
+    assert rows == {'new-1': 'NS:2-1:4', 'new-2': 'FT:0-0:3'}

@@ -768,11 +768,17 @@ def run_job(job: dict, target_day: date, db_path: Path, backup_dir: Path,
                     print("[fifa-shadow] " + json.dumps(fifa, ensure_ascii=False), flush=True)
                 failed_upstream = {name: info for name, info in upstream_summary.items()
                                    if info.get("status") == "failed"}
-                if failed_upstream:
-                    lines = ["08:00 备份已完成，但以下上游同步重试后仍失败："]
-                    lines.extend(f"- {name}：{item.get('attempts', 0)} 次；{item.get('error') or '未知错误'}"
-                                 for name, item in failed_upstream.items())
-                    send_alert_email(f"[足球上游告警] {target_day} 08:00 同步失败汇总", "\n".join(lines))
+                lines = [f"- {name}：{item.get('attempts', 0)} 次；{item.get('error') or '未知错误'}"
+                         for name, item in failed_upstream.items()]
+                if (fifa is not None and os.getenv("CLOUD_FIFA_SYNC", "").strip().lower() in ("1", "true", "yes")
+                        and (fifa.get("status") in ("STALE", "UNKNOWN") or fifa.get("action") == "kept_previous")):
+                    lines.append(f"- FIFA 国脚损耗（影子旁路，不影响备份）：{fifa.get('status')}；{fifa.get('action', 'health_only')}")
+                if lines:
+                    try:
+                        send_alert_email(f"[足球上游告警] {target_day} 08:00 同步失败汇总",
+                                         "\n".join(["08:00 备份已完成，上游维护提示：", *lines]))
+                    except Exception as exc:
+                        print(f"[upstream-alert] {type(exc).__name__}", flush=True)
                 # 08:00 绝对低峰顺手同步传足最新在售与昨日开奖公告（非阻塞容错）。
                 try:
                     subprocess.run(
