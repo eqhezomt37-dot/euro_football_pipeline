@@ -1,0 +1,16 @@
+{
+  "status": "BLOCKED",
+  "reason": "缺同源 31 窗基线预测或有签名的六窗所需完整成熟历史；旧底表不代填。",
+  "physical_fits": 0,
+  "frozen_history": null,
+  "source": "clean provider-cutoff reconstruction",
+  "selector": "60d / q70 / 0.70 / ev>.06 / dynamic 30% / mirror",
+  "files": {
+    "all15.csv": "ff68598dbe31bebfcfb48366d4ff9d5a4282a63976978cafbc6608132de2c505",
+    "obs6.csv": "57ab35493172471f5e9e81721dd4789e028f2f1094605fde84cea1e762b83aaf"
+  },
+  "legacy": {
+    "baseline_all15.csv": "a90d5b95f62fa0d14de4677999f95880e43e31687188ba1910b0377bce6602b8",
+    "baseline_obs6.csv": "c3ffa706fe27071e04a1a3e9257673b5659d70f895fb11f9cac204a36cd39ceb"
+  }
+}

@@ -1,0 +1,68 @@
+{
+  "dev": {
+    "fixtures_roster": 9,
+    "rows": 352,
+    "wrong_1900_lock_count": 0,
+    "source_diagnostics": {
+      "ok": 88,
+      "audited_endpoints": 88,
+      "later_than_early_cutoff": 49,
+      "erroneous_early_locks": 0,
+      "no_eligible_record": 2
+    },
+    "rows_with_fresh_capture_same_price": 0,
+    "diff": {
+      "old": 352,
+      "new": 352,
+      "shared_market_side": 352,
+      "shared_strong_key": 318,
+      "missing_side": 0,
+      "added_side": 0,
+      "changed_line": 34,
+      "changed_water_same_line": 144,
+      "changed_settlement": 8,
+      "same_line_different_settlement": 0
+    },
+    "seconds": 23.66,
+    "peak_mib": 493.3,
+    "code_sha256": {
+      "scripts/v4_true_t20_rebuild.py": "f6160ed19b365f1ca7c7b29a27adee56b68460a8c100947cbe25be0847cde9cc",
+      "scripts/v4_t20_quote_source.py": "20a7afd2c9335fe46f7dfbfe8225547a241a6996b8398458cabf9356ba36d678",
+      "model/features/build_big5_v2.py": "822202fc66af02091b073ab13f19e3d22b1fff2d5132106f6ae2f9c0ca8f39d5"
+    },
+    "receipt_sha256": "04ee281a8bd18fd6d9e54724cff18bff18577193efd0fc182272bbd812651a6c"
+  },
+  "stress": {
+    "fixtures_roster": 9,
+    "rows": 264,
+    "wrong_1900_lock_count": 0,
+    "source_diagnostics": {
+      "ok": 74,
+      "audited_endpoints": 74,
+      "later_than_early_cutoff": 42,
+      "erroneous_early_locks": 0,
+      "no_eligible_record": 6
+    },
+    "rows_with_fresh_capture_same_price": 0,
+    "diff": {
+      "old": 264,
+      "new": 264,
+      "shared_market_side": 264,
+      "shared_strong_key": 226,
+      "missing_side": 0,
+      "added_side": 0,
+      "changed_line": 38,
+      "changed_water_same_line": 106,
+      "changed_settlement": 6,
+      "same_line_different_settlement": 0
+    },
+    "seconds": 24.12,
+    "peak_mib": 493.1,
+    "code_sha256": {
+      "scripts/v4_true_t20_rebuild.py": "f6160ed19b365f1ca7c7b29a27adee56b68460a8c100947cbe25be0847cde9cc",
+      "scripts/v4_t20_quote_source.py": "20a7afd2c9335fe46f7dfbfe8225547a241a6996b8398458cabf9356ba36d678",
+      "model/features/build_big5_v2.py": "822202fc66af02091b073ab13f19e3d22b1fff2d5132106f6ae2f9c0ca8f39d5"
+    },
+    "receipt_sha256": "895e2221abfd1d24967350e415289ffea9695a487b2011e2f2454f2c132bc29f"
+  }
+}

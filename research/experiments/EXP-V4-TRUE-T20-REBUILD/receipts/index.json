@@ -1,0 +1,48 @@
+{
+  "baseline": "22c0b76529090e3e205b7cf1357500b9b6b05c8f",
+  "prior_code": "8424aaa8a72336ca3e4557f76fe07ce6aaf95ebd",
+  "research_id": "v4_true_t20_rebuild_20261230",
+  "science_fits": 0,
+  "full_dev_generation": false,
+  "full_stress_generation": false,
+  "scientific_result": "NO_TIME_PROVEN_FORM/NO_NEW_RATES",
+  "official_status": "NOT_AN_ALL_GREEN_GATE",
+  "targeted": {
+    "passed": 59,
+    "seconds": 16.57,
+    "exit": 0
+  },
+  "full_suite": {
+    "passed": 2442,
+    "failed": 6,
+    "skipped": 1,
+    "subtests": 69,
+    "seconds": 69.94,
+    "exit": 1
+  },
+  "failed_baseline_controls": {
+    "original_three_tracked_sources_imported_from_git": true,
+    "same_6_failures": true,
+    "exit": 1
+  },
+  "files": {
+    "smoke_dev.json": "7251ba8960eea665f98140700cf829839c8e82faaa3b38d6e08b14e1452e158e",
+    "smoke_stress.json": "39edc11cdb2a1f3816137486d807351d1ac5dbcd4490b4ae59532bab09cb8cd0",
+    "xi_inventory.json": "e8dea9bb0f088f94962850487bbda4bc604f99254dd2806679e5cbf141c791de",
+    "blocked_all15.csv": "ff68598dbe31bebfcfb48366d4ff9d5a4282a63976978cafbc6608132de2c505",
+    "blocked_obs6.csv": "57ab35493172471f5e9e81721dd4789e028f2f1094605fde84cea1e762b83aaf",
+    "blocked_evaluation.json": "9d2a78bc7255db14db3919fa2c73eac677e74490f05b40951204b5a0a82c21f4",
+    "final_smoke.json": "1f2a47c60a121d4a1ced59337146f43f9cca430a2c90cc1ed16b2a0d8b6afd14"
+  },
+  "local_logs": {
+    "targeted_final.log": "3754f7274a095cd2a1d0c50e7f5e97566ea9ddc9a2fb7eb0baccb383b7e97747",
+    "full_pytest.log": "5791183bb2b09da43079b534372900c5a209c561425f15ff5ff999462e0927f6",
+    "baseline_failed_nodes.log": "c008954e9a6a13dc597880eb491f72f4cbdc07edfc0aa994d574669a8577f483"
+  },
+  "pending": [
+    "AGY full Dev/pressure background rebuild",
+    "actual environment source freshness and production telemetry",
+    "six windows 51/54 model comparison not identifiable under available lineup data",
+    "full suite non-green on baseline"
+  ]
+}
