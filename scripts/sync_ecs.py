@@ -353,7 +353,7 @@ def main(argv=None, *, root=ROOT):
     for command in LOG_NAMES:
         p = sub.add_parser(command)
         p.add_argument("--ecs-host", default=os.getenv("ECS_HOST", "39.108.73.127"))
-        p.add_argument("--ssh-key", type=Path, default=Path(os.getenv("ECS_SSH_KEY", str(Path.home() / ".ssh" / "euro_football_ecs"))))
+        p.add_argument("--ssh-key", type=Path, default=Path(os.getenv("ECS_SSH_KEY", str(Path.home() / ".ssh" / "aliyun_ecs_ed25519"))))
         p.add_argument("--dry-run", action="store_true")
         p.add_argument("--startup-delay", type=int, default=15)
         if command == "pull":
