@@ -9,7 +9,7 @@
   - **31 窗开发三季**：`1,322` 单（周均 `11.7`）/ 不败 **`63.09%`** / **`+298.0U`** / 回撤 **`7.0U`** / 实水 **`+146.11W`（`+11.05%`）**（纯真盘护栏 `1,326 / 61.76% / +103.31W`）。
   - **共同 6 窗正面完胜现役 V3.4**：V4 **`244` 单 / `68.85%` / `+78.5U` / 回撤 `3.0U` / `+47.04W`（`+19.28%`）** vs V3.4 原生 `64.17% / +50.5U / 回撤 7.0U / +25.50W`。
   - **`2026-27` 只读压力季**：`165` 单 / `59.39%` / `+17.0U` / `+0.71W`。
-- **Wave 1–3 全部探索已收官（详见 [FINDINGS.md](FINDINGS.md)）**：CatBoost 三连证伪、6 项后处理微调见顶、联合损失 6 窗显著为负；WW/JC/ZC 维持 V3.4；P0+P1 本地数据补齐 5/5 跑通（刷新至 `2026-12-30`）；特征覆盖率红线（禁拿 `!= 0` 替代 `has_*_mask`）已写入 [docs/nextgen/AGENTS.md](AGENTS.md)。
+- **Wave 1–3 全部探索已收官（详见 [FINDINGS.md](FINDINGS.md)）**：CatBoost 三连证伪、6 项后处理微调见顶、联合损失 6 窗显著为负；WW/JC/ZC 维持 V3.4；P0+P1 本地数据补齐 5/5 跑通（刷新至 `2026-12-30`）；特征覆盖率红线（禁拿 `!= 0` 替代 `has_*_mask`）已写入 [AGENTS.md](../../AGENTS.md)。
 - **当前并行执行主线（2026-12-30）**：
   - **主线 A（一刀切上线准备，不跑 Shadow）**：Owner 拍板验清后直接切换 `active.json` 顶替 V3.4（保留一键回滚）；正将 V4 临场推理 + 全量 20 池双边报价/首发/裁判原始落盘接进 ECS 调度，本机干跑验绿后切流。
   - **独立扩展 B（五小 7 联赛，不卡五大主线）**：Owner 已授权「历史 T-20 截断代理口径」，`dot/v4-m2-proxy-t20-20261230 @ 3d12a74`（37 测全绿 + 240 场含德乙真实小样通过）已验收，正后台构建全量 7 联赛 54F 代理底表（`artifacts/v4_m2_t20/m2_live_t20_proxy_54f.parquet`），完成后直推 Kaggle/Colab 跑三臂；欧战绝不排除，后续按真 54 列单独评估。
@@ -192,7 +192,7 @@ WW、JC、ZC 按各自独立基座开展，不混入 Big5 的比较分母。
 
 ## 分工与追溯
 
-- 协作红线看 [AGENTS](AGENTS.md)，找模块看 [ARCHITECTURE](ARCHITECTURE.md)，判断旧结论可否复用看 [FINDINGS](FINDINGS.md)。
+- 协作红线看 [AGENTS](../../AGENTS.md)，找模块看 [ARCHITECTURE](ARCHITECTURE.md)，判断旧结论可否复用看 [FINDINGS](FINDINGS.md)。
 - 只读归档：[总计划](archive/20261221_master_plan_v4.md)、[原实施合同](archive/20261221_execution_plan_m0_m4.md)、[决策原文](archive/20261221_decisions_d01_d171.md)。
 - 归档保留原字节；跟随原文中的相对链接，请用[迁移前固定版本](https://github.com/eqhezomt37-dot/euro_football_pipeline/tree/fc0a7d32fd95bea615aa7b5e692bca7f8f2dd8db/docs/nextgen)。
 - [证据索引](evidence/README.md)与[证据路径迁移表](evidence/MIGRATION_INDEX.md)连接原始收据，不在此重抄。

@@ -187,7 +187,7 @@ def test_docs_do_not_use_merged_v2_model_ids():
 
 
 NEXTGEN = ROOT / 'docs' / 'nextgen'
-MAIN_DOCS = 'HANDOFF ARCHITECTURE FINDINGS AGENTS'.split()
+MAIN_DOCS = 'HANDOFF ARCHITECTURE FINDINGS'.split()
 
 
 def _local_doc_links(text):

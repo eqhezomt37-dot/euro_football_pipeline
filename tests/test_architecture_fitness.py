@@ -28,7 +28,7 @@ FORBIDDEN_V4_LEGACY_BRIDGES = {
     "ingest.sync_ultra_5dollar",
 }
 DOCS = ("README.md", "AGENTS.md", *(f"docs/nextgen/{name}.md" for name in
-        ("AGENTS", "ARCHITECTURE", "HANDOFF", "FINDINGS", "evidence/README")))
+        ("ARCHITECTURE", "HANDOFF", "FINDINGS", "evidence/README")))
 DEBTS = ("scripts_train", "scripts_eval", "sys_path", "core_exceptions")
 RATCHET = "configs/architecture_ratchet.json"
 SKIP = {"__pycache__", "node_modules", "venv"}
