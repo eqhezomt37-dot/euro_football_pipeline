@@ -6,12 +6,9 @@ import hashlib
 import json
 import os
 from pathlib import Path
-import sys
 import tempfile
 import time
 
-CODE = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(CODE))
 os.environ.setdefault("V4_RESEARCH_ROOT", "D:/euro_football_pipeline")
 from scripts import v4_early_dual_devonly as early, v4_cards_stress_head as head
 from scripts import v4_live_policy_tighten as tab

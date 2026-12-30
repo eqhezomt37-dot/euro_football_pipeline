@@ -12,7 +12,6 @@ from importlib.metadata import version
 import io
 import json
 from pathlib import Path
-import sys
 import tempfile
 import time
 from unittest.mock import patch
@@ -22,7 +21,6 @@ import pandas as pd
 import psutil
 
 CODE = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(CODE))
 from scripts import kaggle_m3_batch4_runner as b4
 from products import settlement
 
