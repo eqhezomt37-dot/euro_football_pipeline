@@ -420,7 +420,7 @@ def _ready_at_series(frame: pd.DataFrame) -> pd.Series:
     return ready
 
 
-def _opening_lookup(source: pd.DataFrame) -> pd.DataFrame:
+def _opening_lookup(source: pd.DataFrame, *, native_nulls=False) -> pd.DataFrame:
     """基于 19:00 截点纯真实报价，按零 κ 无参数泊松构建主盘与派生盘查找表。"""
     empty_cols = [
         "match_id", "market_key", "recorded_at", "side_tag",
@@ -544,18 +544,18 @@ def _opening_lookup(source: pd.DataFrame) -> pd.DataFrame:
     if not one.empty:
         inv = 1.0 / one[["src_first", "src_draw", "src_second"]]
         inv = inv.div(inv.sum(axis=1), axis=0)
-        lookup["i1x2_home"] = lookup["match_id"].map(inv["src_first"]).fillna(0.44)
-        lookup["i1x2_draw"] = lookup["match_id"].map(inv["src_draw"]).fillna(0.27)
-        lookup["i1x2_gap"] = lookup["match_id"].map(inv["src_first"] - inv["src_second"]).fillna(0.15)
+        lookup["i1x2_home"] = lookup["match_id"].map(inv["src_first"]).fillna(np.nan if native_nulls else 0.44)
+        lookup["i1x2_draw"] = lookup["match_id"].map(inv["src_draw"]).fillna(np.nan if native_nulls else 0.27)
+        lookup["i1x2_gap"] = lookup["match_id"].map(inv["src_first"] - inv["src_second"]).fillna(np.nan if native_nulls else 0.15)
     else:
-        lookup["i1x2_home"], lookup["i1x2_draw"], lookup["i1x2_gap"] = 0.44, 0.27, 0.15
+        lookup["i1x2_home"], lookup["i1x2_draw"], lookup["i1x2_gap"] = (np.nan, np.nan, np.nan) if native_nulls else (0.44, 0.27, 0.15)
 
     eff_piv = odds.pivot(index="match_id", columns="market_key", values="eff").reindex(
         columns=["corner_asian", "asian_handicap", "corner_line", "goal_line", "corner_line_half"]
     )
-    lookup["xm_hcap_cor"] = lookup["match_id"].map(eff_piv["corner_asian"] - 2.0 * eff_piv["asian_handicap"]).fillna(0.0)
-    lookup["xm_cor_goal"] = lookup["match_id"].map(eff_piv["corner_line"] / eff_piv["goal_line"].clip(lower=0.5)).fillna(3.8)
-    lookup["xm_half_cor"] = lookup["match_id"].map(eff_piv["corner_line_half"] / eff_piv["corner_line"].clip(lower=1.0)).fillna(0.47)
+    lookup["xm_hcap_cor"] = lookup["match_id"].map(eff_piv["corner_asian"] - 2.0 * eff_piv["asian_handicap"]).fillna(np.nan if native_nulls else 0.0)
+    lookup["xm_cor_goal"] = lookup["match_id"].map(eff_piv["corner_line"] / eff_piv["goal_line"].clip(lower=0.5)).fillna(np.nan if native_nulls else 3.8)
+    lookup["xm_half_cor"] = lookup["match_id"].map(eff_piv["corner_line_half"] / eff_piv["corner_line"].clip(lower=1.0)).fillna(np.nan if native_nulls else 0.47)
     return lookup.reindex(columns=empty_cols)
 
 
@@ -822,7 +822,7 @@ def _legacy_rates(spine: pd.DataFrame, targets: pd.DataFrame, old_metrics: dict[
     return result
 
 
-def _repair_schedule_asof(out: pd.DataFrame, spine: pd.DataFrame, main_db: Path) -> pd.Series:
+def _repair_schedule_asof(out: pd.DataFrame, spine: pd.DataFrame, main_db: Path, *, native_nulls=False) -> pd.Series:
     """仅回放己队 19:00 后成熟、但开球前已完赛的赛程记录。"""
     covered = out.loc[out["opening_covered"], ["match_id", "cutoff_1900_utc", "kickoff_utc"]].drop_duplicates("match_id")
     if covered.empty:
@@ -883,9 +883,11 @@ def _repair_schedule_asof(out: pd.DataFrame, spine: pd.DataFrame, main_db: Path)
         affected.append(int(target.fixture_id))
         decision_asof = cutoff - _BUFFER
         team_schedule = []
+        any_mature_history = False
         for team_name in own_teams:
             norm_name = _schedule_team_key(team_name) if pd.notna(team_name) else ""
             games = schedule_by_team.get(norm_name, ())
+            any_mature_history |= any(when < target_kickoff and when <= decision_asof for when, _ in games)
             dates = [kickoff.to_pydatetime() for kickoff, _ in games]
             schedule = [(kickoff.to_pydatetime(), "league") for kickoff, _ in games]
             team_schedule.append(compute_schedule_load(
@@ -904,7 +906,7 @@ def _repair_schedule_asof(out: pd.DataFrame, spine: pd.DataFrame, main_db: Path)
                     directions["h_sign"] * team_schedule[0][pos]
                     + directions["a_sign"] * team_schedule[1][pos]
                 )
-            out.loc[row_mask, col] = values
+            out.loc[row_mask, col] = np.nan if native_nulls and not any_mature_history else values
     return pd.Series(affected, dtype="int64")
 
 
@@ -972,7 +974,7 @@ def _sos_team_means(spine: pd.DataFrame, old_metrics: dict[int, dict], targets: 
     return pd.DataFrame(rows, columns=["fixture_id", "sos_home", "sos_away"]).set_index("fixture_id")
 
 
-def _repair_asof(out: pd.DataFrame, base: pd.DataFrame, matches: pd.DataFrame, spine: pd.DataFrame, main_db: Path, actuals=None) -> pd.Series:
+def _repair_asof(out: pd.DataFrame, base: pd.DataFrame, matches: pd.DataFrame, spine: pd.DataFrame, main_db: Path, actuals=None, *, native_nulls=False) -> pd.Series:
     """对 19:00 截点与开球之间存在滞后完赛影响的场次，严格按 cutoff_1900_utc 回放历史状态。"""
     spine_ready = _ready_at_series(spine)
     finished = spine.loc[spine["status"].eq("finished"), ["league"]].assign(ready_at=spine_ready.loc[spine["status"].eq("finished")])
@@ -982,7 +984,7 @@ def _repair_asof(out: pd.DataFrame, base: pd.DataFrame, matches: pd.DataFrame, s
     previous = _utc(_asof(ask, finished, ["league"], "kickoff", "ready_at", ["last_ready"])["last_ready"])
     ids = ask.loc[previous.gt(ask["cutoff_1900_utc"]), "match_id"]
     if ids.empty:
-        return _repair_schedule_asof(out, spine, main_db)
+        return _repair_schedule_asof(out, spine, main_db, native_nulls=native_nulls)
     targets = spine.loc[spine["fixture_id"].isin(ids), ["fixture_id", "league", "season", "kickoff_utc", "norm_home", "norm_away"]].copy()
     targets["cutoff_1900_utc"] = targets["fixture_id"].map(ask.set_index("match_id")["cutoff_1900_utc"])
     replay = spine.assign(decision_as_of_utc=spine["fixture_id"].map(targets.set_index("fixture_id")["cutoff_1900_utc"]))
@@ -1000,7 +1002,7 @@ def _repair_asof(out: pd.DataFrame, base: pd.DataFrame, matches: pd.DataFrame, s
     is_half_arr = part["is_half"].astype(bool).to_numpy()
     line = _num(part, "line").to_numpy(float)
     team_dir = sign * np.where(team & ~home_tt, -1.0, 1.0)
-    ref_cards = rf["ref_eff_cards_bayes"].fillna(4.0)
+    ref_cards = rf["ref_eff_cards_bayes"] if native_nulls else rf["ref_eff_cards_bayes"].fillna(4.0)
     home, away = [np.select([part["mcat"].eq(cat) for cat in _CATS], [ev[f"{venue}_{cat}"] for cat in _CATS]) for venue in ("home", "away")]
     columns = {}
     # 已有 EV11 与赛程列沿用权威 v2_prematch/build_big5_v2 计算结果；
@@ -1019,7 +1021,7 @@ def _repair_asof(out: pd.DataFrame, base: pd.DataFrame, matches: pd.DataFrame, s
         "ref_cards_std": sign * rf["ref_cards_std"].fillna(1.8),
         "ref_red_rate": sign * rf["ref_red_rate"].fillna(0.12),
         "ref_home_bias_dir": team_dir * rf["ref_home_card_bias"].fillna(0.0),
-        "ref_fouls_bayes": sign * rf["ref_fouls_bayes"].fillna(23.0),
+        "ref_fouls_bayes": sign * (rf["ref_fouls_bayes"] if native_nulls else rf["ref_fouls_bayes"].fillna(23.0)),
         "card_ref_inter": np.where(part["mcat"].eq("card"), sign * (ref_cards - 4.0), 0.0),
         "card_clash_edge": np.where(part["mcat"].eq("card"), sign * (home + away - 4.0) * ref_cards / 4.0, 0.0),
     })
@@ -1056,10 +1058,15 @@ def _repair_asof(out: pd.DataFrame, base: pd.DataFrame, matches: pd.DataFrame, s
         current = part.assign(referee=part["match_id"].map(refs), asof=part["cutoff_1900_utc"])
         ref_hist = _cum_asof(current, past, ["referee", "mcat", "kind"], ["unit", "n"])
         columns["ref_mkt_unit"] = sign * ref_hist["unit"] / (ref_hist["n"] + 8.0)
+    if native_nulls:
+        # Invalidate the *source* masks again after replay; the old closing-time masks may differ.
+        out.loc[mask, "has_pitch_mask"] = np.isfinite(columns["xg_edge_all"]).astype(np.float64)
+        names = rf["referee_norm"].astype("string").str.strip().str.casefold()
+        out.loc[mask, "referee_valid"] = (~names.fillna("").isin(("", "none", "unknown", "unk", "null", "tbd", "n/a", "na", "待定", "未知", "无"))).map({True:"1", False:"0"})
     for col, values in columns.items():
         if col in out:
             out.loc[mask, col] = values
-    schedule_ids = _repair_schedule_asof(out, spine, main_db)
+    schedule_ids = _repair_schedule_asof(out, spine, main_db, native_nulls=native_nulls)
     return pd.Series(pd.unique(pd.concat([ids.astype("int64"), schedule_ids])), dtype="int64")
 
 
@@ -1071,10 +1078,16 @@ def _save_frame(frame: pd.DataFrame, path: Path) -> None:
     tmp.replace(path)
 
 
-def _apply_strict_six(out, strict_source):
+def _apply_strict_six(out, strict_source, *, native_nulls=False):
     """只覆盖这六列，不从严格版临时基座拷贝 EV11/SOS 或任何不相关特征。"""
     fields = [*KEY, "six_feature_cutoff_utc", *_STRICT_SIX]
+    if native_nulls:
+        fields.append("feature_missing_contract")
     src = strict_source[fields] if isinstance(strict_source, pd.DataFrame) else pd.read_parquet(strict_source, columns=fields)
+    if native_nulls:
+        from model.features.v4_missing_contract import NATIVE_NULLS
+        if not src["feature_missing_contract"].eq(NATIVE_NULLS).all():
+            raise ValueError("incompatible strict six source generation")
     # 旧终盘线不可参与查找；一个原始比赛/盘/侧最多一条。
     src = src.set_index(KEY[:3], verify_integrity=True)
     rows = out.loc[out["opening_covered"]]
@@ -1094,8 +1107,14 @@ def build_early1900_dataset(
     *,
     spine: pd.DataFrame | None = None,
     strict_six_source: Path | pd.DataFrame | None = None,
+    feature_missing_contract: str | None = None,
 ) -> pd.DataFrame:
     """生成严格无前视泄漏的早盘 19:00 重定价底表（零终盘让角回填）。"""
+    if feature_missing_contract is not None:
+        from model.features.v4_missing_contract import require_generation
+        require_generation(feature_missing_contract)
+        if strict_six_source is None:
+            raise ValueError("new Early generation requires cutoff-proven six-column overlay")
     if early_out is not None:
         target = Path(early_out)
         if target.resolve() == DEFAULT_EARLY.resolve() or target.exists() or target.with_suffix(".coverage.json").exists():
@@ -1115,7 +1134,7 @@ def build_early1900_dataset(
         source = _opening_source(conn, matches)
     # 严禁从 base 回填缺失 corner_asian：无 19:00 真实报价的场次严格留空，不伪造时间戳。
     teams, actuals = _load_match_teams_and_actuals(Path(main_db), ids, dict(zip(matches["match_id"], matches["league"])))
-    lookup = _opening_lookup(source)
+    lookup = (_opening_lookup(source, native_nulls=True) if feature_missing_contract is not None else _opening_lookup(source))
     actual = pd.DataFrame.from_dict(actuals, orient="index").reindex(columns=_ACTUAL_COLS).rename_axis("match_id").astype(float)
     if actual.empty:
         actual.index = pd.Index([], dtype="int64", name="match_id")
@@ -1142,13 +1161,13 @@ def build_early1900_dataset(
     out["decision_as_of_utc"] = out["cutoff_1900_utc"]
     covered = out["opening_covered"]
     if strict_six_source is not None:
-        _apply_strict_six(out, strict_six_source)
+        _apply_strict_six(out, strict_six_source, native_nulls=feature_missing_contract is not None)
 
     print(f"[4/5] 按 19:00 截点修复滞后完赛状态与目标历史 (耗时 {time.perf_counter() - started:.1f}s)...", flush=True)
     before = time.perf_counter()
     if spine is None:
         spine = build_match_spine(db_path=Path(main_db), leagues=BIG5_LEAGUES)
-    affected = _repair_asof(out, base, matches, spine, Path(main_db), actual) if len(spine) else pd.Series(dtype="int64")
+    affected = _repair_asof(out, base, matches, spine, Path(main_db), actual, native_nulls=feature_missing_contract is not None) if len(spine) else pd.Series(dtype="int64")
     history_actual = actual.copy()
     for key in ("hec", "aec"):
         history_actual[key] = pd.Series({fid: a["bucket_" + key] for fid, a in actuals.items()}, dtype=float)
@@ -1190,6 +1209,10 @@ def build_early1900_dataset(
         tot_opt = out["market"].astype(str) + np.where(out["side_tag"].eq("over"), "大", "小")
         out["option"] = (pd.Series(np.where(hcap, hcap_opt, tot_opt), index=out.index) + " " + ln_str).where(covered)
 
+    if feature_missing_contract is not None:
+        from model.features.v4_missing_contract import TAG, finish_rows
+        out = finish_rows(out, "early")
+        coverage[TAG] = feature_missing_contract
     if early_out is not None:
         early_out = Path(early_out)
         _save_frame(out, early_out)
@@ -1223,10 +1246,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--strict-six-source", type=Path, help="由独立 --strict-early-1900 重建的六列来源")
     parser.add_argument("--early-out", type=Path, default=DEFAULT_EARLY, help="无泄漏早盘输出路径")
     parser.add_argument("--main-db", type=Path, default=DEFAULT_MAIN_DB, help="只读主库路径")
+    parser.add_argument("--feature-missing-contract", choices=["v4.native_missing.v1"])
     args = parser.parse_args(argv)
     if args.base_dataset.resolve() == args.early_out.resolve():
         parser.error("输入底表与输出早盘路径不能相同")
-    build_early1900_dataset(args.base_dataset, args.early_out, args.main_db, strict_six_source=args.strict_six_source)
+    build_early1900_dataset(args.base_dataset, args.early_out, args.main_db, strict_six_source=args.strict_six_source, feature_missing_contract=args.feature_missing_contract)
     return 0
 
 
