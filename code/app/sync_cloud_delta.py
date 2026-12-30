@@ -45,6 +45,8 @@ PRIMARY_KEYS = {
     'v2_forecasts': ('forecast_id',), 'v2_quotes': ('quote_id',),
     'v2_decisions': ('decision_id',), 'v2_settlements': ('decision_id',),
 }
+FIXTURES_TABLE = 'fixtures'
+FINISHED_STATUSES = {'FT', 'AET', 'PEN', 'FINISHED', 'MATCH FINISHED', 'COMPLETE', 'COMPLETED'}
 
 
 # 权威侧的追加台账由发布者在更新结算时同事务维护；不将 settled_at 猜成修订序号。
@@ -224,6 +226,75 @@ def table_info(conn, table):
     return [row[1] for row in conn.execute(f'PRAGMA table_info("{table}")')]
 
 
+def _fixture_pk(columns):
+    """兼容 fixture_id / match_id 两种赛程表主键列名。"""
+    for col in ('fixture_id', 'match_id'):
+        if col in columns:
+            return col
+    return None
+
+
+def _is_finished_row(row_map):
+    """判断赛程行是否已具备完赛状态或比分。"""
+    status = str(row_map.get('status') or '').strip().upper()
+    if status in FINISHED_STATUSES:
+        return True
+    return row_map.get('home_goals') is not None and row_map.get('away_goals') is not None
+
+
+def _merge_fixtures(delta, local, counts, dry_run):
+    """幂等合入近 N 天完赛赛程：本地缺失则新增，本地未完赛且云端已完赛则更新，不覆写已完赛历史。"""
+    columns = table_info(delta, FIXTURES_TABLE)
+    has_local = _has_table(local, FIXTURES_TABLE)
+    local_columns = table_info(local, FIXTURES_TABLE) if has_local else columns
+    pk = _fixture_pk(columns)
+    if not pk or pk not in local_columns:
+        raise ValueError('fixtures: 增量或目标缺少赛程主键')
+    usable = [col for col in columns if col in local_columns]
+    names = ','.join(f'"{col}"' for col in usable)
+    marks = ','.join('?' for _ in usable)
+    pk_idx = usable.index(pk)
+    for row in delta.execute(f'SELECT {names} FROM "{FIXTURES_TABLE}"'):
+        key = row[pk_idx]
+        if key is None:
+            continue
+        incoming = dict(zip(usable, row))
+        existing_row = local.execute(
+            f'SELECT {names} FROM "{FIXTURES_TABLE}" WHERE "{pk}" = ? LIMIT 1', (key,)
+        ).fetchone() if has_local else None
+        if existing_row is None:
+            if not dry_run:
+                local.execute(f'INSERT INTO "{FIXTURES_TABLE}" ({names}) VALUES ({marks})', row)
+            counts[0] += 1
+            continue
+        existing = dict(zip(usable, existing_row))
+        if existing == incoming:
+            counts[1] += 1
+            continue
+        # 仅当云端已完赛且（本地未完赛，或本地仍缺关键统计列）时用非空云端字段补齐。
+        if _is_finished_row(incoming) and (
+            not _is_finished_row(existing)
+            or any(existing.get(col) is None and incoming.get(col) is not None for col in usable)
+        ):
+            merged = {
+                col: (incoming[col] if incoming[col] is not None else existing[col])
+                for col in usable
+            }
+            if merged == existing:
+                counts[1] += 1
+                continue
+            if not dry_run:
+                mutable = [col for col in usable if col != pk]
+                assignments = ','.join(f'"{col}"=?' for col in mutable)
+                local.execute(
+                    f'UPDATE "{FIXTURES_TABLE}" SET {assignments} WHERE "{pk}"=?',
+                    (*[merged[col] for col in mutable], key),
+                )
+            counts[2] += 1
+        else:
+            counts[1] += 1
+
+
 def export_delta(args):
     cutoff = (datetime.now(timezone.utc) - timedelta(days=args.days)) if not args.since else None
     since_date = args.since or cutoff.date().isoformat()
@@ -234,16 +305,17 @@ def export_delta(args):
     source.execute("BEGIN")  # 导出过程固定单一 SQLite 读取快照。
     out = Path(args.out).resolve()
     out.parent.mkdir(parents=True, exist_ok=True)
-    counts = {table: 0 for table in TABLES}
+    export_tables = list(TABLES) + ([FIXTURES_TABLE] if getattr(args, 'include_fixtures', False) else [])
+    counts = {table: 0 for table in export_tables}
     try:
         schemas = {row['name']: row['sql'] for row in source.execute(
             "SELECT name,sql FROM sqlite_master WHERE type='table' AND name IN (%s)" %
-            ','.join('?' for _ in TABLES), TABLES) if row['sql']}
+            ','.join('?' for _ in export_tables), export_tables) if row['sql']}
         with tempfile.TemporaryDirectory() as temp_dir:
             small_path = Path(temp_dir) / 'delta.sqlite3'
             target = sqlite3.connect(small_path)
             try:
-                for table in TABLES:
+                for table in export_tables:
                     if table in schemas:
                         target.execute(schemas[table])
 
@@ -301,6 +373,12 @@ def export_delta(args):
                     copy_related('v2_settlements', 'decision_id', decision_ids, ('settled_at_utc',))
                 else:
                     counts['v2_settlements'] = _revision_export(source, target, args, schemas)
+                if getattr(args, 'include_fixtures', False) and FIXTURES_TABLE in schemas:
+                    fix_cols = table_info(source, FIXTURES_TABLE)
+                    if 'kickoff_utc' in fix_cols:
+                        copy_rows(FIXTURES_TABLE, 'WHERE kickoff_utc >= ?', (since_iso,))
+                    elif 'updated_at' in fix_cols:
+                        copy_rows(FIXTURES_TABLE, 'WHERE updated_at >= ?', (since_iso,))
                 target.commit()
             finally:
                 target.close()
@@ -319,7 +397,7 @@ def export_delta(args):
     finally:
         source.close()
     print(f'增量截止日期：{since_date}')
-    for table in TABLES:
+    for table in export_tables:
         print(f'{table}：{counts[table]} 行')
     print(f'输出文件：{out}（{out.stat().st_size / 1024 / 1024:.2f} MB）')
 
@@ -372,6 +450,7 @@ def merge_delta(args):
         raise ValueError('增量包和目标库必须独立')
     # 新增 / 未改动行（含有冲突） / 修订 / 冲突。
     counts = {table: [0, 0, 0, 0] for table in TABLES}
+    has_fixtures_delta = False
     batch_status = None
     with tempfile.TemporaryDirectory() as temp_dir:
         delta_path = open_delta(incoming, temp_dir)
@@ -384,9 +463,13 @@ def merge_delta(args):
             if batch and delta.execute('PRAGMA journal_mode').fetchone()[0] != 'delete':
                 raise ValueError('权威结算包必须是无 WAL 的单文件 SQLite 快照')
             package_sha = _pack_digest(delta_path) if batch else None
+            all_known = (*TABLES, FIXTURES_TABLE)
             schemas = {row[0]: row[1] for row in delta.execute(
                 "SELECT name,sql FROM sqlite_master WHERE type='table' AND name IN (%s)" %
-                ','.join('?' for _ in TABLES), TABLES) if row[1]}
+                ','.join('?' for _ in all_known), all_known) if row[1]}
+            if FIXTURES_TABLE in schemas:
+                has_fixtures_delta = True
+                counts[FIXTURES_TABLE] = [0, 0, 0, 0]
             if args.dry_run:
                 local = open_readonly_db(db_path) if db_path.exists() else None
             else:
@@ -404,6 +487,10 @@ def merge_delta(args):
                             local.execute(schemas[table])
                         if not (batch and table == 'v2_settlements'):
                             _merge_append(delta, local, table, counts[table], args.dry_run)
+                    if has_fixtures_delta:
+                        if not args.dry_run and not _has_table(local, FIXTURES_TABLE):
+                            local.execute(schemas[FIXTURES_TABLE])
+                        _merge_fixtures(delta, local, counts[FIXTURES_TABLE], args.dry_run)
                     if batch:
                         columns = table_info(delta, 'v2_settlements')
                         if (_has_table(local, 'v2_settlements') and
@@ -453,6 +540,7 @@ def main(argv=None):
     export.add_argument('--days', type=int, default=35)
     export.add_argument('--since', help='起始日期 YYYY-MM-DD，包含当天')
     export.add_argument('--out', required=True)
+    export.add_argument('--include-fixtures', action='store_true', help='同时导出近 N 天赛程完赛记录')
     export.add_argument('--authority', help='权威发布端名：可选导出连续、显式版本的结算台账')
     export.add_argument('--revision-scope', help='结算修订的独立范围，仅与 --authority 同用')
     export.add_argument('--after-cursor', type=int, help='结算修订范围下界（不含）')

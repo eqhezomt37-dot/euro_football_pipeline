@@ -268,3 +268,37 @@ def test_cli_subprocess_contract_exit_codes_env_and_streams(tmp_path):
     bad_pair = run_subprocess('merge', '--in', package, '--db', local, '--trusted-authority', 'a', env=env, check=False)
     assert bad_pair.returncode == 2
     assert 'trusted-authority' in bad_pair.stderr
+
+
+def test_fixtures_export_and_merge_updates_unfinished_idempotently(tmp_path):
+    """验证 --include-fixtures 只读导出近期赛程、自动补齐未完赛行，且重复合并严格幂等。"""
+    fixture_sql = '''CREATE TABLE fixtures (
+        fixture_id TEXT PRIMARY KEY, kickoff_utc TEXT, status TEXT,
+        home_goals INTEGER, away_goals INTEGER, home_cards INTEGER)'''
+    cloud = tmp_path / 'cloud_fix.sqlite3'
+    conn = create_db(cloud, tables={**SCHEMAS, 'fixtures': fixture_sql})
+    conn.execute("INSERT INTO fixtures VALUES ('old-1','2020-01-01T12:00:00+00:00','FT',1,0,2)")
+    conn.execute("INSERT INTO fixtures VALUES ('new-1','2026-12-20T15:00:00+00:00','FT',2,1,4)")
+    conn.execute("INSERT INTO fixtures VALUES ('new-2','2026-12-21T15:00:00+00:00','FT',0,0,3)")
+    conn.commit()
+    conn.close()
+
+    local_path = tmp_path / 'local_fix.sqlite3'
+    local = create_db(local_path, tables={**SCHEMAS, 'fixtures': fixture_sql})
+    local.execute("INSERT INTO fixtures VALUES ('new-1','2026-12-20T15:00:00+00:00','NS',NULL,NULL,NULL)")
+    local.commit()
+    local.close()
+
+    package = tmp_path / 'delta_fix.sqlite3.gz'
+    exp = run('export', '--db', cloud, '--since', '2026-12-01', '--include-fixtures', '--out', package)
+    assert 'fixtures：2 行' in exp.stdout
+
+    first = run('merge', '--in', package, '--db', local_path)
+    assert 'fixtures：1 / 0（已修订 1' in first.stdout
+    second = run('merge', '--in', package, '--db', local_path)
+    assert 'fixtures：0 / 2' in second.stdout
+
+    check = sqlite3.connect(local_path)
+    rows = dict(check.execute('SELECT fixture_id, status || ":" || home_goals || "-" || away_goals || ":" || home_cards FROM fixtures').fetchall())
+    check.close()
+    assert rows == {'new-1': 'FT:2-1:4', 'new-2': 'FT:0-0:3'}

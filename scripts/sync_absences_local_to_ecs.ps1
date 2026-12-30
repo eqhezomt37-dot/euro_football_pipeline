@@ -59,6 +59,46 @@ function Invoke-Logged {
     return $LASTEXITCODE
 }
 
+function Invoke-LoggedWithRetry {
+    param(
+        [string]$Label,
+        [string]$Program,
+        [string[]]$Arguments,
+        [int[]]$BackoffSec = @(15, 30, 60)
+    )
+    $maxAttempts = $BackoffSec.Count + 1
+    for ($attempt = 1; $attempt -le $maxAttempts; $attempt++) {
+        $code = Invoke-Logged $Program $Arguments
+        if ($code -eq 0) { return 0 }
+        Write-Log "  [RETRY $attempt/$maxAttempts] $Label 失败（退出码=$code）"
+        if ($attempt -lt $maxAttempts) {
+            Start-Sleep -Seconds $BackoffSec[$attempt - 1]
+        }
+    }
+    return 1
+}
+
+function Send-SyncAlertEmail {
+    param([string]$TaskLabel, [string]$ErrorText)
+    try {
+        $py = Get-Command python -ErrorAction SilentlyContinue
+        if (-not $py) { return }
+        $tail = if (Test-Path -LiteralPath $LogFile) {
+            (Get-Content -LiteralPath $LogFile -Tail 15 -Encoding UTF8) -join "`n"
+        } else { '' }
+        $env:SYNC_ALERT_SUBJECT = "[本地同步告警] $TaskLabel 失败"
+        $env:SYNC_ALERT_BODY = "任务：$TaskLabel`n主机：$env:COMPUTERNAME`n时间：$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')`n错误：$ErrorText`n`n最近日志：`n$tail"
+        $pyCode = "import os, sys; sys.path.insert(0, 'code'); from app.cloud_scheduler import load_env, send_alert_email; load_env(); ok = send_alert_email(os.environ['SYNC_ALERT_SUBJECT'], os.environ['SYNC_ALERT_BODY']); print('SENT' if ok else 'SKIPPED')"
+        $res = & $py.Source -B -c $pyCode 2>&1
+        Write-Log "  [ALERT] 告警邮件结果：$($res -join ' ')"
+    } catch {
+        Write-Log "  [ALERT] 发送告警邮件异常：$($_.Exception.Message)"
+    } finally {
+        Remove-Item Env:SYNC_ALERT_SUBJECT -ErrorAction SilentlyContinue
+        Remove-Item Env:SYNC_ALERT_BODY -ErrorAction SilentlyContinue
+    }
+}
+
 New-Item -ItemType Directory -Force -Path $LogDir | Out-Null
 Set-Location -LiteralPath $ProjectRoot
 $Env:PYTHONDONTWRITEBYTECODE = '1'
@@ -91,19 +131,21 @@ try {
     $SshOptions = @('-i', $SshKey, '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=15')
     $Target = "root@$EcsHost"
     $Stage = "/tmp/euro_football_absences_delta_$([Guid]::NewGuid().ToString('N')).json"
-    if ((Invoke-Logged $Scp ($SshOptions + @($PendingDelta, "${Target}:$Stage"))) -ne 0) {
+    if ((Invoke-LoggedWithRetry -Label 'SCP 上传伤停快照' -Program $Scp -Arguments ($SshOptions + @($PendingDelta, "${Target}:$Stage"))) -ne 0) {
         $null = Invoke-Logged $Ssh ($SshOptions + @($Target, "rm -f -- $Stage"))
         throw 'SCP 上传伤停快照失败。'
     }
     $RemoteCmd = "trap 'rm -f -- $RemoteDelta $Stage' EXIT; chmod 0644 $Stage && mv -T -- $Stage $RemoteDelta && cd /opt/euro_football_pipeline && sudo -u football env PYTHONDONTWRITEBYTECODE=1 /opt/euro_football_pipeline/venv/bin/python3 -B code/ingest/sync_absences_tm.py --import-json $RemoteDelta"
-    if ((Invoke-Logged $Ssh ($SshOptions + @($Target, $RemoteCmd))) -ne 0) {
+    if ((Invoke-LoggedWithRetry -Label 'ECS 导入伤停快照' -Program $Ssh -Arguments ($SshOptions + @($Target, $RemoteCmd))) -ne 0) {
         throw 'ECS 导入伤停快照失败。'
     }
     Remove-Item -LiteralPath $PendingDelta
     Write-Log 'ECS 伤停快照同步完成。'
     exit $ScanCode
 } catch {
-    Write-Log "ERROR: $($_.Exception.Message)"
+    $errMsg = $_.Exception.Message
+    Write-Log "ERROR: $errMsg"
+    Send-SyncAlertEmail -TaskLabel $TaskName -ErrorText $errMsg
     exit 1
 } finally {
     if ($Lock) { $Lock.Dispose() }
