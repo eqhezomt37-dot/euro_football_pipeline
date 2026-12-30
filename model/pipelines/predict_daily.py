@@ -1553,6 +1553,11 @@ def run_daily_v2(
                 "scheduled_at":os.getenv("CLOUD_SCHEDULED_AT_UTC") or "UNKNOWN",
                 "data_asof":as_of.isoformat(), "executed_at":executed_at}
     raw_active = load_active_deployment(PROJECT_ROOT)
+    if track == "live" and str(raw_active.get("prod_live", "")).startswith("v4.big5_live.cutover."):
+        if record or league or html_out or not no_report:
+            raise ValueError("V4 cutover is a scheduled Live-only staged invocation")
+        from app.v4_cutover_wave import run as run_cutover
+        return run_cutover(raw_active["prod_live"], target_day, csv_out, as_of, db_path=db_path)
     active, track_name, shadow_id = _select_track_deployment(raw_active, track)
     feature_version = str(active.get("feature_version", "v2"))
     prod_spec = get_spec(active["prod"])

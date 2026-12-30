@@ -287,6 +287,11 @@ def _run_dir(root, run_id):
 
 def _persist_event(root, record):
     folder = _run_dir(root, record["run_id"])
+    if record["event"] == "raw_inputs":
+        # Separate from mandatory legacy A/A stages: no counterfeit header, no seal waits.
+        digest = sha256(_bytes(record)).hexdigest()
+        _write_once(folder/"raw_inputs"/(digest+".json"), {"sha256":digest, "record":record})
+        return digest
     identity = {k: record[k] for k in ("run_id", "input_snapshot")}
     _write_once(folder / "identity.json", identity)
     digest = sha256(_bytes(record)).hexdigest()
@@ -303,7 +308,7 @@ def append_archive_event(root, spool, *, run_id, input_snapshot, event, payload)
     base = {"run_id": run_id, "event": event, "status": "ARCHIVE_FAILED", "storage": "REJECTED"}
     try:
         _run_dir(root, run_id)
-        if event not in _EVENTS or not _known(input_snapshot) or not isinstance(payload, dict):
+        if event not in (*_EVENTS, "raw_inputs") or not _known(input_snapshot) or not isinstance(payload, dict):
             raise ValueError("invalid archive event identity")
         data = _value(payload)
         if event in STAGES:
@@ -316,6 +321,9 @@ def append_archive_event(root, spool, *, run_id, input_snapshot, event, payload)
             if event == "settlement" and any(r.get("mature") is False for r in data["rows"]):
                 complete = False
             data["complete"] = complete
+        elif event == "raw_inputs":
+            if data.get("schema") != "live_raw_inputs_v1" or not isinstance(data.get("fixtures"), list):
+                raise ValueError("invalid raw snapshot payload")
         elif event == "header":
             required = {"scope", "source_ref", "identities", "candidate_receipt"}
             if not required <= data.keys() <= required | {"no_action_reason"}:
@@ -372,7 +380,7 @@ def replay_archive_spool(root, spool):
             record = pack["record"]
             if (_bytes(pack) != raw or pack.get("reason") != "ARCHIVE_WRITE_FAILED"
                     or sha256(_bytes(record)).hexdigest() != path.stem
-                    or record["event"] not in _EVENTS or not _known(record["input_snapshot"])):
+                    or record["event"] not in (*_EVENTS, "raw_inputs") or not _known(record["input_snapshot"])):
                 raise ValueError("pending event identity/bytes mismatch")
             result.update(run_id=record["run_id"], event=record["event"])
             _persist_event(root, record)
