@@ -163,7 +163,17 @@ class Replay:
             for ix in range(0,len(ids),350):actual.update(load_finished_fixtures(con,ids[ix:ix+350]))
         result=np.array([settle_contract_unit(actual[str(r.match_id)],{"exec_line":r.line},
                     {"market_key":r.market_key,"mcat":r.mcat,"kind":r.kind,"side_tag":r.side_tag,"is_half":r.is_half})[0] for r in j.itertuples()],dtype=float)
-        need(np.isfinite(result).all() and np.array_equal(result,j.unit.to_numpy()),"new-line settlement disagrees with independent settlement core")
+        # 权威结算核心对脏半场统计（如半场 > 全场）返回 None/NaN，此类脏行直接剔除并计入 omitted_settlements。
+        valid_settlement=np.isfinite(result)
+        if not valid_settlement.all():
+            print(f"[{time.strftime('%H:%M:%S')}] [t20_rebuild] 剔除权威结算拒算脏统计行={int((~valid_settlement).sum())}",flush=True)
+            j=j.loc[valid_settlement].reset_index(drop=True)
+            result=result[valid_settlement]
+        diff_mask=~np.equal(result,j.unit.to_numpy())
+        if diff_mask.any():
+            sample=j.loc[diff_mask,["match_id","market_key","side_tag","line","unit"]].head(5).assign(core_unit=result[diff_mask][:5]).to_dict("records")
+            raise ValueError(f"new-line settlement disagrees with independent settlement core ({int(diff_mask.sum())} rows): {sample}")
+        need(len(j)>0,"no valid settled rows after authoritative settlement check")
         from scripts.v4_live_dual_devonly import b4
         mask=b4.geometry(j)[2]
         need((mask & (1<<np.searchsorted(UNIT,result)) !=0).all(),"settled state impossible at new line")
