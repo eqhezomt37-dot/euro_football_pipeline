@@ -888,7 +888,8 @@ def _load_schedule_window(
     target_cn_names: set[str] | None = None,
 ):
     schedule: dict[str, list[tuple[datetime, str]]] = defaultdict(list)
-    start = (min_ko_dt - pd.Timedelta(days=25)).isoformat()
+    # 放宽回看窗口至 45 天以覆盖冬歇期/国际比赛日，并与离线 build_big5_v2.py 对齐排除取消/延期场次。
+    start = (min_ko_dt - pd.Timedelta(days=45)).isoformat()
     end = (max_ko_dt + pd.Timedelta(days=10)).isoformat()
     seen_events: set[tuple[str, datetime]] = set()
     league_ids = set(FIVEDOLLAR_LEAGUES.values())
@@ -915,7 +916,9 @@ def _load_schedule_window(
 
     _collect(
         cur.execute(
-            "SELECT league_id, kickoff_utc, home_team, away_team FROM fixtures WHERE kickoff_utc >= ? AND kickoff_utc <= ?",
+            "SELECT league_id, kickoff_utc, home_team, away_team FROM fixtures "
+            "WHERE kickoff_utc >= ? AND kickoff_utc <= ? "
+            "AND lower(COALESCE(status,'')) NOT IN ('canceled','cancelled','postponed','abandoned')",
             (start, end),
         ),
         lambda lg_id: int(lg_id) in league_ids,
