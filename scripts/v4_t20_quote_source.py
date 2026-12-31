@@ -59,7 +59,8 @@ def universe(fid,q,*,early_quotes=None,decision_at=None):
         k=r["market_key"];ps=parents(k,q)
         if not ps or any(p not in q for p in ps):raise ValueError("untraceable parent of "+k)
         if NATIVE.get(k,"team_total")!="hcap" and k!="corner_asian_half" and r["line"]<=0:continue
-        stamps={p:q[p][0].isoformat() for p in ps};hashes={p:stable(q[p][1]) for p in ps}
+        proxy=any(len(q[p])>3 and q[p][3]=="titan_close_backfill" for p in ps)
+        stamps={p:(q[p][0].isoformat() if q[p][0] is not None else None) for p in ps};hashes={p:stable(q[p][1]) for p in ps}
         native_parent = ps[0]
         info = q[native_parent]
         bookmaker = (info[2] if len(info) > 2 else "Bet365") if r["price_origin"] == "observed" else "model_derived"
@@ -87,10 +88,10 @@ def universe(fid,q,*,early_quotes=None,decision_at=None):
                 direction = 1 if r["side"] in ("home", "over") else -1
                 water_delta = direction * (now_gap - early_gap) / 2
         row = dict(match_id=fid,market_key=k,side_tag=r["side"],line=r["line"],hk_odds=r["hk_odds"],
-                  price_origin=r["price_origin"],quote_time=max(stamps.values()),provider_parents=json.dumps(stamps,sort_keys=True),
+                  price_origin=r["price_origin"],quote_time=None if proxy else max(stamps.values()),provider_parents=json.dumps(stamps,sort_keys=True),
                   parent_values_sha256=stable(hashes),market_first_seen_utc=MISSING)
         if len(info) > 2 or decision_at is not None:
-            row.update(quote_bookmaker=bookmaker,quote_price_kind=kind,has_crown_parent=crown,quote_age_min=age,
+            row.update(has_titan_close_parent=proxy,quote_bookmaker=bookmaker,quote_price_kind=kind,has_crown_parent=crown,quote_age_min=age,
                        early_to_t20_line_delta=line_delta,early_to_t20_water_delta=water_delta)
         rows.append(row)
     return rows

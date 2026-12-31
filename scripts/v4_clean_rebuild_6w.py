@@ -1,0 +1,573 @@
+"""七季价格输入、同六窗八臂。只生成离线证据；执行 python -m scripts.v4_clean_rebuild_6w。"""
+from __future__ import annotations
+import argparse
+from concurrent.futures import ProcessPoolExecutor, as_completed
+from functools import lru_cache
+import hashlib
+from importlib.metadata import version
+import json
+import os
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import time
+
+# 仓内旧研究脚本在 import 时会写 OMP；恢复用户原值，树线程由 --threads 控制。
+_saved_omp = os.environ.get("OMP_NUM_THREADS")
+for _k in ("OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS", "NUMEXPR_NUM_THREADS"):
+    os.environ[_k] = "1"
+import numpy as np
+import pandas as pd
+import psutil
+from scipy.special import softmax
+from threadpoolctl import threadpool_limits
+from scripts import v4_t20_card_window_and_51f as old
+from scripts import v4_51f_cardsmooth_and_gate_31w as gates
+from scripts.v4_true_t20_rebuild import F14_SHA
+from products.settlement import settlement_pnl
+if _saved_omp is None:
+    os.environ.pop("OMP_NUM_THREADS", None)
+else:
+    os.environ["OMP_NUM_THREADS"] = _saved_omp
+
+b4, need, sha = old.b4, old.need, old.sha
+P, U = list(old._FIVE_P), np.array([-1., -.5, 0., .5, 1.])
+ARMS = ("A0_51f_v3_base", "M1_split3_60m", "M2_split3_60m_cat", "P1_prior_b04c",
+        "P2_prior_free_cat", "D1_water_bin05", "D2_zero_water_skew", "F1_dormant_plus_dyn")
+SHOCK = {ARMS[i] for i in (0, 1, 5, 6)}
+WATER = ("water_edge_eff", "mkt_water_skew")
+DYNAMIC = ("quote_age_min", "early_to_t20_line_delta", "early_to_t20_water_delta")
+DORMANT = ("ppda_edge","field_tilt_edge","box_touches_edge","xg_edge_r5","ev11_h1_ratio_edge",
+           "ev11_late_push_edge","cond_style_edge","sandwich_euro_dir","tm_injury_lag1d_dir",
+           "is_int_line","is_quarter_line","ref_cards_std","ref_red_rate")
+SIX = tuple(old.SIX)
+FREEZE = old.END
+STRICT, PROXY = "v4_t20_replay_v3_strict7", "v4_t20_replay_v3_titan_backfill"
+ROOT = Path(__file__).resolve().parents[1]
+MAIN = Path(os.environ.get("V4_RESEARCH_ROOT", "D:/euro_football_pipeline"))
+DATA = MAIN/"artifacts"
+STATE = {}
+KEY = ["match_id", "market_key", "side_tag", "line", "price_origin"]
+SCEN = {"base":0.,"plus":.03,"minus":-.03}
+SECTORS = ("goal","corner","card")
+BASEGATE = (.10,.70,.30)
+LIVE = list(old.features())
+META = list(dict.fromkeys(old.d.META + ["market_key","side_tag","pair_id","price_origin","team_played_min",
+        "eligible","window_id","quote_timing","source_bookmaker","quote_bookmaker","quote_time","quote_timestamp",
+        "has_crown_parent","quote_price_kind","fixture_uses_close_proxy","has_titan_close_parent",
+        "evidence_scope","shift_unit","shift_line","shift_hk","legal_mask","sales_day","opportunity_key",
+        "pure_unit","pnl_w","unbeaten","hit","_decision","_ready","partition"]))
+def now():
+    return time.strftime("%H:%M:%S")
+
+def write(path,obj):
+    path.write_text(json.dumps(obj,ensure_ascii=False,indent=2,allow_nan=False,default=str),encoding="utf-8")
+
+def parse_subset(text,allowed):
+    names=text.split(",")
+    need(names and len(names)==len(set(names)) and set(names)<=set(allowed), "未知或重复窗口/臂: "+text)
+    return names
+
+def plan(arm):
+    need(arm in ARMS, "未知实验臂")
+    return ((("goal","corner"),48),(("card",),36)) if arm==ARMS[0] else (
+        (("goal",),60),(("corner",),60),(("card",),36))
+
+def columns(arm,available):
+    cols=[c for c in LIVE if c not in old.DROP]
+    need(len(cols)==51 and set(cols)<=set(available),"51F 缺列")
+    if arm==ARMS[7]:
+        need(set(DYNAMIC)<=set(available),"缺少三项动态特征")
+        cols+= [c for c in (*DORMANT,*DYNAMIC) if c in available and c not in cols]
+    return cols
+
+def model_x(f,cols,arm):
+    x=f[cols].to_numpy(dtype=np.float64,copy=True)
+    if arm==ARMS[5]:
+        for c in WATER:
+            j=cols.index(c); x[:,j]=np.rint(x[:,j]/.05)*.05
+    if arm==ARMS[6]:
+        x[:,cols.index("mkt_water_skew")]=0.
+    return x
+
+def bits(mask):
+    return (np.asarray(mask,dtype=np.int64)[:,None] & (1<<np.arange(5)))!=0
+
+def legality(p,mask):
+    legal=bits(mask)
+    need(p.shape==legal.shape and np.isfinite(p).all() and (p>=0).all()
+         and not p[~legal].any() and np.allclose(p.sum(1),1,rtol=0,atol=1e-12),"五态概率不合法")
+    return p
+
+def prior(arm,f,mask,hist):
+    legal=bits(mask); uniform=legal/legal.sum(1)[:,None]
+    if arm==ARMS[4]:
+        return None
+    if arm==ARMS[3]:
+        p=np.array([hist.get(str(m),u) for m,u in zip(mask,uniform)])
+    else:
+        p=f[b4.MP].to_numpy(float,copy=True)
+        missing=~np.isfinite(p).all(1)
+        p[missing]=uniform[missing]
+    p=np.where(legal,p,0.); need((p.sum(1)>0).all(),"先验无合法概率")
+    return np.log(np.maximum(p/p.sum(1)[:,None],1e-35))
+
+def split_history(f,cut,months,market):
+    # 可见性以标签成熟时间判断；滚动训练宽度以同一时钟起算。
+    z=f.loc[f.season.ne("2026-27")&f._ready.le(cut)&f._decision.lt(cut)
+            &f._ready.ge(cut-pd.DateOffset(months=months))&f.mcat.isin(market)]
+    need(len(z)>0 and z.kickoff_utc.lt(FREEZE).all() and z._ready.max()<=cut,"训练混入未来或无样本")
+    return z
+
+def flags(f,role):
+    need(f.match_id.dtype==np.dtype("int64") and f.match_id.gt(0).all(),"ID 非正 int64")
+    need(f.season.eq("2026-27").all() if role=="stress" else
+         set(f.season)=={"2019-20","2020-21","2021-22",*old.COHORT},"季别混用/七季不完整")
+    need((f._decision==f.decision_at).all() and (f._ready==f.label_available_at).all()
+         and f.decision_at.eq(f.kickoff_utc-pd.Timedelta(minutes=20)).all()
+         and f.label_available_at.ge(f.kickoff_utc+pd.Timedelta(minutes=150)).all(),"时钟/成熟合同变更")
+    if role=="stress": need(f._decision.ge(FREEZE).all(),"冻结边界非法")
+    else: need(f.kickoff_utc.lt(FREEZE).all(),"开发季越界")
+
+def load_role(source,role,smoke):
+    import pyarrow.parquet as pq
+    folder=Path(source)/role; path=folder/"rows.parquet"
+    rec=json.loads((folder/"receipt.json").read_bytes())
+    need(rec["role"]==role and not rec["probe"] and rec["science_fits"]==0 and rec["market_count"]==20
+         and rec["feature_missing_contract"]=="v4.native_missing.v1" and rec["features"]==LIVE
+         and sha(path)==rec["files"]["rows.parquet"],"底表签名或范围不符")
+    if not smoke:
+        need(rec["schema"] in (STRICT,PROXY) and rec.get("clock_provenance_version")==2,
+             "BLOCKED：老 V3 将 Titan 收盘标为 T-20；请先在新目录重建七季+压力表")
+    schema=pq.ParquetFile(path).schema.names
+    cols=[c for c in dict.fromkeys(META+LIVE+list(DORMANT+DYNAMIC)+["market","eff_line","opp_hk_odds","side","bookmaker","_when","feature_missing_contract"]) if c in schema]
+    f=pd.read_parquet(path,columns=cols);need(len(f)==rec["rows"],"行数不符")
+    flags(f,role)
+    if not smoke:
+        sources=("scripts/v4_true_t20_rebuild.py","scripts/v4_t20_quote_source.py","code/core/unified_quotes.py",
+                 "model/features/build_big5_v2.py","model/features/v4_missing_contract.py")
+        need(all(old.text_signed(ROOT/n,rec["code_sha256"][n]) for n in sources),"底表构建源码签名不匹配")
+        if role=="stress":need(rec.get("f14_frozen_sha256")==F14_SHA,"压力冻结F14签名缺失")
+        need(rec.get("wrong_1900_lock_count")==0 and "fixture_uses_close_proxy" in f,"时钟审计缺失")
+        if rec["schema"]==STRICT:
+            need(not f.fixture_uses_close_proxy.any() and f.quote_time.notna().all() and f.quote_time.le(f.decision_at).all(),"严格表混入代理")
+        else:
+            need(f.loc[f.has_titan_close_parent,"quote_time"].isna().all(),"未定时收盘被赋予真实时点")
+    if smoke:
+        # 整场抽样，保留每个自然月并杜绝拆散双边；原始老表只走管路，不报正式指标。
+        matches=f[["match_id","kickoff_utc"]].drop_duplicates().sort_values(["kickoff_utc","match_id"])
+        months=matches.kickoff_utc.dt.strftime("%Y-%m")
+        take=matches.groupby(months,sort=False).head(4).match_id
+        f=f.loc[f.match_id.isin(take)].copy()
+    f=old.eligible(f).reset_index(drop=True)
+    need(not f.duplicated(KEY).any(),"重复报价强键")
+    # 全市场先计算成对报价和同期盘口先验，分市场后不能再补缺失盘。
+    f=b4.enrich(b4.contract_quotes(f),"B04_B_5state_init_score")
+    f=old.guard.s.prepare(f)
+    f["_ready"]=f.label_available_at;f["_decision"]=f.decision_at
+    return f,rec
+
+def worker(source,smoke,threads,device):
+    global STATE
+    STATE=dict(source=source,smoke=smoke,threads=threads,device=old.resolve_xgb_device(device))
+    STATE["dev"],STATE["receipt"]=load_role(source,"dev",smoke)
+    cfg=b4.base.load_config(ROOT/"configs/research_base_v1.yaml")
+    need(b4.base.semantic(cfg)==old.cd.CFG_SHA,"基准树配方偏移")
+    STATE["cfg"]=cfg
+
+def train_head(tr,cols,arm,seeds,where,smoke,threads,device,announce):
+    import lightgbm as lgb
+    import xgboost as xgb
+    cfg=STATE["cfg"]["models"]
+    x=model_x(tr,cols,arm); mask=b4.geometry(tr)[2]
+    y=np.searchsorted(U,tr.unit.to_numpy())
+    need(np.isin(tr.unit,U).all() and bits(mask)[np.arange(len(y)),y].all(),"训练标签违反格点")
+    unique,idx=np.unique(mask,return_index=True)
+    lookup=b4.causal_hist_freq_prior_fn(y,mask)
+    hist={str(k):r.tolist() for k,r in zip(unique,lookup(tr.iloc[idx],unique))}
+    margin=prior(arm,tr,mask,hist)
+    models=[]
+    families=["lightgbm","xgboost"]+(["catboost"] if arm in (ARMS[2],ARMS[4]) else [])
+    for family in families:
+        for i,seed in enumerate(seeds):
+            if family=="lightgbm":
+                pars=dict(cfg[family]);n=pars.pop("n_estimators");n=2 if smoke else n
+                pars.update(seed=seed,num_threads=threads,objective="multiclass",num_class=5,verbosity=-1,force_col_wise=True)
+                model=lgb.train(pars,lgb.Dataset(x,label=y,init_score=margin,feature_name=cols),num_boost_round=n)
+                model.save_model(str(where/f"lgb-{seed}.txt"))
+            elif family=="xgboost":
+                pars=dict(cfg[family]);n=pars.pop("n_estimators");n=2 if smoke else n
+                pars.update(seed=seed,nthread=threads,objective="multi:softprob",num_class=5,device=device,tree_method="hist")
+                dm=xgb.DMatrix(x,label=y,base_margin=margin,nthread=threads,feature_names=cols)
+                with old.xgb_device_ctx(device):
+                    model=xgb.train(pars,dm,num_boost_round=n)
+                model.save_model(where/f"xgb-{seed}.ubj")
+            else:
+                from catboost import CatBoostClassifier,Pool
+                # 对称树族原生处理 NaN；验证时另加先验，不将验证标签交给 CatBoost。
+                model=CatBoostClassifier(iterations=2 if smoke else 400,depth=6,learning_rate=.03,l2_leaf_reg=5.,
+                    classes_count=5,loss_function="MultiClass",grow_policy="SymmetricTree",nan_mode="Min",
+                    thread_count=threads,random_seed=seed,verbose=False,allow_writing_files=False)
+                model.fit(Pool(x,label=y,baseline=margin));model.save_model(str(where/f"cat-{seed}.cbm"))
+            models.append((family,model))
+            announce(f"{family}第{i+1}/{len(seeds)}轮完")
+    write(where/"head.json",dict(arm=arm,cols=cols,hist=hist if arm==ARMS[3] else {},seeds=seeds,families=families))
+    return models,hist
+
+def infer(models,hist,f,arm,cols,threads):
+    import xgboost as xgb
+    x=model_x(f,cols,arm);mask=b4.geometry(f)[2];margin=prior(arm,f,mask,hist)
+    got=[]
+    for family,model in models:
+        if family=="xgboost":
+            dm=xgb.DMatrix(x,base_margin=margin,nthread=threads,feature_names=cols)
+            raw=model.predict(dm,output_margin=True)
+        elif family=="lightgbm":
+            raw=model.predict(x,raw_score=True,num_threads=threads)
+            if margin is not None:raw+=margin
+        else:
+            raw=model.predict(x,prediction_type="RawFormulaVal",thread_count=threads)
+            if margin is not None:raw+=margin
+        got.append(b4._restrict(softmax(np.asarray(raw,dtype=np.float64),axis=1),mask))
+    return legality(np.mean(got,axis=0),mask)
+
+
+def identity(arm,win,out,smoke,warm):
+    rec=STATE["receipt"]
+    return dict(version=1,arm=arm,window=win,smoke=smoke,policy_memory=warm,dev=rec["files"]["rows.parquet"],
+        source_schema=rec["schema"],code=old.d.code_sha(__file__),cfg=old.cd.CFG_SHA,columns=columns(arm,STATE["dev"].columns),
+        seeds=list((42,) if smoke else old.SEEDS),freeze=FREEZE.isoformat(),
+        dependencies={Path(m.__file__).name:old.d.code_sha(m.__file__) for m in (old,b4,b4.b3,old.guard,gates)})
+
+def verify_cell(dest,ident):
+    rec=json.loads((dest/"receipt.json").read_bytes())
+    need(rec["identity"]==ident and rec["illegal_mass"]==0 and
+         all(sha(dest/k)==v for k,v in rec["files"].items()),"分片签名冲突，不能重用 "+str(dest))
+    return rec
+
+def target_window(dev,win,stress):
+    if win=="freeze":
+        need(stress is not None and stress.season.eq("2026-27").all(),"freeze 仅为冻结预测")
+        return FREEZE,stress.copy()
+    need(win in SIX,"不是原签名六窗")
+    cut=pd.Timestamp(win[-7:]+"-01",tz="UTC")
+    va=dev[dev.season.eq(win[:7])&dev.kickoff_utc.dt.strftime("%Y-%m").eq(win[-7:])].copy()
+    need(len(va)>0,"无验证样本 "+win)
+    return min(cut,va._decision.min()),va
+
+def fit_cell(arm,win,out,smoke,warm):
+    t=time.monotonic();out=Path(out);dest=out/arm/win; dest.parent.mkdir(exist_ok=True,parents=True)
+    ident=identity(arm,win,out,smoke,warm)
+    if win=="freeze":
+        if "stress" not in STATE:
+            STATE["stress"],STATE["pressure"]=load_role(STATE["source"],"stress",smoke)
+        need(STATE["pressure"]["schema"]==STATE["receipt"]["schema"],"开发与压力来源口径不一")
+        ident["pressure"]=STATE["pressure"]["files"]["rows.parquet"]
+    if dest.exists():return verify_cell(dest,ident)
+    dev=STATE["dev"];cut,valid=target_window(dev,win,STATE.get("stress"))
+    ctx_start=cut-pd.Timedelta(days=61)
+    parts=[("evaluation",cut,valid)]
+    if warm:
+        ctx=dev[dev._decision.ge(ctx_start)&dev._decision.lt(cut)]
+        need(len(ctx)>0,"所需 60 天前置历史缺失")
+        parts.insert(0,("history",ctx_start,ctx))
+    cols=ident["columns"]; threads=STATE["threads"];seeds=ident["seeds"]
+    proofs=[];out_parts=[];physical=0
+    total=len(parts)*len(plan(arm))*len(seeds)*(3 if arm in (ARMS[2],ARMS[4]) else 2)
+    def progress(label):
+        nonlocal physical
+        physical+=1; secs=time.monotonic()-t
+        print(f"[{now()}] [{physical}/{total}] {win} · {arm} · {label} | {secs:.0f}s | 预计剩余 {secs*(total-physical)/physical:.0f}s",flush=True)
+    with TemporaryDirectory(dir=dest.parent,prefix=".cell-") as tmp,threadpool_limits(limits=1,user_api="blas"),threadpool_limits(limits=threads,user_api="openmp"):
+        stage=Path(tmp)/"sealed";stage.mkdir()
+        for part,bound,z in parts:
+            z=z.copy();z["partition"]=part; z["window_id"]=win
+            meta=z[[c for c in META if c in z]].copy()
+            shocks={k:z for k in ("base",)}
+            if arm in SHOCK:
+                # 用同一原始双边、同场、同一模型重推，绝非重排旧分。原报价、实水账保持独立。
+                for k,delta in list(SCEN.items())[1:]:
+                    raw,calc=b4.shock(z,"both_opposite",delta,42,return_features=True)
+                    # shock 内的同场总均值是基准值；让球 prior 也须看到本次变价后的同期总盘。
+                    alt=b4.enrich(b4.contract_quotes(raw),"B04_B_5state_init_score")
+                    need(alt.index.equals(z.index),"扰动行键漂移")
+                    shocks[k]=alt
+            for k,g in shocks.items():
+                meta[k+"_hk"]=g.hk_odds.to_numpy()
+                for c in P:meta[k+"_"+c]=np.nan
+            for mk,months in plan(arm):
+                tr=split_history(dev,bound,months,mk); keep=z.mcat.isin(mk)
+                need(keep.any() and not set(tr.match_id)&set(z.loc[keep,"match_id"]),"同场跨训练/测试或市场为空")
+                key=part+"_"+"-".join(mk); sub=stage/key;sub.mkdir()
+                models,hist=train_head(tr,cols,arm,seeds,sub,smoke,threads,STATE["device"],progress)
+                for k,g in shocks.items():
+                    pred=infer(models,hist,g.loc[keep],arm,cols,threads)
+                    meta.loc[keep,[k+"_"+c for c in P]]=pred
+                proofs.append(dict(part=part,markets=mk,months=months,rows=len(tr),cut=bound.isoformat(),
+                    earliest=tr._ready.min().isoformat(),latest=tr._ready.max().isoformat(),
+                    train_seasons=sorted(tr.season.unique()),eval_rows=int(keep.sum())))
+                del models
+            for k in shocks:legality(meta[[k+"_"+c for c in P]].to_numpy(),meta.legal_mask)
+            out_parts.append(meta)
+        pd.concat(out_parts,ignore_index=True).to_parquet(stage/"predictions.parquet",index=False)
+        info=psutil.Process().memory_info()
+        rec=dict(identity=ident,physical_fits=physical,folds=proofs,water_sensitive=arm in SHOCK,
+            price_perturbation="paired +/-0.03HK opposite sides; fixed historical covariates",valid_rows=len(valid),
+            policy_history="independent prior 61d forward packet" if warm else "cold diagnostic only",
+            training_on_stress=False,illegal_mass=0,seconds=round(time.monotonic()-t,2),
+            peak_rss_mib=round(getattr(info,"peak_wset",info.rss)/2**20),
+            audit_env={k:version(k) for k in ("lightgbm","xgboost","numpy","pandas","pyarrow",*(("catboost",) if arm in (ARMS[2],ARMS[4]) else ()))},
+            files={p.relative_to(stage).as_posix():sha(p) for p in sorted(stage.rglob("*")) if p.is_file()})
+        need(physical==total,"训练物理次数偏离计划")
+        write(stage/"receipt.json",rec);stage.rename(dest)
+    return rec
+
+def keyset(f):
+    return set(f[KEY].itertuples(index=False,name=None))
+
+def paired_overlap(a,b):
+    x,y=keyset(a),keyset(b);n=min(len(x),len(y))
+    return dict(n_base=len(x),n_shock=len(y),common=len(x&y),
+                jaccard=len(x&y)/len(x|y) if x|y else None,
+                turnover=1-len(x&y)/n if n else None,added=len(y-x),lost=len(x-y))
+
+def top(z,score):
+    # 同场只留第一名；固定覆盖用 ceil，按键确定性破平，不根据赛果破平。
+    if not len(z):return z
+    q=z.assign(__score=np.asarray(score)).sort_values(["__score",*KEY],ascending=[False]+[True]*len(KEY),kind="stable")
+    q=q.drop_duplicates("match_id");return q.head(max(1,int(np.ceil(.10*len(q)))))
+
+def diagnostics(z):
+    if not len(z):return dict(rows=0,fixtures=0,spearman_ic=None,brier=None,logloss=None,top10_pure_u=None,top10_unbeaten=None,max_illegal_mass=None)
+    p=z[["base_"+c for c in P]].to_numpy(); mask=z.legal_mask.to_numpy(np.int64)
+    p=legality(p,mask); y=np.searchsorted(U,z.unit);ev=p@U; upper=top(z,ev)
+    ic=pd.Series(ev).rank().corr(pd.Series(z.unit.to_numpy()).rank()) if np.unique(ev).size>1 and z.unit.nunique()>1 else np.nan
+    return dict(rows=len(z),fixtures=z.match_id.nunique(),spearman_ic=float(ic) if pd.notna(ic) else None,
+        brier=float(((p-np.eye(5)[y])**2).sum(1).mean()),logloss=float(-np.log(np.maximum(p[np.arange(len(y)),y],1e-15)).mean()),
+        top10_n=len(upper),top10_pure_u=float(upper.unit.sum()),top10_unbeaten=float(upper.unit.ge(0).mean()),
+        max_illegal_mass=float(np.where(~bits(mask),p,0).sum(1).max()),crown_parent_rows=int(z.has_crown_parent.sum()))
+
+def add_forecast(rows,z,arm,win,tag):
+    for market in ("all",*SECTORS):
+        part=z if market=="all" else z[z.mcat.eq(market)]
+        for book in ("all","Bet365","Titan_365","Titan_Crown","model_derived",
+                     "model_derived_crown","model_derived_no_crown"):
+            if book.startswith("model_derived_"):
+                group=part[part.quote_bookmaker.eq("model_derived")&part.has_crown_parent.eq(book=="model_derived_crown")]
+            else:group=part if book=="all" else part[part.quote_bookmaker.eq(book)]
+            rows.append(dict(arm=arm,window=win,ledger=tag,market=market,source=book,**diagnostics(group)))
+
+
+def daycap(picks,weekly):
+    # 不看后续赛果或未来候选；按真实波次先到先出，每周上限，不强凑固定单量。
+    if picks.empty:return picks
+    a=picks.sort_values(["decision_at","risk_or_ev",*KEY],ascending=[True,False]+[True]*len(KEY),kind="stable")
+    week=pd.to_datetime(a.sales_day,utc=True).dt.tz_localize(None).dt.to_period("W-SUN")
+    return a.loc[a.groupby(week).cumcount().lt(weekly)]
+
+def policy_packet(q,variant="base",risk=False):
+    q=q.copy().reset_index(drop=True)
+    probs=q[[variant+"_"+c for c in P]].to_numpy()
+    q["hk_odds"]=q[variant+"_hk"].to_numpy()
+    # 镜像前处理完整双边，纯真盘再独立建池，绝不对已选全池事后删行。
+    f=gates.replay_frame(q,probs)
+    score=f.ev_unit.to_numpy(copy=True)
+    if risk:
+        v=f[P].to_numpy()@(U**2)-score**2
+        q["risk_or_ev"]=score / np.sqrt(np.maximum(v,1e-12))
+        valid=f.ev_unit.gt(.10) & (v>1e-12)
+        f=f.loc[valid].copy()
+        f["ev_unit"]=q.loc[f.index,"risk_or_ev"]
+    else:q["risk_or_ev"]=score
+    out={}
+    for scope in ("all","observed_only"):
+        sub=f if scope=="all" else f.loc[f.price_origin.eq("observed")]
+        ids=gates.pick_gates(sub,[BASEGATE])[BASEGATE] if len(sub) else []
+        pp=q.loc[ids]; pp=pp[pp.partition.eq("evaluation")].copy()
+        pp["pnl_w"]=settlement_pnl(pp.unit,pp.hk_odds)
+        out[scope]=pp
+    return out
+
+def markdown(table):
+    # 不依赖 tabulate；保留完整列序。
+    if table.empty:return "无"
+    def fmt(x):
+        if pd.isna(x):return "—"
+        return (f"{x:.2f}".rstrip("0").rstrip(".") if isinstance(x,(float,np.floating)) else str(x)).replace("|","／").replace("\n"," ")
+    return "\n".join(["| "+" | ".join(map(str,table.columns))+" |","|"+"|".join(["---"]*len(table.columns))+"|",
+                      *["| "+" | ".join(fmt(x) for x in r)+" |" for r in table.itertuples(index=False,name=None)]])
+
+def jsonrows(f):
+    return json.loads(f.to_json(orient="records",force_ascii=False,double_precision=9))
+
+def baselines():
+    root=DATA/"v34_true_t20_baseline_6w_v1/formal"
+    rec=json.loads((root/"evaluation/receipt.json").read_bytes())
+    need(set(p.name for p in root.iterdir() if p.is_dir() and p.name not in ("evaluation","freeze"))==set(SIX),"V34 六窗不同")
+    need(tuple(rec["identity"]["windows"])==SIX,"已保存V3.4窗口身份不符")
+    active=ROOT/"model/registry/deployments/active.json"
+    need(old.text_signed(active,"9fa28881b2d6a3cca3cf278d06808ce19d682d0039589adfcf60977c87bdc2ac"),"现役签名变更")
+    rows=[]
+    for name in ("all15.csv","observed6.csv"):
+        p=root/"evaluation"/name;need(sha(p)==rec["files"][name],"V3.4 基准改动")
+        f=pd.read_csv(p); one=f[f.iloc[:,0].str.startswith("V3.4")]
+        need(len(one)==1,"V3.4 参照不唯一");r=one.iloc[0].to_dict();r[f.columns[0]]+="〔旧V1同六窗；非同盘口 A/A〕";rows.append(r)
+    v1_path=gates.OUT/"all15.csv";v1rec=json.loads((gates.OUT/"receipt.json").read_bytes())
+    need(sha(v1_path)==v1rec["files"]["all15.csv"],"旧V1压力汇总签名错误")
+    v1=pd.read_csv(v1_path);v1row=v1[v1.iloc[:,0].eq("Part 2 · α=0 · EV>0.10 / q70 / Cap30%")]
+    need(len(v1row)==1,"V1冻结压力档缺失")
+    inputs={};dev,recs,manifest=gates.load_predictions(inputs)
+    # 复用完整31窗 V1 OOF 的成熟历史，然后只统计共同6窗；不能从31窗汇总倒推。
+    p=dev[old.NARROW_PROBS].to_numpy(); f=gates.replay_frame(dev,p); vrows=[]
+    for scope in ("all","observed_only"):
+        v=f if scope=="all" else f[f.price_origin.eq("observed")]
+        ids=gates.pick_gates(v,[BASEGATE])[BASEGATE]
+        picks=dev.loc[ids];picks=picks[picks.window_id.isin(SIX)]
+        subset=dev[dev.window_id.isin(SIX)]
+        den=old.guard.p.source_denoms(subset)[scope]["weeks"]
+        label="旧V1 51列，期望>0.10〔同六窗；旧底表〕"
+        row=old.guard.row15(label,picks,den,v1row.iloc[0,-1])
+        vrows.append(row if scope=="all" else dict(zip(old.ev.OBS,[label,len(picks),row["不败率"],row["纯 unit"],row["实水 PnL"],row["实际 ROI"]])))
+    return rows,vrows,dict(active_sha256=sha(active),v34_evaluation_receipt_sha256=sha(root/"evaluation/receipt.json"),
+            v1_files_verified=len(inputs),v1_partition_manifest=sha(gates.EXTRA/"evaluation/receipt.json"))
+
+
+def evaluation(args,arms,wins):
+    out=args.out_root; tables={k:[] for k in ("all15","observed6","forecast","perturbation","frontier","quarter","pressure")}
+    cells={}; manifest={}; full=not args.smoke and set(wins)==set(SIX)|{"freeze"}
+    ref_status="未加载：分片/冒烟不引用正式六窗成绩"; refs={}
+    source_sig=json.loads((args.source/"dev/receipt.json").read_bytes())
+    if not args.smoke:need(source_sig.get("clock_provenance_version")==2,"需要新建的严格表或有明确标签的代理表")
+    for arm in arms:
+        by_scope={"all":[],"observed_only":[]};dens={"all":[],"observed_only":[]}
+        aggregate=[]
+        sec=source_sig["schema"]
+        for win in wins:
+            path=out/arm/win;rec=json.loads((path/"receipt.json").read_bytes());ident=rec["identity"]
+            need(ident["arm"]==arm and ident["window"]==win and ident["smoke"]==args.smoke and ident["dev"]==source_sig["files"]["rows.parquet"]
+                 and ident["code"]==old.d.code_sha(__file__) and ident["policy_memory"]==not_cold(args),"分片身份不同")
+            if win=="freeze":
+                msg=json.loads((args.source/"stress/receipt.json").read_bytes());need(ident["pressure"]==msg["files"]["rows.parquet"],"压力表换代")
+            verify_cell(path,ident);cells[f"{arm}/{win}"]=sha(path/"receipt.json")
+            q=pd.read_parquet(path/"predictions.parquet"); z=q[q.partition.eq("evaluation")].copy()
+            need(len(z)==rec["valid_rows"] and z.match_id.dtype==np.int64,"分片行数或 ID 错误")
+            tag="只读压力" if win=="freeze" else "开发验证"
+            if win=="freeze":need(z.season.eq("2026-27").all(),"压力混季")
+            else:need(z.season.ne("2026-27").all(),"开发混入压力")
+            if win!="freeze":aggregate.append(z)
+            add_forecast(tables["forecast"],z,arm,win,tag)
+            pp=policy_packet(q);risk=policy_packet(q,risk=True)
+            for scope,base in pp.items():
+                if win!="freeze":
+                    den=z if scope=="all" else z[z.price_origin.eq("observed")]
+                    dens[scope].append(den.sales_day)
+                by_scope[scope].append(base)
+                for strategy,bets in (("标准期望>0.10",base),("按期望/波动比排序",risk[scope])):
+                    for cap in (None,11,8,6):
+                        b=bets if cap is None else daycap(bets,cap)
+                        m=old.guard.p.stats(b)
+                        tables["frontier"].append(dict(arm=arm,window=win,ledger=tag,pool=scope,ranking=strategy,
+                            weekly_max=cap,n=len(b),unbeaten=m["unb"],pure_u=m["pure"],water_w=m["w"],pure_dd=m["dd"],water_dd=m["wdd"]))
+                # 同已选注的理论退四分之一档：只用底表已经独立结算的退档值，无该值保留原值。
+                h=base.shift_line.sub(base.line).abs().sub(.25).abs().lt(1e-8)&base.shift_unit.isin(U)
+                tables["quarter"].append(dict(arm=arm,window=win,ledger=tag,pool=scope,n=len(base),eligible=int(h.sum()),
+                    mean_original_hk=float(base.hk_odds.mean()) if len(base) else None,
+                    estimated_mean_shifted_hk=float(base.loc[h,"shift_hk"].mean()) if h.any() else None,
+                    base_pure_u=float(base.unit.sum()),projected_pure_u=float(base.unit.where(~h,base.shift_unit).sum()),
+                    note="同选单退0.25档的纯单位投影；不虚构成交水位、报价或实水"))
+            if arm in SHOCK:
+                for name in ("plus","minus"):
+                    alt=policy_packet(q,name)
+                    for sc in pp:
+                        part=z if sc=="all" else z[z.price_origin.eq("observed")]
+                        a=top(part,part[["base_"+c for c in P]].to_numpy()@U)
+                        b=top(part,part[[name+"_"+c for c in P]].to_numpy()@U)
+                        tables["perturbation"].append(dict(arm=arm,window=win,ledger=tag,pool=sc,scenario=name,
+                            selection=paired_overlap(pp[sc],alt[sc]),equal_top_k=paired_overlap(a,b)))
+        if aggregate:add_forecast(tables["forecast"],pd.concat(aggregate,ignore_index=True),arm,"selected_dev_total","所选开发窗汇总")
+        for sc,parts in by_scope.items():
+            bets=pd.concat(parts,ignore_index=True)
+            st=old.guard.p.stats(bets[bets.season.eq("2026-27")])
+            exposure=(f"{st['n']}单 · {100*st['unb']:.2f}% · {st['pure']:+g}U / {st['w']:+.2f}W"
+                if st["n"] else ("0单" if "freeze" in wins else "未运行 freeze"))
+            tables["pressure"].append(dict(arm=arm,pool=sc,evaluated="freeze" in wins,description=exposure))
+            d=bets[bets.season.ne("2026-27")]
+            if not dens[sc]:continue
+            weeks=pd.to_datetime(pd.concat(dens[sc])).dt.to_period("W-SUN").nunique()
+            label=arm+(" · 旧源仅烟测" if args.smoke else " · 无时戳收盘代理诊断" if sec==PROXY else " · 供应商T−20七季")
+            if not not_cold(args):label+="〔冷启动，不是正式策略对照〕"
+            row=old.guard.row15(label,d,max(1,weeks),exposure)
+            tables["all15" if sc=="all" else "observed6"].append(row if sc=="all" else dict(zip(old.ev.OBS,[label,len(d),row["不败率"],row["纯 unit"],row["实水 PnL"],row["实际 ROI"]])))
+    if full:
+        v34,v1,refs=baselines()
+        tables["all15"].extend([v34[0],v1[0]]);tables["observed6"].extend([v34[1],v1[1]])
+        ref_status="已验签：V3.4 现役、V1 EV>0.10，全为相同六窗；旧代盘口，不冒充同母表"
+    out.mkdir(exist_ok=True,parents=True)
+    dest=out/"evaluation"; facts=dict(cells=cells,baselines=refs,baseline_status=ref_status,
+        partial=not full,history="隔离的61天前置模型出样本分数" if not_cold(args) else "冷启动，不与正式历史混用",
+        pressure_for_selection=False,source_schema=source_sig["schema"],smoke=args.smoke)
+    if dest.exists():
+        oldrec=json.loads((dest/"receipt.json").read_bytes())
+        need(oldrec["identity"]==facts and all(sha(dest/k)==v for k,v in oldrec["files"].items()),
+             "评估已存在但合同不同；先收齐分片再使用新的评估路径")
+        return
+    with TemporaryDirectory(dir=out,prefix=".eval-") as tmp:
+        stage=Path(tmp)/"sealed";stage.mkdir();result={}
+        for name,rows in tables.items():
+            f=pd.DataFrame(rows,columns=old.guard.s.NEW if name=="all15" else old.ev.OBS if name=="observed6" else None)
+            result[name]=jsonrows(f);f.to_csv(stage/(name+".csv"),index=False,encoding="utf-8-sig")
+        write(stage/"report.json",dict(**facts,tables=result))
+        (stage/"report.md").write_text("# 六窗独立验证\n\n"+ref_status+"。压力季只读。\n\n"+
+            "全池与真实来源池分别重新选单。小数为比例，正式15列的百分率按原模板。\n\n"+
+            "\n\n".join("## "+n+"\n\n"+markdown(pd.DataFrame(items)) for n,items in result.items()),encoding="utf-8")
+        write(stage/"receipt.json",dict(identity=facts,files={p.name:sha(p) for p in stage.iterdir()}));stage.rename(dest)
+    print(f"[{now()}] [1/1] 已发布评估：{dest}",flush=True)
+
+def not_cold(args):
+    return not args.cold_diagnostic
+
+def main(argv=None):
+    ap=argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("--arms",default=",".join(ARMS));ap.add_argument("--windows",default=",".join([*SIX,"freeze"]))
+    ap.add_argument("--source",type=Path,default=DATA/"v4_true_t20_native_strict7_v4")
+    ap.add_argument("--out-root",type=Path,required=True);ap.add_argument("--workers",type=int,default=2)
+    ap.add_argument("--threads",type=int,default=6);ap.add_argument("--xgb-device",choices=("auto","cuda","cpu"),default="auto")
+    ap.add_argument("--smoke",action="store_true");ap.add_argument("--eval-only",action="store_true")
+    ap.add_argument("--cold-diagnostic",action="store_true",help="跳过独立前置61日记忆；只可作诊断，不作为标准60日历史")
+    ap.add_argument("--accept-history-fits",action="store_true",
+                    help="确认独立前置样本外评分另需与正式模型相同数量的拟合；不读未来、不静默使用预算")
+    args=ap.parse_args(argv);arms=parse_subset(args.arms,ARMS);wins=parse_subset(args.windows,(*SIX,"freeze"))
+    need(args.workers>=1 and args.threads>=1,"线程数非法")
+    args.source=args.source.resolve();args.out_root=args.out_root.resolve()
+    for protected in (DATA/"v4_true_t20_native_v1",DATA/"v4_t20_card_window_and_51f_v1",args.source,ROOT,MAIN/"model"):
+        need(not args.out_root.is_relative_to(protected.resolve()),"输出目录不能覆盖签名资产或仓库源码")
+    if args.smoke:need(len(arms)<=2 and len(wins)==1,"短烟测仅允许1窗 / 至多2臂")
+    per_seed=sum(len(plan(a))*(3 if a in (ARMS[2],ARMS[4]) else 2) for a in arms)
+    count=len(wins)*per_seed*(1 if args.smoke else len(old.SEEDS))
+    if not args.eval_only:
+        print(f"物理拟合：验证模型 {count} + 前置样本外历史 {count if not_cold(args) else 0}",flush=True)
+        need(args.smoke or args.cold_diagnostic or args.accept_history_fits,"额外前置拟合未获预算；如同意请显式 --accept-history-fits")
+    if args.eval_only:evaluation(args,arms,wins);return
+    jobs=[(arm,w,str(args.out_root),args.smoke,not_cold(args)) for w in wins for arm in arms]
+    start=time.monotonic();init=(str(args.source),args.smoke,args.threads,args.xgb_device)
+    def done(i,rec):
+        wall=time.monotonic()-start
+        print(f"[{now()}] [{i}/{len(jobs)}] {rec['identity']['window']} · {rec['identity']['arm']} 完成 | {wall:.0f}s | 预计剩余 {wall*(len(jobs)-i)/i:.0f}s",flush=True)
+    if args.workers==1:
+        worker(*init)
+        for i,j in enumerate(jobs,1):done(i,fit_cell(*j))
+    else:
+        pool=ProcessPoolExecutor(args.workers,initializer=worker,initargs=init)
+        try:
+            futures=[pool.submit(fit_cell,*j) for j in jobs]
+            for i,future in enumerate(as_completed(futures),1):done(i,future.result())
+        except BaseException:
+            # 新版 Python 有公开 terminate_workers；旧解释器先终止存活子进程再退出。
+            if hasattr(pool,"terminate_workers"):pool.terminate_workers()
+            else:
+                for proc in list(pool._processes.values()):proc.terminate()
+                pool.shutdown(wait=True,cancel_futures=True)
+            raise
+        else:pool.shutdown(wait=True)
+
+if __name__=="__main__":
+    main()

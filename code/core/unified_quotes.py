@@ -330,53 +330,18 @@ def read_titan_quotes(db, ids, *, slot, strict=True):
 
 def _titan_corner_backfill(db, missing):
     """读取指定 fixture 的 Titan 角球收盘；只接受 36* 与 Crow* 的完整行。"""
-    out = {}
-    columns = {row[1] for row in db.execute("PRAGMA table_info(titan_corner_odds)")}
-    required = {"fivedollar_id", "bookmaker", "corner_ah_close_line", "corner_ah_close_h", "corner_ah_close_a"}
-    if not required.issubset(columns):
-        return out
-    for start in range(0, len(missing), 700):
-        batch = missing[start:start + 700]
-        marks = ",".join("?" for _ in batch)
-        rows = db.execute(
-            f"SELECT fivedollar_id, bookmaker, corner_ah_close_line, corner_ah_close_h, corner_ah_close_a "
-            f"FROM titan_corner_odds WHERE fivedollar_id IN ({marks}) AND fivedollar_id IS NOT NULL "
-            "AND corner_ah_close_line IS NOT NULL AND corner_ah_close_h IS NOT NULL AND corner_ah_close_a IS NOT NULL "
-            "AND (bookmaker='36*' OR bookmaker='Crow*') ORDER BY fivedollar_id, CASE bookmaker WHEN '36*' THEN 0 ELSE 1 END", batch)
-        for fid, book, line, home, away in rows:
-            fid = int(fid)
-            if fid in out and out[fid][1] == "Titan_365":
-                continue
-            try:
-                def decimal(v):
-                    v = float(v)
-                    return 1.0 + v if v <= 1.3 else v
-                out[fid] = (dict(line=-float(line), home=decimal(home), away=decimal(away)),
-                            "Titan_365" if book == "36*" else "Titan_Crown")
-            except (TypeError, ValueError, OverflowError):
-                continue
-    return out
+    quotes = read_titan_quotes(db, missing, slot="close", strict=True)
+    return {fid: (dict(line=line, home=home, away=away),
+                  "Titan_Crown" if is_crown else "Titan_365")
+            for fid, (line, home, away, book, is_crown) in quotes.items()}
 
 
 def read_early_anchor_quotes(conn, cutoffs):
     """返回每场每市场不晚于所给 19:00 UTC 锚点的最新 Bet365 tick。"""
     if any(utc(cut) is None for cut in cutoffs.values()):
         raise ValueError("unknown early cutoff timezone")
-    ids = list(cutoffs)
-    rows = _read_odds_ticks(conn, ids)
-    if rows.empty:
-        return {}
-    rows["_cut"] = rows.match_id.map(cutoffs)
-    rows = rows.loc[rows.recorded_at.le(rows._cut)].sort_values("recorded_at", kind="stable")
-    rows = rows.drop_duplicates(["match_id", "market_key"], keep="last")
-    result = {}
-    for row in rows.itertuples(index=False):
-        key = str(row.market_key)
-        values = (dict(home=row.src_first, draw=row.src_draw, away=row.src_second) if key == "1x2" else
-                  dict(line=row.src_line, home=row.src_first, away=row.src_second) if NATIVE.get(key) == "hcap" else
-                  dict(line=row.src_line, over=row.src_first, under=row.src_second))
-        result.setdefault(int(row.match_id), {})[key] = SourceQuote(row.recorded_at, values, "observed", OBSERVED_SOURCE, "Bet365")
-    return result
+    # 共用末笔资格、冲突、停盘和串盘规则。不能过滤坏末笔后再捡旧价。
+    return _strict_observed(conn, cutoffs)[0]
 
 
 def read_quotes(db, cuts, *, mode, corner_ah_policy=CORNER_AH_STRICT_5D, allow_open_proxy: bool = False):
@@ -395,7 +360,7 @@ def read_quotes(db, cuts, *, mode, corner_ah_policy=CORNER_AH_STRICT_5D, allow_o
         if corner_ah_policy == CORNER_AH_FULL_BACKFILL:
             missing = [fid for fid, markets in out.items() if "corner_asian" not in markets]
             for fid, (values, bookmaker) in _titan_corner_backfill(db, missing).items():
-                out[fid]["corner_asian"] = SourceQuote(cuts[fid], values, "titan_close_backfill", PROXY_SOURCE, bookmaker)
+                out[fid]["corner_asian"] = SourceQuote(None, values, "titan_close_backfill", PROXY_SOURCE, bookmaker)
                 counters["titan_365_backfilled" if bookmaker == "Titan_365" else "titan_crown_backfilled"] += 1
         return out, dict(counters), audit
     if any(utc(cut).time() != datetime.min.replace(hour=11).time() for cut in cuts.values()):

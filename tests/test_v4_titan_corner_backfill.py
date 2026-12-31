@@ -12,20 +12,14 @@ from scripts import v4_t20_quote_source as src
 from scripts import v4_true_t20_rebuild as rebuild
 
 
-class TitanDB:
-    def __init__(self, rows):
-        self.rows = rows
-
-    def execute(self, sql, params=()):
-        if "PRAGMA table_info" in sql:
-            return [(i, name) for i, name in enumerate(("fivedollar_id", "bookmaker", "corner_ah_close_line", "corner_ah_close_h", "corner_ah_close_a"))]
-        return [r for r in self.rows if r[0] in params]
-
-
 def test_titan_sign_water_conversion_and_priority():
-    db = TitanDB([(10, "Crow*", 0.25, 0.92, 0.98), (10, "36*", 0.5, 0.8, 1.7)])
+    db = sqlite3.connect(":memory:")
+    db.execute("create table titan_corner_odds(fivedollar_id text, bookmaker text, corner_ah_close_line real, corner_ah_close_h real, corner_ah_close_a real)")
+    db.executemany("insert into titan_corner_odds values(?,?,?,?,?)",
+                   [("10", "Crow*", 0.25, 0.92, 0.98), ("10", "36*", 0.5, 0.8, 1.7)])
     got = _titan_corner_backfill(db, [10])
-    assert got[10] == ({"line": -0.5, "home": 1.8, "away": 1.7}, "Titan_365")
+    assert got[10] == ({"line": -0.5, "home": 1.8, "away": 2.7}, "Titan_365")
+    db.close()
 
 
 def test_universe_keeps_titan_bookmaker_and_crown(monkeypatch):
@@ -52,6 +46,7 @@ def test_fivedollar_native_wins_and_only_missing_corner_is_backfilled(monkeypatc
     got, counts, _ = unified_quotes.read_quotes(object(), {1: datetime.now(timezone.utc), 2: datetime.now(timezone.utc)},
         mode=unified_quotes.T20, corner_ah_policy=CORNER_AH_FULL_BACKFILL)
     assert got[2]["corner_asian"] is native
+    assert got[1]["corner_asian"].recorded_at is None
     assert got[1]["corner_asian"].bookmaker == "Titan_365"
     assert got[1]["corner_asian"].price_kind == "titan_close_backfill"
 
@@ -78,13 +73,13 @@ def test_early_features_are_cutoff_bounded_nan_when_missing_and_antisymmetric(mo
 
 def test_early_anchor_reader_ignores_ticks_after_min_cutoff():
     conn = sqlite3.connect(":memory:")
-    conn.execute("create table fixture_odds_history(fixture_id integer,market text,bookmaker text,is_complete integer,ticks_json text)")
+    conn.execute("create table fixture_odds_history(fixture_id integer,market text,bookmaker text,is_complete integer,ticks_json text,fetched_at text)")
     ticks = [
         {"recorded_at": "2026-01-01T10:45:00Z", "line": 0.0, "home": 1.9, "away": 1.9},
         {"recorded_at": "2026-01-01T11:00:00Z", "line": 0.25, "home": 1.8, "away": 2.0},
         {"recorded_at": "2026-01-01T11:01:00Z", "line": 0.5, "home": 1.7, "away": 2.1},
     ]
-    conn.execute("insert into fixture_odds_history values(1,'corner_asian','bet365',1,?)", (json.dumps(ticks),))
+    conn.execute("insert into fixture_odds_history values(1,'corner_asian','bet365',1,?,NULL)", (json.dumps(ticks),))
     early = src.read_early_quotes(conn, {1: pd.Timestamp("2026-01-01T11:00:00Z")})
     assert early[1]["corner_asian"].recorded_at == pd.Timestamp("2026-01-01T11:00:00Z")
     assert early[1]["corner_asian"].values["line"] == 0.25
