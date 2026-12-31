@@ -7,6 +7,9 @@ import time
 
 from scripts import v4_t20_card_window_and_51f as old
 from scripts.v4_cards_stress_head import predict_prior
+from scripts.v4_live_policy_deepdive import _input_fields
+from scripts.v4_cards_076_evidence import UNIT
+from scripts.v4_recipes import PROVENANCE_COLS, POLICY
 
 import numpy as np
 import pandas as pd
@@ -118,8 +121,9 @@ def blend_cards(frame, base, smooth, alpha):
 
 
 def replay_frame(pool, probs):
-    f = pool[guard.deep._input_fields(pool)].assign(rowid=pool.index.to_numpy(np.int64),
-                                                    ev_unit=probs @ old.d.a.UNIT)
+    # 保留原有镜像键，只补充输入中已有的审计证据。
+    fields = list(dict.fromkeys(_input_fields(pool) + [c for c in PROVENANCE_COLS if c in pool]))
+    f = pool[fields].assign(rowid=pool.index.to_numpy(np.int64), ev_unit=probs @ UNIT)
     f[list(_FIVE_P)] = probs
     # 镜像必须先看到完整互补报价，之后才按来源池独立运行选单。
     return mirror_five_state(f)
@@ -132,12 +136,12 @@ def pick_gates(frame, gates):
         if batch == [DEFAULT]:
             picked[DEFAULT] = guard.select_rows(frame, .70)[0]
             continue
-        replay = _LiveReplay(frame, ev_floor=floor, water_min=.70)
+        replay = _LiveReplay(frame, ev_floor=floor, water_min=POLICY["hk_min"])
         # 同一 EV 底线的分位与容量共享同一次报价、成熟历史和波次整理。
-        replay.thresholds(60, None, [q for _, q, _ in batch])
+        replay.thresholds(POLICY["days"], None, [q for _, q, _ in batch])
         for gate in batch:
             _, q, cap = gate
-            cell = (60, q, None)
+            cell = (POLICY["days"], q, None)
             rows, _ = replay.run([cell], cap_mode="ratio", cap_ratio=cap)[cell]
             need(not rows.match_id.duplicated().any() and rows.hk_odds.ge(.70).all(), "重复比赛或低于水门")
             picked[gate] = rows.rowid.to_numpy(np.int64)
@@ -241,7 +245,7 @@ def main(*, smoke=False):
     smooth_dev = np.concatenate(priors)
     base_dev = dev[old.NARROW_PROBS].to_numpy()
     # 先记录开发季牌预测的五态 Brier，再仅按开发季全池选单确定 alpha。
-    labels = np.searchsorted(old.d.a.UNIT, dev.loc[dev.mcat.eq("card"), "unit"])
+    labels = np.searchsorted(UNIT, dev.loc[dev.mcat.eq("card"), "unit"])
     target = np.eye(5)[labels]
     brier, ranked, dev_picks = {}, {}, {}
     for alpha in ALPHAS:

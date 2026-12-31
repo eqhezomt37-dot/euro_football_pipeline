@@ -1,0 +1,80 @@
+"""V4 研究配方。只存可直接写入 JSON 回执的数据，保留原始臂名和列顺序。"""
+
+THEORY = "B04_B_5state_init_score"
+EMPIRICAL = "B04_C_hist_freq_prior_resid_xgb"
+DUAL = {"lightgbm": THEORY, "xgboost": EMPIRICAL}
+SEEDS = [42, 2024, 7, 100, 2025]
+POLICY = dict(ev_gt=.10, hk_min=.70, days=60, quantile=.70, cap=.30)
+BASEGATE = (POLICY["ev_gt"], POLICY["quantile"], POLICY["cap"])
+KEY = ["match_id", "market_key", "side_tag", "line", "price_origin"]
+PROVENANCE_COLS = [
+    "price_origin", "quote_timing", "source_bookmaker", "quote_bookmaker", "quote_time",
+    "quote_timestamp", "has_crown_parent", "quote_price_kind", "fixture_uses_close_proxy",
+    "has_titan_close_parent", "referee_valid", "evidence_scope",
+]
+META = [
+    "match_id", "market_key", "side_tag", "line", "is_star", "price_origin", "season", "kind",
+    "mcat", "market", "is_half", "kickoff_utc", "decision_at", "label_available_at", "hk_odds",
+    "unit", "y_unb", "league", "team_played_min", "pool_tag"
+]
+PACKET_META = list(dict.fromkeys(META + ["pair_id", "eligible", "referee_valid", "window_id"] +
+    PROVENANCE_COLS + ["shift_unit", "shift_line", "shift_hk", "legal_mask", "sales_day",
+    "opportunity_key", "pure_unit", "pnl_w", "unbeaten", "hit", "_decision", "_ready", "partition"]))
+
+FEATURES_51 = [
+    "margin_mean", "margin_sharpe", "margin_r3", "tgt_margin_sharpe", "line_adv", "tgt_unit_mean",
+    "is_max100", "r3_unit_min", "water_edge_eff", "mkt_water_skew", "imp_1x2_h_prob",
+    "imp_1x2_d_prob", "imp_1x2_gap", "xm_hcap_cor_dir", "xm_cor_to_goal", "xm_half_cor_ratio",
+    "ev11_rate_edge", "ev11_r5_edge", "sos_edge_all", "xg_edge_all", "luck_overperf", "pts_gap_dir",
+    "rank_diff_dir", "relegation_pressure_dir", "euro_race_dir", "rest_days_dir", "games_7d_dir",
+    "games_14d_dir", "fifa_callups_dir", "fifa_starters_dir", "fifa_longhaul_dir", "fifa_mins_dir",
+    "ref_cards_bayes", "ref_cards_r5", "ref_home_bias_dir", "ref_fouls_bayes", "card_ref_inter",
+    "card_clash_edge", "ref_mkt_unit", "new_coach_w5_dir", "continuity_w_dir",
+    "live_xi_overlap_dir", "live_unexpected_out_dir", "live_unexpected_in_dir", "live_gk_chg_dir",
+    "live_xi_foul_dir", "live_xi_cards_dir", "live_xi_mins_share_dir", "state_adj_event_edge",
+    "state_adj_corner_shift", "ad_event_edge"
+]
+WATER = ("water_edge_eff", "mkt_water_skew")
+DYNAMIC = ("quote_age_min", "early_to_t20_line_delta", "early_to_t20_water_delta")
+DORMANT = ("ppda_edge","field_tilt_edge","box_touches_edge","xg_edge_r5","ev11_h1_ratio_edge",
+           "ev11_late_push_edge","cond_style_edge","sandwich_euro_dir","tm_injury_lag1d_dir",
+           "is_int_line","is_quarter_line","ref_cards_std","ref_red_rate")
+
+# R0 只用盘口与固定类别，water_edge_eff 含球队历史。
+MARKET_X = ("line", "eff_line", "hk_odds", "opp_hk_odds", "is_half", "is_star",
+            "is_int_line", "is_quarter_line", "mkt_water_skew",
+            "imp_1x2_h_prob", "imp_1x2_d_prob", "imp_1x2_gap", "open_bm_spread",
+            "open_line_shift_abs", "quote_age_min", "early_to_t20_line_delta",
+            "early_to_t20_water_delta")
+MARKETS = ("goal", "corner", "card")
+ONE_HOT = (("mcat", MARKETS), ("kind", ("hcap", "total", "team_total")),
+           ("side_tag", ("home", "away", "over", "under")))
+R0_FEATURES = list(MARKET_X) + [col+"_"+v for col, values in ONE_HOT for v in values]
+
+COMMON = dict(features=FEATURES_51, seeds=SEEDS, priors=DUAL, policy=POLICY,
+              missing="v4.native_missing.v1", provenance=PROVENANCE_COLS)
+# 冻结参照的牌专头覆盖双树牌预测。六窗锚点的牌头独立训练双树。
+V4_LOCKED_51F_31W = dict(COMMON, name="V4_LOCKED_51F_31W", windows=31,
+    heads=[[list(MARKETS), 36], [["card"], 36]],
+    card_override=dict(model="C_resid_reg_xgb", priors={"xgboost": "smooth"}, seeds=[42]))
+
+SPLIT_60 = [[["goal"], 60], [["corner"], 60], [["card"], 36]]
+SPLIT_48 = [[["goal"], 48], [["corner"], 48], [["card"], 36]]
+REBUILD = dict(COMMON, windows=6, heads=SPLIT_60, card_override=None)
+# M1 的历史执行合同是 60/60/36；48/48/36 对照对应诊断 M1a。
+V4_REBUILD_6W = {
+    "A0_51f_v3_base": dict(REBUILD, name="A0_anchor", heads=[[["goal", "corner"], 48], [["card"], 36]]),
+    "M1_split3_60m": dict(REBUILD, name="M1_split_60m"),
+    "M2_split3_60m_cat": dict(REBUILD, name="M2_catboost", priors=dict(DUAL, catboost=THEORY)),
+    "P1_prior_b04c": dict(REBUILD, name="P1_emp_prior", priors=dict.fromkeys(DUAL, EMPIRICAL)),
+    "P2_prior_free_cat": dict(REBUILD, name="P2_no_prior", priors=dict.fromkeys([*DUAL, "catboost"], "none")),
+    "D1_water_bin05": dict(REBUILD, name="D1_water_desens", bin_width=.05, bin_columns=list(WATER)),
+    "D2_zero_water_skew": dict(REBUILD, name="D2_compact", zero_column="mkt_water_skew"),
+    "F1_dormant_plus_dyn": dict(REBUILD, name="L1_dynamic", optional=list(DORMANT), dynamic=list(DYNAMIC)),
+}
+DIAGNOSTIC = dict(COMMON, heads=SPLIT_48)
+V4_DIAGNOSTICS = {
+    "R0_market_only": dict(DIAGNOSTIC, name="R0_market_only", market_x=list(MARKET_X), features=R0_FEATURES),
+    "M1a_split3_48m": dict(DIAGNOSTIC, name="M1a_split3_48m"),
+    "W_crown_weight": dict(DIAGNOSTIC, name="W_crown_weight", weights=[1., .5, .25, 0.]),
+}

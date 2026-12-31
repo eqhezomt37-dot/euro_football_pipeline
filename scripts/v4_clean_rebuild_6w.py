@@ -25,21 +25,24 @@ from scripts import v4_51f_cardsmooth_and_gate_31w as gates
 from scripts.v4_true_t20_rebuild import F14_SHA
 from scripts.v4_rebuild_sale_eligibility import prepare_sale_pool
 from products.settlement import settlement_pnl
+from scripts import kaggle_m3_batch4_runner as b4, kaggle_m3_batch3_runner as b3
+from scripts import kaggle_m3_six_cell_map as tree_config
+from scripts import v4_live_dual_devonly as dual, v4_cards_decomp as cd
+from scripts import v4_push65_guard as guard, v4_cards_stress_2627 as stress_cards
+from scripts import v4_live_policy_deepdive as deep, v4_live_policy_tighten as policy
+from scripts import v4_true_t20_eval as report, v4_recipes as recipes
+from products.policy import _FIVE_P
+from scripts.v4_recipes import V4_REBUILD_6W, WATER, DYNAMIC, DORMANT, THEORY, EMPIRICAL, KEY, BASEGATE
 if _saved_omp is None:
     os.environ.pop("OMP_NUM_THREADS", None)
 else:
     os.environ["OMP_NUM_THREADS"] = _saved_omp
 
-b4, need, sha = old.b4, old.need, old.sha
-P, U = list(old._FIVE_P), np.array([-1., -.5, 0., .5, 1.])
-ARMS = ("A0_51f_v3_base", "M1_split3_60m", "M2_split3_60m_cat", "P1_prior_b04c",
-        "P2_prior_free_cat", "D1_water_bin05", "D2_zero_water_skew", "F1_dormant_plus_dyn")
+need, sha = old.need, old.sha
+P, U = list(_FIVE_P), np.array([-1., -.5, 0., .5, 1.])
+
+ARMS = tuple(V4_REBUILD_6W)
 SHOCK = {ARMS[i] for i in (0, 1, 5, 6)}
-WATER = ("water_edge_eff", "mkt_water_skew")
-DYNAMIC = ("quote_age_min", "early_to_t20_line_delta", "early_to_t20_water_delta")
-DORMANT = ("ppda_edge","field_tilt_edge","box_touches_edge","xg_edge_r5","ev11_h1_ratio_edge",
-           "ev11_late_push_edge","cond_style_edge","sandwich_euro_dir","tm_injury_lag1d_dir",
-           "is_int_line","is_quarter_line","ref_cards_std","ref_red_rate")
 SIX = tuple(old.SIX)
 FREEZE = old.END
 STRICT, PROXY = "v4_t20_replay_v3_strict7", "v4_t20_replay_v3_titan_backfill"
@@ -47,16 +50,12 @@ ROOT = Path(__file__).resolve().parents[1]
 MAIN = Path(os.environ.get("V4_RESEARCH_ROOT", "D:/euro_football_pipeline"))
 DATA = MAIN/"artifacts"
 STATE = {}
-KEY = ["match_id", "market_key", "side_tag", "line", "price_origin"]
 SCEN = {"base":0.,"plus":.03,"minus":-.03}
-SECTORS = ("goal","corner","card")
-BASEGATE = (.10,.70,.30)
+SECTORS = recipes.MARKETS
 LIVE = list(old.features())
-META = list(dict.fromkeys(old.d.META + ["market_key","side_tag","pair_id","price_origin","team_played_min",
-        "eligible","referee_valid","window_id","quote_timing","source_bookmaker","quote_bookmaker","quote_time","quote_timestamp",
-        "has_crown_parent","quote_price_kind","fixture_uses_close_proxy","has_titan_close_parent",
-        "evidence_scope","shift_unit","shift_line","shift_hk","legal_mask","sales_day","opportunity_key",
-        "pure_unit","pnl_w","unbeaten","hit","_decision","_ready","partition"]))
+META = recipes.PACKET_META
+
+
 def now():
     return time.strftime("%H:%M:%S")
 
@@ -70,24 +69,25 @@ def parse_subset(text,allowed):
 
 def plan(arm):
     need(arm in ARMS, "未知实验臂")
-    return ((("goal","corner"),48),(("card",),36)) if arm==ARMS[0] else (
-        (("goal",),60),(("corner",),60),(("card",),36))
+    return tuple((tuple(markets), months) for markets, months in V4_REBUILD_6W[arm]["heads"])
 
 def columns(arm,available):
-    cols=[c for c in LIVE if c not in old.DROP]
+    spec=V4_REBUILD_6W[arm]
+    cols=list(spec["features"])
     need(len(cols)==51 and set(cols)<=set(available),"51F 缺列")
-    if arm==ARMS[7]:
-        need(set(DYNAMIC)<=set(available),"缺少三项动态特征")
-        cols+= [c for c in (*DORMANT,*DYNAMIC) if c in available and c not in cols]
+    if "dynamic" in spec:
+        need(set(spec["dynamic"])<=set(available),"缺少三项动态特征")
+        cols+= [c for c in spec["optional"]+spec["dynamic"] if c in available and c not in cols]
     return cols
 
 def model_x(f,cols,arm):
     x=f[cols].to_numpy(dtype=np.float64,copy=True)
     if arm==ARMS[5]:
-        for c in WATER:
-            j=cols.index(c); x[:,j]=np.rint(x[:,j]/.05)*.05
+        width=V4_REBUILD_6W[arm]["bin_width"]
+        for c in V4_REBUILD_6W[arm]["bin_columns"]:
+            j=cols.index(c); x[:,j]=np.rint(x[:,j]/width)*width
     if arm==ARMS[6]:
-        x[:,cols.index("mkt_water_skew")]=0.
+        x[:,cols.index(V4_REBUILD_6W[arm]["zero_column"])]=0.
     return x
 
 def bits(mask):
@@ -100,15 +100,9 @@ def legality(p,mask):
     return p
 
 # 默认两族直接对照冻结双树；P1 的唯一干预是全经验，P2 明确删除各家先验。
-THEORY, EMPIRICAL = (exp for exp,_ in old.d.MEMBERS)
-
 def prior_recipe(arm):
     need(arm in ARMS,"未知先验实验臂")
-    kinds={family:exp for exp,family in old.d.MEMBERS}
-    if arm in (ARMS[2],ARMS[4]):kinds["catboost"]=THEORY
-    if arm in (ARMS[3],ARMS[4]):
-        return dict.fromkeys(kinds,EMPIRICAL if arm==ARMS[3] else "none")
-    return kinds
+    return V4_REBUILD_6W[arm]["priors"].copy()
 
 def history_table(y,mask,weights=None):
     # 合法格点 +1 平滑。只吃本折成熟训练标签；减权臂须同时改变经验先验的有效样本数。
@@ -172,7 +166,7 @@ def load_role(source,role,smoke):
     folder=Path(source)/role; path=folder/"rows.parquet"
     rec=json.loads((folder/"receipt.json").read_bytes())
     need(rec["role"]==role and not rec["probe"] and rec["science_fits"]==0 and rec["market_count"]==20
-         and rec["feature_missing_contract"]=="v4.native_missing.v1" and rec["features"]==LIVE
+         and rec["feature_missing_contract"]==recipes.COMMON["missing"] and rec["features"]==LIVE
          and sha(path)==rec["files"]["rows.parquet"],"底表签名或范围不符")
     if not smoke:
         validate_builder(rec,role)
@@ -195,7 +189,7 @@ def load_role(source,role,smoke):
     f=old.eligible(f).reset_index(drop=True)
     need(not f.duplicated(KEY).any(),"重复报价强键")
     # 全市场先计算成对报价和同期盘口先验，分市场后不能再补缺失盘。
-    f=b4.enrich(b4.contract_quotes(f),"B04_B_5state_init_score")
+    f=b4.enrich(b4.contract_quotes(f),recipes.THEORY)
     f=prepare_sale_pool(f)
     f["_ready"]=f.label_available_at;f["_decision"]=f.decision_at
     return f,rec
@@ -204,8 +198,8 @@ def worker(source,smoke,threads,device):
     global STATE
     STATE=dict(source=source,smoke=smoke,threads=threads,device=old.resolve_xgb_device(device))
     STATE["dev"],STATE["receipt"]=load_role(source,"dev",smoke)
-    cfg=b4.base.load_config(ROOT/"configs/research_base_v1.yaml")
-    need(b4.base.semantic(cfg)==old.cd.CFG_SHA,"基准树配方偏移")
+    cfg=tree_config.load_config(ROOT/"configs/research_base_v1.yaml")
+    need(tree_config.semantic(cfg)==cd.CFG_SHA,"基准树配方偏移")
     STATE["cfg"]=cfg
 
 def train_head(tr,cols,arm,seeds,where,smoke,threads,device,announce):
@@ -268,13 +262,13 @@ def infer(models,hist,f,arm,cols,threads):
 
 def identity(arm,win,smoke,warm,rec,available):
     return dict(version=2,arm=arm,window=win,smoke=smoke,policy_memory=warm,dev=rec["files"]["rows.parquet"],
-        priors=prior_recipe(arm),heads=[[list(markets),months] for markets,months in plan(arm)],
-        source_schema=rec["schema"],code=old.d.code_sha(__file__),cfg=old.cd.CFG_SHA,columns=columns(arm,available),
-        seeds=list((42,) if smoke else old.SEEDS),freeze=FREEZE.isoformat(),
-        dependencies={Path(p).name:old.d.code_sha(p) for p in (old.__file__,old.d.__file__,b4.__file__,
-            b4.base.__file__,b4.b3.__file__,old.guard.__file__,old.guard.s.__file__,old.guard.deep.__file__,
+        recipe=V4_REBUILD_6W[arm],priors=prior_recipe(arm),heads=[[list(markets),months] for markets,months in plan(arm)],
+        source_schema=rec["schema"],code=dual.code_sha(__file__),cfg=cd.CFG_SHA,columns=columns(arm,available),
+        seeds=list((42,) if smoke else V4_REBUILD_6W[arm]["seeds"]),freeze=FREEZE.isoformat(),
+        dependencies={Path(p).name:dual.code_sha(p) for p in (old.__file__,dual.__file__,recipes.__file__,b4.__file__,
+            tree_config.__file__,b3.__file__,guard.__file__,stress_cards.__file__,deep.__file__,policy.__file__,cd.__file__,report.__file__,
             gates.__file__,ROOT/"scripts/v4_rebuild_sale_eligibility.py",ROOT/"verification/live_cutover.py",
-            ROOT/"products/policy.py",ROOT/"products/settlement.py")})
+            ROOT/"products/policy.py",ROOT/"products/settlement.py",ROOT/"infrastructure/settlement_leaves.py")})
 
 def verify_cell(dest,ident):
     rec=json.loads((dest/"receipt.json").read_bytes())
@@ -326,7 +320,7 @@ def fit_cell(arm,win,out,smoke,warm):
                 for k,delta in list(SCEN.items())[1:]:
                     raw,calc=b4.shock(z,"both_opposite",delta,42,return_features=True)
                     # shock 内的同场总均值是基准值；让球 prior 也须看到本次变价后的同期总盘。
-                    alt=b4.enrich(b4.contract_quotes(raw),"B04_B_5state_init_score")
+                    alt=b4.enrich(b4.contract_quotes(raw),recipes.THEORY)
                     need(alt.index.equals(z.index),"扰动行键漂移")
                     shocks[k]=alt
             for k,g in shocks.items():
@@ -420,13 +414,13 @@ def policy_packet(q,variant="base",risk=False):
     if risk:
         v=f[P].to_numpy()@(U**2)-score**2
         q["risk_or_ev"]=score / np.sqrt(np.maximum(v,1e-12))
-        valid=f.ev_unit.gt(.10) & (v>1e-12)
+        valid=f.ev_unit.gt(BASEGATE[0]) & (v>1e-12)
         f=f.loc[valid].copy()
         f["ev_unit"]=q.loc[f.index,"risk_or_ev"]
     else:q["risk_or_ev"]=score
     out={}
     for scope in ("all","observed_only"):
-        # 镜像帧会精简来源字段；用原包按 rowid 确认真假，保持同一波次和候选行。
+        # 用原包按 rowid 确认真假，保持同一波次和候选行。
         sub=f if scope=="all" else f.loc[is_true_observed(q).reindex(f.index)]
         ids=gates.pick_gates(sub,[BASEGATE])[BASEGATE] if len(sub) else []
         pp=q.loc[ids]; pp=pp[pp.partition.eq("evaluation")].copy()
@@ -478,10 +472,10 @@ def baselines():
         ids=gates.pick_gates(v,[BASEGATE])[BASEGATE]
         picks=dev.loc[ids];picks=picks[picks.window_id.isin(SIX)]
         subset=dev[dev.window_id.isin(SIX)]
-        den=old.guard.p.source_denoms(subset)[scope]["weeks"]
+        den=policy.source_denoms(subset)[scope]["weeks"]
         label="旧V1 51列，期望>0.10〔同六窗；旧底表〕"
-        row=old.guard.row15(label,picks,den,v1row.iloc[0,-1])
-        vrows.append(row if scope=="all" else dict(zip(old.ev.OBS,[label,len(picks),row["不败率"],row["纯 unit"],row["实水 PnL"],row["实际 ROI"]])))
+        row=guard.row15(label,picks,den,v1row.iloc[0,-1])
+        vrows.append(row if scope=="all" else dict(zip(report.OBS,[label,len(picks),row["不败率"],row["纯 unit"],row["实水 PnL"],row["实际 ROI"]])))
     return rows,vrows,dict(active_sha256=sha(active),v34_evaluation_receipt_sha256=sha(root/"evaluation/receipt.json"),
             v1_files_verified=len(inputs),v1_partition_manifest=sha(v1_extra/"evaluation/receipt.json"))
 
@@ -522,7 +516,7 @@ def evaluation(args,arms,wins):
                 for strategy,bets in (("标准期望>0.10",base),("按期望/波动比排序",risk[scope])):
                     for cap in (None,11,8,6):
                         b=bets if cap is None else daycap(bets,cap)
-                        m=old.guard.p.stats(b)
+                        m=policy.stats(b)
                         tables["frontier"].append(dict(arm=arm,window=win,ledger=tag,pool=scope,ranking=strategy,
                             weekly_max=cap,n=len(b),unbeaten=m["unb"],pure_u=m["pure"],water_w=m["w"],pure_dd=m["dd"],water_dd=m["wdd"]))
                 # 同已选注的理论退四分之一档：客队让球原线按客队视角存储，先与主队视角的 shift_line 统一方向再核差。
@@ -546,7 +540,7 @@ def evaluation(args,arms,wins):
         if aggregate:add_forecast(tables["forecast"],pd.concat(aggregate,ignore_index=True),arm,"selected_dev_total","所选开发窗汇总")
         for sc,parts in by_scope.items():
             bets=pd.concat(parts,ignore_index=True)
-            st=old.guard.p.stats(bets[bets.season.eq("2026-27")])
+            st=policy.stats(bets[bets.season.eq("2026-27")])
             exposure=(f"{st['n']}单 · {100*st['unb']:.2f}% · {st['pure']:+g}U / {st['w']:+.2f}W"
                 if st["n"] else ("0单" if "freeze" in wins else "未运行 freeze"))
             tables["pressure"].append(dict(arm=arm,pool=sc,evaluated="freeze" in wins,description=exposure))
@@ -556,14 +550,14 @@ def evaluation(args,arms,wins):
             label=arm+(" · 旧源仅烟测" if args.smoke else " · 无时戳收盘代理诊断" if sec==PROXY else " · 供应商T−20七季")
             if arm==ARMS[0]:label+="〔研究锚：球角48月、牌36月双树；非冻结牌专头复刻〕"
             if not not_cold(args):label+="〔冷启动，不是正式策略对照〕"
-            row=old.guard.row15(label,d,max(1,weeks),exposure)
-            tables["all15" if sc=="all" else "observed6"].append(row if sc=="all" else dict(zip(old.ev.OBS,[label,len(d),row["不败率"],row["纯 unit"],row["实水 PnL"],row["实际 ROI"]])))
+            row=guard.row15(label,d,max(1,weeks),exposure)
+            tables["all15" if sc=="all" else "observed6"].append(row if sc=="all" else dict(zip(report.OBS,[label,len(d),row["不败率"],row["纯 unit"],row["实水 PnL"],row["实际 ROI"]])))
     if full:
         v34,v1,refs=baselines()
         tables["all15"].extend([v34[0],v1[0]]);tables["observed6"].extend([v34[1],v1[1]])
         ref_status="已验签：V3.4 现役、V1 EV>0.10，全为相同六窗；旧代盘口，不冒充同母表"
     out.mkdir(exist_ok=True,parents=True)
-    dest=out/"evaluation"; facts=dict(cells=cells,baselines=refs,baseline_status=ref_status,
+    dest=out/"evaluation"; facts=dict(cells=cells,recipes={a:V4_REBUILD_6W[a] for a in arms},baselines=refs,baseline_status=ref_status,
         partial=not full,history="隔离的61天前置模型出样本分数" if not_cold(args) else "冷启动，不与正式历史混用",
         pressure_for_selection=False,source_schema=source_sig["schema"],smoke=args.smoke)
     if dest.exists():
@@ -574,7 +568,7 @@ def evaluation(args,arms,wins):
     with TemporaryDirectory(dir=out,prefix=".eval-") as tmp:
         stage=Path(tmp)/"sealed";stage.mkdir();result={}
         for name,rows in tables.items():
-            f=pd.DataFrame(rows,columns=old.guard.s.NEW if name=="all15" else old.ev.OBS if name=="observed6" else None)
+            f=pd.DataFrame(rows,columns=stress_cards.NEW if name=="all15" else report.OBS if name=="observed6" else None)
             result[name]=jsonrows(f);f.to_csv(stage/(name+".csv"),index=False,encoding="utf-8-sig")
         write(stage/"report.json",dict(**facts,tables=result))
         (stage/"report.md").write_text("# 六窗独立验证\n\n"+ref_status+"。压力季只读。\n\n"+
@@ -603,7 +597,7 @@ def main(argv=None):
         need(not args.out_root.is_relative_to(protected.resolve()),"输出目录不能覆盖签名资产或仓库源码")
     if args.smoke:need(len(arms)<=2 and len(wins)==1,"短烟测仅允许1窗 / 至多2臂")
     per_seed=sum(len(plan(a))*(3 if a in (ARMS[2],ARMS[4]) else 2) for a in arms)
-    count=len(wins)*per_seed*(1 if args.smoke else len(old.SEEDS))
+    count=len(wins)*per_seed*(1 if args.smoke else len(recipes.SEEDS))
     if not args.eval_only:
         print(f"物理拟合：验证模型 {count} + 前置样本外历史 {count if not_cold(args) else 0}",flush=True)
         need(args.smoke or args.cold_diagnostic or args.accept_history_fits,"额外前置拟合未获预算；如同意请显式 --accept-history-fits")

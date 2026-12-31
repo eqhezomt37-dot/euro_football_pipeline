@@ -23,32 +23,31 @@ from scripts import v4_51f_cardsmooth_and_gate_31w as gate
 from scripts import v4_clean_rebuild_6w as clean
 from scripts.v4_rebuild_sale_eligibility import prepare_sale_pool
 
+from scripts import kaggle_m3_batch4_runner as b4, kaggle_m3_batch3_runner as b3
+from scripts import kaggle_m3_six_cell_map as tree_config
+from scripts import v4_live_dual_devonly as dual, v4_cards_decomp as cd
+from scripts import v4_push65_guard as guard, v4_cards_stress_2627 as stress_cards
+from scripts import v4_live_policy_deepdive as deep, v4_live_policy_tighten as policy
+from scripts import v4_true_t20_eval as report, v4_recipes as recipes
+from products.policy import _FIVE_P
+from scripts.v4_recipes import V4_DIAGNOSTICS, MARKET_X, MARKETS, KEY, BASEGATE
 if _saved_omp is None:
     os.environ.pop("OMP_NUM_THREADS", None)
 else:
     os.environ["OMP_NUM_THREADS"] = _saved_omp
 
-P = list(base._FIVE_P)
+P = list(_FIVE_P)
 UNIT = np.array([-1., -.5, 0., .5, 1.])
-KEY = ["match_id", "market_key", "side_tag", "line", "price_origin"]
-MARKETS = ("goal", "corner", "card")
-ARMS = ("R0_market_only", "M1a_split3_48m", "W_crown_weight")
-# 仅保留纯盘口报价、几何与合法动态报价列；water_edge_eff 依赖球队历史 11v11 基本面，严禁混入 R0。
-MARKET_X = ("line", "eff_line", "hk_odds", "opp_hk_odds", "is_half", "is_star",
-            "is_int_line", "is_quarter_line", "mkt_water_skew",
-            "imp_1x2_h_prob", "imp_1x2_d_prob", "imp_1x2_gap", "open_bm_spread",
-            "open_line_shift_abs", "quote_age_min", "early_to_t20_line_delta",
-            "early_to_t20_water_delta")
+ARMS = tuple(V4_DIAGNOSTICS)
 STRICT = "v4_t20_replay_v3_strict7"
 PROXY = "v4_t20_replay_v3_titan_backfill"
-WEIGHTS = (1., .5, .25, 0.)
+WEIGHTS = tuple(V4_DIAGNOSTICS["W_crown_weight"]["weights"])
 FLOORS = (.06, .08, .10)
 CAPS = (11, 8, 6)
 SIX = tuple(base.SIX)
 ROOT = Path(__file__).resolve().parents[1]
 DATA = Path(os.environ.get("V4_RESEARCH_ROOT", "D:/euro_football_pipeline")) / "artifacts"
 ST = {}
-b4 = base.b4
 
 
 def require(ok, why):
@@ -169,7 +168,7 @@ def _constrained(pred_df, e_min, weekly_target, ranking):
     require(isinstance(f.decision_at.dtype, pd.DatetimeTZDtype) and f.decision_at.notna().all(),
             "缺少可排序的 UTC 决策时点")
     require(f.groupby("match_id").decision_at.nunique().eq(1).all(), "同场混用多个决策钟")
-    f = f.loc[truth(f.eligible) & f.ev_unit.ge(e_min) & f.hk_odds.ge(.70)]
+    f = f.loc[truth(f.eligible) & f.ev_unit.ge(e_min) & f.hk_odds.ge(recipes.POLICY["hk_min"])]
     by=["p_nb","ev_unit"] if ranking=="p_nb" else ["ev_unit","p_nb"]
     f = f.sort_values(["decision_at",*by,*KEY], ascending=[True,False,False]+[True]*len(KEY), kind="stable").drop_duplicates("match_id")
     # 以权威销售日而非 UTC 零点定义一周。未来一单不能挤掉已选场次。
@@ -199,8 +198,7 @@ def training_weights(f, weight, normalize):
 def market_features(f):
     # 显式白名单；盘型来源及双方方向作为固定 one-hot，不学习验证集类别字典。
     x = f[list(MARKET_X)].astype(np.float64).copy()
-    for col, values in (("mcat", MARKETS), ("kind",("hcap","total","team_total")),
-                        ("side_tag",("home","away","over","under"))):
+    for col, values in recipes.ONE_HOT:
         require(f[col].isin(values).all(), "未知市场结构："+col)
         for val in values:
             x[col+"_"+val] = f[col].eq(val).astype(np.float64)
@@ -209,7 +207,7 @@ def market_features(f):
 
 def validate_source(rec, role, ledger, smoke):
     require(rec["role"] == role and not rec["probe"] and rec["science_fits"] == 0 and rec["market_count"] == 20
-            and rec["feature_missing_contract"] == "v4.native_missing.v1" and rec["features"] == base.features(), "底表/缺失合同错误")
+            and rec["feature_missing_contract"] == recipes.COMMON["missing"] and rec["features"] == base.features(), "底表/缺失合同错误")
     if smoke and rec["schema"] == PROXY and rec.get("clock_provenance_version") != 2:
         require(ledger == "proxy", "旧表仅允许显式代理 smoke，不可冒充严格表")
         return "legacy_proxy_smoke"
@@ -225,10 +223,9 @@ def load_role(source, role, ledger, smoke):
     mode = validate_source(rec, role, ledger, smoke)
     if not smoke:clean.validate_builder(rec,role)
     require(base.sha(path) == rec["files"]["rows.parquet"], "底表 SHA 不符")
-    fields = list(dict.fromkeys(base.d.META + base.features() + list(MARKET_X) + ["season_round","mcat","market_key","side_tag","pair_id",
-        "source_bookmaker","quote_bookmaker","quote_time","quote_timestamp","quote_timing","bookmaker","side","has_crown_parent",
-        "quote_price_kind","has_titan_close_parent","fixture_uses_close_proxy","price_origin","snapshot_id","eff_line","opp_hk_odds",
-        "team_played_min","legal_mask","_decision","_ready","_when","referee_valid","has_live_xi_mask","confirmed_xi_at_cutoff"]))
+    fields = list(dict.fromkeys(recipes.META + recipes.PROVENANCE_COLS + base.features() + list(MARKET_X) +
+        ["season_round","pair_id","bookmaker","side","snapshot_id","legal_mask","_decision","_ready",
+         "_when","has_live_xi_mask","confirmed_xi_at_cutoff"]))
     names = pq.ParquetFile(path).schema.names
     f = pd.read_parquet(path, columns=[c for c in fields if c in names])
     require(len(f)==rec["rows"] and f.match_id.dtype==np.int64 and f.match_id.gt(0).all()
@@ -251,7 +248,7 @@ def load_role(source, role, ledger, smoke):
         f=f[f.match_id.isin(ids)].copy()
     f=base.eligible(f).reset_index(drop=True)
     # 全市场同场配对计算理论先验，再分别切训练头；单市场训练不自行猜另一个盘口。
-    f=b4.enrich(b4.contract_quotes(f),"B04_B_5state_init_score")
+    f=b4.enrich(b4.contract_quotes(f),recipes.THEORY)
     if mode=="legacy_proxy_smoke" and "fixture_uses_close_proxy" not in f:
         f["fixture_uses_close_proxy"]=pd.NA  # 旧烟测未知，纯真盘护栏不得默认放行。
     f=prepare_sale_pool(f)
@@ -277,26 +274,27 @@ def split_rows(dev, bound, months, sectors):
 
 def identity(arm, weight, normalize, win, rec, ledger, smoke):
     return dict(version=2,arm=arm,crown_weight=weight,normalize_derived=normalize,window=win,ledger=ledger,
-                priors=clean.prior_recipe(clean.ARMS[0]),heads=[list(x) for x in config_arm(arm)],
+                heads=[list(x) for x in config_arm(arm)],recipe=V4_DIAGNOSTICS[arm],
+                priors=V4_DIAGNOSTICS[arm]["priors"],
                 source=rec["files"]["rows.parquet"],source_schema=rec["schema"],smoke=smoke,
-                seeds=[42] if smoke else list(base.SEEDS),config=base.cd.CFG_SHA,
-                code={Path(p).name:base.d.code_sha(p) for p in (__file__,clean.__file__,base.__file__,base.d.__file__,gate.__file__,
-                      b4.__file__,b4.base.__file__,b4.b3.__file__,base.guard.s.__file__,base.guard.__file__,base.guard.deep.__file__,
+                seeds=[42] if smoke else list(V4_DIAGNOSTICS[arm]["seeds"]),config=cd.CFG_SHA,
+                code={Path(p).name:dual.code_sha(p) for p in (__file__,clean.__file__,base.__file__,dual.__file__,recipes.__file__,gate.__file__,
+                      b4.__file__,tree_config.__file__,b3.__file__,stress_cards.__file__,guard.__file__,deep.__file__,policy.__file__,cd.__file__,report.__file__,
                       ROOT/"scripts/v4_rebuild_sale_eligibility.py",ROOT/"verification/live_cutover.py",
-                      ROOT/"products/policy.py",ROOT/"products/settlement.py")})
+                      ROOT/"products/policy.py",ROOT/"products/settlement.py",ROOT/"infrastructure/settlement_leaves.py")})
 
 
 def config_arm(arm):
     # R0与M1a使用相同的三市场拆头和年月，唯一差异是特征；M1a/M1在同配方、同来源下只比较历史长度。
     require(arm in ARMS,"未知实验臂")
-    return (("goal",48),("corner",48),("card",36))
+    return tuple((markets[0],months) for markets,months in V4_DIAGNOSTICS[arm]["heads"])
 
 
 def worker(source, ledger, smoke, threads, device):
     global ST
     dev, rec = load_role(source, "dev", ledger, smoke)
-    cfg = b4.base.load_config(ROOT/"configs/research_base_v1.yaml")
-    require(b4.base.semantic(cfg)==base.cd.CFG_SHA, "冻结树配方已变")
+    cfg = tree_config.load_config(ROOT/"configs/research_base_v1.yaml")
+    require(tree_config.semantic(cfg)==cd.CFG_SHA, "冻结树配方已变")
     ST = dict(dev=dev,receipt=rec,source=source,ledger=ledger,smoke=smoke,threads=threads,
               device=base.resolve_xgb_device(device),cfg=cfg)
 
@@ -304,9 +302,11 @@ def worker(source, ledger, smoke, threads, device):
 def train_predict(tr, va, arm, weight, normalize, progress, asset_dir):
     import lightgbm as lgb
     import xgboost as xgb
-    threads=ST["threads"];seeds=(42,) if ST["smoke"] else base.SEEDS
-    cols=[c for c in base.features() if c not in base.DROP]
-    require(len(cols)==51,"冻结 51F 清单不符")
+    spec=V4_DIAGNOSTICS[arm]
+    threads=ST["threads"];seeds=(42,) if ST["smoke"] else spec["seeds"]
+    cols=spec["features"]
+    priors=spec["priors"]
+    require(len(recipes.FEATURES_51)==51,"冻结 51F 清单不符")
     xx = market_features if arm==ARMS[0] else lambda f:f[cols].astype(np.float64)
     xt,xv=xx(tr),xx(va)
     mask=b4.geometry(tr)[2];vm=b4.geometry(va)[2]
@@ -318,10 +318,10 @@ def train_predict(tr, va, arm, weight, normalize, progress, asset_dir):
     pos=np.flatnonzero(ok);xt,y,w=xt.iloc[pos],y[ok],w[ok]
     kept,mask=tr.iloc[pos],mask[ok]
     hist=clean.history_table(y,mask,w)
-    mv=clean.prior(clean.THEORY,va,vm,hist)
-    train_l=lgb.Dataset(xt,label=y,weight=w,init_score=clean.prior(clean.THEORY,kept,mask,hist),free_raw_data=False)
-    train_x=xgb.DMatrix(xt,label=y,weight=w,base_margin=clean.prior(clean.EMPIRICAL,kept,mask,hist),nthread=threads)
-    valid_x=xgb.DMatrix(xv,base_margin=clean.prior(clean.EMPIRICAL,va,vm,hist),nthread=threads)
+    mv=clean.prior(priors["lightgbm"],va,vm,hist)
+    train_l=lgb.Dataset(xt,label=y,weight=w,init_score=clean.prior(priors["lightgbm"],kept,mask,hist),free_raw_data=False)
+    train_x=xgb.DMatrix(xt,label=y,weight=w,base_margin=clean.prior(priors["xgboost"],kept,mask,hist),nthread=threads)
+    valid_x=xgb.DMatrix(xv,base_margin=clean.prior(priors["xgboost"],va,vm,hist),nthread=threads)
     accum=np.zeros((len(va),5)); physical=0
     for family in ("lightgbm","xgboost"):
         par=dict(ST["cfg"]["models"][family]); rounds=par.pop("n_estimators")
@@ -341,7 +341,7 @@ def train_predict(tr, va, arm, weight, normalize, progress, asset_dir):
     p=accum/physical
     require(np.isfinite(p).all() and np.allclose(p.sum(1),1,rtol=0,atol=1e-12),"推理概率错误")
     # 经验先验是权重之外必需的推理资产，随分片验签，不能用验证集重新估计。
-    return p, dict(cols=list(xt.columns),priors=clean.prior_recipe(clean.ARMS[0]),hist=hist,
+    return p, dict(cols=list(xt.columns),priors=priors,hist=hist,
                    fits=physical,train_rows=len(tr),positive_weight_rows=int(ok.sum()),
                    crown_rows=int(crown(tr).sum()),effective_weight=float(w.sum()),train_seasons=sorted(tr.season.unique()),
                    latest_mature=tr._ready.max().isoformat())
@@ -368,6 +368,15 @@ def _write(path, data):
     path.write_text(json.dumps(data,ensure_ascii=False,indent=2,allow_nan=False,default=str),encoding="utf-8-sig")
 
 
+def packet_meta(z):
+    # 旧烟测允许缺可选来源列，正式选单依赖的字段仍须存在。
+    required=deep._input_fields(z)+KEY+["mcat","season","unit","pnl_w","hit","unbeaten",
+        "sales_day","quote_bookmaker","has_crown_parent","quote_price_kind","fixture_uses_close_proxy",
+        "referee_valid","pure_unit","team_played_min"]
+    meta=list(dict.fromkeys(required+[c for c in recipes.PROVENANCE_COLS if c in z]))
+    return z[meta].reset_index(drop=True).copy()
+
+
 def fit_cell(out, win, spec):
     import psutil
     t=time.monotonic(); arm,w,norm=spec; dev=ST["dev"];smoke=ST["smoke"]
@@ -388,7 +397,7 @@ def fit_cell(out, win, spec):
     require(not warm.empty,"缺独立前置历史，不能冒充现役策略对照")
     parts=(("history",hstart,warm),("evaluation",end,va))
     dest.parent.mkdir(parents=True,exist_ok=True)
-    num=0; total=2*3*2*(1 if smoke else len(base.SEEDS));fs=[];folds=[]
+    num=0; total=2*3*2*(1 if smoke else len(recipes.SEEDS));fs=[];folds=[]
     def progress(label):
         nonlocal num
         num+=1; eta=(time.monotonic()-t)*(total-num)/num
@@ -406,9 +415,7 @@ def fit_cell(out, win, spec):
                 folder=stage/(part+"_"+sector);folder.mkdir()
                 pri[mask],proof=train_predict(tr,z.iloc[np.flatnonzero(mask)],arm,w,norm,progress,folder)
                 folds.append(dict(part=part,market=sector,months=months,cutoff=cutoff.isoformat(),**proof))
-            meta=list(dict.fromkeys(base.guard.deep._input_fields(z)+KEY+["mcat","season","unit","pnl_w","hit","unbeaten",
-                 "sales_day","quote_bookmaker","has_crown_parent","quote_price_kind","fixture_uses_close_proxy","referee_valid","pure_unit","team_played_min"]))
-            pkt=z[meta].reset_index(drop=True).copy()
+            pkt=packet_meta(z)
             pkt[P]=pri;probs(pkt);pkt["partition"]=part;pkt["window_id"]=win;fs.append(pkt)
         path=stage/"predictions.parquet";pd.concat(fs,ignore_index=True).to_parquet(path,index=False)
         require(num==total,"物理拟合计数不符")
@@ -429,7 +436,7 @@ def replay(packet,scope="all"):
     # 镜像后按原包的整场来源独立建真实报价池，不能把代理原生行当成真 tick。
     if scope=="observed_only":
         keep=clean.is_true_observed(z);mir=mir.loc[keep];z=z.loc[keep]
-    selected=gate.pick_gates(mir,[(.10,.70,.30)])[(.10,.70,.30)] if len(mir) else []
+    selected=gate.pick_gates(mir,[BASEGATE])[BASEGATE] if len(mir) else []
     return z,z.loc[selected].copy()
 
 
@@ -471,7 +478,9 @@ def results(out, specs, wins, source, ledger, smoke):
                 for label,picks in options.items():
                     refs[sc].setdefault(label,[]).append(picks)
                     if len(picks):
-                        picked.append(picks[KEY+["decision_at","hk_odds","unit","pnl_w"]].assign(arm=tag(spec),window=win,pool=sc,strategy=label))
+                        fields=KEY+["decision_at","hk_odds","unit","pnl_w"]
+                        fields+=[c for c in recipes.PROVENANCE_COLS if c in picks and c not in KEY]
+                        picked.append(picks[fields].assign(arm=tag(spec),window=win,pool=sc,strategy=label))
         for sc,opts in refs.items():
             weeks=max(1,pd.Series(pd.to_datetime(days[sc])).dt.to_period("W-SUN").nunique())
             for label,parts in opts.items():
@@ -481,13 +490,13 @@ def results(out, specs, wins, source, ledger, smoke):
                 st_m=measure(st)
                 title=f"{tag(spec)} · {label} · {ledger}"+(" · 仅烟测" if smoke else "")
                 ptxt=f"只读 {len(st)}单 / {st_m['pure_u']:+g}纯U / {st_m['water_w']:+.2f}W" if "freeze" in wins else "未运行；不得当作零"
-                row=base.guard.row15(title,dev,weeks,ptxt)
+                row=guard.row15(title,dev,weeks,ptxt)
                 if sc=="all":
                     all15.append(row)
                 else:
-                    observed.append(dict(zip(base.ev.OBS,[title,len(dev),row["不败率"],row["纯 unit"],row["实水 PnL"],row["实际 ROI"]])))
+                    observed.append(dict(zip(report.OBS,[title,len(dev),row["不败率"],row["纯 unit"],row["实水 PnL"],row["实际 ROI"]])))
                 pressure.append(dict(arm=tag(spec),ranking=label,pool=sc,evaluated="freeze" in wins,**st_m))
-                m=base.guard.p.stats(dev)
+                m=policy.stats(dev)
                 summary.append(dict(arm=tag(spec),ranking=label,pool=sc,weeks=weeks,picks_per_week=len(dev)/weeks,
                                     pure_dd=m["dd"],water_dd=m["wdd"],longest_losing_run=m["loss"],
                                     losing_days=m["days"],**measure(dev)))
@@ -515,8 +524,9 @@ def results(out, specs, wins, source, ledger, smoke):
         _write(stage/"diagnostics.json",diagnostics)
         for name,rows in (("all15",all15),("observed6",observed),("policies",summary),("pressure",pressure)):
             pd.DataFrame(rows).to_csv(stage/(name+".csv"),encoding="utf-8-sig",index=False)
-        (pd.concat(picked,ignore_index=True) if picked else pd.DataFrame(columns=KEY)).to_parquet(stage/"selected.parquet",index=False)
+        (pd.concat(picked,ignore_index=True) if picked else pd.DataFrame(columns=list(dict.fromkeys(KEY+recipes.PROVENANCE_COLS)))).to_parquet(stage/"selected.parquet",index=False)
         _write(stage/"receipt.json",dict(cells=files,ledger=ledger,smoke=smoke,source=rec0["files"]["rows.parquet"],
+               recipes={a:V4_DIAGNOSTICS[a] for a,_,_ in specs},
                pressure_used_for_selection=False, weekly_target="causal weekly upper limit, not guaranteed realized count",
                reference=refstatus, source_note="provider timestamp reconstruction, not independent first-seen" if ledger=="strict" else "close proxy; no evidence of tradability at T-20",
                payoff_note="observed rows use quoted HK; derived rows use modeled HK; all-pool water is simulated, not observed execution",
