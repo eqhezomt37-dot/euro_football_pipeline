@@ -56,7 +56,8 @@ def validate_corner_coverage(coverage, *, smoke=False):
     if smoke:
         return
     for season, ratio in coverage.items():
-        floor = 0.90 if season in COHORT_7S[:3] else 0.95
+        # 早 3 季历史与进行中的 2026-27 赛季（最新轮次尚未归档）下限 90%；已完结近 4 季严守 95%。
+        floor = 0.90 if season in (*COHORT_7S[:3], STRESS) else 0.95
         if float(ratio) < floor:
             raise ValueError(f"corner_asian 覆盖率硬熔断：{season} {float(ratio):.3%} < {floor:.0%}")
 
@@ -301,8 +302,9 @@ def run(role,limit=None,*,feature_missing_contract=None,generation_root=None,gen
         oldpath=PREVIOUS
         if role=="stress":
             from scripts.v4_cards_stress_2627 import RAW,RAW_SHA
-            need(sha(RAW)==RAW_SHA,"old exposure price source changed")
-            oldpath=RAW;filters=[("season","==",STRESS)]
+            oldpath = RAW if RAW.is_file() else MAIN / "model/artifacts/datasets" / RAW.name
+            need(sha(oldpath)==RAW_SHA,"old exposure price source changed")
+            filters=[("season","==",STRESS)]
         old=pd.read_parquet(oldpath,columns=KEY+["season","hk_odds","unit"],filters=filters)
         old=old.loc[old.market_key.isin(EXPECTED)&old.hk_odds.gt(0)].copy()
         if limit:old=old[old.match_id.isin([fid for fid,_ in rep.expected])]

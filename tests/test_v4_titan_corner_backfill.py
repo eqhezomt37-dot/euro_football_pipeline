@@ -59,7 +59,7 @@ def test_fivedollar_native_wins_and_only_missing_corner_is_backfilled(monkeypatc
 def test_corner_coverage_fails_closed_below_95():
     with pytest.raises(ValueError, match="2025-26"):
         rebuild.validate_corner_coverage({"2025-26": 0.949})
-    rebuild.validate_corner_coverage({"2020-21": 0.90})
+    rebuild.validate_corner_coverage({"2020-21": 0.90, "2026-27": 0.91})
 
 
 def test_early_features_are_cutoff_bounded_nan_when_missing_and_antisymmetric(monkeypatch):
