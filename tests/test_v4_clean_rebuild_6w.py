@@ -224,3 +224,16 @@ def test_center_mature_frozen_kind_buckets_and_mirror(tmp_path):
             r.model_x(bad,cols,"F_center",frozen)
     with pytest.raises(ValueError):
         r.model_x(tr,cols,"F_center")
+
+
+def test_slim_source_receipt_preserves_identity_and_rejects_bad_sha():
+    orig_sha = "a" * 64
+    slim_sha = "b" * 64
+    base_rec = dict(files={"rows.parquet": orig_sha}, schema=r.STRICT)
+    slim_rec = dict(files={"rows.parquet": slim_sha}, slim_from_rows_sha256=orig_sha, schema=r.STRICT)
+    raw = set(r.recipes.FEATURES_51) | set(r.recipes.MARKET_X) | set(r.recipes.PLUS_READY) | {"kind", "mcat", "side_tag"}
+    assert r.source_rows_sha(base_rec) == orig_sha
+    assert r.source_rows_sha(slim_rec) == orig_sha
+    assert r.identity("Slim38F", r.SIX[0], False, True, base_rec, raw) == r.identity("Slim38F", r.SIX[0], False, True, slim_rec, raw)
+    with pytest.raises(ValueError, match="slim_from_rows_sha256"):
+        r.source_rows_sha(dict(files={"rows.parquet": slim_sha}, slim_from_rows_sha256="not-a-sha"))

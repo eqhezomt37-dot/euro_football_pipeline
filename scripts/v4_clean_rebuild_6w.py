@@ -56,6 +56,20 @@ SCEN = {"base":0.,"plus":.03,"minus":-.03}
 SECTORS = recipes.MARKETS
 LIVE = list(old.features())
 META = recipes.PACKET_META
+LOAD_ROLE_COLS = tuple(dict.fromkeys(
+    META + LIVE + list(DORMANT + DYNAMIC) + list(recipes.MARKET_X)
+    + ["season_round", "market", "eff_line", "opp_hk_odds", "side", "bookmaker", "_when", "feature_missing_contract"]
+))
+
+
+def source_rows_sha(rec):
+    """云端瘦身表用 slim_from_rows_sha256 对齐本地原表身份，原表直接取 rows.parquet 哈希。"""
+    raw = rec.get("slim_from_rows_sha256")
+    if raw is not None:
+        need(isinstance(raw, str) and len(raw) == 64 and all(c in "0123456789abcdef" for c in raw.lower()),
+             "瘦身溯源签名 slim_from_rows_sha256 非法")
+        return raw
+    return rec["files"]["rows.parquet"]
 
 
 def now():
@@ -264,7 +278,7 @@ def load_role(source,role,smoke):
     if not smoke:
         validate_builder(rec,role)
     schema=pq.ParquetFile(path).schema.names
-    cols=[c for c in dict.fromkeys(META+LIVE+list(DORMANT+DYNAMIC)+list(recipes.MARKET_X)+["season_round","market","eff_line","opp_hk_odds","side","bookmaker","_when","feature_missing_contract"]) if c in schema]
+    cols=[c for c in LOAD_ROLE_COLS if c in schema]
     f=pd.read_parquet(path,columns=cols);need(len(f)==rec["rows"],"行数不符")
     flags(f,role)
     if not smoke:
@@ -363,7 +377,7 @@ def infer(models,hist,f,arm,cols,threads):
 
 
 def identity(arm,win,smoke,warm,rec,available):
-    return dict(version=2,arm=arm,window=win,smoke=smoke,policy_memory=warm,dev=rec["files"]["rows.parquet"],
+    return dict(version=2,arm=arm,window=win,smoke=smoke,policy_memory=warm,dev=source_rows_sha(rec),
         recipe=V4_REBUILD_6W[arm],priors=prior_recipe(arm),heads=[[list(markets),months] for markets,months in plan(arm)],
         source_schema=rec["schema"],code=dual.code_sha(__file__),cfg=cd.CFG_SHA,columns=columns(arm,available),
         seeds=list((42,) if smoke else V4_REBUILD_6W[arm]["seeds"]),freeze=FREEZE.isoformat(),
@@ -395,7 +409,7 @@ def fit_cell(arm,win,out,smoke,warm):
         if "stress" not in STATE:
             STATE["stress"],STATE["pressure"]=load_role(STATE["source"],"stress",smoke)
         need(STATE["pressure"]["schema"]==STATE["receipt"]["schema"],"开发与压力来源口径不一")
-        ident["pressure"]=STATE["pressure"]["files"]["rows.parquet"]
+        ident["pressure"]=source_rows_sha(STATE["pressure"])
     if dest.exists():return verify_cell(dest,ident)
     dev=STATE["dev"];cut,valid=target_window(dev,win,STATE.get("stress"))
     ctx_start=cut-pd.Timedelta(days=61)
@@ -655,7 +669,7 @@ def evaluation(args,arms,wins):
                 msg=json.loads((args.source/"stress/receipt.json").read_bytes())
                 if not args.smoke:validate_builder(msg,"stress")
                 need(msg["schema"]==source_sig["schema"],"开发与压力来源口径不一")
-                ident["pressure"]=msg["files"]["rows.parquet"]
+                ident["pressure"]=source_rows_sha(msg)
             rec=verify_cell(path,ident);cells[f"{arm}/{win}"]=sha(path/"receipt.json")
             q=pd.read_parquet(path/"predictions.parquet"); z=q[q.partition.eq("evaluation")].copy()
             need(len(z)==rec["valid_rows"] and z.match_id.dtype==np.int64,"分片行数或 ID 错误")
