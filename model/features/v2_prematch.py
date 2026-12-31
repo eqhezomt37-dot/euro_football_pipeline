@@ -1007,8 +1007,10 @@ def build_v2_prematch_rows(
     """基于滚动状态和赛前快照构表；显式 profile 会贯穿所有等效线与派生线计算。"""
     native_live = feature_missing_contract is not None and track == "live"
     if feature_missing_contract is not None:
-        from model.features.v4_missing_contract import absence_snapshots, observed_xi_absences, require_generation
+        from model.features.v4_missing_contract import require_generation
         require_generation(feature_missing_contract)
+        if native_live and len({str(m["match_id"]) for m in matches}) != len(matches):
+            raise ValueError("duplicate native lineup match_id in one batch")
     if s_tier_dtype not in ("float32", "float64"):
         raise ValueError("s_tier_dtype must be float32 or float64")
     if frozen_f14_bytes is not None and (not include_event_edges or strict_early_1900):
@@ -1191,7 +1193,8 @@ def build_v2_prematch_rows(
 
         # TM 身价与伤停
         if native_live:
-            native_abs = absence_snapshots(cur)
+            from model.features.v2_schedule_reader import db_match_xi
+            verified_xi = {id(m) for m in matches if db_match_xi(conn, m, decision_cutoff)}
         tm_abs_by_pid = _load_tm_absences(cur, feature_version, as_of_utc or datetime.now(timezone.utc))
         tm_val_season_map: dict[tuple[str, int], float] = {}
         if tm_abs_by_pid:
@@ -1218,7 +1221,7 @@ def build_v2_prematch_rows(
         ref_df = compute_match_referee_features(combined_spine, db_path=db_path).set_index("fixture_id")
         state_df = build_multi_season_state(combined_spine, db_path=db_path).set_index("fixture_id")
 
-    links_df = align_tm_espn_players(db_path=db_path) if tm_abs_by_pid or (native_live and native_abs) else pd.DataFrame()
+    links_df = align_tm_espn_players(db_path=db_path) if tm_abs_by_pid else pd.DataFrame()
     espn_to_tm = {
         str(r.espn_athlete_id): str(r.tm_player_id)
         for r in links_df.itertuples(index=False)
@@ -1285,7 +1288,8 @@ def build_v2_prematch_rows(
         at = translate_name(str(m["away"]), league=lg) or str(m["away"])
         xi_match = None
         # 临场门禁已放行 11/11 预测首发时同步消费该首发，避免 10 维首发特征被静默归零。
-        if _has_confirmed_xi(m, allow_predicted=(track == "live")):
+        valid_xi = (id(m) in verified_xi if native_live else _has_confirmed_xi(m, allow_predicted=(track == "live")))
+        if valid_xi:
             xi_match = {}
             for side in ("home", "away"):
                 starters, gk = _normalize_xi_input(m[f"{side}_xi"], m.get(f"{side}_gk"))
@@ -1393,9 +1397,7 @@ def build_v2_prematch_rows(
         # 在收集完已知伤停球员 ID 后，与离线共用同一套历史状态与算子计算临场首发特征（保留主客原值）。
         live_sides = compute_live_xi_sides(
             xi_match, team_recent_xi, team_last_gk, team_last_form, player_hist_stats,
-            unavailable_player_ids=(observed_xi_absences(
-                native_abs, lg, decision_cutoff, k_dt, (team_recent_xi.get((lg, t)) for t in (ht, at)), espn_to_tm,
-            ) if native_live else missing_eids),
+            unavailable_player_ids=None if native_live else missing_eids, native_missing=native_live,
             league=lg, home_team=ht, away_team=at,
         )
         live_xi_missing = not bool(live_sides.get("has_live_xi_mask"))
@@ -1633,6 +1635,7 @@ def build_v2_prematch_rows(
                         "xg_h": xg_h, "xg_a": xg_a,
                         "xg_r5_h": xg_r5_h, "xg_r5_a": xg_r5_a,
                         "ev_h": ev_h_all, "ev_a": ev_a_all,
+                        "expected_goals": match_history["goal"] if native_live else None,
                         "ppda_h": ppda_h, "ppda_a": ppda_a,
                         "field_tilt_h": ft_h, "field_tilt_a": ft_a,
                         "box_h": bx_h, "box_a": bx_a,
@@ -1734,8 +1737,8 @@ def build_v2_prematch_rows(
                     "field_tilt_edge": side_features["field_tilt_edge"],
                     "box_touches_edge": side_features["box_touches_edge"],
                     # 签名 V4 Dev 底表在真实缺首发 mask=0 时这十列为中性 0；不向其它缺测特征推广。
-                    **{name: (0.0 if strict_v4_quotes and live_xi_missing and name != "has_live_xi_mask"
-                              else np.nan if live_xi_missing and name != "has_live_xi_mask" else value)
+                    **{name: (0.0 if strict_v4_quotes and not native_live and live_xi_missing and not name.startswith("has_")
+                              else np.nan if live_xi_missing and not name.startswith("has_") else value)
                        for name, value in live_side.items()},
                     "has_pitch_mask": 1.0 if not math.isnan(side_features["xg_edge_all"]) else 0.0,
                     "has_ev11_mask": 1.0 if has_ev_hist else 0.0,
@@ -1792,6 +1795,8 @@ def build_v2_prematch_rows(
                 event_features += ("ad_attack_diff", "ad_defense_allow_edge", "pin_vs_b365_prob_diff", "pin_vs_b365_line_diff")
             edge_options = (dict(frozen_f14_bytes=frozen_f14_bytes, s_tier_dtype=s_tier_dtype)
                             if frozen_f14_bytes is not None or s_tier_dtype != "float32" else {})
+            if native_live:
+                edge_options["strict_event_stream"] = True
             if addon_features:
                 s_tier_rows = build_s_tier_features(
                     event_input, db_path=Path(db_path), as_of_utc=decision_cutoff,

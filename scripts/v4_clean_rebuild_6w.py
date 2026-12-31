@@ -22,6 +22,7 @@ from scipy.special import softmax
 from threadpoolctl import threadpool_limits
 from scripts import v4_t20_card_window_and_51f as old
 from scripts import v4_51f_cardsmooth_and_gate_31w as gates
+from scripts import v4_true_t20_rebuild as builder
 from scripts.v4_true_t20_rebuild import F14_SHA
 from scripts.v4_rebuild_sale_eligibility import prepare_sale_pool
 from products.settlement import settlement_pnl
@@ -31,7 +32,7 @@ from scripts import v4_live_dual_devonly as dual, v4_cards_decomp as cd
 from scripts import v4_push65_guard as guard, v4_cards_stress_2627 as stress_cards
 from scripts import v4_live_policy_deepdive as deep, v4_live_policy_tighten as policy
 from scripts import v4_true_t20_eval as report, v4_recipes as recipes
-from products.policy import _FIVE_P
+from products.policy import _FIVE_P, _LiveReplay, _fast_pick
 from scripts.v4_recipes import V4_REBUILD_6W, WATER, DYNAMIC, DORMANT, THEORY, EMPIRICAL, KEY, BASEGATE
 if _saved_omp is None:
     os.environ.pop("OMP_NUM_THREADS", None)
@@ -41,7 +42,8 @@ else:
 need, sha = old.need, old.sha
 P, U = list(_FIVE_P), np.array([-1., -.5, 0., .5, 1.])
 
-ARMS = tuple(V4_REBUILD_6W)
+ARMS = tuple(V4_REBUILD_6W)  # 历史默认八臂；新增消融必须显式 opt-in。
+V4_REBUILD_6W = {**V4_REBUILD_6W, **recipes.EXTRA_REBUILD}
 SHOCK = {ARMS[i] for i in (0, 1, 5, 6)}
 SIX = tuple(old.SIX)
 FREEZE = old.END
@@ -68,19 +70,21 @@ def parse_subset(text,allowed):
     return names
 
 def plan(arm):
-    need(arm in ARMS, "未知实验臂")
+    need(arm in V4_REBUILD_6W, "未知实验臂")
     return tuple((tuple(markets), months) for markets, months in V4_REBUILD_6W[arm]["heads"])
 
 def columns(arm,available):
     spec=V4_REBUILD_6W[arm]
     cols=list(spec["features"])
-    need(len(cols)==51 and set(cols)<=set(available),"51F 缺列")
+    need(len(cols)==len(set(cols)) and set(cols)<=set(available),"注册特征缺列或重复")
     if "dynamic" in spec:
         need(set(spec["dynamic"])<=set(available),"缺少三项动态特征")
         cols+= [c for c in spec["optional"]+spec["dynamic"] if c in available and c not in cols]
+    recipes.check_train_features(cols)
     return cols
 
 def model_x(f,cols,arm):
+    recipes.check_train_features(cols)
     x=f[cols].to_numpy(dtype=np.float64,copy=True)
     if arm==ARMS[5]:
         width=V4_REBUILD_6W[arm]["bin_width"]
@@ -101,7 +105,7 @@ def legality(p,mask):
 
 # 默认两族直接对照冻结双树；P1 的唯一干预是全经验，P2 明确删除各家先验。
 def prior_recipe(arm):
-    need(arm in ARMS,"未知先验实验臂")
+    need(arm in V4_REBUILD_6W,"未知先验实验臂")
     return V4_REBUILD_6W[arm]["priors"].copy()
 
 def history_table(y,mask,weights=None):
@@ -115,14 +119,51 @@ def history_table(y,mask,weights=None):
         table[str(m)]=(freq/freq.sum()).tolist()
     return table
 
+def _bucket_rows(frame,mask):
+    keys=frame[["mcat","is_half"]].assign(legal_mask=mask)
+    need(keys.mcat.isin(SECTORS).all() and keys.is_half.isin((0,1)).all(),"细分先验市场或时段非法")
+    return {f"{m}:{int(h)}:{int(k)}":(idx,int(k))
+            for (m,h,k),idx in keys.groupby(list(keys),sort=False,observed=True).indices.items()}
+
+def train_hist(tr,y,mask,weights,priors,cutoff=None):
+    if recipes.BUCKET_PRIOR not in priors:
+        return history_table(y,mask,weights) if EMPIRICAL in priors else {}
+    # cutoff 必须来自该折的真实边界，不能用 max(_ready) 自证成熟；仅新臂改变经验先验。
+    need(cutoff is not None and tr.season.ne("2026-27").all() and tr._decision.lt(cutoff).all()
+         and tr._ready.le(cutoff).all(),"细分先验拒绝未成熟/压力训练标签")
+    hist=history_table(y,mask,weights);children={}
+    for key,(idx,m) in _bucket_rows(tr,mask).items():
+        count=np.bincount(y[idx],weights=None if weights is None else weights[idx],minlength=5)
+        if count.sum():
+            mass=count+recipes.PRIOR_STRENGTH*np.asarray(hist[str(m)])
+            children[key]=(mass/mass.sum()).tolist()
+    hist["by_market_half"]=children
+    return hist
+
+def fit_weights(tr,mode):
+    # 两臂每折/训练头内每场均只有一份；W2 先按本场出现的市场平分，再在各市场内按行平分。
+    if mode is None:return None
+    need(mode in ("match","match_market") and tr.match_id.dtype==np.int64 and tr.match_id.notna().all(),
+         "未知训练权重模式或比赛ID非法")
+    keys=["match_id"] if mode=="match" else ["match_id","mcat"]
+    need(tr[keys].notna().all().all(),"权重分组缺失")
+    count=tr.groupby(keys,sort=False,observed=True).match_id.transform("size")
+    if mode=="match_market":
+        count=count*tr.groupby("match_id",sort=False).mcat.transform("nunique")
+    return 1./count.to_numpy(np.float64)
+
 def prior(kind,f,mask,hist):
     legal=bits(mask); uniform=legal/legal.sum(1)[:,None]
     if kind=="none":return None
-    if kind==EMPIRICAL:
+    if kind in (EMPIRICAL,recipes.BUCKET_PRIOR):
         # 每个格点仅一次查表；未见格点退回本格合法均匀，不看预测行标签。
         p=uniform.copy()
         for m in np.unique(mask):
             if str(m) in hist:p[mask==m]=hist[str(m)]
+        if kind==recipes.BUCKET_PRIOR:
+            # 未见子桶先退父桶；未见父桶仍为该格点合法均匀。完全不读取推理行标签。
+            for key,(idx,_) in _bucket_rows(f,mask).items():
+                if key in hist["by_market_half"]:p[idx]=hist["by_market_half"][key]
     else:
         need(kind==THEORY,"未知先验合同")
         p=f[b4.MP].to_numpy(float,copy=True)
@@ -151,8 +192,7 @@ def flags(f,role):
 def validate_builder(rec,role):
     """正式训练和只评估入口同验当前构表源码；旧代自签数据不能替当前重建代。"""
     sources=rec.get("code_sha256",{})
-    required={"scripts/v4_true_t20_rebuild.py","scripts/v4_t20_quote_source.py","code/core/unified_quotes.py",
-              "model/features/build_big5_v2.py","model/features/v4_missing_contract.py"}
+    required={*builder.BUILDER_FEATURE_SOURCES,"model/features/v4_missing_contract.py"}
     need(rec.get("role")==role and rec.get("schema") in (STRICT,PROXY)
          and rec.get("clock_provenance_version")==2 and rec.get("wrong_1900_lock_count")==0,
          "底表角色或时钟合同不匹配")
@@ -202,7 +242,8 @@ def worker(source,smoke,threads,device):
     need(tree_config.semantic(cfg)==cd.CFG_SHA,"基准树配方偏移")
     STATE["cfg"]=cfg
 
-def train_head(tr,cols,arm,seeds,where,smoke,threads,device,announce):
+def train_head(tr,cols,arm,seeds,where,smoke,threads,device,announce,cutoff=None):
+    recipes.check_train_features(cols)
     import lightgbm as lgb
     import xgboost as xgb
     cfg=STATE["cfg"]["models"]
@@ -210,7 +251,8 @@ def train_head(tr,cols,arm,seeds,where,smoke,threads,device,announce):
     y=np.searchsorted(U,tr.unit.to_numpy())
     need(np.isin(tr.unit,U).all() and bits(mask)[np.arange(len(y)),y].all(),"训练标签违反格点")
     recipe=prior_recipe(arm)
-    hist=history_table(y,mask) if EMPIRICAL in recipe.values() else {}
+    weights=fit_weights(tr,V4_REBUILD_6W[arm].get("train_weight"))
+    hist=train_hist(tr,y,mask,weights,recipe.values(),cutoff)
     models=[]
     for family,kind in recipe.items():
         margin=prior(kind,tr,mask,hist)
@@ -218,12 +260,12 @@ def train_head(tr,cols,arm,seeds,where,smoke,threads,device,announce):
             if family=="lightgbm":
                 pars=dict(cfg[family]);n=pars.pop("n_estimators");n=2 if smoke else n
                 pars.update(seed=seed,num_threads=threads,objective="multiclass",num_class=5,verbosity=-1,force_col_wise=True)
-                model=lgb.train(pars,lgb.Dataset(x,label=y,init_score=margin,feature_name=cols),num_boost_round=n)
+                model=lgb.train(pars,lgb.Dataset(x,label=y,weight=weights,init_score=margin,feature_name=cols),num_boost_round=n)
                 model.save_model(str(where/f"lgb-{seed}.txt"))
             elif family=="xgboost":
                 pars=dict(cfg[family]);n=pars.pop("n_estimators");n=2 if smoke else n
                 pars.update(seed=seed,nthread=threads,objective="multi:softprob",num_class=5,device=device,tree_method="hist")
-                dm=xgb.DMatrix(x,label=y,base_margin=margin,nthread=threads,feature_names=cols)
+                dm=xgb.DMatrix(x,label=y,weight=weights,base_margin=margin,nthread=threads,feature_names=cols)
                 with old.xgb_device_ctx(device):
                     model=xgb.train(pars,dm,num_boost_round=n)
                 model.save_model(where/f"xgb-{seed}.ubj")
@@ -233,10 +275,11 @@ def train_head(tr,cols,arm,seeds,where,smoke,threads,device,announce):
                 model=CatBoostClassifier(iterations=2 if smoke else 400,depth=6,learning_rate=.03,l2_leaf_reg=5.,
                     classes_count=5,loss_function="MultiClass",grow_policy="SymmetricTree",nan_mode="Min",
                     thread_count=threads,random_seed=seed,verbose=False,allow_writing_files=False)
-                model.fit(Pool(x,label=y,baseline=margin));model.save_model(str(where/f"cat-{seed}.cbm"))
+                model.fit(Pool(x,label=y,weight=weights,baseline=margin));model.save_model(str(where/f"cat-{seed}.cbm"))
             models.append((family,model))
             announce(f"{family}第{i+1}/{len(seeds)}轮完")
-    write(where/"head.json",dict(arm=arm,cols=cols,hist=hist,seeds=seeds,families=list(recipe),priors=recipe))
+    write(where/"head.json",dict(arm=arm,cols=cols,hist=hist,seeds=seeds,families=list(recipe),priors=recipe,
+        train_weight=V4_REBUILD_6W[arm].get("train_weight","row"),effective_weight=float(len(tr) if weights is None else weights.sum())))
     return models,hist
 
 def infer(models,hist,f,arm,cols,threads):
@@ -330,7 +373,7 @@ def fit_cell(arm,win,out,smoke,warm):
                 tr=split_history(dev,bound,months,mk); keep=z.mcat.isin(mk)
                 need(keep.any() and not set(tr.match_id)&set(z.loc[keep,"match_id"]),"同场跨训练/测试或市场为空")
                 key=part+"_"+"-".join(mk); sub=stage/key;sub.mkdir()
-                models,hist=train_head(tr,cols,arm,seeds,sub,smoke,threads,STATE["device"],progress)
+                models,hist=train_head(tr,cols,arm,seeds,sub,smoke,threads,STATE["device"],progress,bound)
                 for k,g in shocks.items():
                     pred=infer(models,hist,g.loc[keep],arm,cols,threads)
                     meta.loc[keep,[k+"_"+c for c in P]]=pred
@@ -404,25 +447,75 @@ def is_true_observed(df):
             & df.quote_price_kind.eq("observed_tick")).fillna(False)
 
 
+def rank_values(pool,mode):
+    ev=pool.ev_unit.to_numpy(np.float64)
+    p=pool[P].to_numpy(np.float64)
+    if mode=="risk":
+        return ev/np.sqrt(np.maximum(p@(U**2)-ev**2,1e-12))
+    nb=p[:,2:].sum(1)
+    if mode=="p_nb":return nb
+    need(mode in recipes.GRID_RANKINGS and mode!="ev","未知混合排序")
+    return ev+float(mode)*nb
+
+def ranked_gates(frame,floors,modes):
+    """资格、原 EV 成熟历史分位、可见场数走权威合同；只有同波通过门槛后的优先顺序可变。"""
+    days,q,cap=recipes.POLICY["days"],BASEGATE[1],BASEGATE[2]
+    for floor in floors:
+        replay=_LiveReplay(frame,ev_floor=floor,water_min=recipes.POLICY["hk_min"])
+        thresholds=replay.thresholds(days,None,(q,))[q] if len(replay.pool) else ()
+        for mode in modes:
+            pool=replay.pool
+            if pool.empty:
+                yield (floor,mode),np.empty(0,dtype=np.int64)
+                continue
+            if mode!="ev":
+                pool=pool.assign(_rank=rank_values(pool,mode)).sort_values(
+                    ["decision_at","_rank","ev_unit","match_id","opportunity_key"],
+                    ascending=[True,False,False,True,True],kind="stable")
+            # 波次边界不动，逐行 EV/ID 同步随排名移动；绝不以排名分数替换门槛或成熟历史分数。
+            waves=(*replay.waves[:3],pool.ev_unit.to_numpy(np.float64),pool.match_id.to_numpy(np.int64))
+            pos=_fast_pick(waves,thresholds,np.inf,floor,">=",True,"ev_only",replay.visible,cap,None)
+            yield (floor,mode),pool.rowid.to_numpy(np.int64)[pos]
+
+def grid_progress(label,n,total,start):
+    elapsed=time.monotonic()-start
+    eta=f"{elapsed*(total-n)/n:.0f}s" if n else "待首窗"
+    print(f"[{now()}] [{n}/{total}] {label} · 零拟合策略网格 | 预计剩余 {eta}",flush=True)
+
+def collect_grid(packet,probs,bag):
+    q=packet.reset_index(drop=True)
+    mirrored=gates.replay_frame(q,probs)
+    for scope,sub in (("all",mirrored),("observed_only",mirrored.loc[is_true_observed(q)])):
+        for (floor,mode),ids in ranked_gates(sub,recipes.EV_FLOORS,recipes.GRID_RANKINGS):
+            pick=q.loc[ids]
+            pick=pick.loc[pick.partition.eq("evaluation")].copy()
+            pick["pnl_w"]=settlement_pnl(pick.unit,pick.hk_odds)
+            bag.setdefault((scope,floor,mode),[]).append(pick)
+
+def grid_rows(bag,title,weeks,pressure):
+    rows={"all":[],"observed_only":[]}
+    for (scope,floor,mode),parts in bag.items():
+        picks=pd.concat(parts,ignore_index=True)
+        need(not picks.match_id.duplicated().any(),"网格跨窗口重复计数")
+        dev=picks[picks.season.ne("2026-27")];st=policy.stats(picks[picks.season.eq("2026-27")])
+        exposure=(f"{st['n']}单 · {st['pure']:+g}纯U / {st['w']:+.2f}实水" if pressure else "未运行 freeze")
+        name="纯单位期望" if mode=="ev" else "不败概率" if mode=="p_nb" else f"期望+{mode:g}×不败概率"
+        rows[scope].append(guard.row15(f"{title} · EV>{floor:g} · {name}",dev,max(1,weeks[scope]),exposure))
+    return rows
+
 def policy_packet(q,variant="base",risk=False):
     q=q.copy().reset_index(drop=True)
     probs=q[[variant+"_"+c for c in P]].to_numpy()
     q["hk_odds"]=q[variant+"_hk"].to_numpy()
     # 镜像前处理完整双边，纯真盘再独立建池，绝不对已选全池事后删行。
     f=gates.replay_frame(q,probs)
-    score=f.ev_unit.to_numpy(copy=True)
-    if risk:
-        v=f[P].to_numpy()@(U**2)-score**2
-        q["risk_or_ev"]=score / np.sqrt(np.maximum(v,1e-12))
-        valid=f.ev_unit.gt(BASEGATE[0]) & (v>1e-12)
-        f=f.loc[valid].copy()
-        f["ev_unit"]=q.loc[f.index,"risk_or_ev"]
-    else:q["risk_or_ev"]=score
+    q["risk_or_ev"]=rank_values(f,"risk") if risk else f.ev_unit.to_numpy(copy=True)
     out={}
     for scope in ("all","observed_only"):
         # 用原包按 rowid 确认真假，保持同一波次和候选行。
         sub=f if scope=="all" else f.loc[is_true_observed(q).reindex(f.index)]
-        ids=gates.pick_gates(sub,[BASEGATE])[BASEGATE] if len(sub) else []
+        if risk:ids=next(ranked_gates(sub,[BASEGATE[0]],["risk"]))[1]
+        else:ids=gates.pick_gates(sub,[BASEGATE])[BASEGATE] if len(sub) else []
         pp=q.loc[ids]; pp=pp[pp.partition.eq("evaluation")].copy()
         pp["pnl_w"]=settlement_pnl(pp.unit,pp.hk_odds)
         out[scope]=pp
@@ -482,6 +575,11 @@ def baselines():
 
 def evaluation(args,arms,wins):
     out=args.out_root; tables={k:[] for k in ("all15","observed6","forecast","perturbation","frontier","quarter","pressure")}
+    with_grid=getattr(args,"policy_grid",False)
+    grid_start=time.monotonic();n_grid=len(arms)*len(wins)
+    if with_grid:
+        tables.update(grid_all15=[],grid_observed15=[])
+        grid_progress("启动",0,n_grid,grid_start)
     cells={}; manifest={}; full=not args.smoke and set(wins)==set(SIX)|{"freeze"}
     ref_status="未加载：分片/冒烟不引用正式六窗成绩"; refs={}
     import pyarrow.parquet as pq
@@ -490,7 +588,7 @@ def evaluation(args,arms,wins):
     if not args.smoke:validate_builder(source_sig,"dev")
     for arm in arms:
         by_scope={"all":[],"observed_only":[]};dens={"all":[],"observed_only":[]}
-        aggregate=[]
+        aggregate=[];grid={}
         sec=source_sig["schema"]
         for win in wins:
             path=out/arm/win;ident=identity(arm,win,args.smoke,not_cold(args),source_sig,available)
@@ -508,6 +606,9 @@ def evaluation(args,arms,wins):
             if win!="freeze":aggregate.append(z)
             add_forecast(tables["forecast"],z,arm,win,tag)
             pp=policy_packet(q);risk=policy_packet(q,risk=True)
+            if with_grid:
+                collect_grid(q.assign(hk_odds=q.base_hk),q[["base_"+c for c in P]].to_numpy(),grid)
+                grid_progress(f"{win} · {arm}",len(cells),n_grid,grid_start)
             for scope,base in pp.items():
                 if win!="freeze":
                     den=z if scope=="all" else z[is_true_observed(z)]
@@ -552,12 +653,20 @@ def evaluation(args,arms,wins):
             if not not_cold(args):label+="〔冷启动，不是正式策略对照〕"
             row=guard.row15(label,d,max(1,weeks),exposure)
             tables["all15" if sc=="all" else "observed6"].append(row if sc=="all" else dict(zip(report.OBS,[label,len(d),row["不败率"],row["纯 unit"],row["实水 PnL"],row["实际 ROI"]])))
+        if grid:
+            # 绝不把压力周加入开发分母，或以没跑压力代替零出单。
+            weeks={sc:(pd.to_datetime(pd.concat(days)).dt.to_period("W-SUN").nunique() if days else 0)
+                   for sc,days in dens.items()}
+            rows=grid_rows(grid,arm+" · "+sec+(" · 仅烟测" if args.smoke else "")+
+                           ("" if not_cold(args) else " · 冷启动诊断"),weeks,"freeze" in wins)
+            tables["grid_all15"].extend(rows["all"]);tables["grid_observed15"].extend(rows["observed_only"])
     if full:
         v34,v1,refs=baselines()
         tables["all15"].extend([v34[0],v1[0]]);tables["observed6"].extend([v34[1],v1[1]])
+        if with_grid:tables["grid_all15"].extend([v34[0],v1[0]])
         ref_status="已验签：V3.4 现役、V1 EV>0.10，全为相同六窗；旧代盘口，不冒充同母表"
     out.mkdir(exist_ok=True,parents=True)
-    dest=out/"evaluation"; facts=dict(cells=cells,recipes={a:V4_REBUILD_6W[a] for a in arms},baselines=refs,baseline_status=ref_status,
+    dest=out/("evaluation_grid" if with_grid else "evaluation"); facts=dict(policy_grid=with_grid,cells=cells,recipes={a:V4_REBUILD_6W[a] for a in arms},baselines=refs,baseline_status=ref_status,
         partial=not full,history="隔离的61天前置模型出样本分数" if not_cold(args) else "冷启动，不与正式历史混用",
         pressure_for_selection=False,source_schema=source_sig["schema"],smoke=args.smoke)
     if dest.exists():
@@ -568,7 +677,7 @@ def evaluation(args,arms,wins):
     with TemporaryDirectory(dir=out,prefix=".eval-") as tmp:
         stage=Path(tmp)/"sealed";stage.mkdir();result={}
         for name,rows in tables.items():
-            f=pd.DataFrame(rows,columns=stress_cards.NEW if name=="all15" else report.OBS if name=="observed6" else None)
+            f=pd.DataFrame(rows,columns=stress_cards.NEW if name in ("all15","grid_all15","grid_observed15") else report.OBS if name=="observed6" else None)
             result[name]=jsonrows(f);f.to_csv(stage/(name+".csv"),index=False,encoding="utf-8-sig")
         write(stage/"report.json",dict(**facts,tables=result))
         (stage/"report.md").write_text("# 六窗独立验证\n\n"+ref_status+"。压力季只读。\n\n"+
@@ -587,11 +696,13 @@ def main(argv=None):
     ap.add_argument("--out-root",type=Path,required=True);ap.add_argument("--workers",type=int,default=2)
     ap.add_argument("--threads",type=int,default=6);ap.add_argument("--xgb-device",choices=("auto","cuda","cpu"),default="auto")
     ap.add_argument("--smoke",action="store_true");ap.add_argument("--eval-only",action="store_true")
+    ap.add_argument("--policy-grid",action="store_true",help="相同已验签 OOF 重放四个 EV 门槛×五种排序；使用 --eval-only 即零拟合")
     ap.add_argument("--cold-diagnostic",action="store_true",help="跳过独立前置61日记忆；只可作诊断，不作为标准60日历史")
     ap.add_argument("--accept-history-fits",action="store_true",
                     help="确认独立前置样本外评分另需与正式模型相同数量的拟合；不读未来、不静默使用预算")
-    args=ap.parse_args(argv);arms=parse_subset(args.arms,ARMS);wins=parse_subset(args.windows,(*SIX,"freeze"))
+    args=ap.parse_args(argv);arms=parse_subset(args.arms,V4_REBUILD_6W);wins=parse_subset(args.windows,(*SIX,"freeze"))
     need(args.workers>=1 and args.threads>=1,"线程数非法")
+    need(not args.policy_grid or args.eval_only,"--policy-grid 仅允许 --eval-only，以免意外开启正式训练")
     args.source=args.source.resolve();args.out_root=args.out_root.resolve()
     for protected in (DATA/"v4_true_t20_native_v1",DATA/"v4_t20_card_window_and_51f_v1",args.source,ROOT,MAIN/"model"):
         need(not args.out_root.is_relative_to(protected.resolve()),"输出目录不能覆盖签名资产或仓库源码")

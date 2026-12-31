@@ -137,9 +137,21 @@ def audit_crown_tail(pred_df, selected_df):
 def diagnose_cross_market_competition(pred_df, selected_df=None):
     """分位只描述当前 OOF，不把事后分位拿来选单；同分用合约强键确定性破平。"""
     f = scores(pred_df)
-    q = rank(f, "ev_unit").copy()
-    q["order"] = q.groupby("match_id", sort=False).cumcount() + 1
-    rows = [dict(rank=i, **measure(q[q.order.eq(i)])) for i in (1, 2, 3)]
+    def layers(pool):
+        q=rank(pool,"ev_unit").copy()
+        q["order"]=q.groupby("match_id",sort=False).cumcount()+1
+        rows=[];by_market=[]
+        for i in (1,2,3):
+            stage=q[q.order.eq(i)]
+            rows.append(dict(rank=i,**measure(stage)))
+            for market in MARKETS:
+                part=stage[stage.mcat.eq(market)]
+                by_market.append(dict(rank=i,market=market,share=len(part)/len(stage) if len(stage) else None,
+                                      **measure(part)))
+        return q,dict(rows=len(q),fixtures=int(q.match_id.nunique()),ranks=rows,by_market=by_market)
+    q,all_pool=layers(f)
+    # 重排而非删除全池已排出的前三名；缺裁判/低水的预测可以解释全池，但不能挤占可售竞争位。
+    _,saleable=layers(f.loc[truth(f.eligible)&f.hk_odds.ge(recipes.POLICY["hk_min"])])
     if selected_df is None:
         require("is_selected" in f, "正式入选层需要真实选择或显式 is_selected，不能默认为空")
         selected_df = f[truth(f.is_selected)]
@@ -157,7 +169,7 @@ def diagnose_cross_market_competition(pred_df, selected_df=None):
     gap = best.ev_unit - second.ev_unit.reindex(best.index)
     cuts = gap.quantile([1/3, 2/3]).to_numpy() if len(gap) else [np.nan, np.nan]
     bins = np.where(gap.le(cuts[0]), "low", np.where(gap.le(cuts[1]), "mid", "high"))
-    return dict(ranks=rows, calibration=cal, gap_thresholds=[float(x) if np.isfinite(x) else None for x in cuts],
+    return dict(ranks=all_pool["ranks"], all_predictions=all_pool, saleable=saleable, calibration=cal, gap_thresholds=[float(x) if np.isfinite(x) else None for x in cuts],
                 gap_slices=[dict(bin=b, **measure(best[bins == b])) for b in ("low","mid","high")])
 
 
@@ -305,10 +317,12 @@ def train_predict(tr, va, arm, weight, normalize, progress, asset_dir):
     spec=V4_DIAGNOSTICS[arm]
     threads=ST["threads"];seeds=(42,) if ST["smoke"] else spec["seeds"]
     cols=spec["features"]
+    recipes.check_train_features(cols)
     priors=spec["priors"]
     require(len(recipes.FEATURES_51)==51,"冻结 51F 清单不符")
     xx = market_features if arm==ARMS[0] else lambda f:f[cols].astype(np.float64)
     xt,xv=xx(tr),xx(va)
+    recipes.check_train_features(xt.columns)
     mask=b4.geometry(tr)[2];vm=b4.geometry(va)[2]
     y = np.searchsorted(UNIT,tr.unit.to_numpy())
     require(np.isin(tr.unit,UNIT).all() and ((mask & (1<<y))>0).all(), "训练标签非法")
@@ -440,13 +454,16 @@ def replay(packet,scope="all"):
     return z,z.loc[selected].copy()
 
 
-def results(out, specs, wins, source, ledger, smoke):
+def results(out, specs, wins, source, ledger, smoke, with_grid=False):
     # 交付包含全部分片哈希；非同源样本、烟测、压力和开发绝不叠加。
     rec0=json.loads((source/"dev/receipt.json").read_bytes())
     validate_source(rec0,"dev",ledger,smoke)
     if not smoke:clean.validate_builder(rec0,"dev")
     diagnostics=[]; all15=[]; observed=[]; pressure=[]; files={}; summary=[]; picked=[]
+    grid_all=[];grid_obs=[];grid_start=time.monotonic();n_grid=len(specs)*len(wins)
+    if with_grid:clean.grid_progress("启动",0,n_grid,grid_start)
     for spec in specs:
+        grid={}
         refs={sc:{} for sc in ("all","observed_only")};days={sc:[] for sc in refs}
         for win in wins:
             path=out/tag(spec)/win;ident=identity(*spec,win,rec0,ledger,smoke)
@@ -457,6 +474,9 @@ def results(out, specs, wins, source, ledger, smoke):
                 ident["pressure"]=rec_s["files"]["rows.parquet"]
             signed_cell(path,ident); files[tag(spec)+"/"+win]=base.sha(path/"receipt.json")
             packet=pd.read_parquet(path/"predictions.parquet")
+            if with_grid:
+                clean.collect_grid(packet,probs(packet),grid)
+                clean.grid_progress(f"{win} · {tag(spec)}",len(files),n_grid,grid_start)
             # 互补双边先投影；真报价与全市场分别运行因果选择，不事后删已选手。
             for sc in refs:
                 z,s=replay(packet,sc)
@@ -500,6 +520,10 @@ def results(out, specs, wins, source, ledger, smoke):
                 summary.append(dict(arm=tag(spec),ranking=label,pool=sc,weeks=weeks,picks_per_week=len(dev)/weeks,
                                     pure_dd=m["dd"],water_dd=m["wdd"],longest_losing_run=m["loss"],
                                     losing_days=m["days"],**measure(dev)))
+        if grid:
+            n_weeks={sc:pd.Series(pd.to_datetime(d)).dt.to_period("W-SUN").nunique() for sc,d in days.items()}
+            rows=clean.grid_rows(grid,tag(spec)+" · "+ledger+(" · 仅烟测" if smoke else ""),n_weeks,"freeze" in wins)
+            grid_all.extend(rows["all"]);grid_obs.extend(rows["observed_only"])
     refstatus="分片/烟测未加现役跨代参照"
     if not smoke and set(wins)==set((*SIX,"freeze")):
         # 现役只读：六窗相同但旧报价母池不同，不参加新底表机制的因果归因。
@@ -512,9 +536,10 @@ def results(out, specs, wins, source, ledger, smoke):
             p=rp/filename;require(base.sha(p)==reference["files"][filename],"现役参照 SHA 错误")
             f=pd.read_csv(p);z=f[f.iloc[:,0].str.startswith("V3.4")];require(len(z)==1,"现役参照不唯一")
             d=z.iloc[0].to_dict();d[f.columns[0]]+="〔同六窗·旧报价母池〕";target.append(d)
+            if with_grid and filename=="all15.csv":grid_all.append(d)
         files["v34_anchor"]=base.sha(rp/"receipt.json");files["active"]=base.sha(active)
         refstatus="已读现役签名；仅六窗同钟参照，非同底表 A/A"
-    dest=out/"evaluation"
+    dest=out/("evaluation_grid" if with_grid else "evaluation")
     if dest.exists():
         rec=json.loads((dest/"receipt.json").read_bytes())
         require(rec["cells"]==files and all(base.sha(dest/k)==v for k,v in rec["files"].items()), "已有不同评估；请用独立输出目录")
@@ -522,10 +547,13 @@ def results(out, specs, wins, source, ledger, smoke):
     with TemporaryDirectory(dir=out,prefix=".diag-") as td:
         stage=Path(td)/"sealed";stage.mkdir()
         _write(stage/"diagnostics.json",diagnostics)
+        if with_grid:
+            for name,rows in (("grid_all15",grid_all),("grid_observed15",grid_obs)):
+                pd.DataFrame(rows,columns=stress_cards.NEW).to_csv(stage/(name+".csv"),encoding="utf-8-sig",index=False)
         for name,rows in (("all15",all15),("observed6",observed),("policies",summary),("pressure",pressure)):
             pd.DataFrame(rows).to_csv(stage/(name+".csv"),encoding="utf-8-sig",index=False)
         (pd.concat(picked,ignore_index=True) if picked else pd.DataFrame(columns=list(dict.fromkeys(KEY+recipes.PROVENANCE_COLS)))).to_parquet(stage/"selected.parquet",index=False)
-        _write(stage/"receipt.json",dict(cells=files,ledger=ledger,smoke=smoke,source=rec0["files"]["rows.parquet"],
+        _write(stage/"receipt.json",dict(cells=files,policy_grid=with_grid,ledger=ledger,smoke=smoke,source=rec0["files"]["rows.parquet"],
                recipes={a:V4_DIAGNOSTICS[a] for a,_,_ in specs},
                pressure_used_for_selection=False, weekly_target="causal weekly upper limit, not guaranteed realized count",
                reference=refstatus, source_note="provider timestamp reconstruction, not independent first-seen" if ledger=="strict" else "close proxy; no evidence of tradability at T-20",
@@ -553,7 +581,9 @@ def main(argv=None):
     ap.add_argument("--crown-weight",default="1,0.5,0.25,0")
     ap.add_argument("--normalize-derived-weight",action="store_true")
     ap.add_argument("--smoke",action="store_true");ap.add_argument("--eval-only",action="store_true")
+    ap.add_argument("--policy-grid",action="store_true",help="零拟合，基于已封存预测独立重放四门槛×五排名")
     a=ap.parse_args(argv)
+    require(not a.policy_grid or a.eval_only,"--policy-grid 仅允许 --eval-only")
     def options(s,allowed):
         v=s.split(",");require(len(set(v))==len(v) and set(v)<=set(allowed),"未知或重复的臂/窗口");return v
     arms=options(a.arms,ARMS);wins=options(a.windows,(*SIX,"freeze"))
@@ -588,8 +618,8 @@ def main(argv=None):
                     elapsed=time.monotonic()-start;win=rec["identity"]["window"]
                     short=win[2:7]+"/"+win[-2:] if win!="freeze" else "26-27/冻"
                     print(f"[{time.strftime('%H:%M:%S')}] [{done}/{len(jobs)}] {short} · 整个分片完成 | 预计剩余 {elapsed*(len(jobs)-done)/done:.0f}s",flush=True)
-    results(out,specs,wins,src,a.ledger,a.smoke)
-    print(f"已发布 {out/'evaluation'}",flush=True)
+    results(out,specs,wins,src,a.ledger,a.smoke,a.policy_grid)
+    print(f"已发布 {out/('evaluation_grid' if a.policy_grid else 'evaluation')}",flush=True)
 
 
 if __name__=="__main__":

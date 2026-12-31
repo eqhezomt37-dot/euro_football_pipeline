@@ -1,5 +1,6 @@
 """原生 V4 按原始采集时点解释退出首发；单队盘只消费该侧主帅。"""
 from contextlib import closing
+import json
 import sqlite3
 
 import joblib
@@ -57,13 +58,15 @@ def test_real_builders_native_vs_frozen_coach_and_late_archive(fixture_db, tmp_p
         db.execute("INSERT INTO tm_clubs VALUES('1','Arsenal','英超')")
         db.execute("INSERT INTO tm_coach_tenures VALUES ('1','A','Coach','2024-10-01','2026-03-01')")
         db.execute("INSERT INTO tm_player_absences_history VALUES('tm-1','injury','2025-01-03','2025-02-03')")
-    h_prev = {"espn-1", *[f"h{i}" for i in range(10)]}
-    h_now = (h_prev - {"espn-1"}) | {"new"}
-    a_now = {f"a{i}" for i in range(11)}
+        db.execute("UPDATE player_links SET espn_athlete_id='100' WHERE tm_player_id='tm-1'")
+    h_prev = {str(i) for i in range(100,111)}
+    h_now = (h_prev - {"100"}) | {"111"}
+    a_now = {str(i) for i in range(201,212)}
     def roster(home):
-        return {k:dict(starters=sorted(x), p_stats={}, gk=sorted(x)[0], formation="4-3-3")
+        return {k:dict(starters=sorted(x), p_stats={}, gk=sorted(x)[0], formation="4-3-3",
+                       _explicit_gk=True)
                 for k, x in (("home",home),("away",a_now))}
-    monkeypatch.setattr(history, "_load_espn_lineups", lambda cur, eids: {"old":roster(h_prev), "current":roster(h_now)})
+    monkeypatch.setattr(history, "_load_espn_lineups", lambda cur, eids, **_: {"old":roster(h_prev), "current":roster(h_now)})
     class Source:
         xi = {}
         fifa_csv = csv
@@ -88,6 +91,20 @@ def test_real_builders_native_vs_frozen_coach_and_late_archive(fixture_db, tmp_p
                      team_prev_core_xi={("英超",home):h_prev,("英超",away):a_now}),ckpt)
     m=dict(fixture_id=1001,match_id=1001,kickoff_utc=KO.isoformat(),league="英超",home="Arsenal",away="Chelsea",
            home_xi=sorted(h_now),away_xi=sorted(a_now),lineup_status="confirmed",odds_json=QUOTES)
+    # 当前原生合同以独立采集原件为证；正文、门将及命名空间必须与消费的名单一致。
+    native_id = "40123450"
+    m.update(home_gk=min(h_now), away_gk=min(a_now), lineup_provider="ESPN",
+             lineup_snapshot_id=7, lineup_fixture_id=native_id, lineup_collected_at=CUT.isoformat(),
+             lineup_mapping_status="canonical_espn", espn_match_id=native_id)
+    payload = dict(match_id=native_id, home_team={"name":"Arsenal"}, away_team={"name":"Chelsea"})
+    for side, ids in (("home",h_now), ("away",a_now)):
+        payload[side] = {"confirmed":True, "starters":[
+            {"player_id":i, "position_id":11 if i == min(ids) else 1} for i in sorted(ids)]}
+    with closing(sqlite3.connect(fixture_db)) as db, db:
+        db.execute("""CREATE TABLE lineup_snapshots
+            (id INTEGER PRIMARY KEY, source, league, fixture_id, kickoff_utc, collected_at, payload)""")
+        db.execute("INSERT INTO lineup_snapshots VALUES (?,?,?,?,?,?,?)",
+                   (7, "ESPN", "英超", native_id, KO.isoformat(), CUT.isoformat(), json.dumps(payload)))
     opts=dict(as_of_utc=CUT,db_path=fixture_db,ckpt_path=ckpt,use_context_cache=False,include_event_edges=False)
     f = online.build_v2_prematch_rows([m],track="live", feature_version="v3",kappa_profile="poisson",
                                        strict_v4_quotes=True,**opts)

@@ -5,7 +5,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from model.features.v3_common import LIVE_XI_FEATURES
+from model.features.v3_common import LIVE_XI_FEATURES, XI_DISCIPLINE_MASKS
 
 NATIVE_NULLS = "v4.native_missing.v1"
 TAG = "feature_missing_contract"
@@ -26,7 +26,7 @@ def require_generation(actual):
         raise ValueError("missing or incompatible feature_missing_contract; frozen weights require their original input")
 
 
-def finish_rows(rows, track):
+def finish_rows(rows, track, *, require_discipline_masks=False):
     """Only call on fresh output of the authorised builders, never to convert a legacy parquet."""
     cols = feature_columns(track)
     if rows.empty:
@@ -34,6 +34,8 @@ def finish_rows(rows, track):
     required = set(cols) | {"referee_valid", "mcat", "has_pitch_mask", "has_ev11_mask"}
     if track == "live":
         required.add("has_live_xi_mask")
+        if require_discipline_masks or any(m in rows for m in XI_DISCIPLINE_MASKS.values()):
+            required.update(XI_DISCIPLINE_MASKS.values())
     missing = required - set(rows)
     if missing:
         raise ValueError(f"missing feature/source columns: {sorted(missing)}")
@@ -53,7 +55,15 @@ def finish_rows(rows, track):
     out.loc[no_card, ["card_ref_inter", "card_clash_edge"]] = 0.0  # inapplicable, not an unknown official
     out.loc[out["has_pitch_mask"].eq(0), ["xg_edge_all", "luck_overperf"]] = np.nan
     if track == "live":
-        out.loc[out["has_live_xi_mask"].eq(0), list(LIVE_XI_FEATURES[:-1])] = np.nan
+        no_xi = out["has_live_xi_mask"].eq(0)
+        out.loc[no_xi, list(LIVE_XI_FEATURES[:-1])] = np.nan
+        for predictor, mask in XI_DISCIPLINE_MASKS.items():
+            if mask in out:
+                if not out[mask].isin([0, 1]).all() or (no_xi & out[mask].eq(1)).any():
+                    raise ValueError(f"invalid source availability mask: {mask}")
+                out.loc[out[mask].eq(0), predictor] = np.nan
+                if out.loc[out[mask].eq(1), predictor].isna().any():
+                    raise ValueError(f"missing supported predictor: {predictor}")
     # has_ev11_mask=0 is *not* a blanket null: those named features include specified league priors and the actual line.
     if np.isinf(out.loc[:, list(cols)].to_numpy(dtype=float)).any():
         raise ValueError("infinite predictor")
@@ -61,11 +71,30 @@ def finish_rows(rows, track):
     return out
 
 
-def complete_xi(xi):
-    """An 8-player partial archive and a one-sided record are not a confirmed starting XI."""
-    return bool(xi) and all(len((xi.get(side) or {}).get("starters") or ()) == 11
-                            and len({str(x).strip() for x in xi[side]["starters"] if x is not None and str(x).strip()}) == 11
-                            for side in ("home", "away"))
+def complete_xi(xi, *, source=None):
+    """旧调用仅验双边人数；原生路径按快照或 ESPN 档案验证真实身份，二者不共享时间证据。"""
+    if source is None:
+        return bool(xi) and all(len((xi.get(s) or {}).get("starters") or ()) == 11
+                                and len({str(p).strip() for p in xi[s]["starters"] if p is not None and str(p).strip()}) == 11
+                                for s in ("home", "away"))
+    if source not in ("snapshot", "ESPN.summary"):
+        raise ValueError("unknown lineup identity source")
+    from model.features.v2_schedule_reader import _canonical_athlete_id
+    seen = set()
+    for side in ("home", "away"):
+        part = xi.get(side) if isinstance(xi, dict) else None
+        if not isinstance(part, dict):
+            return False
+        ids, gk = part.get("starters"), part.get("gk")
+        if (not isinstance(ids, (list, tuple)) or len(ids) != 11
+                or any(not isinstance(p, str) or _canonical_athlete_id(p) != p for p in ids)
+                or not isinstance(gk, str) or gk not in ids):
+            return False
+        # 旧档案只保存显式门将位，未存原始双门将/主客标签的独立证明。
+        if source == "ESPN.summary" and part.get("_explicit_gk") is not True:
+            return False
+        seen.update(ids)
+    return len(seen) == 22
 
 
 def supported_coach(records, ko, cutoff, league):
@@ -76,7 +105,7 @@ def supported_coach(records, ko, cutoff, league):
 
 
 def absence_snapshots(cur):
-    """只读完整成功批次，保留同日多抓及成功的零人批次；日期区间不能冒充采集时点。"""
+    """供原始快照审计；V4 原生首发退出人数不再消费任何伤停批次。"""
     tables = {r[0] for r in cur.execute("SELECT name FROM sqlite_master WHERE type='table'")}
     if not {"tm_absences_snapshot", "tm_absences_runs"} <= tables:
         return {}
@@ -166,9 +195,9 @@ def _source_checks(rows, matches, db_path, cutoff, track):
                 # 单队盘只依赖本方主帅，另一侧为 UNKNOWN 不能抹掉本方真值。
                 uses_side = ~rows["kind"].eq("team_total") | rows["market_key"].str.startswith(side + "_")
                 rows.loc[match_rows & uses_side, ["new_coach_w5_dir","continuity_w_dir"]] = np.nan
-        ok = live._has_confirmed_xi(m) and all(
-            len(live._normalize_xi_input(m.get(side+"_xi"),m.get(side+"_gk"))[0]) == 11 for side in ("home","away"))
-        if not ok: rows.loc[match_rows,"has_live_xi_mask"] = 0
+        from model.features.v2_schedule_reader import strict_match_xi
+        if not strict_match_xi(m):
+            rows.loc[match_rows, ["has_live_xi_mask", *XI_DISCIPLINE_MASKS.values()]] = 0.0
     return rows
 
 
@@ -183,4 +212,4 @@ def build_online(matches, *, verified_model_metadata, track, **kwargs):
     if not rows.empty:
         from model.features.build_big5_v2 import DB
         rows = _source_checks(rows, matches, kwargs.get("db_path", DB), kwargs.get("as_of_utc"), track)
-    return finish_rows(rows, track)
+    return finish_rows(rows, track, require_discipline_masks=track == "live")

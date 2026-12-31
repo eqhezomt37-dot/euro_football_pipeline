@@ -38,6 +38,12 @@ ID=["match_id","market_key","side_tag","price_origin"]
 KEY=ID+["line"]
 UNIT=np.array([-1.,-.5,0.,.5,1.])
 MODE="provider_last_tick_reconstruction"
+BUILDER_FEATURE_SOURCES = (
+    "scripts/v4_true_t20_rebuild.py", "scripts/v4_t20_quote_source.py", "code/core/unified_quotes.py",
+    "model/features/build_big5_v2.py", "model/features/water_lines.py", "model/features/v3_common.py",
+    "model/features/v2_loaders.py", "model/features/v32_new_features.py", "model/features/multi_season_state.py",
+    "model/features/context_align.py", "model/features/history_buffer.py", "model/features/match_spine.py",
+)
 def need(ok,msg):
     if not ok:raise ValueError(msg)
 def sha(path):
@@ -159,11 +165,27 @@ class Replay:
             if fid is None or t is None or t>cut[fid]:continue
             if fid not in latest or t>latest[fid][0]:latest[fid]=(t,{blob})
             elif t==latest[fid][0]:latest[fid][1].add(blob)
-        for fid,(_,blobs) in latest.items():
+        for fid,(stamp,blobs) in latest.items():
             if len(blobs)!=1:continue
-            raw=json.loads(next(iter(blobs)));sides={}
+            blob=next(iter(blobs))
+            try: raw=json.loads(blob)
+            except (ValueError,TypeError): continue
+            if not isinstance(raw,dict): continue
+            sides={}
             ref=_extract_referee_name(raw)
             if ref and loose_key(str(ref)):self.referee[fid]=loose_key(str(ref))
+            if self.feature_missing_contract is not None:
+                from model.features.v2_schedule_reader import _bound_payload, strict_snapshot_xi
+                rec = meta[fid]
+                source_id = str(rec["espn_event_id"])
+                match = {"home": rec.get("home_team"), "away": rec.get("away_team"), "league": rec["league"],
+                         "kickoff_utc": rec["kickoff_utc"], "espn_match_id": source_id}
+                snapshot = {"source": "ESPN", "source_fixture_identifier": source_id, "league": rec["league"],
+                            "kickoff_utc": rec["kickoff_utc"], "collected_at": stamp, "raw_payload": blob}
+                sides = strict_snapshot_xi("ESPN", _bound_payload(match, snapshot))
+                if sides is not None:
+                    self.xi[fid] = sides
+                continue
             for side in ("home","away"):
                 part=raw.get(side) or {}
                 if part.get("confirmed") is not True:break
@@ -241,13 +263,14 @@ class Replay:
         if self.role=="stress":
             need(sha(F14)==F14_SHA,"wrong pre-season frozen F14")
             frozen=F14.read_bytes()
-        edges=compute_event_edge_features(raw,db_path=db,as_of_utc=clocks,frozen_f14_bytes=frozen,s_tier_dtype="float64")
+        edges=compute_event_edge_features(raw,db_path=db,as_of_utc=clocks,frozen_f14_bytes=frozen,s_tier_dtype="float64",
+                                         strict_event_stream=self.feature_missing_contract is not None)
         for c in EVENT_EDGE_COLUMNS:j[c]=edges[c].to_numpy(np.float64)
         j["open_bm_spread"]=np.nan;j["open_line_shift_abs"]=np.nan
         if self.feature_missing_contract is not None:
             from model.features.v4_missing_contract import require_generation, finish_rows
             require_generation(self.feature_missing_contract)
-            j=finish_rows(j,"live")
+            j=finish_rows(j,"live",require_discipline_masks=True)
         fcols=features();need(len(fcols)==len(set(fcols))==54 and not np.isinf(j[fcols].to_numpy(dtype=float)).any(),"non-finite or wrong feature contract")
         # Independent settlement pass, comparing physical U at new line, not historical frozen labels.
         with closing(b.open_readonly_db(db)) as con:
@@ -352,7 +375,7 @@ def run(role,limit=None,*,feature_missing_contract=None,generation_root=None,gen
         schema_name=generation_schema if generation_schema in V3_SCHEMAS else "v4_t20_replay_v2"
         rec=dict(schema=schema_name, seasons=list(active_cohort) if role=="dev" else [STRESS], corner_asian_coverage_by_season=coverage,
                  titan_backfill_counts={k:int(v) for k,v in rep.conflicts.items() if "titan_" in k},
-                 code_sha256={n:sha(ROOT/n) for n in ("scripts/v4_true_t20_rebuild.py","scripts/v4_t20_quote_source.py","code/core/unified_quotes.py","model/features/build_big5_v2.py")},role=role,probe=bool(limit),science_fits=0,
+                 code_sha256={n:sha(ROOT/n) for n in BUILDER_FEATURE_SOURCES},role=role,probe=bool(limit),science_fits=0,
                  maturity="frozen schedule reconstruction; no independent historical first_seen for provider ticks",
                  sqlite=str(DB),empty_named_db_bytes=(MAIN/"data/football.db").stat().st_size if (MAIN/"data/football.db").exists() else None,
                  selection="latest eligible provider timestamp; identical duplicates coalesce; conflicting/invalid last timestamp unavailable",

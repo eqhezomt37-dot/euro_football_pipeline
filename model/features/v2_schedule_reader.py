@@ -8,6 +8,7 @@ from contextlib import redirect_stdout
 from collections import Counter, defaultdict
 from datetime import date, datetime, timezone
 from io import StringIO
+from numbers import Integral
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -20,7 +21,7 @@ from core.picks_common import (
     parse_utc,
     sales_window,
 )
-from core.team_lookup import translate_name
+from core.team_lookup import normalize_person_name, translate_name
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 BEIJING = ZoneInfo("Asia/Shanghai")
@@ -216,7 +217,7 @@ def load_v2_history_state(project_root: Path = PROJECT_ROOT, *, db_path: Path | 
     return state
 
 
-def _load_lineup_snapshots(conn: sqlite3.Connection, as_of_utc: datetime) -> list[dict]:
+def _load_lineup_snapshots(conn: sqlite3.Connection, as_of_utc: datetime, *, strict=False) -> list[dict]:
     """读取决策时点前、开球前的 ESPN / API-Football / 历史 PitchAPI 阵容快照。"""
     try:
         lg_marks = ",".join("?" for _ in BIG5_LEAGUES)
@@ -238,11 +239,15 @@ def _load_lineup_snapshots(conn: sqlite3.Connection, as_of_utc: datetime) -> lis
         key = (source, league, str(fixture_id))
         prev = best_by_key.get(key)
         # 按真实 UTC 采集时刻择优，防止混合时区字符串排序覆盖更新的阵容快照。
-        if prev is not None and collected_dt <= prev["collected_dt"]:
+        if prev is not None and (collected_dt < prev["collected_dt"] or (not strict and collected_dt == prev["collected_dt"])):
             continue
         try:
             payload = json.loads(payload_text) if payload_text else {}
         except json.JSONDecodeError:
+            continue
+        if strict and prev is not None and collected_dt == prev["collected_dt"]:
+            if payload != prev["payload"]:
+                prev["ambiguous"] = True
             continue
         best_by_key[key] = {
             "id": sid, "source": source, "league": league, "fixture_id": str(fixture_id), "kickoff_dt": kickoff_dt,
@@ -250,7 +255,7 @@ def _load_lineup_snapshots(conn: sqlite3.Connection, as_of_utc: datetime) -> lis
             "home": translate_name((payload.get("home_team") or {}).get("name") or ""),
             "away": translate_name((payload.get("away_team") or {}).get("name") or ""), "payload": payload,
         }
-    return list(best_by_key.values())
+    return [r for r in best_by_key.values() if not r.get("ambiguous")]
 
 
 def _snapshot_priority(snapshot: dict) -> tuple[int, int, int, float]:
@@ -305,6 +310,227 @@ def _match_lineup_snapshot(snapshots: list[dict], league: str, kickoff_dt: datet
     return best
 
 
+
+# V4 原生缺失 / 切换的证据合同；V3.4 的 _extract_xi 生产兼容路径保持不变。
+_XI_PROVIDERS = ("ESPN", "API-Football", "PitchAPI")
+_SIDES = ("home", "away")
+
+
+def _canonical_athlete_id(value):
+    if isinstance(value, bool) or not isinstance(value, (str, Integral)):
+        return None
+    value = str(value)
+    if (not value.isascii() or not value.isdecimal() or value.startswith("0")
+            or len(value) > 19 or int(value) > 2**63 - 1):
+        return None
+    return value
+
+
+def _observed_utc(value):
+    try:
+        t = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+        return t.astimezone(timezone.utc) if t.tzinfo is not None else None
+    except (ValueError, OverflowError):
+        return None
+
+
+def _raw_sides(payload):
+    if not isinstance(payload, dict):
+        return None
+    sides = {}
+    for side in _SIDES:
+        part = payload.get(side)
+        if not isinstance(part, dict) or part.get("confirmed") is not True:
+            return None
+        players = part.get("starters")
+        if not isinstance(players, list) or len(players) != 11 or not all(isinstance(p, dict) for p in players):
+            return None
+        sides[side] = players
+    return sides
+
+
+def _identity_key(player):
+    # 两个独立同场原件中的全名与球衣号必须同时唯一一致；号码或裸外源ID皆不是证据。
+    name = normalize_person_name(player.get("name"))
+    shirt = _canonical_athlete_id(player.get("shirt_number"))
+    return (name, shirt) if shirt and len(name) > 1 and name not in {"unknown", "unnamed", "none", "null", "tbd", "n a", "未知"} else None
+
+
+def strict_snapshot_xi(source, payload, *, espn_reference=None):
+    """解析同一份双方正式原件；非 ESPN 名单须由同场独立 ESPN 的 22 人逐一交叉确认。"""
+    sides = _raw_sides(payload)
+    if sides is None or source not in _XI_PROVIDERS:
+        return None
+    refs = _raw_sides(espn_reference) if source != "ESPN" else None
+    if source != "ESPN" and (refs is None or strict_snapshot_xi("ESPN", espn_reference) is None):
+        return None
+    xi, seen, foreign = {}, set(), set()
+    for side, players in sides.items():
+        cross = {_identity_key(p): p for p in refs[side]} if refs else {}
+        if refs and (len(cross) != 11 or None in cross or len({k[0] for k in cross}) != 11):
+            return None
+        ids, goalkeepers = [], []
+        for p in players:
+            pos = _canonical_athlete_id(p.get("position_id"))
+            if pos is None:
+                return None
+            gk = pos == "11"
+            if refs:
+                raw = p.get("player_id")
+                if isinstance(raw, bool) or not isinstance(raw, (str, Integral)) or not str(raw).strip() or str(raw) in foreign:
+                    return None
+                foreign.add(str(raw))
+                peer = cross.get(_identity_key(p))
+                if peer is None or (_canonical_athlete_id(peer.get("position_id")) == "11") != gk:
+                    return None
+            else:
+                peer = p
+            pid = _canonical_athlete_id(peer.get("player_id"))
+            if pid is None or pid in seen:
+                return None
+            seen.add(pid)
+            ids.append(pid)
+            if gk:
+                goalkeepers.append(pid)
+        if len(goalkeepers) != 1:
+            return None
+        xi[side] = {"starters": ids, "gk": goalkeepers[0], "formation": str(payload[side].get("formation") or "").strip()}
+    return xi
+
+
+def _claimed_xi(match):
+    """返回实际将被 _normalize_xi_input 消费的 ID；元组中的门将标记不得与显式门将矛盾。"""
+    if (match.get("lineup_status") != "confirmed" or match.get("lineup_provider") not in _XI_PROVIDERS
+            or _canonical_athlete_id(match.get("lineup_snapshot_id")) is None
+            or not isinstance(match.get("lineup_fixture_id"), (str, Integral))
+            or isinstance(match.get("lineup_fixture_id"), bool) or not str(match["lineup_fixture_id"]).strip()
+            or _observed_utc(match.get("lineup_collected_at")) is None):
+        return None
+    if match.get("lineup_mapping_status", "canonical_espn") != "canonical_espn":
+        return None
+    label = str(match.get("lineup_source") or "")
+    if any(tag in label.casefold() for tag in ("predict", "fallback", "预测", "回退", "未命中")):
+        return None
+    if label and label != match["lineup_provider"] and not label.startswith(
+            f"{match['lineup_provider']}快照#{match['lineup_snapshot_id']}("):
+        return None
+    seen, xi = set(), {}
+    for side in _SIDES:
+        rows = match.get(side + "_xi")
+        if not isinstance(rows, (list, tuple)) or len(rows) != 11:
+            return None
+        ids, marked = [], []
+        paired = isinstance(rows[0], (list, tuple))
+        for entry in rows:
+            if isinstance(entry, (list, tuple)) != paired:
+                return None
+            if paired and (len(entry) != 2 or type(entry[1]) is not bool):
+                return None
+            pid = _canonical_athlete_id(entry[0] if paired else entry)
+            if pid is None or pid in seen:
+                return None
+            seen.add(pid)
+            ids.append(pid)
+            if paired and entry[1]:
+                marked.append(pid)
+        explicit = match.get(side + "_gk")
+        gk = _canonical_athlete_id(explicit) if explicit not in (None, "") else None
+        if (explicit not in (None, "") and gk is None) or (paired and len(marked) != 1):
+            return None
+        if paired and gk is not None and marked[0] != gk:
+            return None
+        gk = marked[0] if paired else gk
+        if gk not in ids:
+            return None
+        xi[side] = {"starters": ids, "gk": gk, "formation": str(match.get(side + "_formation") or "").strip()}
+    return xi
+
+
+def strict_match_xi(match):
+    """已持有独立采集源的调用方额外检查名单结构；此函数本身不证明来源。"""
+    return _claimed_xi(match) is not None
+
+
+def _bound_payload(match, row):
+    if (row.get("league") != match.get("league") or not row.get("league") or
+            _observed_utc(row.get("kickoff_utc")) != _observed_utc(match.get("kickoff_utc"))):
+        return None
+    ko, ts = _observed_utc(row.get("kickoff_utc")), _observed_utc(row.get("collected_at"))
+    if ko is None or ts is None or ts >= ko:
+        return None
+    obj = json.loads(row["raw_payload"])
+    fixture = row.get("source_fixture_identifier")
+    if not isinstance(obj, dict) or not fixture or str(obj.get("match_id") or "") != str(fixture):
+        return None
+    if row.get("source") == "ESPN" and match.get("espn_match_id") not in (None, "") and str(match["espn_match_id"]) != str(fixture):
+        return None
+    def team(x):
+        return translate_name(x, league=row["league"]) if isinstance(x, str) and x.strip() else ""
+    names = [team(match.get(s)) for s in _SIDES]
+    raw_names = [team(obj[s + "_team"].get("name")) if isinstance(obj.get(s + "_team"), dict) else "" for s in _SIDES]
+    return obj if all(names) and names[0] != names[1] and raw_names == names else None
+
+
+def validate_bound_xi(match, lineups):
+    """对比实际消费的 22 人与同场、同源、同快照、同采集时间的原件，不信回执中自报的计数。
+    未宣称名单允许走缺失；宣称但没有匹配原件必须拒绝（不可把整个采集失败谎报成空盘口）。
+    """
+    if (not any(match.get(s + k) for s in _SIDES for k in ("_xi", "_gk"))
+            and match.get("lineup_status") not in ("confirmed", "predicted")
+            and match.get("lineup_mapping_status") != "canonical_espn"):
+        return
+    claim = _claimed_xi(match)
+    if claim is None:
+        raise ValueError("lineup lacks canonical 22-player/goalkeeper/status/source identity")
+    provider, fixture = match["lineup_provider"], str(match["lineup_fixture_id"])
+    hits = [r for r in lineups if r.get("source") == provider and str(r.get("id")) == str(match["lineup_snapshot_id"])
+            and str(r.get("source_fixture_identifier")) == fixture
+            and _observed_utc(r.get("collected_at")) == _observed_utc(match["lineup_collected_at"])]
+    siblings = [r for r in lineups if r.get("source") == provider and str(r.get("source_fixture_identifier")) == fixture]
+    stamp = _observed_utc(match["lineup_collected_at"])
+    if (len(hits) != 1 or any((_observed_utc(r.get("collected_at")) or stamp) > stamp for r in siblings)
+            or len({r.get("raw_payload") for r in siblings if _observed_utc(r.get("collected_at")) == stamp}) != 1
+            or (payload := _bound_payload(match, hits[0])) is None):
+        raise ValueError("lineup does not belong to the named captured fixture/source")
+    if provider == "ESPN":
+        expected = strict_snapshot_xi(provider, payload)
+    else:
+        refs = [raw for r in lineups if r.get("source") == "ESPN" and (raw := _bound_payload(match, r)) is not None]
+        expected = strict_snapshot_xi(provider, payload, espn_reference=refs[0]) if len(refs) == 1 else None
+    if expected is None or any(
+        set(claim[s]["starters"]) != set(expected[s]["starters"]) or claim[s]["gk"] != expected[s]["gk"]
+        or (claim[s]["formation"] and claim[s]["formation"] != expected[s]["formation"]) for s in _SIDES
+    ):
+        raise ValueError("consumed lineup players/goalkeepers differ from confirmed canonical raw source")
+
+
+def db_match_xi(db, match, cutoff):
+    """原生缺失在线入口直接按已命名快照回查；裸 fixture_id、签名状态或事后同名不算证据。"""
+    if not strict_match_xi(match) or (at := _observed_utc(cutoff)) is None:
+        return False
+    # 原生 ESPN 按 (来源/联赛/来源比赛ID) 索引点查，可识别截止前已更正的旧名单。
+    cols = "id, source, league, fixture_id AS source_fixture_identifier, kickoff_utc, collected_at, payload AS raw_payload"
+    try:
+        selected = db.execute("SELECT " + cols + " FROM lineup_snapshots WHERE source=? AND league=? AND fixture_id=?",
+                              (match["lineup_provider"], match["league"], str(match["lineup_fixture_id"])))
+        keys = [d[0] for d in selected.description]
+        rows = [dict(zip(keys, r)) for r in selected]
+        if match["lineup_provider"] != "ESPN":
+            peers = db.execute("SELECT " + cols + " FROM lineup_snapshots WHERE source='ESPN' AND league=? "
+                               "AND julianday(kickoff_utc)=julianday(?)", (match["league"], match["kickoff_utc"]))
+            refs = [dict(zip(keys, r)) for r in peers]
+            refs = [r for r in refs if (t := _observed_utc(r["collected_at"])) is not None and t <= at
+                    and _bound_payload(match, r) is not None]
+            if refs:
+                newest = max(_observed_utc(r["collected_at"]) for r in refs)
+                rows.extend(r for r in refs if _observed_utc(r["collected_at"]) == newest)
+        rows = [r for r in rows if (t := _observed_utc(r["collected_at"])) is not None and t <= at]
+        validate_bound_xi(match, rows)
+    except (ValueError, TypeError, KeyError, AttributeError, sqlite3.OperationalError):
+        return False
+    return True
+
+
 def _extract_xi(side_payload: dict | None, team: str, state: dict, *,
                 trust_raw_id: bool = False, trust_known_id: bool = True) -> tuple[str, list | None, str]:
     if not isinstance(side_payload, dict):
@@ -339,8 +565,9 @@ def _extract_xi(side_payload: dict | None, team: str, state: dict, *,
 
 
 def discover_sales_day_matches(target_day: date, state: dict, *, league: str | None = None,
-                               db_path: Path = DB, as_of_utc: datetime | None = None) -> list[dict]:
-    """按北京时间销售日窗口发现比赛，保留原有来源优先级与回退口径。"""
+                               db_path: Path = DB, as_of_utc: datetime | None = None,
+                               strict_lineups: bool = False) -> list[dict]:
+    """发现销售日比赛；默认兼容 V3.4，strict_lineups 为 V4 记录可重查的实际首发来源。"""
     start_bj, end_bj = sales_window(target_day)
     as_of = as_of_utc or datetime.now(timezone.utc)
     if as_of.tzinfo is None:
@@ -351,7 +578,7 @@ def discover_sales_day_matches(target_day: date, state: dict, *, league: str | N
         conn = open_readonly_db(db_path)
         try:
             snaps = load_prematch_snapshots(conn, as_of_utc=as_of.isoformat())
-            lineups = _load_lineup_snapshots(conn, as_of)
+            lineups = _load_lineup_snapshots(conn, as_of, strict=True) if strict_lineups else _load_lineup_snapshots(conn, as_of)
             try:
                 upcoming = conn.execute(
                     "SELECT league, fixture_id, kickoff_utc, home_team, away_team FROM upcoming_fixtures"
@@ -407,7 +634,11 @@ def discover_sales_day_matches(target_day: date, state: dict, *, league: str | N
             plines, odds_source, collected_at, snapshot_id = closing_lines_from_row(closing), "收盘线(回测)", "", None
         else:
             plines, odds_source, collected_at, snapshot_id = {}, "缺盘口", "", None
-        lineup = _match_lineup_snapshot(lineups, lg, item["_dt"], item["home"], item["away"])
+        eligible = lineups
+        if strict_lineups:
+            # 比赛同名不等于同场：新生成器只认本场精确开球与队序。旧生成器保留原15分钟容差。
+            eligible = [r for r in lineups if r["kickoff_dt"] == item["_dt"]]
+        lineup = _match_lineup_snapshot(eligible, lg, item["_dt"], item["home"], item["away"])
         lineup_status = "formation_only"
         snap_referee = ""
         if lineup:
@@ -438,8 +669,25 @@ def discover_sales_day_matches(target_day: date, state: dict, *, league: str | N
             round_no, rel_round, espn_id = int(closing["_round"]), int(closing["_rel_round"]), closing.get("ESPN比赛ID")
         else:
             round_no, rel_round, espn_id = state["max_round_by_league"].get(lg, 0) + 1, 5, None
+        lineage = {}
+        if strict_lineups:
+            raw = lineup["payload"] if lineup else {}
+            provider = lineup.get("source") if lineup else None
+            canonical = strict_snapshot_xi(provider, raw)
+            fid_ok = lineup and str(raw.get("match_id") or "") == lineup["fixture_id"]
+            espn_ok = not espn_id or (provider == "ESPN" and str(espn_id) == lineup["fixture_id"])
+            if canonical and fid_ok and espn_ok:
+                lineage = dict(lineup_provider=provider, lineup_snapshot_id=lineup["id"], lineup_fixture_id=lineup["fixture_id"],
+                               lineup_collected_at=lineup["collected_at"], lineup_mapping_status="canonical_espn")
+                home_xi, away_xi = ([(pid, pid == canonical[s]["gk"]) for pid in canonical[s]["starters"]] for s in _SIDES)
+                lineup_status = "confirmed"
+            else:
+                home_xi = away_xi = None
+                home_form = away_form = ""
+                lineup_status = "missing"
+                lineage = {"lineup_mapping_status": "missing"}
         matches.append({
-            "match_id": match_id, "fixture_id": fixture_id, "league": lg, "home": item["home"], "away": item["away"],
+            **lineage, "match_id": match_id, "fixture_id": fixture_id, "league": lg, "home": item["home"], "away": item["away"],
             "kickoff_utc": item["kickoff_utc"], "kickoff_bj": item["kickoff_bj"], "_dt": item["_dt"],
             "round": round_no, "rel_round": rel_round, "espn_match_id": espn_id,
             "ref_name": (hist_match.get("裁判") or "").strip() or snap_referee, "home_formation": home_form,

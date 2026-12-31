@@ -10,7 +10,7 @@
 from __future__ import annotations
 
 import argparse
-from collections import defaultdict, deque
+from collections import Counter, defaultdict, deque
 from datetime import datetime, timezone
 import hashlib
 import json
@@ -115,6 +115,7 @@ def parse_match_score_states(
     ay: int | None,
     hr: int | None,
     ar: int | None,
+    *, strict_event_stream: bool = False,
 ) -> dict[str, object]:
     """将单场分钟级事件流拆分为 11v11 下「领先/平局/落后」三态时长与事件产出。
 
@@ -122,7 +123,7 @@ def parse_match_score_states(
     home_ev / away_ev 为 {goal/corner/card: [lead, draw, trail]}。
     """
     zero = {
-        "valid": False,
+        "valid": False, "valid_categories": (),
         "home_t": [0.0, 0.0, 0.0],
         "away_t": [0.0, 0.0, 0.0],
         "home_ev": {"goal": [0.0, 0.0, 0.0], "corner": [0.0, 0.0, 0.0], "card": [0.0, 0.0, 0.0]},
@@ -132,6 +133,8 @@ def parse_match_score_states(
         return zero
 
     first_red: int | None = None
+    counts = Counter()
+    yellows, second_yellows = set(), set()
     cleaned: list[tuple[int, int, str, str, int]] = []  # (minute, order_prio, team, cat, pts)
     for ev in events:
         if not isinstance(ev, dict):
@@ -139,11 +142,19 @@ def parse_match_score_states(
         m = ev.get("minute")
         t = ev.get("team")
         et = ev.get("type")
-        if not isinstance(m, (int, float)) or t not in ("home", "away"):
+        if not isinstance(et, str) or not isinstance(m, (int, float)) or not math.isfinite(m) or t not in ("home", "away"):
             continue
         if m > 90:
             continue
         mi = max(0, int(m))
+        if strict_event_stream:
+            counts[t, et] += 1
+            slot = (t, mi, str(ev.get("player_id") or ev.get("player_name") or ev.get("player") or ""))
+            if et == "yellow_card":
+                yellows.add(slot)
+            elif (et in ("second_yellow", "yellow_red", "yellowred")
+                  or (et == "red_card" and ev.get("card_subtype") in ("second_yellow", "yellow_red", "yellowred", "second_yellow_red"))):
+                second_yellows.add(slot)
         if et in ("red_card", "second_yellow", "yellow_red", "yellowred"):
             first_red = mi if first_red is None else min(first_red, mi)
             pts = 1 if et != "red_card" else 2
@@ -159,19 +170,31 @@ def parse_match_score_states(
     if eq_end <= 0.0:
         return zero
 
-    # 整场常规时间事件须与官方终值对账，红牌后的进球也属于比分流完整性。
-    official_goals = (hg or 0) + (ag or 0)
-    event_goals = sum(1 for _, _, _, cat, _ in cleaned if cat == "goal")
-    official_reds = (hr or 0) + (ar or 0)
-    if ((hg is not None and ag is not None and official_goals > 0 and event_goals != official_goals)
-            or (official_reds > 0 and first_red is None)):
-        return zero
-
-    # 完整性校验：无红牌且角球明显残缺时不污染状态统计。
-    ev_corners = sum(1 for _, _, _, cat, _ in cleaned if cat == "corner")
-    off_corners = (hc or 0) + (ac or 0)
-    if first_red is None and off_corners >= 4 and (ev_corners == 0 or off_corners - ev_corners >= max(3, int(off_corners * 0.35))):
-        return zero
+    categories = ["goal", "corner", "card"]
+    if (hr or 0) + (ar or 0) > 0 and first_red is None:
+        return zero  # 11v11 截点未知，三类的暴露分钟都不可信。
+    if strict_event_stream:
+        # 对账整场，包括红牌之后的事件。总数相同也不能让主客互换蒙混过关。
+        if any(official is not None and counts[side, "goal"] != official
+               for side, official in (("home", hg), ("away", ag))):
+            return zero
+        # 第二黄若已有同人同分钟的显式黄牌，不再重复计算。
+        for side, _, _ in second_yellows - yellows:
+            counts[side, "yellow_card"] += 1
+        for category, event, totals in (("corner", "corner", (hc, ac)), ("card", "yellow_card", (hy, ay))):
+            if any(official is None or counts[side, event] != official
+                   for side, official in zip(("home", "away"), totals)):
+                categories.remove(category)
+    else:
+        # 保留冻结 V3.4 / 老 V4 的合量校验和角球全场剔除策略。
+        official_goals = (hg or 0) + (ag or 0)
+        event_goals = sum(1 for _, _, _, cat, _ in cleaned if cat == "goal")
+        if hg is not None and ag is not None and official_goals > 0 and event_goals != official_goals:
+            return zero
+        ev_corners = sum(1 for _, _, _, cat, _ in cleaned if cat == "corner")
+        off_corners = (hc or 0) + (ac or 0)
+        if first_red is None and off_corners >= 4 and (ev_corners == 0 or off_corners - ev_corners >= max(3, int(off_corners * 0.35))):
+            return zero
 
     cleaned = [x for x in cleaned if x[0] <= eq_end]
     cleaned.sort(key=lambda x: (x[0], x[1]))
@@ -187,6 +210,8 @@ def parse_match_score_states(
         return 0 if h_score > a_score else (1 if h_score == a_score else 2)
 
     for mi, _, side, cat, pts in cleaned:
+        if cat not in categories:
+            continue  # 不将无完整性证据的事件作为真实零或部分计数进入状态。
         st_h = _state_idx(sh, sa)
         st_a = 2 - st_h
         if mi > cur_min:
@@ -206,7 +231,7 @@ def parse_match_score_states(
         h_t[_state_idx(sh, sa)] += eq_end - cur_min
 
     return {
-        "valid": True,
+        "valid": True, "valid_categories": tuple(categories),
         "home_t": h_t,
         "away_t": [h_t[2], h_t[1], h_t[0]],
         "home_ev": h_ev,
@@ -383,6 +408,7 @@ def build_s_tier_features(
     frozen_f14_bytes: bytes | None = None,
     s_tier_dtype: str = "float32",
     _use_edge_cache: bool = True,
+    strict_event_stream: bool = False,
 ) -> Path | pd.DataFrame:
     """严格因果构造 S 级旁路特征；离线可按 match_id 传入各场决策时点。"""
     if s_tier_dtype not in ("float32", "float64"):
@@ -468,6 +494,9 @@ def build_s_tier_features(
     # 1. 只读拉取主库所需的全部历史完赛场次、事件流、多庄开盘与阵容映射
     db_file = Path(db_path)
     is_large_db = db_file.stat().st_size >= 1024 * 1024
+    cache_path = (_EVENT_EDGE_CACHE_PATH.with_name("v4_f09_category_state.joblib")
+                  if strict_event_stream else _EVENT_EDGE_CACHE_PATH)
+    cache_version = 3 if strict_event_stream else 2
     can_use_edge_cache = (
         frozen is None and _use_edge_cache
         and event_edge_only
@@ -501,13 +530,13 @@ def build_s_tier_features(
         # 历史输入发生变化时重新构建，实时盘口及首发仍在每波独立读取。
         if can_use_edge_cache:
             db_stat = event_history_digest(conn)
-        if can_use_edge_cache and _EVENT_EDGE_CACHE_PATH.is_file():
+        if can_use_edge_cache and cache_path.is_file():
             import joblib
             try:
-                cached = joblib.load(_EVENT_EDGE_CACHE_PATH)
+                cached = joblib.load(cache_path)
                 if (
                     isinstance(cached, dict)
-                    and cached.get("schema_ver") == 2
+                    and cached.get("schema_ver") == cache_version
                     and cached.get("alias_hash") == alias_hash
                     and cached.get("db_path") == str(db_file.resolve())
                     and cached.get("db_stat") == db_stat
@@ -748,7 +777,7 @@ def build_s_tier_features(
         "card": np.array([1.95, 1.90, 2.35], dtype=np.float64),
     }
     kappa_min = 270.0  # 约 3 场先验暴露时间
-    team_t: dict[str, np.ndarray] = defaultdict(lambda: np.zeros(3, dtype=np.float64))
+    team_t: dict[str | tuple[str, str], np.ndarray] = defaultdict(lambda: np.zeros(3, dtype=np.float64))
     team_ev: dict[tuple[str, str], np.ndarray] = defaultdict(lambda: np.zeros(3, dtype=np.float64))
 
     # 预先把目标场次的 1x2 隐含概率拉成 match_id 映射（仅赛前可得）
@@ -775,6 +804,7 @@ def build_s_tier_features(
             rec["_st"] = parse_match_score_states(
                 ev_map.get(rec["fid"]), rec["hg"], rec["ag"], rec["hc"], rec["ac"],
                 rec.get("hy"), rec.get("ay"), rec.get("hr"), rec.get("ar"),
+                strict_event_stream=strict_event_stream,
             )
             if rec["finished"] and rec["_st"]["valid"]:
                 matured_hist.append(rec)
@@ -785,9 +815,13 @@ def build_s_tier_features(
             prev = matured_hist[hist_i]
             hist_i += 1
             st = prev["_st"]
-            team_t[prev["hid"]] += np.asarray(st["home_t"], dtype=np.float64)
-            team_t[prev["aid"]] += np.asarray(st["away_t"], dtype=np.float64)
-            for cat in ("goal", "corner", "card"):
+            if not strict_event_stream:
+                team_t[prev["hid"]] += st["home_t"]
+                team_t[prev["aid"]] += st["away_t"]
+            for cat in st["valid_categories"]:
+                if strict_event_stream:
+                    team_t[(prev["hid"], cat)] += st["home_t"]
+                    team_t[(prev["aid"], cat)] += st["away_t"]
                 team_ev[(prev["hid"], cat)] += np.asarray(st["home_ev"][cat], dtype=np.float64)
                 team_ev[(prev["aid"], cat)] += np.asarray(st["away_ev"][cat], dtype=np.float64)
 
@@ -803,12 +837,11 @@ def build_s_tier_features(
             wh = np.array([w_h_lead, w_draw, w_h_trail], dtype=np.float64)
             wa = np.array([w_h_trail, w_draw, w_h_lead], dtype=np.float64)
 
-            th_vec = team_t[rec["hid"]]
-            ta_vec = team_t[rec["aid"]]
-            th_sum = float(np.sum(th_vec))
-            ta_sum = float(np.sum(ta_vec))
             out_m: dict[str, tuple[float, float, float, float]] = {}
             for cat in ("goal", "corner", "card"):
+                th_vec = team_t[(rec["hid"], cat) if strict_event_stream else rec["hid"]]
+                ta_vec = team_t[(rec["aid"], cat) if strict_event_stream else rec["aid"]]
+                th_sum, ta_sum = float(np.sum(th_vec)), float(np.sum(ta_vec))
                 pr = prior_rates[cat]
                 rh = (team_ev[(rec["hid"], cat)] * 90.0 + kappa_min * pr) / (th_vec + kappa_min)
                 ra = (team_ev[(rec["aid"], cat)] * 90.0 + kappa_min * pr) / (ta_vec + kappa_min)
@@ -836,7 +869,7 @@ def build_s_tier_features(
             return build_s_tier_features(
                 dataset_path, out_path, db_path=db_path, include_live_xi=include_live_xi,
                 as_of_utc=as_of_utc, event_edge_only=event_edge_only, addon_features=addon_features,
-                s_tier_dtype=s_tier_dtype, _use_edge_cache=False,
+                s_tier_dtype=s_tier_dtype, _use_edge_cache=False, strict_event_stream=strict_event_stream,
             )
     for decision_ns, fid in targets_by_decision:
         r = target_fix[fid]
@@ -906,10 +939,10 @@ def build_s_tier_features(
         if max_ready_ns and min_decision_ns >= max_ready_ns and hist_i == len(matured_hist):
             import joblib
             try:
-                _EVENT_EDGE_CACHE_PATH.parent.mkdir(parents=True, exist_ok=True)
-                tmp = _EVENT_EDGE_CACHE_PATH.with_name(f".v32_event_edges_state.{os.getpid()}.tmp")
+                cache_path.parent.mkdir(parents=True, exist_ok=True)
+                tmp = cache_path.with_name(f".{cache_path.stem}.{os.getpid()}.tmp")
                 joblib.dump({
-                    "schema_ver": 2,
+                    "schema_ver": cache_version,
                     "alias_hash": alias_hash,
                     "db_path": str(db_file.resolve()),
                     "db_stat": db_stat,
@@ -920,7 +953,7 @@ def build_s_tier_features(
                     "team_ev": dict(team_ev),
                     "f14_by_cutoff": fit_cache,
                 }, tmp)
-                os.replace(tmp, _EVENT_EDGE_CACHE_PATH)
+                os.replace(tmp, cache_path)
             except OSError:
                 pass
 
@@ -1259,6 +1292,7 @@ def compute_event_edge_features(
     as_of_utc: object | dict[int, object] | None = None,
     frozen_f14_bytes: bytes | None = None,
     s_tier_dtype: str = "float32",
+    strict_event_stream: bool = False,
 ) -> pd.DataFrame:
     """为在线或离线目标行计算三项因果 F09/F14 特征，返回顺序与输入一致。"""
     result = build_s_tier_features(
@@ -1268,6 +1302,7 @@ def compute_event_edge_features(
         include_live_xi=False,
         as_of_utc=as_of_utc,
         event_edge_only=True, frozen_f14_bytes=frozen_f14_bytes, s_tier_dtype=s_tier_dtype,
+        strict_event_stream=strict_event_stream,
     )
     return result.loc[:, EVENT_EDGE_COLUMNS]
 

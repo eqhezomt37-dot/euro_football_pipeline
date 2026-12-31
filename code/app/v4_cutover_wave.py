@@ -9,14 +9,19 @@ from verification.live_cutover import assets, decide, score_wave, _time, _verifi
 from dataprep.clock import fixture_int64
 
 
-def _packet(folder, stamp, ids, release):
+def _packet(folder, stamp, ids, release, *, observed_through=None):
     """Ready contains the content digest of an immutable recorder manifest, not a directory mtime."""
-    at = _time(stamp)
-    path = Path(folder) / str(at.value)
+    from app.v4_cutover_input import packet_decision, check_live_quote, validate_bound_xi
+    slot = _time(stamp)
+    path = Path(folder) / str(slot.value)
     sha = (path/"packet.ready").read_text(encoding="ascii").strip()
     doc = json.loads(_verified(path/"packet.json",sha))
+    early = release.startswith(EARLY_PREFIX)
+    at = packet_decision(doc,slot,slot if observed_through is None else observed_through,early)
+    if at != slot and not doc.get("capture_sha256"):
+        raise ValueError("late wave lacks independent capture receipt")
     if not (doc.get("schema")=="cutover_wave_v1" and doc.get("release")==release
-            and _time(doc["decision_at"])==at and doc.get("prior_day_prefix_complete") is True
+            and doc.get("prior_day_prefix_complete") is True
             and doc.get("quote_pool")=="ALL20_LEGAL" and doc.get("history_inventory_complete") is True):
         raise ValueError("missing or stale upstream contract")
     if set(doc["fixtures"]) != {str(int(fixture_int64(int(i) if isinstance(i,str) and i.isdecimal() else i))) for i in ids}:
@@ -35,38 +40,52 @@ def _packet(folder, stamp, ids, release):
     if unavailable and not present:
         raise ValueError("not a confirmed empty packet")
     empty=[k for k,v in doc["fixtures"].items() if v=="confirmed_empty"]
-    if empty and not release.startswith(EARLY_PREFIX):
-        if not doc.get("capture_sha256"):
-            raise ValueError("Live empty fixture lacks independent fresh raw snapshot")
-        from app.v4_cutover_input import check_live_quote
-        source=json.loads(read("raw.json"))
-        for k in empty:
-            q=(source.get(k) or {}).get("quote") or {}
-            if str(q.get("source_fixture_identifier"))!=k:
-                raise ValueError("Live empty snapshot belongs to another fixture")
-            check_live_quote(q,at)
+    if empty and not early and not doc.get("capture_sha256"):
+        raise ValueError("Live empty fixture lacks independent fresh raw snapshot")
+    source={}
     if doc.get("capture_sha256"):
-        read("raw.json")
+        # 每个文件只读一次：核对、解析、首发复核和时钟回执均使用同一份验签字节。
+        source=json.loads(read("raw.json"))
         led=json.loads(read("ledger.json"))
-        if led["issued"]!=doc["issued"] or led["release"]!=release:
+        if ((at!=slot or "as_of" in led) and _time(led.get("as_of"))!=at
+            or led["issued"]!=doc["issued"] or led["release"]!=release):
             raise ValueError("bound ledger differs from packet")
     matches = json.loads(read("matches.json"))
     if not isinstance(matches,list) or {str(m["fixture_id"]) for m in matches} != present or len(matches)!=len(present):
         raise ValueError("frozen raw fixtures do not cover the observed opportunities")
+    timing={}
+    for m in matches:
+        k=str(m["fixture_id"]); item=source.get(k) or {}
+        lineups=item.get("lineups",[])
+        if any(_time(l.get("collected_at"))>at for l in lineups):
+            raise ValueError("lineup source came after signed decision")
+        validate_bound_xi(m,lineups)
+        if doc.get("capture_sha256"):
+            q=item.get("quote") or {}
+            if (str(q.get("id"))!=str(m.get("snapshot_id")) or _time(q.get("collected_at"))!=_time(m.get("odds_collected_at"))
+                    or json.loads(q["raw_payload"])!=m.get("odds_json")):
+                raise ValueError("frozen match disagrees with captured quote")
+    if not early and doc.get("capture_sha256"):
+        for k in present.union(empty):
+            q=(source.get(k) or {}).get("quote") or {}
+            if str(q.get("source_fixture_identifier"))!=k:
+                raise ValueError("Live snapshot belongs to another fixture")
+            timing[k]=check_live_quote(q,at,scheduled_at=slot)
+    doc["capture_timing"]=timing
     return current,prev,hist,json.loads(read("proof.json")),matches,doc,sha
 
 
-def confirm_built(current, matches, bundle, stamp, db_path, ckpt):
+def confirm_built(current, matches, bundle, stamp, db_path, ckpt, scheduled_at=None):
     """Independently rebuild 54F using signed F14, not a path reopened after verification."""
     if current.empty:
         return
     from pandas.testing import assert_frame_equal
     from verification.live_cutover import _validate_built_frame
     from app.v4_cutover_input import _frame, _require_source
-    if bundle["cfg"]["selection"]["mode"] != "early_batch":
-        # Also recheck previously staged packets: a valid file hash alone does not prove freshness.
-        for m in matches:
-            _require_source(db_path, m, _time(stamp), live=True)
+    live=bundle["cfg"]["selection"]["mode"] != "early_batch"
+    # 缓存包也复核 SQLite 原件；始终按真实冻结时点重建而非按计划时间重放晚到资料。
+    for m in matches:
+        _require_source(db_path,m,_time(stamp),live=live,scheduled_at=scheduled_at)
     raw=_frame(matches,bundle,_time(stamp),db_path,ckpt)
     if raw.empty:
         raise ValueError("raw builder produced no independently matched candidates")
@@ -112,15 +131,26 @@ def run(release, target_day, output, as_of, *, db_path):
         raise ValueError("explicit unique scheduled fixture roster required")
     bundle = assets(os.environ[base+"_ASSETS_ROOT"],release)
     packet_root=os.environ[base+"_INPUT_ROOT"]
-    if not (Path(packet_root)/str(at.value)/"packet.ready").is_file():
-        # 同一预测入口在 presnap 完成后、真正打分前，从独立采集交接生产不可变 packet。
-        from app.v4_cutover_input import produce
-        produce(os.environ[base+"_CAPTURE_ROOT"],packet_root,at,ids,bundle,db_path,os.environ[base+"_CHECKPOINT"])
-    rows,prev,hist,proof,matches,doc,sha = _packet(packet_root, stamp, ids, release)
+    from app.v4_cutover_input import produce, OperationalCaptureHold
+    try:
+        if not (Path(packet_root)/str(at.value)/"packet.ready").is_file():
+            produce(os.environ[base+"_CAPTURE_ROOT"],packet_root,at,ids,bundle,db_path,os.environ[base+"_CHECKPOINT"],observed_through=executed)
+        rows,prev,hist,proof,matches,doc,sha = _packet(packet_root,stamp,ids,release,observed_through=executed)
+        at=_time(doc["decision_at"]);stamp=at.isoformat()
+        if not early and at!=scheduled:
+            raise OperationalCaptureHold(scheduled,at,doc["capture_timing"],doc.get("issues",{}),doc["capture_sha256"])
+    except OperationalCaptureHold as exc:
+        # 独立的分波采集回执；不写预测 CSV、packet.ready 或发布回执，也不假装 confirmed_empty。
+        receipt=Path(output).with_suffix(f".{scheduled.value}.capture_hold.json")
+        from verification.m06_candidate_archiver import _write_once
+        # 同一签名批次重试写出相同字节；没有实际预测，绝不编造 executed_at。
+        _write_once(receipt,dict(exc.receipt,release=release,forecast_executed=False))
+        raise
     if doc.get("f14_sha256") != bundle["cfg"]["f14_sha256"]:
         raise ValueError("missing frozen F14 identity")
-    confirm_built(rows,matches,bundle,stamp,db_path,os.environ[base+"_CHECKPOINT"])
-    scored = score_wave(rows, proof, bundle, stamp)
+    live_slot=None if early else scheduled
+    confirm_built(rows,matches,bundle,stamp,db_path,os.environ[base+"_CHECKPOINT"],live_slot)
+    scored = score_wave(rows,proof,bundle,stamp)
     picks,meta = decide(scored,prev,hist,doc["issued"],bundle,stamp)
     from app.publish_to_modelscope import project_pick
     public = []
@@ -140,7 +170,9 @@ def run(release, target_day, output, as_of, *, db_path):
         scored=pd.DataFrame(columns=["match_id","kickoff_utc","market_key","side_tag","line"])
     scored.to_csv(path.with_name(path.stem+"_scores.csv"),index=False,encoding="utf-8-sig")
     path.with_suffix(".cutover.json").write_text(json.dumps(
-        {"release":release,"input_snapshot":sha,"decision_at":stamp,"executed_at":executed.isoformat(),
+        {"release":release,"input_snapshot":sha,"scheduled_at":scheduled.isoformat(),"decision_at":stamp,"executed_at":executed.isoformat(),
+         "clock_mode":"early_batch" if early else "strict_t20",
+         "capture_timing":doc["capture_timing"],
          "picks":len(picks),"candidates":len(scored),"receipts":meta,"fixture_status":doc["fixtures"],
          "capture_sha256":doc.get("capture_sha256"),"source_issues":doc.get("issues",{})},default=str),encoding="utf-8")
     if os.getenv("V4_M06_ARCHIVE_ROOT"):

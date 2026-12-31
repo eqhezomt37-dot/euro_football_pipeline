@@ -14,6 +14,10 @@ LIVE_XI_FEATURES = (
     "live_xi_foul_dir", "live_xi_cards_dir", "live_xi_mins_share_dir", "has_live_xi_mask",
 )
 
+# Metadata, not model inputs. A measured zero is supported.
+XI_DISCIPLINE_MASKS = {"live_xi_foul_dir": "has_live_xi_foul_mask",
+                       "live_xi_cards_dir": "has_live_xi_cards_mask"}
+
 
 def project_team_total_features(market_key: str, dir_sign: float, values: dict) -> dict[str, float]:
     """单队盘只投影目标队，避免把对手侧数据混入特征。"""
@@ -26,7 +30,9 @@ def project_team_total_features(market_key: str, dir_sign: float, values: dict) 
     ):
         value = values.get(f"{source}_{side}", np.nan)
         out[feature] = dir_sign * value if not np.isnan(value) else np.nan
-    xg, expected = values.get(f"xg_{side}", np.nan), values.get(f"ev_{side}", np.nan)
+    xg = values.get(f"xg_{side}", np.nan)
+    goals = values.get("expected_goals")
+    expected = goals[0 if is_home else 1] if goals is not None else values.get(f"ev_{side}", np.nan)
     out["luck_overperf"] = dir_sign * (xg - expected) if not (np.isnan(xg) or np.isnan(expected)) else np.nan
     return out
 
@@ -44,7 +50,9 @@ def build_market_side_features(kind: str, market_key: str, dir_sign: float, valu
     ):
         h, a = values.get(h_key, np.nan), values.get(a_key, np.nan)
         result[feature] = h_sign * h + a_sign * a if not (np.isnan(h) or np.isnan(a)) else np.nan
-    xh, xa, eh, ea = (values.get(k, np.nan) for k in ("xg_h", "xg_a", "ev_h", "ev_a"))
+    xh, xa = values.get("xg_h", np.nan), values.get("xg_a", np.nan)
+    goals = values.get("expected_goals")
+    eh, ea = goals[:2] if goals is not None else (values.get("ev_h", np.nan), values.get("ev_a", np.nan))
     result["luck_overperf"] = (xh - eh) * h_sign + (xa - ea) * a_sign if not any(np.isnan(v) for v in (xh, xa, eh, ea)) else np.nan
     return result
 
@@ -59,13 +67,16 @@ def compute_live_xi_sides(
     league: str = "",
     home_team: str = "",
     away_team: str = "",
+    *, native_missing: bool = False,
 ) -> dict[str, object]:
     """保留主/客队各自的 10 个临盘首发指标及有效掩码，供各市场按真实语义投影。"""
     names = LIVE_XI_FEATURES[:-1]
     zero_side = dict.fromkeys(names, 0.0)
     has_xi = float(bool(xi_match and all(side in xi_match for side in ("home", "away"))))
     if not has_xi:
-        return {"home": dict(zero_side), "away": dict(zero_side), "diff": dict(zero_side), "has_live_xi_mask": float(bool(xi_match))}
+        return {"home": dict(zero_side), "away": dict(zero_side), "diff": dict(zero_side),
+                "has_live_xi_mask": 0.0 if native_missing else float(bool(xi_match)),
+                **({"native_missing": True} if native_missing else {})}
     recent, last_gk, last_form = team_recent_xi or {}, team_last_gk or {}, team_last_form or {}
     stats, unavailable = player_hist_stats or {}, unavailable_player_ids or set()
     side_values = {}
@@ -76,7 +87,8 @@ def compute_live_xi_sides(
         if previous:
             prev = previous[-1]
             overlap = len(starters & prev) / max(1, len(starters))
-            unexpected_out = sum(1 for pid in prev - starters if pid not in unavailable)
+            # V4 native: count physical exits, independent of injury archive coverage.
+            unexpected_out = len(prev - starters) if native_missing else len(prev - starters - unavailable)
             unexpected_in = len(starters - prev)
             minutes = sum(sum(pid in xi for xi in previous) / len(previous) for pid in starters) / max(1, len(starters))
         else:
@@ -86,17 +98,21 @@ def compute_live_xi_sides(
         prev_formation = last_form.get((league, team), "")
         formation_change = float(bool(formation and prev_formation and formation != prev_formation))
         defense, attack = _form_profile(formation)
-        fouls = [_py_mean([x[0] for x in stats[pid] if x[0] is not None])
-                 for pid in starters if any(x[0] is not None for x in stats.get(pid, ()))]
-        cards = [_py_mean([x[1] for x in stats[pid] if x[1] is not None])
-                 for pid in starters if any(x[1] is not None for x in stats.get(pid, ()))]
+        def discipline_mean(index, legacy_default):
+            per_player = []
+            for pid in starters:
+                rows = [r[index] for r in stats.get(pid, ()) if r[index] is not None
+                        and (not native_missing or (np.isfinite(r[index]) and r[index] >= 0))]
+                if rows:
+                    per_player.append(_py_mean(rows))
+            return float(_py_mean(per_player)) if per_player else (np.nan if native_missing else legacy_default)
         side_values[side] = (overlap, unexpected_out, unexpected_in, goalkeeper_change, formation_change,
-                             attack, defense, float(_py_mean(fouls)) if fouls else 0.9,
-                             float(_py_mean(cards)) if cards else 0.18, minutes)
+                             attack, defense, discipline_mean(0, 0.9), discipline_mean(1, 0.18), minutes)
     home_map = {name: float(side_values["home"][i]) for i, name in enumerate(names)}
     away_map = {name: float(side_values["away"][i]) for i, name in enumerate(names)}
     diff_map = {name: home_map[name] - away_map[name] for name in names}
-    return {"home": home_map, "away": away_map, "diff": diff_map, "has_live_xi_mask": 1.0}
+    return {"home": home_map, "away": away_map, "diff": diff_map, "has_live_xi_mask": 1.0,
+            **({"native_missing": True} if native_missing else {})}
 
 
 def project_live_xi_features(
@@ -125,6 +141,10 @@ def project_live_xi_features(
     else:
         for name in names:
             out[name] = float(sgn) * 0.5 * (float(home_map.get(name, 0.0)) + float(away_map.get(name, 0.0)))
+    if live_sides.get("native_missing"):
+        # Projection consumed exactly the required side(s): own side, or both.
+        for feature, mask in XI_DISCIPLINE_MASKS.items():
+            out[mask] = float(bool(out["has_live_xi_mask"]) and np.isfinite(out[feature]))
     return out
 
 

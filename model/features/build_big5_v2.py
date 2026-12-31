@@ -232,8 +232,6 @@ def build_big5_v2_dataset(
 ) -> pd.DataFrame:
     """构建五大联赛统一零泄露底表；V3 使用独立文件，默认 V2 输出保持不变。"""
     native_live = t20_replay is not None and getattr(t20_replay, "feature_missing_contract", None) is not None
-    if native_live:
-        from model.features.v4_missing_contract import absence_snapshots, observed_xi_absences
     if feature_missing_contract is not None:
         from model.features.v4_missing_contract import require_generation
         require_generation(feature_missing_contract)
@@ -464,8 +462,6 @@ def build_big5_v2_dataset(
         # 2. fixture_odds.bet365_json
         b365_map: dict[int, dict] = {}
         quote_fids = fids if t20_replay is None else set()
-        if native_live:
-            native_abs = absence_snapshots(cur)
         if t20_replay is not None:
             b365_map = t20_replay.load(conn, target_spine)
         for ids in _id_batches(quote_fids):
@@ -920,8 +916,11 @@ def build_big5_v2_dataset(
         if native_live:
             from model.features.v4_missing_contract import complete_xi, require_generation, supported_coach
             require_generation(t20_replay.feature_missing_contract)
-            if not complete_xi(forecast_xi):
-                forecast_xi = {}
+            # 档案事实可用，但绝不冒称截点观测；脏档案同样不得写入下一场历史。
+            if not complete_xi(xi_match, source="ESPN.summary"):
+                xi_match = {}
+            captured = t20_replay.xi.get(fid)
+            forecast_xi = captured if complete_xi(captured, source="snapshot") else xi_match
 
         # 主帅与阵容连续性门控（精准对齐 tm_clubs 俱乐部名）
         coach_ids: dict[str, str] = {"home": "", "away": ""}
@@ -1040,9 +1039,7 @@ def build_big5_v2_dataset(
             # 临场首发特征保留主/客原值，按市场物理语义分别投影（离线与在线共用同一算子）。
             live_sides = compute_live_xi_sides(
                 forecast_xi, team_recent_xi, team_last_gk, team_last_form, player_hist_stats,
-                unavailable_player_ids=(observed_xi_absences(
-                    native_abs, lg, effective_as_of, k_utc, (team_recent_xi.get((lg, t)) for t in (ht, at)), espn_to_tm,
-                ) if native_live else missing_eids),
+                unavailable_player_ids=None if native_live else missing_eids, native_missing=native_live,
                 league=lg, home_team=ht, away_team=at,
             )
             live_xi_missing = not bool(live_sides.get("has_live_xi_mask"))
@@ -1377,6 +1374,7 @@ def build_big5_v2_dataset(
                         "xg_h": xg_h, "xg_a": xg_a,
                         "xg_r5_h": xg_r5_h, "xg_r5_a": xg_r5_a,
                         "ev_h": ev_h_all, "ev_a": ev_a_all,
+                        "expected_goals": match_history["goal"] if native_live else None,
                         "ppda_h": ppda_h, "ppda_a": ppda_a,
                         "field_tilt_h": ft_h, "field_tilt_a": ft_a,
                         "box_h": bx_h, "box_a": bx_a,
@@ -1557,7 +1555,7 @@ def build_big5_v2_dataset(
                 # 临场首发特征按市场物理语义投影（让盘差值、单队盘自身、大小盘双队均值）。
                 live_side = project_live_xi_features(live_sides, kind, market_key, dir_sign, sgn)
                 row_d.update({
-                    name: (np.nan if live_xi_missing and name != "has_live_xi_mask" else value)
+                    name: (np.nan if live_xi_missing and not name.startswith("has_") else value)
                     for name, value in live_side.items()
                 })
                 rows_out.append(row_d)

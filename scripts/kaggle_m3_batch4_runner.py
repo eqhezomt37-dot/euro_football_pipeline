@@ -242,7 +242,9 @@ def contract_quotes(df):
             ).to_numpy()
             # 半场进球是唯一获准的跨时段代理：同场全场 goal_line 的均值折半。
             half_goal = h & f.is_half.eq(1) & f.mcat.eq("goal") & f.market_total_mean.isna()
-            full_goal = src.loc[src.market.eq("goal_line") & src.is_half.eq(0)].groupby(keys[:2], sort=False)["mu"].mean()
+            # 真实底表 market 是展示名；仅旧合成输入没有 market_key 时才借用 market。
+            market_key = src["market_key"] if "market_key" in src else src["market"]
+            full_goal = src.loc[market_key.eq("goal_line") & src.is_half.eq(0)].groupby(keys[:2], sort=False)["mu"].mean()
             f.loc[half_goal, "market_total_mean"] = 0.5 * full_goal.reindex(
                 pd.MultiIndex.from_frame(f.loc[half_goal, keys[:2]])
             ).to_numpy()

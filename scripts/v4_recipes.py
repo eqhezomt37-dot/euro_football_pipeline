@@ -37,8 +37,15 @@ FEATURES_51 = [
 WATER = ("water_edge_eff", "mkt_water_skew")
 DYNAMIC = ("quote_age_min", "early_to_t20_line_delta", "early_to_t20_water_delta")
 DORMANT = ("ppda_edge","field_tilt_edge","box_touches_edge","xg_edge_r5","ev11_h1_ratio_edge",
-           "ev11_late_push_edge","cond_style_edge","sandwich_euro_dir","tm_injury_lag1d_dir",
+           "ev11_late_push_edge","cond_style_edge","sandwich_euro_dir",
            "is_int_line","is_quarter_line","ref_cards_std","ref_red_rate")
+
+# 一律在实际送入学习器的特征名上验，不因原始底表含未消费的审计字段而误拒整表。
+def check_train_features(cols):
+    banned=[c for c in cols if c.startswith(("tm_injury_", "tm_fresh_injury_", "tm_susp_"))]
+    if banned:
+        raise ValueError("禁止动态历史伤停列入模：" + ", ".join(banned))
+
 
 # R0 只用盘口与固定类别，water_edge_eff 含球队历史。
 MARKET_X = ("line", "eff_line", "hk_odds", "opp_hk_odds", "is_half", "is_star",
@@ -71,6 +78,22 @@ V4_REBUILD_6W = {
     "D1_water_bin05": dict(REBUILD, name="D1_water_desens", bin_width=.05, bin_columns=list(WATER)),
     "D2_zero_water_skew": dict(REBUILD, name="D2_compact", zero_column="mkt_water_skew"),
     "F1_dormant_plus_dyn": dict(REBUILD, name="L1_dynamic", optional=list(DORMANT), dynamic=list(DYNAMIC)),
+}
+# 新臂显式点名才运行。与 A0 共用窗口、种子、特征顺序和分头，各臂只改一个因素。
+ANCHOR = V4_REBUILD_6W["A0_51f_v3_base"]
+BUCKET_PRIOR = "B04_C_mcat_half_mask_shrunk"
+PRIOR_STRENGTH = 12.   # 等价 12 个父桶样本，预先固定，不根据验证/压力季调节。
+EV_FLOORS = (.06, .08, .10, .12)
+GRID_RANKINGS = ("ev", "p_nb", .1, .25, .5)
+EXTRA_REBUILD = {
+    "X49_no_xi_discipline": dict(ANCHOR, name="X49_no_xi_discipline",
+        features=[c for c in FEATURES_51 if c not in ("live_xi_foul_dir","live_xi_cards_dir")]),
+    "X50_no_xi_out": dict(ANCHOR, name="X50_no_xi_out",
+        features=[c for c in FEATURES_51 if c != "live_unexpected_out_dir"]),
+    "P3_bucket_b04c": dict(ANCHOR, name="P3_bucket_b04c", priors=dict(DUAL,xgboost=BUCKET_PRIOR),
+        prior_strength=PRIOR_STRENGTH),
+    "W1_match": dict(ANCHOR, name="W1_match", train_weight="match"),
+    "W2_match_market": dict(ANCHOR, name="W2_match_market", train_weight="match_market", weight_unit="one per match, equal shares per available market"),
 }
 DIAGNOSTIC = dict(COMMON, heads=SPLIT_48)
 V4_DIAGNOSTICS = {

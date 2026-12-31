@@ -114,6 +114,8 @@ def test_eval_only_rejects_stale_dependency_without_fitting(tmp_path):
 def test_formal_builder_rejects_stale_feature_hash_and_freeze(tmp_path,monkeypatch):
     files=["scripts/v4_true_t20_rebuild.py","scripts/v4_t20_quote_source.py","code/core/unified_quotes.py",
            "model/features/build_big5_v2.py","model/features/v2_prematch.py","model/features/v4_missing_contract.py"]
+    from scripts.v4_true_t20_rebuild import BUILDER_FEATURE_SOURCES
+    files = list(dict.fromkeys([*BUILDER_FEATURE_SOURCES, *files]))
     monkeypatch.setattr(r,"ROOT",tmp_path)
     for n in files:
         p=tmp_path/n;p.parent.mkdir(parents=True,exist_ok=True);p.write_bytes(b"current")
