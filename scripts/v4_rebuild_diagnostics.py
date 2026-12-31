@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import argparse
-from concurrent.futures import ProcessPoolExecutor, as_completed
+from multiprocessing import get_context
 from importlib.metadata import version
 import json
 import os
@@ -516,6 +516,13 @@ def results(out, specs, wins, source, ledger, smoke):
         stage.rename(dest)
 
 
+def _fit_job(spec):
+    job,args=spec
+    if not ST:
+        worker(*args)  # 初始化错误也经任务异常上报，不让进程池无限重启坏 worker。
+    return fit_cell(*job)
+
+
 def main(argv=None):
     ap=argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--arms",default=",".join(ARMS[:2]))
@@ -556,14 +563,13 @@ def main(argv=None):
             for j in jobs:
                 fit_cell(*j)
         else:
-            with ProcessPoolExecutor(max_workers=a.workers,initializer=worker,initargs=args) as pool:
-                pending=[pool.submit(fit_cell,*j) for j in jobs]
-                try:
-                    for f in as_completed(pending):f.result()
-                except BaseException:
-                    for f in pending:f.cancel()
-                    pool.shutdown(wait=False,cancel_futures=True)
-                    raise
+            # Pool 的上下文在异常时 terminate 正在运行的子进程，不在失败后继续数小时训练。
+            start=time.monotonic()
+            with get_context("spawn").Pool(a.workers) as pool:
+                for done,rec in enumerate(pool.imap_unordered(_fit_job,((job,args) for job in jobs),chunksize=1),1):
+                    elapsed=time.monotonic()-start;win=rec["identity"]["window"]
+                    short=win[2:7]+"/"+win[-2:] if win!="freeze" else "26-27/冻"
+                    print(f"[{time.strftime('%H:%M:%S')}] [{done}/{len(jobs)}] {short} · 整个分片完成 | 预计剩余 {elapsed*(len(jobs)-done)/done:.0f}s",flush=True)
     results(out,specs,wins,src,a.ledger,a.smoke)
     print(f"已发布 {out/'evaluation'}",flush=True)
 
