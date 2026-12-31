@@ -83,6 +83,16 @@ def parse_subset(text,allowed):
     need(names and len(names)==len(set(names)) and set(names)<=set(allowed), "未知或重复窗口/臂: "+text)
     return names
 
+def parse_seeds(text):
+    parts=text.split(",")
+    need(all(x.isascii() and x.isdecimal() and len(x)<=10 for x in parts),"种子须为逗号分隔的非负整数")
+    values=[int(x) for x in parts]
+    need(max(values)<=2147483647 and len(set(values))==len(values),"种子越界或重复")
+    return values
+
+def run_seeds(arm,smoke,override=None):
+    return list(override if override is not None else (42,) if smoke else V4_REBUILD_6W[arm]["seeds"])
+
 def plan(arm):
     need(arm in V4_REBUILD_6W, "未知实验臂")
     return tuple((tuple(markets), months) for markets, months in V4_REBUILD_6W[arm]["heads"])
@@ -324,28 +334,46 @@ def train_head(tr,cols,arm,seeds,where,smoke,threads,device,announce,cutoff=None
     models=[]
     for family,kind in recipe.items():
         margin=prior(kind,tr,mask,hist)
+        if family=="lightgbm":
+            pars=dict(cfg[family]);n=pars.pop("n_estimators");n=2 if smoke else n
+            pars.update(num_threads=threads,objective="multiclass",num_class=5,verbosity=-1,force_col_wise=True)
+            # 超过抽样上限时旧配方随 seed 生成不同的分箱；此时共享会改变结果。
+            bin_limit=pars.get("bin_construct_sample_cnt",pars.get("subsample_for_bin",200000))
+            share_bins=len(y)<=bin_limit or any(k in pars for k in ("data_random_seed","data_seed"))
+            def make_dataset():
+                return lgb.Dataset(x,label=y,weight=weights,init_score=margin,feature_name=cols,
+                                   params=pars,free_raw_data=not share_bins)
+            if share_bins:
+                pars["seed"]=seeds[0]
+                ds=make_dataset().construct()
+        elif family=="xgboost":
+            dm=xgb.DMatrix(x,label=y,weight=weights,base_margin=margin,nthread=threads,feature_names=cols)
+        else:
+            from catboost import CatBoostClassifier,Pool
+            pool=Pool(x,label=y,weight=weights,baseline=margin)
         for i,seed in enumerate(seeds):
             if family=="lightgbm":
-                pars=dict(cfg[family]);n=pars.pop("n_estimators");n=2 if smoke else n
-                pars.update(seed=seed,num_threads=threads,objective="multiclass",num_class=5,verbosity=-1,force_col_wise=True)
-                model=lgb.train(pars,lgb.Dataset(x,label=y,weight=weights,init_score=margin,feature_name=cols),num_boost_round=n)
+                pars["seed"]=seed
+                model=lgb.train(pars,ds if share_bins else make_dataset(),num_boost_round=n)
                 model.save_model(str(where/f"lgb-{seed}.txt"))
             elif family=="xgboost":
                 pars=dict(cfg[family]);n=pars.pop("n_estimators");n=2 if smoke else n
                 pars.update(seed=seed,nthread=threads,objective="multi:softprob",num_class=5,device=device,tree_method="hist")
-                dm=xgb.DMatrix(x,label=y,weight=weights,base_margin=margin,nthread=threads,feature_names=cols)
                 with old.xgb_device_ctx(device):
                     model=xgb.train(pars,dm,num_boost_round=n)
                 model.save_model(where/f"xgb-{seed}.ubj")
             else:
-                from catboost import CatBoostClassifier,Pool
                 # 对称树族原生处理 NaN；验证时另加先验，不将验证标签交给 CatBoost。
                 model=CatBoostClassifier(iterations=2 if smoke else 400,depth=6,learning_rate=.03,l2_leaf_reg=5.,
                     classes_count=5,loss_function="MultiClass",grow_policy="SymmetricTree",nan_mode="Min",
                     thread_count=threads,random_seed=seed,verbose=False,allow_writing_files=False)
-                model.fit(Pool(x,label=y,weight=weights,baseline=margin));model.save_model(str(where/f"cat-{seed}.cbm"))
+                model.fit(pool);model.save_model(str(where/f"cat-{seed}.cbm"))
             models.append((family,model))
             announce(f"{family}第{i+1}/{len(seeds)}轮完")
+        # 不让上一族的训练容器占着内存等下一族完成。
+        if family=="lightgbm" and share_bins:del ds
+        elif family=="xgboost":del dm
+        elif family=="catboost":del pool
     meta=dict(arm=arm,cols=cols,hist=hist,seeds=seeds,families=list(recipe),priors=recipe,
         train_weight=V4_REBUILD_6W[arm].get("train_weight","row"),effective_weight=float(len(tr) if weights is None else weights.sum()))
     if center_means is not None:
@@ -376,11 +404,11 @@ def infer(models,hist,f,arm,cols,threads):
     return legality(np.mean(got,axis=0),mask)
 
 
-def identity(arm,win,smoke,warm,rec,available):
+def identity(arm,win,smoke,warm,rec,available,seeds=None):
     return dict(version=2,arm=arm,window=win,smoke=smoke,policy_memory=warm,dev=source_rows_sha(rec),
         recipe=V4_REBUILD_6W[arm],priors=prior_recipe(arm),heads=[[list(markets),months] for markets,months in plan(arm)],
         source_schema=rec["schema"],code=dual.code_sha(__file__),cfg=cd.CFG_SHA,columns=columns(arm,available),
-        seeds=list((42,) if smoke else V4_REBUILD_6W[arm]["seeds"]),freeze=FREEZE.isoformat(),
+        seeds=run_seeds(arm,smoke,seeds),freeze=FREEZE.isoformat(),
         dependencies={Path(p).name:dual.code_sha(p) for p in (old.__file__,dual.__file__,recipes.__file__,b4.__file__,
             tree_config.__file__,b3.__file__,guard.__file__,stress_cards.__file__,deep.__file__,policy.__file__,cd.__file__,report.__file__,
             gates.__file__,ROOT/"scripts/v4_rebuild_sale_eligibility.py",ROOT/"verification/live_cutover.py",
@@ -402,9 +430,9 @@ def target_window(dev,win,stress):
     need(len(va)>0,"无验证样本 "+win)
     return min(cut,va._decision.min()),va
 
-def fit_cell(arm,win,out,smoke,warm):
+def fit_cell(arm,win,out,smoke,warm,seeds=None):
     t=time.monotonic();out=Path(out);dest=out/arm/win; dest.parent.mkdir(exist_ok=True,parents=True)
-    ident=identity(arm,win,smoke,warm,STATE["receipt"],STATE["dev"].columns)
+    ident=identity(arm,win,smoke,warm,STATE["receipt"],STATE["dev"].columns,seeds)
     if win=="freeze":
         if "stress" not in STATE:
             STATE["stress"],STATE["pressure"]=load_role(STATE["source"],"stress",smoke)
@@ -664,7 +692,7 @@ def evaluation(args,arms,wins):
         aggregate=[];grid={}
         sec=source_sig["schema"]
         for win in wins:
-            path=out/arm/win;ident=identity(arm,win,args.smoke,not_cold(args),source_sig,available)
+            path=out/arm/win;ident=identity(arm,win,args.smoke,not_cold(args),source_sig,available,getattr(args,"seeds",None))
             if win=="freeze":
                 msg=json.loads((args.source/"stress/receipt.json").read_bytes())
                 if not args.smoke:validate_builder(msg,"stress")
@@ -770,6 +798,7 @@ def main(argv=None):
     ap.add_argument("--source",type=Path,default=DATA/"v4_true_t20_native_strict7_v4")
     ap.add_argument("--out-root",type=Path,required=True);ap.add_argument("--workers",type=int,default=2)
     ap.add_argument("--threads",type=int,default=6);ap.add_argument("--xgb-device",choices=("auto","cuda","cpu"),default="auto")
+    ap.add_argument("--seeds",type=parse_seeds,help="覆盖配方种子列表，例如 42,2024；使用独立输出目录")
     ap.add_argument("--smoke",action="store_true");ap.add_argument("--eval-only",action="store_true")
     ap.add_argument("--policy-grid",action="store_true",help="相同已验签 OOF 重放四个 EV 门槛×五种排序；使用 --eval-only 即零拟合")
     ap.add_argument("--cold-diagnostic",action="store_true",help="跳过独立前置61日记忆；只可作诊断，不作为标准60日历史")
@@ -782,13 +811,12 @@ def main(argv=None):
     for protected in (DATA/"v4_true_t20_native_v1",DATA/"v4_t20_card_window_and_51f_v1",args.source,ROOT,MAIN/"model"):
         need(not args.out_root.is_relative_to(protected.resolve()),"输出目录不能覆盖签名资产或仓库源码")
     if args.smoke:need(len(arms)<=2 and len(wins)==1,"短烟测仅允许1窗 / 至多2臂")
-    per_seed=sum(len(plan(a))*(3 if a in (ARMS[2],ARMS[4]) else 2) for a in arms)
-    count=len(wins)*per_seed*(1 if args.smoke else len(recipes.SEEDS))
+    count=len(wins)*sum(len(plan(a))*len(prior_recipe(a))*len(run_seeds(a,args.smoke,args.seeds)) for a in arms)
     if not args.eval_only:
         print(f"物理拟合：验证模型 {count} + 前置样本外历史 {count if not_cold(args) else 0}",flush=True)
         need(args.smoke or args.cold_diagnostic or args.accept_history_fits,"额外前置拟合未获预算；如同意请显式 --accept-history-fits")
     if args.eval_only:evaluation(args,arms,wins);return
-    jobs=[(arm,w,str(args.out_root),args.smoke,not_cold(args)) for w in wins for arm in arms]
+    jobs=[(arm,w,str(args.out_root),args.smoke,not_cold(args),args.seeds) for w in wins for arm in arms]
     start=time.monotonic();init=(str(args.source),args.smoke,args.threads,args.xgb_device)
     def done(i,rec):
         wall=time.monotonic()-start

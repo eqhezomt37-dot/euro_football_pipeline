@@ -237,3 +237,91 @@ def test_slim_source_receipt_preserves_identity_and_rejects_bad_sha():
     assert r.identity("Slim38F", r.SIX[0], False, True, base_rec, raw) == r.identity("Slim38F", r.SIX[0], False, True, slim_rec, raw)
     with pytest.raises(ValueError, match="slim_from_rows_sha256"):
         r.source_rows_sha(dict(files={"rows.parquet": slim_sha}, slim_from_rows_sha256="not-a-sha"))
+
+
+@pytest.mark.parametrize("sample_limit", [200000, 113])
+def test_train_head_reuse_matches_each_fresh_seed(tmp_path, monkeypatch, sample_limit):
+    import lightgbm as lgb
+    import xgboost as xgb
+
+    rng=np.random.default_rng(130)
+    cols=["a","b","c","d","e","f"]
+    x=rng.normal(size=(1400,len(cols)))
+    labels=np.digitize(x[:,0]+x[:,1]*0.4+rng.normal(size=len(x)),[-1.2,-.35,.35,1.2])
+    x[::9,2]=np.nan
+    frame=pd.DataFrame(x,columns=cols).assign(unit=r.U[labels])
+    weights=rng.uniform(.5,1.5,len(x))
+    margin=rng.normal(scale=.15,size=(len(x),5))
+    valid=rng.normal(size=(113,len(cols))); valid[::7,1]=np.nan
+    cfg=r.tree_config.load_config(r.ROOT/"configs/research_base_v1.yaml")
+    cfg["models"]["lightgbm"]["bin_construct_sample_cnt"]=sample_limit
+    monkeypatch.setitem(r.STATE,"cfg",cfg)
+    monkeypatch.setattr(r,"fit_weights",lambda *_:weights)
+    monkeypatch.setattr(r,"prior",lambda *_:margin)
+    monkeypatch.setattr(r.b4,"geometry",lambda f:(None,None,np.full(len(f),31)))
+    old_lgb,old_xgb=lgb.train,xgb.train
+    used_lgb=[];used_xgb=[];used_cat=[];bin_constructions=[]
+    old_init=lgb.Dataset._lazy_init
+    def count_bins(ds,*args,**kwargs):
+        bin_constructions.append(ds)
+        return old_init(ds,*args,**kwargs)
+    monkeypatch.setattr(lgb.Dataset,"_lazy_init",count_bins)
+    def train_lgb(pars,ds,num_boost_round):
+        used_lgb.append(ds)
+        got=old_lgb(pars,ds,num_boost_round=num_boost_round)
+        want=old_lgb(pars,lgb.Dataset(x,label=labels,weight=weights,init_score=margin,
+                                     feature_name=cols),num_boost_round=num_boost_round)
+        a=got.predict(valid,raw_score=True,num_threads=1);b=want.predict(valid,raw_score=True,num_threads=1)
+        assert np.ptp(b[:,0])>0 and np.max(np.abs(a-b))<=1e-12
+        print("LightGBM",sample_limit,pars["seed"],"max_abs",np.max(np.abs(a-b)))
+        return got
+    def train_xgb(pars,dm,num_boost_round):
+        used_xgb.append(dm)
+        got=old_xgb(pars,dm,num_boost_round=num_boost_round)
+        fresh=xgb.DMatrix(x,label=labels,weight=weights,base_margin=margin,feature_names=cols,nthread=1)
+        want=old_xgb(pars,fresh,num_boost_round=num_boost_round)
+        v=xgb.DMatrix(valid,feature_names=cols,nthread=1)
+        a=got.predict(v,output_margin=True);b=want.predict(v,output_margin=True)
+        assert np.ptp(b[:,0])>0 and np.max(np.abs(a-b))<=1e-12
+        print("XGBoost",sample_limit,pars["seed"],"max_abs",np.max(np.abs(a-b)))
+        return got
+    monkeypatch.setattr(lgb,"train",train_lgb);monkeypatch.setattr(xgb,"train",train_xgb)
+    arm=r.ARMS[0]
+    if sample_limit>=len(x):
+        import catboost as cat
+        arm=r.ARMS[2]
+        old_fit=cat.CatBoostClassifier.fit
+        def fit_cat(model,pool):
+            used_cat.append(pool)
+            got=old_fit(model,pool)
+            want=old_fit(cat.CatBoostClassifier(**model.get_params()),
+                         cat.Pool(x,label=labels,weight=weights,baseline=margin))
+            a=got.predict(valid,prediction_type="RawFormulaVal",thread_count=1)
+            b=want.predict(valid,prediction_type="RawFormulaVal",thread_count=1)
+            assert np.ptp(b[:,0])>0 and np.max(np.abs(a-b))<=1e-12
+            print("CatBoost",model.get_params()["random_seed"],"max_abs",np.max(np.abs(a-b)))
+            return got
+        monkeypatch.setattr(cat.CatBoostClassifier,"fit",fit_cat)
+    r.train_head(frame,cols,arm,[42,2024],tmp_path,True,1,"cpu",lambda _:None)
+    if used_cat:assert len(used_cat)==2 and used_cat[0] is used_cat[1]
+    assert sum(any(item is ds for ds in used_lgb) for item in bin_constructions)==(1 if sample_limit>=len(x) else 2)
+    assert len(used_lgb)==len(used_xgb)==2 and used_xgb[0] is used_xgb[1]
+    assert (used_lgb[0] is used_lgb[1])==(sample_limit>=len(x))
+
+
+def test_seed_override_identity_and_validation():
+    rec=dict(files={"rows.parquet":"a"*64},schema=r.STRICT)
+    args=(r.ARMS[0],r.SIX[0],False,True,rec,r.LIVE)
+    base=r.identity(*args); pair=r.identity(*args,seeds=r.parse_seeds("42,2024"))
+    assert base["seeds"]==[42,2024,7,100,2025] and pair["seeds"]==[42,2024]
+    assert base!=pair and r.run_seeds(r.ARMS[0],True)==[42]
+    for invalid in ("","42,","42,042","-1","3.0","2147483648","true","42, 7"):
+        with pytest.raises(ValueError):r.parse_seeds(invalid)
+
+
+def test_watchdog_percent_help():
+    import subprocess
+    import sys
+    result=subprocess.run([sys.executable,"-B",str(r.ROOT/"scripts/local_task_watchdog.py"),"--help"],
+                          capture_output=True)
+    assert result.returncode==0 and b"88%" in result.stdout and b"88%%" not in result.stdout
