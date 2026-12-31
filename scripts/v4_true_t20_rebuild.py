@@ -340,7 +340,10 @@ def run(role,limit=None,*,feature_missing_contract=None,generation_root=None,gen
                  files={p.name:sha(p) for p in stage.glob("*.parquet")},seconds=round(time.monotonic()-begin,2),
                  peak_mib=round(getattr(psutil.Process().memory_info(),"peak_wset",psutil.Process().memory_info().rss)/1048576,1))
         if feature_missing_contract is not None:
-            rec.update(schema="v4_t20_replay_v2_native_missing_v1", feature_missing_contract=feature_missing_contract)
+            rec.update(
+                schema=schema_name if generation_schema == "v4_t20_replay_v3_titan_backfill" else "v4_t20_replay_v2_native_missing_v1",
+                feature_missing_contract=feature_missing_contract,
+            )
             rec["code_sha256"]["model/features/v4_missing_contract.py"]=sha(ROOT/"model/features/v4_missing_contract.py")
         write(stage/"receipt.json",rec)
         stage.rename(dest)

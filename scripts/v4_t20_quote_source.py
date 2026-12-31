@@ -66,7 +66,7 @@ def universe(fid,q,*,early_quotes=None,decision_at=None):
         kind = (("observed_tick" if len(info) <= 3 or info[3] == "observed" else info[3])
                 if r["price_origin"] == "observed" else "model_derived")
         parent = q.get("corner_asian")
-        crown = bool(parent and len(parent) > 2 and parent[2] == "Titan_Crown")
+        crown = bool("corner_asian" in ps and parent and len(parent) > 2 and parent[2] == "Titan_Crown")
         early = (early_quotes or {}).get(fid, {}).get(native_parent)
         early_values = early.values if hasattr(early, "values") else (early[1] if early is not None else None)
         age = np.nan

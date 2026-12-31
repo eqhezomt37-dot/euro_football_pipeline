@@ -29,12 +29,18 @@ def test_titan_sign_water_conversion_and_priority():
 
 
 def test_universe_keeps_titan_bookmaker_and_crown(monkeypatch):
-    monkeypatch.setattr(src, "markets", lambda _: [dict(market_key="corner_asian", side="home", line=-0.25,
-        hk_odds=0.8, price_origin="observed")])
-    q = {"corner_asian": (pd.Timestamp("2026-01-01T12:00Z"), {"line": -0.25, "home": 1.8, "away": 2.0}, "Titan_Crown", "titan_close_backfill")}
-    row = src.universe(10, q)[0]
-    assert row["quote_bookmaker"] == "Titan_Crown"
-    assert row["quote_price_kind"] == "titan_close_backfill" and row["has_crown_parent"]
+    monkeypatch.setattr(src, "markets", lambda _: [
+        dict(market_key="corner_asian", side="home", line=-0.25, hk_odds=0.8, price_origin="observed"),
+        dict(market_key="goal_line", side="over", line=2.5, hk_odds=0.9, price_origin="observed"),
+    ])
+    q = {
+        "corner_asian": (pd.Timestamp("2026-01-01T12:00Z"), {"line": -0.25, "home": 1.8, "away": 2.0}, "Titan_Crown", "titan_close_backfill"),
+        "goal_line": (pd.Timestamp("2026-01-01T12:00Z"), {"line": 2.5, "over": 1.9, "under": 1.9}, "Bet365", "observed"),
+    }
+    rows = {r["market_key"]: r for r in src.universe(10, q)}
+    assert rows["corner_asian"]["quote_bookmaker"] == "Titan_Crown"
+    assert rows["corner_asian"]["quote_price_kind"] == "titan_close_backfill" and rows["corner_asian"]["has_crown_parent"]
+    assert rows["goal_line"]["quote_bookmaker"] == "Bet365" and not rows["goal_line"]["has_crown_parent"]
 
 
 def test_fivedollar_native_wins_and_only_missing_corner_is_backfilled(monkeypatch):
