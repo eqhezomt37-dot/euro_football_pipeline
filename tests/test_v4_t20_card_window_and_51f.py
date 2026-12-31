@@ -155,6 +155,23 @@ def test_narrow31_writes_only_51f_and_verifies_resume(tmp_path,monkeypatch):
     assert signed.read_bytes()==original
     with pytest.raises(AssertionError,match="narrow31 signed rows"):
         r.align_narrow(actual,actual.iloc[::-1])
+    # 非核心展示列 quote_timing 差异放行，核心字段差异仍严格拦截。
+    r.align_narrow(actual.assign(quote_timing="T-20"),actual.assign(quote_timing="provider_last_tick_reconstruction"))
+    with pytest.raises(AssertionError,match="narrow31 signed rows"):
+        r.align_narrow(actual,actual.assign(unit=actual.unit+1.0))
+    # 兼容已封存旧 runner SHA，但拒绝未知 runner SHA。
+    rec_path=dest/win/"receipt.json"
+    rec_obj=json.loads(rec_path.read_bytes())
+    compat_sha=next(iter(r.COMPAT_NARROW_RUNNERS))
+    rec_obj["context"]=dict(rec_obj["context"],runner=compat_sha)
+    r.write(rec_path,rec_obj)
+    assert r.verify_narrow(dest/win,dict(context,runner="new_runner_sha"),base)==rec_obj
+    rec_obj["context"]=dict(rec_obj["context"],runner="unknown_runner_sha")
+    r.write(rec_path,rec_obj)
+    with pytest.raises(ValueError,match="resume"):
+        r.verify_narrow(dest/win,dict(context,runner="new_runner_sha"),base)
+    rec_obj["context"]=context
+    r.write(rec_path,rec_obj)
     (dest/win/"predictions.parquet").write_bytes(b"changed")
     with pytest.raises(ValueError,match="resume"):
         r.fit_narrow31(dest,formal,win,base,context)

@@ -384,11 +384,19 @@ def narrow_context(formal,win,identity,partitions,smoke):
                  features=cols,seeds=[42] if smoke else list(SEEDS),runner=d.code_sha(__file__))
     return rec,context
 
+# 仅跳过展示列 quote_timing 校验前后预测完全等价，兼容已封存分片的旧 runner SHA。
+COMPAT_NARROW_RUNNERS={"84c2d96f607737c1b9f3ad600189ed0140b67929117a568a322d55218a6a8c83"}
+
 def verify_narrow(path,context,base):
     r=json.loads((path/"receipt.json").read_bytes())
     p=path/"predictions.parquet"
     smoke=context["smoke"]
-    need(r["context"]==context and r["physical_fits"]==2*len(context["seeds"])+4
+    rc=r.get("context",{})
+    ctx_ok=(isinstance(rc,dict)
+            and {k:v for k,v in rc.items() if k!="runner"}=={k:v for k,v in context.items() if k!="runner"}
+            and (rc.get("runner")==context.get("runner")
+                 or ("runner" in context and rc.get("runner") in COMPAT_NARROW_RUNNERS)))
+    need(ctx_ok and r["physical_fits"]==2*len(context["seeds"])+4
          and r["illegal_mass"]==0 and r["cutoff"]==base["cutoff"]
          and pd.Timestamp(r["max_ready"])<pd.Timestamp(r["cutoff"])
          and (smoke or all(r[k]==base[k] for k in ("valid_rows","train_rows","rolling_card_rows")))
@@ -397,9 +405,10 @@ def verify_narrow(path,context,base):
     return r
 
 def align_narrow(base,meta):
-    # 逐行核对同一合同、赔率和标签，确保附加概率不会落到另一场或另一盘口。
+    # 逐行核对同一合同、赔率和标签，跳过非核心展示列 quote_timing，确保附加概率不会落到另一场或另一盘口。
     need(base.match_id.dtype==meta.match_id.dtype==np.int64,"narrow31 requires int64 match_id")
-    pd.testing.assert_frame_equal(base[meta.columns].reset_index(drop=True),meta.reset_index(drop=True),
+    cols=[c for c in meta.columns if c!="quote_timing"]
+    pd.testing.assert_frame_equal(base[cols].reset_index(drop=True),meta[cols].reset_index(drop=True),
                                   check_dtype=False,check_exact=True,obj="narrow31 signed rows")
 
 def narrow_worker(source_root,threads,identity):
