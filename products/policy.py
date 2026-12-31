@@ -927,7 +927,7 @@ def _sales_day(at):
     return (at - pd.Timedelta(hours=4)).date().isoformat()
 
 
-def _online_pool(frame, mode, *, mirror_sym=False):
+def _online_pool(frame, mode, *, mirror_sym=False, duplicate_error="conflicting duplicate opportunity"):
     """输入为单产品的时点快照，而不是包含赛后修订的最新全量状态。"""
     out = frame.copy().reset_index(drop=True)
     if not out.empty:
@@ -998,7 +998,7 @@ def _online_pool(frame, mode, *, mirror_sym=False):
         evidence += [c for c in _MIRROR_EVIDENCE if c in out and c not in evidence]
     out = out.drop_duplicates(evidence)
     if out.duplicated(keys).any():
-        raise ValueError("conflicting duplicate opportunity")
+        raise ValueError(duplicate_error)
     return out
 
 
@@ -1244,6 +1244,30 @@ def _ratio_capacity(schedule, day, at, ratio, hard_cap):
     return _bounded_cap(max(2, math.ceil(n * ratio)), hard_cap), n
 
 
+def _reconcile_maturity(frame, mirror_sym):
+    """One immutable opportunity; only its unknown maturity may subsequently be supplied."""
+    keys = ["decision_at", "match_id", "opportunity_key"]
+    if frame.empty:
+        return frame
+    overlaps = frame.duplicated(keys, keep=False)
+    if not overlaps.any():
+        return frame
+    both = frame.loc[overlaps]
+    evidence = [*keys, "ev_unit", "kickoff_utc"]
+    if mirror_sym:
+        evidence += [c for c in _MIRROR_EVIDENCE if c in both and c not in evidence]
+    nonnull = both.loc[both.label_available_at.notna()]
+    if (both.drop_duplicates(evidence).duplicated(keys).any()
+            or nonnull.drop_duplicates(keys + ["label_available_at"]).duplicated(keys).any()
+            or nonnull.label_available_at.lt(nonnull.kickoff_utc + pd.Timedelta(minutes=150)).any()):
+        raise ValueError("conflicting opportunity history")
+    # Preserve the first original row and its order. Enrich history only, never the published pool.
+    matured = both.groupby(keys, sort=False)["label_available_at"].transform("max")
+    frame = frame.copy()
+    frame.loc[overlaps, "label_available_at"] = matured
+    return frame.drop_duplicates(keys)
+
+
 def _prepare_online(candidates, history, mode, history_maturity, history_unit,
                     history_ev_floor, history_water_min, exec_water_min, mirror_sym=False, *, check_replay_water=False):
     """共享候选排序、历史成熟边界和逐波同场去重；不含分位数/滚动窗/容量。"""
@@ -1252,6 +1276,7 @@ def _prepare_online(candidates, history, mode, history_maturity, history_unit,
     if check_replay_water and not raw_pool.empty and ("hk_odds" not in raw_pool or
             not np.isfinite(pd.to_numeric(raw_pool.hk_odds, errors="coerce")).all()):
         raise ValueError("invalid replay water")
+    before_mirror = raw_pool
     if mirror_sym:
         raw_pool = mirror_five_state(raw_pool)
     eligible_pool = raw_pool.copy()
@@ -1264,8 +1289,12 @@ def _prepare_online(candidates, history, mode, history_maturity, history_unit,
     order = ["ev_unit", "match_id", "opportunity_key"]
     if not pool.empty:
         pool = pool.sort_values(["decision_at", *order], ascending=[True, False, True, True]).reset_index(drop=True)
-    history_input = _online_pool(history, mode, mirror_sym=mirror_sym) if history is not None else raw_pool.iloc[:0].copy()
+    history_input = (_online_pool(history, mode, mirror_sym=mirror_sym, duplicate_error="conflicting opportunity history")
+                     if history is not None else raw_pool.iloc[:0].copy())
     if mirror_sym and not history_input.empty:
+        # Projection can average away unequal inputs; reject contradictory raw evidence first.
+        if not before_mirror.empty:
+            _reconcile_maturity(pd.concat([history_input, before_mirror], ignore_index=True), True)
         history_input = mirror_five_state(history_input)
     history_source = pd.concat([history_input, raw_pool], ignore_index=True)
     # 空历史池与非空候选拼接时 pandas 可能把全 NaT 时间列降为 naive/object；恢复统一 UTC dtype。
@@ -1276,13 +1305,7 @@ def _prepare_online(candidates, history, mode, history_maturity, history_unit,
         # 同一计划批次只有一个实际截点；先合看历史与候选，防止拆成两波抢占日容量。
         if history_source.groupby("batch_id")["decision_at"].nunique().gt(1).any():
             raise ValueError("Early batch must have exactly one decision_at per planned sales_day")
-    history_keys = ["decision_at", "match_id", "opportunity_key"]
-    history_fields = [*history_keys, "ev_unit", "label_available_at", "kickoff_utc"]
-    if mirror_sym:
-        history_fields += [c for c in _MIRROR_EVIDENCE if c in history_source and c not in history_fields]
-    history_source = history_source.drop_duplicates(history_fields)
-    if history_source.duplicated(history_keys).any():
-        raise ValueError("conflicting opportunity history")
+    history_source = _reconcile_maturity(history_source, mirror_sym)
     if not history_source.empty:
         history_rows = _history_rows(history_source, pd.Timestamp.max.tz_localize("UTC"), history_maturity,
                                      None, history_ev_floor, history_water_min)

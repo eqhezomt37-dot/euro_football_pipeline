@@ -21,6 +21,14 @@ def feature_columns(track):
     return tuple(yaml.safe_load(cfg.read_bytes())["tracks"]["big5_" + track]["full_features"])
 
 
+def mature_season_round(played_min):
+    """The two teams' smaller count is taken from the as-of matured season ledger."""
+    value = int(played_min)
+    if value != played_min or not 0 <= value < 38:
+        raise ValueError("invalid pre-match mature fixture count")
+    return value + 1
+
+
 def require_generation(actual):
     if actual != NATIVE_NULLS:
         raise ValueError("missing or incompatible feature_missing_contract; frozen weights require their original input")

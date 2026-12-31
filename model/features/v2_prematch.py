@@ -1467,6 +1467,9 @@ def build_v2_prematch_rows(
         bx_h = float(_py_mean([x[1] for x in p_h if x[1] is not None and not math.isnan(x[1])])) if p_h else np.nan
         bx_a = float(_py_mean([x[1] for x in p_a if x[1] is not None and not math.isnan(x[1])])) if p_a else np.nan
         played_min = min(team_played_ssn[(lg, ssn, ht)], team_played_ssn[(lg, ssn, at)])
+        if native_live:
+            from model.features.v4_missing_contract import mature_season_round
+            ssn_round = mature_season_round(played_min)
 
         xg_h = float(state_values["home_slow_xg"]) if pd.notna(state_values.get("home_slow_xg")) else np.nan
         xg_a = float(state_values["away_slow_xg"]) if pd.notna(state_values.get("away_slow_xg")) else np.nan

@@ -43,6 +43,7 @@ BUILDER_FEATURE_SOURCES = (
     "model/features/build_big5_v2.py", "model/features/water_lines.py", "model/features/v3_common.py",
     "model/features/v2_loaders.py", "model/features/v32_new_features.py", "model/features/multi_season_state.py",
     "model/features/context_align.py", "model/features/history_buffer.py", "model/features/match_spine.py",
+    "model/features/v2_prematch.py", "model/features/v4_missing_contract.py",
 )
 def need(ok,msg):
     if not ok:raise ValueError(msg)
@@ -392,7 +393,6 @@ def run(role,limit=None,*,feature_missing_contract=None,generation_root=None,gen
                 schema=schema_name if generation_schema in V3_SCHEMAS else "v4_t20_replay_v2_native_missing_v1",
                 feature_missing_contract=feature_missing_contract,
             )
-            rec["code_sha256"]["model/features/v4_missing_contract.py"]=sha(ROOT/"model/features/v4_missing_contract.py")
         write(stage/"receipt.json",rec)
         stage.rename(dest)
     print(f"[{time.strftime('%H:%M:%S')}] [3/3] {dest} {len(frame)} rows {rec['seconds']}s {rec['peak_mib']}MiB",flush=True)

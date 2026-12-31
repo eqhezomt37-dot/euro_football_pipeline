@@ -118,6 +118,12 @@ PLUS_READY = (
 )
 EXTRA_REBUILD = {
     "R0_market_only": dict(ANCHOR, name="R0_market_only", features=R0_FEATURES, one_hot=True),
+    "Slim38F_dyn3": dict(ANCHOR, name="Slim38F_dyn3", features=SLIM_FEATURES+list(DYNAMIC), margin_sharpe_clip=[-3.,3.]),
+    "M1a_split3_48m": dict(ANCHOR, name="M1a_split3_48m", heads=SPLIT_48),
+    "Slim38F_D1_bin05": dict(ANCHOR, name="Slim38F_D1_bin05", features=SLIM_FEATURES,
+        margin_sharpe_clip=[-3.,3.], bin_width=.05, bin_columns=["mkt_water_skew"]),
+    "Slim38F_D2_zero_water": dict(ANCHOR, name="Slim38F_D2_zero_water", features=SLIM_FEATURES,
+        margin_sharpe_clip=[-3.,3.], zero_column="mkt_water_skew"),
     "Core26F": dict(ANCHOR, name="Core26F", features=CORE_FEATURES, margin_sharpe_clip=[-3., 3.]),
     "Slim38F": dict(ANCHOR, name="Slim38F", features=SLIM_FEATURES, margin_sharpe_clip=[-3., 3.]),
     "F_center": dict(ANCHOR, name="F_center", features=SLIM_FEATURES+["is_over"],

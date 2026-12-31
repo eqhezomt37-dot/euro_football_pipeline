@@ -1112,6 +1112,9 @@ def build_big5_v2_dataset(
         ref_mkt_updates: list[tuple[tuple[str, str, str], float]] = []
         if not ckpt_only:
             played_min = min(team_played_ssn.get((lg, ssn, ht), 0), team_played_ssn.get((lg, ssn, at), 0))
+            if native_live:
+                from model.features.v4_missing_contract import mature_season_round
+                ssn_round = mature_season_round(played_min)
             min_cont = min(cont_w["home"], cont_w["away"])
 
             # 一场比赛的历史均势/SOS/Pitch 汇总被多个盘口共用，按 goal/corner/card 各算一次。

@@ -37,15 +37,43 @@ def early_config():
     return json.loads(EARLY_CONFIG.read_bytes())
 
 
+# Canonical LF hashes, repository-relative identities. No loggers, schedulers or publishers.
+NUMERIC_CORE = (
+    "model/features/build_big5_v2.py", "model/features/v2_prematch.py",
+    "model/features/v4_missing_contract.py", "model/features/v32_new_features.py",
+    "model/features/v2_loaders.py", "model/features/history_buffer.py", "model/features/v3_common.py",
+    "model/features/water_lines.py", "model/features/multi_season_state.py",
+    "model/features/context_align.py", "model/features/match_spine.py",
+    "code/core/unified_quotes.py", "prediction/feature_transforms.py",
+    "prediction/frozen_live_heads.py", "products/policy.py", "products/settlement.py",
+    "infrastructure/settlement_leaves.py", "code/app/v4_cutover_input.py", "verification/live_cutover.py",
+)
+
+
+def verify_numeric_code(cfg, root):
+    if "code_sha256" not in cfg:
+        return  # The legacy frozen contract predates the opt-in numerical lock.
+    pins = cfg["code_sha256"]
+    if not isinstance(pins, dict) or set(pins) != set(NUMERIC_CORE):
+        raise ValueError("incomplete or unknown numeric code_sha256 inventory")
+    for name in NUMERIC_CORE:
+        path = root / name
+        if (not path.resolve().is_relative_to(root.resolve()) or not path.is_file() or
+                pins[name] != sha256(path.read_bytes().replace(b"\r\n", b"\n")).hexdigest()):
+            raise ValueError("numeric code_sha256 mismatch: " + name)
+
+
 def recipe(lane="live", manifest_sha=None):
     if lane not in ("early","live"):
         raise ValueError("invalid cutover lane")
     obj = json.loads((CONFIG if lane=="live" else EARLY_CONFIG).read_bytes())
+    verify_numeric_code(obj, CONFIG.parents[1])
     if lane=="early":
         if not isinstance(manifest_sha,str) or len(manifest_sha)!=64 or any(c not in "0123456789abcdef" for c in manifest_sha):
             raise ValueError("explicit Early frozen manifest SHA required")
         obj["manifest_sha256"] = manifest_sha
-    code = {n: sha256((CONFIG.parents[1]/n).read_bytes().replace(b"\r\n",b"\n")).hexdigest() for n in (
+    # An opt-in release pins numerical code alone. Preserve the legacy identity algorithm when absent.
+    code = obj["code_sha256"] if "code_sha256" in obj else {n: sha256((CONFIG.parents[1]/n).read_bytes().replace(b"\r\n",b"\n")).hexdigest() for n in (
         "products/policy.py","prediction/frozen_live_heads.py","verification/live_cutover.py","code/app/v4_cutover_wave.py",
         "code/app/v4_cutover_input.py","verification/v4_inference_bundle.py","model/features/v2_prematch.py")}
     digest = sha256(json.dumps([obj,code], sort_keys=True, separators=(",", ":")).encode()).hexdigest()
@@ -185,7 +213,11 @@ def score_wave(rows, proof, bundle, at):
     out=validate_wave(rows,proof,bundle,at)
     if out.empty:
         return out
-    p = predict(out, bundle["columns"], bundle["dual"], bundle["card"], out.legal_mask.to_numpy(), **({"seeds":bundle["seeds"]} if "seeds" in bundle else {}))
+    cfg=bundle["cfg"]
+    options={k:cfg[k] for k in ("feature_transforms","center_means") if k in cfg}
+    if "seeds" in bundle:
+        options["seeds"]=bundle["seeds"]
+    p = predict(out, bundle["columns"], bundle["dual"], bundle["card"], out.legal_mask.to_numpy(), **options)
     out[list(_FIVE_P)] = p
     out["ev_unit"] = p @ UNIT
     return card_gate(out)

@@ -112,9 +112,16 @@ def _frame(matches, bundle, at, db, ckpt):
     if not matches:
         return pd.DataFrame()
     early=bundle["cfg"]["selection"]["mode"]=="early_batch"
-    f=build_v2_prematch_rows(matches,db_path=db,ckpt_path=ckpt,as_of_utc=at,track="early" if early else "live",
-                            feature_version="v3",kappa_profile="poisson",strict_early_1900=early,include_event_edges=not early,
-                            frozen_f14_bytes=bundle["f14"],s_tier_dtype="float64",strict_v4_quotes=True,use_context_cache=False)
+    cfg=bundle["cfg"]
+    opts=dict(db_path=db,ckpt_path=ckpt,as_of_utc=at,track="early" if early else "live",
+              include_event_edges=not early,frozen_f14_bytes=bundle["f14"],s_tier_dtype="float64",use_context_cache=False)
+    if cfg.get("feature_missing_contract") is not None:
+        # The native entry passes the signed generation to the builder and applies its source/NaN masks.
+        from model.features.v4_missing_contract import build_online
+        f=build_online(matches,verified_model_metadata=cfg,**opts)
+    else:
+        f=build_v2_prematch_rows(matches,feature_version="v3",kappa_profile="poisson",
+                                 strict_early_1900=early,strict_v4_quotes=True,**opts)
     if f.empty:
         return f
     # 只消化实际源 fixture_id；legacy display match_id 不作为强键。

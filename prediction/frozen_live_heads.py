@@ -5,19 +5,21 @@ import json
 import numpy as np
 from scipy.special import softmax
 
+from prediction.feature_transforms import matrix
+
 
 SEEDS = (42, 2024, 7, 100, 2025)
 PRIOR = ("pFL_mkt", "pHL_mkt", "pP_mkt", "pHW_mkt", "pFW_mkt")
 UNIT = np.array([-1., -.5, 0., .5, 1.])
 
 
-def predict(rows, columns, dual, card, mask, *, seeds=SEEDS):
+def predict(rows, columns, dual, card, mask, *, seeds=SEEDS, feature_transforms=None, center_means=None):
     import lightgbm as lgb
     import xgboost as xgb
 
     if rows.empty:
         return np.empty((0, 5))
-    x = rows.loc[:, columns].to_numpy(dtype=np.float64)
+    x = matrix(rows, columns, feature_transforms, center_means)
     if np.isinf(x).any():
         raise ValueError("infinite feature")
     legal = (mask[:, None] & (1 << np.arange(5))) != 0
