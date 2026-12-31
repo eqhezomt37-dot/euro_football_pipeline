@@ -364,6 +364,16 @@ def daycap(picks,weekly):
     week=pd.to_datetime(a.sales_day,utc=True).dt.tz_localize(None).dt.to_period("W-SUN")
     return a.loc[a.groupby(week).cumcount().lt(weekly)]
 
+def is_true_observed(df):
+    """纯真盘池严格排除无时间戳收盘代理行，仅保留原生观测 tick。"""
+    mask = df.price_origin.eq("observed")
+    if "fixture_uses_close_proxy" in df:
+        mask = mask & (~df.fixture_uses_close_proxy.fillna(False).astype(bool))
+    if "quote_price_kind" in df:
+        mask = mask & df.quote_price_kind.eq("observed_tick")
+    return mask
+
+
 def policy_packet(q,variant="base",risk=False):
     q=q.copy().reset_index(drop=True)
     probs=q[[variant+"_"+c for c in P]].to_numpy()
@@ -380,7 +390,7 @@ def policy_packet(q,variant="base",risk=False):
     else:q["risk_or_ev"]=score
     out={}
     for scope in ("all","observed_only"):
-        sub=f if scope=="all" else f.loc[f.price_origin.eq("observed")]
+        sub=f if scope=="all" else f.loc[is_true_observed(f)]
         ids=gates.pick_gates(sub,[BASEGATE])[BASEGATE] if len(sub) else []
         pp=q.loc[ids]; pp=pp[pp.partition.eq("evaluation")].copy()
         pp["pnl_w"]=settlement_pnl(pp.unit,pp.hk_odds)
@@ -411,15 +421,22 @@ def baselines():
         p=root/"evaluation"/name;need(sha(p)==rec["files"][name],"V3.4 基准改动")
         f=pd.read_csv(p); one=f[f.iloc[:,0].str.startswith("V3.4")]
         need(len(one)==1,"V3.4 参照不唯一");r=one.iloc[0].to_dict();r[f.columns[0]]+="〔旧V1同六窗；非同盘口 A/A〕";rows.append(r)
-    v1_path=gates.OUT/"all15.csv";v1rec=json.loads((gates.OUT/"receipt.json").read_bytes())
-    need(sha(v1_path)==v1rec["files"]["all15.csv"],"旧V1压力汇总签名错误")
-    v1=pd.read_csv(v1_path);v1row=v1[v1.iloc[:,0].eq("Part 2 · α=0 · EV>0.10 / q70 / Cap30%")]
-    need(len(v1row)==1,"V1冻结压力档缺失")
-    inputs={};dev,recs,manifest=gates.load_predictions(inputs)
+    v1_out = DATA / gates.OUT.name
+    v1_extra = DATA / gates.EXTRA.parent.name / gates.EXTRA.name
+    old_out, old_extra = gates.OUT, gates.EXTRA
+    gates.OUT, gates.EXTRA = v1_out, v1_extra
+    try:
+        v1_path=v1_out/"all15.csv";v1rec=json.loads((v1_out/"receipt.json").read_bytes())
+        need(sha(v1_path)==v1rec["files"]["all15.csv"],"旧V1压力汇总签名错误")
+        v1=pd.read_csv(v1_path);v1row=v1[v1.iloc[:,0].eq("Part 2 · α=0 · EV>0.10 / q70 / Cap30%")]
+        need(len(v1row)==1,"V1冻结压力档缺失")
+        inputs={};dev,recs,manifest=gates.load_predictions(inputs)
+    finally:
+        gates.OUT, gates.EXTRA = old_out, old_extra
     # 复用完整31窗 V1 OOF 的成熟历史，然后只统计共同6窗；不能从31窗汇总倒推。
     p=dev[old.NARROW_PROBS].to_numpy(); f=gates.replay_frame(dev,p); vrows=[]
     for scope in ("all","observed_only"):
-        v=f if scope=="all" else f[f.price_origin.eq("observed")]
+        v=f if scope=="all" else f[is_true_observed(f)]
         ids=gates.pick_gates(v,[BASEGATE])[BASEGATE]
         picks=dev.loc[ids];picks=picks[picks.window_id.isin(SIX)]
         subset=dev[dev.window_id.isin(SIX)]
@@ -428,7 +445,7 @@ def baselines():
         row=old.guard.row15(label,picks,den,v1row.iloc[0,-1])
         vrows.append(row if scope=="all" else dict(zip(old.ev.OBS,[label,len(picks),row["不败率"],row["纯 unit"],row["实水 PnL"],row["实际 ROI"]])))
     return rows,vrows,dict(active_sha256=sha(active),v34_evaluation_receipt_sha256=sha(root/"evaluation/receipt.json"),
-            v1_files_verified=len(inputs),v1_partition_manifest=sha(gates.EXTRA/"evaluation/receipt.json"))
+            v1_files_verified=len(inputs),v1_partition_manifest=sha(v1_extra/"evaluation/receipt.json"))
 
 
 def evaluation(args,arms,wins):
@@ -458,7 +475,7 @@ def evaluation(args,arms,wins):
             pp=policy_packet(q);risk=policy_packet(q,risk=True)
             for scope,base in pp.items():
                 if win!="freeze":
-                    den=z if scope=="all" else z[z.price_origin.eq("observed")]
+                    den=z if scope=="all" else z[is_true_observed(z)]
                     dens[scope].append(den.sales_day)
                 by_scope[scope].append(base)
                 for strategy,bets in (("标准期望>0.10",base),("按期望/波动比排序",risk[scope])):
@@ -467,8 +484,10 @@ def evaluation(args,arms,wins):
                         m=old.guard.p.stats(b)
                         tables["frontier"].append(dict(arm=arm,window=win,ledger=tag,pool=scope,ranking=strategy,
                             weekly_max=cap,n=len(b),unbeaten=m["unb"],pure_u=m["pure"],water_w=m["w"],pure_dd=m["dd"],water_dd=m["wdd"]))
-                # 同已选注的理论退四分之一档：只用底表已经独立结算的退档值，无该值保留原值。
-                h=base.shift_line.sub(base.line).abs().sub(.25).abs().lt(1e-8)&base.shift_unit.isin(U)
+                # 同已选注的理论退四分之一档：客队让球原线按客队视角存储，先与主队视角的 shift_line 统一方向再核差。
+                is_away_hcap = base.kind.eq("hcap") & base.side_tag.eq("away") if ("kind" in base and "side_tag" in base) else False
+                eff_shift = base.shift_line.where(~is_away_hcap, -base.shift_line)
+                h=eff_shift.sub(base.line).abs().sub(.25).abs().lt(1e-8)&base.shift_unit.isin(U)
                 tables["quarter"].append(dict(arm=arm,window=win,ledger=tag,pool=scope,n=len(base),eligible=int(h.sum()),
                     mean_original_hk=float(base.hk_odds.mean()) if len(base) else None,
                     estimated_mean_shifted_hk=float(base.loc[h,"shift_hk"].mean()) if h.any() else None,
@@ -478,7 +497,7 @@ def evaluation(args,arms,wins):
                 for name in ("plus","minus"):
                     alt=policy_packet(q,name)
                     for sc in pp:
-                        part=z if sc=="all" else z[z.price_origin.eq("observed")]
+                        part=z if sc=="all" else z[is_true_observed(z)]
                         a=top(part,part[["base_"+c for c in P]].to_numpy()@U)
                         b=top(part,part[[name+"_"+c for c in P]].to_numpy()@U)
                         tables["perturbation"].append(dict(arm=arm,window=win,ledger=tag,pool=sc,scenario=name,

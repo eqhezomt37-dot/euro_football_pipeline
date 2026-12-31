@@ -105,3 +105,12 @@ def test_pressure_features_keep_history_but_train_spine_never_contains_pressure(
 def test_formal_history_requires_explicit_fit_budget(tmp_path):
     with pytest.raises(ValueError,match="前置拟合未获预算"):
         r.main(["--arms",r.ARMS[0],"--windows",r.SIX[0],"--out-root",str(r.ROOT.parent/"not-created"/tmp_path.name)])
+
+
+def test_true_observed_excludes_close_proxy():
+    df = pd.DataFrame(dict(
+        price_origin=["observed", "observed", "observed", "model_derived"],
+        fixture_uses_close_proxy=[False, True, False, False],
+        quote_price_kind=["observed_tick", "titan_close_backfill", "titan_close_backfill", "model_derived"],
+    ))
+    assert r.is_true_observed(df).tolist() == [True, False, False, False]
