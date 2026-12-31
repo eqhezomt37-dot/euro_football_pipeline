@@ -25,6 +25,8 @@ OBSERVED_SOURCE = "fixture_odds_history"
 PROXY_SOURCE = "titan_corner_odds"
 EARLY = "early_1900"
 T20 = "strict_t20"
+CORNER_AH_STRICT_5D = "strict_5d"
+CORNER_AH_FULL_BACKFILL = "full_backfill"
 
 # Bet365 历史半场大小球串入让球（含负线和看似正常的正线）。
 # UTC 首条异常至 113 条总盘集中恢复，右端开放。只按原始报价时间判定。
@@ -326,16 +328,76 @@ def read_titan_quotes(db, ids, *, slot, strict=True):
     return out
 
 
-def read_quotes(db, cuts, *, mode, allow_open_proxy: bool = False):
+def _titan_corner_backfill(db, missing):
+    """读取指定 fixture 的 Titan 角球收盘；只接受 36* 与 Crow* 的完整行。"""
+    out = {}
+    columns = {row[1] for row in db.execute("PRAGMA table_info(titan_corner_odds)")}
+    required = {"fivedollar_id", "bookmaker", "corner_ah_close_line", "corner_ah_close_h", "corner_ah_close_a"}
+    if not required.issubset(columns):
+        return out
+    for start in range(0, len(missing), 700):
+        batch = missing[start:start + 700]
+        marks = ",".join("?" for _ in batch)
+        rows = db.execute(
+            f"SELECT fivedollar_id, bookmaker, corner_ah_close_line, corner_ah_close_h, corner_ah_close_a "
+            f"FROM titan_corner_odds WHERE fivedollar_id IN ({marks}) AND fivedollar_id IS NOT NULL "
+            "AND corner_ah_close_line IS NOT NULL AND corner_ah_close_h IS NOT NULL AND corner_ah_close_a IS NOT NULL "
+            "AND (bookmaker='36*' OR bookmaker='Crow*') ORDER BY fivedollar_id, CASE bookmaker WHEN '36*' THEN 0 ELSE 1 END", batch)
+        for fid, book, line, home, away in rows:
+            fid = int(fid)
+            if fid in out and out[fid][1] == "Titan_365":
+                continue
+            try:
+                def decimal(v):
+                    v = float(v)
+                    return 1.0 + v if v <= 1.3 else v
+                out[fid] = (dict(line=-float(line), home=decimal(home), away=decimal(away)),
+                            "Titan_365" if book == "36*" else "Titan_Crown")
+            except (TypeError, ValueError, OverflowError):
+                continue
+    return out
+
+
+def read_early_anchor_quotes(conn, cutoffs):
+    """返回每场每市场不晚于所给 19:00 UTC 锚点的最新 Bet365 tick。"""
+    if any(utc(cut) is None for cut in cutoffs.values()):
+        raise ValueError("unknown early cutoff timezone")
+    ids = list(cutoffs)
+    rows = _read_odds_ticks(conn, ids)
+    if rows.empty:
+        return {}
+    rows["_cut"] = rows.match_id.map(cutoffs)
+    rows = rows.loc[rows.recorded_at.le(rows._cut)].sort_values("recorded_at", kind="stable")
+    rows = rows.drop_duplicates(["match_id", "market_key"], keep="last")
+    result = {}
+    for row in rows.itertuples(index=False):
+        key = str(row.market_key)
+        values = (dict(home=row.src_first, draw=row.src_draw, away=row.src_second) if key == "1x2" else
+                  dict(line=row.src_line, home=row.src_first, away=row.src_second) if NATIVE.get(key) == "hcap" else
+                  dict(line=row.src_line, over=row.src_first, under=row.src_second))
+        result.setdefault(int(row.match_id), {})[key] = SourceQuote(row.recorded_at, values, "observed", OBSERVED_SOURCE, "Bet365")
+    return result
+
+
+def read_quotes(db, cuts, *, mode, corner_ah_policy=CORNER_AH_STRICT_5D, allow_open_proxy: bool = False):
     """唯一历史报价批量入口。调用方显式指定时钟；开盘代理仅允许独立 Early 研究账。"""
     if mode not in (EARLY, T20):
         raise ValueError("explicit quote clock required")
+    if corner_ah_policy not in (CORNER_AH_STRICT_5D, CORNER_AH_FULL_BACKFILL):
+        raise ValueError("unknown corner AH policy")
     if type(allow_open_proxy) is not bool or (allow_open_proxy and mode != EARLY):
         raise ValueError("opening proxy is restricted to an explicit Early study")
     if any(utc(cut) is None for cut in cuts.values()):
         raise ValueError("unknown cutoff timezone")
     if mode == T20:
-        return _strict_observed(db, cuts)
+        out, counters, audit = _strict_observed(db, cuts)
+        counters = Counter(counters)
+        if corner_ah_policy == CORNER_AH_FULL_BACKFILL:
+            missing = [fid for fid, markets in out.items() if "corner_asian" not in markets]
+            for fid, (values, bookmaker) in _titan_corner_backfill(db, missing).items():
+                out[fid]["corner_asian"] = SourceQuote(cuts[fid], values, "titan_close_backfill", PROXY_SOURCE, bookmaker)
+                counters["titan_365_backfilled" if bookmaker == "Titan_365" else "titan_crown_backfilled"] += 1
+        return out, dict(counters), audit
     if any(utc(cut).time() != datetime.min.replace(hour=11).time() for cut in cuts.values()):
         raise ValueError("Early cutoffs must be exactly 19:00 BJT")
 

@@ -21,8 +21,9 @@ from model.features.v2_prematch import _normalize_xi_input, v4_clean_odds
 from model.features.v2_schedule_reader import _extract_xi, _extract_referee_name
 from core.team_lookup import loose_key
 from model.features.v32_new_features import compute_event_edge_features, EVENT_EDGE_COLUMNS
-from scripts.v4_t20_quote_source import (COHORT, DEV, STRESS, EXPECTED, NATIVE, MISSING, quote_map,
-                                         read_quotes, stable, universe, utc)
+from scripts.v4_t20_quote_source import (COHORT, COHORT_7S, DEV, STRESS, EXPECTED, NATIVE, MISSING, quote_map,
+                                         read_quotes, read_quotes_v3, read_early_quotes, stable, universe, utc)
+from core.unified_quotes import CORNER_AH_FULL_BACKFILL, CORNER_AH_STRICT_5D
 from app.v4_raw_wave import markets
 
 ROOT=Path(__file__).resolve().parents[1]
@@ -50,29 +51,93 @@ def features():
     return yaml.safe_load((ROOT/"configs/research_base_v1.yaml").read_bytes())["tracks"]["big5_live"]["full_features"]
 
 
+def validate_corner_coverage(coverage, *, smoke=False):
+    """正式底表按赛季 fail-closed；极短 smoke 只记录覆盖率。"""
+    if smoke:
+        return
+    for season, ratio in coverage.items():
+        floor = 0.90 if season in COHORT_7S[:3] else 0.95
+        if float(ratio) < floor:
+            raise ValueError(f"corner_asian 覆盖率硬熔断：{season} {float(ratio):.3%} < {floor:.0%}")
+
+
 class Replay:
-    def __init__(self, role, limit=None, *, feature_missing_contract=None):
+    def __init__(self, role, limit=None, *, feature_missing_contract=None, generation_schema="legacy", seasons="4s"):
         self.feature_missing_contract = feature_missing_contract
+        self.generation_schema, self.seasons = generation_schema, seasons
+        self.cohort = COHORT_7S if generation_schema == "v4_t20_replay_v3_titan_backfill" and seasons == "7s" else COHORT
         self.role,self.limit=role,limit
         self.xi={};self.referee={};self.fifa_csv=MAIN/"output"/"分析基础"/"球队FIFA国脚损耗.csv";self.capture={};self.priced=[];self.stamps={};self.conflicts=Counter();self.expected=[];self.roster_counts={}
     def spine(self,f):
         f=f.copy()
         periods=f.season.map(normalize_season)
-        f=f.loc[periods.isin(COHORT if self.role=="dev" else COHORT+(STRESS,))].copy()
-        self.roster_counts={str(k):int(v) for k,v in f.loc[f.season.map(normalize_season).eq(STRESS) if self.role=="stress" else f.season.map(normalize_season).isin(COHORT),"status"].value_counts(dropna=False).items()}
+        f=f.loc[periods.isin(self.cohort if self.role=="dev" else (STRESS,))].copy()
+        self.roster_counts={str(k):int(v) for k,v in f.loc[f.season.map(normalize_season).eq(STRESS) if self.role=="stress" else f.season.map(normalize_season).isin(self.cohort),"status"].value_counts(dropna=False).items()}
         f=f.loc[f.status.eq("finished")].copy()
+        self.season_denominator=f.groupby(f.season.map(normalize_season)).fixture_id.nunique().to_dict()
         f["effective_as_of_utc"]=dt(f.kickoff_utc)-pd.Timedelta(minutes=20)
         f["decision_as_of_utc"]=f.effective_as_of_utc
         f=f.sort_values(["effective_as_of_utc","fixture_id"],kind="stable")
         if self.limit:
             # Deliberately narrow computational smoke, not usable as a training population.
             choice="2023-24" if self.role=="dev" else STRESS
-            f=f.loc[f.season.map(normalize_season).eq(choice)].head(self.limit).copy()
+            allowed=self.cohort if self.generation_schema=="v4_t20_replay_v3_titan_backfill" and self.role=="dev" else (choice,)
+            f=f.loc[f.season.map(normalize_season).isin(allowed)].copy()
+            if self.generation_schema=="v4_t20_replay_v3_titan_backfill" and self.role=="dev":
+                import sqlite3
+                ids=[int(x) for x in f.fixture_id]
+                with sqlite3.connect(f"file:{DB.as_posix()}?mode=ro",uri=True) as conn:
+                    titan=[]
+                    for start in range(0,len(ids),700):
+                        batch=ids[start:start+700];marks=",".join("?" for _ in batch)
+                        titan.extend(conn.execute(f"SELECT fivedollar_id,bookmaker FROM titan_corner_odds WHERE fivedollar_id IN ({marks}) AND corner_ah_close_line IS NOT NULL AND corner_ah_close_h IS NOT NULL AND corner_ah_close_a IS NOT NULL AND bookmaker IN ('36*','Crow*')",batch).fetchall())
+                    has_365={int(x[0]) for x in titan if x[1]=="36*"}
+                    by_source={"36*":[],"Crow*":[]}
+                    for fid,book in titan:
+                        fid=int(fid)
+                        if book=="36*": by_source["36*"].append(fid)
+                        elif fid not in has_365: by_source["Crow*"].append(fid)
+                    seasons_by_id=dict(zip(f.fixture_id.astype("int64"),f.season.map(normalize_season)))
+                    candidates=list(dict.fromkeys([i for i in by_source["36*"] if seasons_by_id.get(i)=="2025-26"][:1000]+by_source["Crow*"][:1000]))
+                    from core.unified_quotes import _strict_observed
+                    cutoffs={int(row.fixture_id):pd.Timestamp(row.effective_as_of_utc).to_pydatetime() for row in f.loc[f.fixture_id.isin(candidates)].itertuples()}
+                    observed,_,_=_strict_observed(conn,cutoffs)
+                    missing={fid for fid,markets in observed.items() if "corner_asian" not in markets}
+                by_book={"36*":[],"Crow*":[]}
+                for fid,book in titan:
+                    fid=int(fid)
+                    if fid not in missing: continue
+                    if book=="36*": by_book["36*"].append(fid)
+                    elif book=="Crow*" and not any(int(x[0])==fid and x[1]=="36*" for x in titan): by_book["Crow*"].append(fid)
+                recent_365=[fid for fid in by_book["36*"] if seasons_by_id.get(fid)=="2025-26"]
+                print(f"[{time.strftime('%H:%M:%S')}] [smoke] 真实缺失候选 36*={len(recent_365)} / Crow*={len(by_book['Crow*'])}",flush=True)
+                chosen=list(dict.fromkeys(recent_365[:max(1,self.limit//3)]+by_book["Crow*"][:max(1,self.limit-self.limit//3)]))
+                chosen.extend(int(x) for x in f.fixture_id if int(x) not in chosen)
+                selected=set(chosen[:self.limit])
+                selected_books={fid:({book for row_id,book in titan if int(row_id)==fid}) for fid in selected}
+                print(f"[{time.strftime('%H:%M:%S')}] [smoke] 选中球探来源={{{', '.join(sorted({b for books in selected_books.values() for b in books}))}}}",flush=True)
+                f=f.loc[f.fixture_id.isin(selected)].copy()
+            else:
+                f=f.head(self.limit).copy()
         return f
     def load(self,db,spine):
         cut={int(fid):t.to_pydatetime() for fid,t in zip(spine.fixture_id,spine.effective_as_of_utc)}
         meta=spine.set_index("fixture_id",verify_integrity=True).to_dict("index")
-        q,stats,self.stamps=read_quotes(db,cut); self.conflicts.update(stats)
+        policy = CORNER_AH_FULL_BACKFILL if self.generation_schema == "v4_t20_replay_v3_titan_backfill" else CORNER_AH_STRICT_5D
+        if self.generation_schema=="v4_t20_replay_v3_titan_backfill":
+            q,stats,self.stamps=read_quotes_v3(db,cut,corner_ah_policy=policy)
+        else:
+            q,stats,self.stamps=read_quotes(db,cut,corner_ah_policy=policy)
+        self.conflicts.update(stats)
+        if self.limit: print(f"[{time.strftime('%H:%M:%S')}] [smoke] backfill={self.conflicts['titan_365_backfilled']}/{self.conflicts['titan_crown_backfilled']}",flush=True)
+        early_cut={}
+        if self.generation_schema == "v4_t20_replay_v3_titan_backfill":
+            for fid, kickoff in zip(spine.fixture_id, spine.kickoff_utc):
+                ko=pd.Timestamp(kickoff)
+                early_cut[int(fid)]=(ko-pd.Timedelta(hours=4)).floor("D")+pd.Timedelta(hours=11)
+                early_cut[int(fid)]=min(early_cut[int(fid)],pd.Timestamp(cut[int(fid)]))
+            early=read_early_quotes(db,early_cut)
+        else: early={}
         # Only link known ESPN fixture IDs. Distinct conflicting equal-time objects are not ordered by rowid.
         by_espn={(str(z["espn_event_id"]),z["league"],utc(z["kickoff_utc"])):i for i,z in meta.items() if pd.notna(z["espn_event_id"])}
         latest={}
@@ -108,7 +173,7 @@ class Replay:
             period=normalize_season(meta[fid]["season"])
             self.expected.append((fid,period))
             if self.role=="stress" and period!=STRESS:continue
-            legs=universe(fid,q[fid]); live=self.capture.get(fid); actual={}
+            legs=universe(fid,q[fid],early_quotes=early,decision_at=cut[fid] if self.generation_schema=="v4_t20_replay_v3_titan_backfill" else None); live=self.capture.get(fid); actual={}
             if live and len(live[1])==1:
                 clean=v4_clean_odds(json.loads(next(iter(live[1]))))
                 actual={(v["market_key"],v["side"]):(v["line"],v["hk_odds"]) for v in markets(clean)}
@@ -137,6 +202,10 @@ class Replay:
         need(j._merge.eq("both").all(),"unexpected side/line vs independent pre-outcome ALL20 quote universe")
         need(np.allclose(j.hk_odds,j.hk_odds_source,atol=1e-6,rtol=0),"source price differs")
         j=j.drop(columns=["_merge","hk_odds_source"])
+        if self.generation_schema=="v4_t20_replay_v3_titan_backfill" and "quote_bookmaker_source" in j:
+            # 构表器已有同名的旧兼容展示列；以统一报价来源层的精确来源为权威值。
+            j["quote_bookmaker"]=j["quote_bookmaker_source"]
+            j=j.drop(columns=["quote_bookmaker_source"])
         j["match_id"]=j.match_id.astype(np.int64)
         j["quote_time"]=dt(j.quote_time);j["kickoff_utc"]=dt(j.kickoff_utc)
         j["label_available_at"]=dt(j.label_available_at);j["decision_at"]=j.kickoff_utc-pd.Timedelta(minutes=20)
@@ -146,7 +215,12 @@ class Replay:
         pairs=j.groupby(["match_id","market_key"],sort=False)
         need(pairs.size().eq(2).all(),"unpaired price")
         j["opp_hk_odds"]=pairs.hk_odds.transform("sum")-j.hk_odds
-        j["quote_timing"]=MODE;j["side"]=j.side_tag;j["bookmaker"]=np.where(j.price_origin.eq("observed"),"Bet365","model_derived");j["quote_bookmaker"]=j.bookmaker
+        j["quote_timing"]=MODE;j["side"]=j.side_tag
+        if self.generation_schema=="v4_t20_replay_v3_titan_backfill":
+            j["bookmaker"]=j.quote_bookmaker
+        else:
+            j["bookmaker"]=np.where(j.price_origin.eq("observed"),"Bet365","model_derived")
+            j["quote_bookmaker"]=j.bookmaker
         j["source_bookmaker"]=j.bookmaker;j["quote_timestamp"]=j.quote_time;j["snapshot_id"]=None
         # Explicitly price-conditioned F09/F14. Never use a July frozen F14 in a historical Dev month.
         raw=j.copy();raw["eff_line"]=raw["_s_tier_eff_line_raw"].fillna(raw.eff_line)
@@ -197,8 +271,9 @@ def compare(old,new):
              changed_settlement=int((both&j.unit_old.ne(j.unit_new)).sum()),same_line_different_settlement=int((same&j.unit_old.ne(j.unit_new)).sum()))
 
 
-def run(role,limit=None,*,feature_missing_contract=None,generation_root=None):
+def run(role,limit=None,*,feature_missing_contract=None,generation_root=None,generation_schema="legacy",seasons="4s"):
     import sqlite3
+    if generation_schema == "v4_t20_replay_v3_titan_backfill": feature_missing_contract="v4.native_missing.v1"
     out_root=OUT
     if feature_missing_contract is not None or generation_root is not None:
         from model.features.v4_missing_contract import require_generation
@@ -209,12 +284,17 @@ def run(role,limit=None,*,feature_missing_contract=None,generation_root=None):
     begin=time.monotonic(); tag=(f"smoke-{role}-{limit}" if limit else role);dest=out_root/tag
     need(not dest.exists(),"generation exists; verify or select a new explicit generation, never overwrite")
     out_root.mkdir(exist_ok=True,parents=True)
-    rep=Replay(role,limit,feature_missing_contract=feature_missing_contract);need(DB.is_file() and DB.stat().st_size>1000,"missing authoritative SQLite")
+    rep=Replay(role,limit,feature_missing_contract=feature_missing_contract,generation_schema=generation_schema,seasons=seasons);need(DB.is_file() and DB.stat().st_size>1000,"missing authoritative SQLite")
     print(f"[{time.strftime('%H:%M:%S')}] [0/3] {tag} provider history, no old predictions",flush=True)
     with TemporaryDirectory(prefix=".t20-",dir=out_root) as temp:
         stage=Path(temp)/"gen";stage.mkdir()
         frame=b.build_big5_v2_dataset(db_path=DB,out_path=stage/"unused.parquet",checkpoint_dir=stage,feature_version="v3",water_kappas="poisson",t20_replay=rep)
-        need((frame.season.isin(COHORT) if role=="dev" else frame.season.eq(STRESS)).all(),"mixed output season roles")
+        if generation_schema=="v4_t20_replay_v3_titan_backfill" and limit:
+            print(f"[{time.strftime('%H:%M:%S')}] [smoke] output bookmakers={frame.quote_bookmaker.value_counts().to_dict()}",flush=True)
+            need({"Titan_365","Titan_Crown"}.issubset(set(frame.quote_bookmaker)),"smoke sample did not exercise both Titan fallback sources")
+            need(frame[["quote_age_min","early_to_t20_line_delta","early_to_t20_water_delta"]].notna().any().all(),"smoke sample has no observed early/T20 dynamic features")
+        active_cohort=rep.cohort
+        need((frame.season.isin(active_cohort) if role=="dev" else frame.season.eq(STRESS)).all(),"mixed output season roles")
         need(not frame.duplicated(KEY).any() and frame.match_id.dtype==np.int64,"wrong strong key")
         need(sha(PREVIOUS)==OLD_SHA,"old reference signature changed")
         filters=[("season","in",list(COHORT))]
@@ -226,7 +306,16 @@ def run(role,limit=None,*,feature_missing_contract=None,generation_root=None):
         old=pd.read_parquet(oldpath,columns=KEY+["season","hk_odds","unit"],filters=filters)
         old=old.loc[old.market_key.isin(EXPECTED)&old.hk_odds.gt(0)].copy()
         if limit:old=old[old.match_id.isin([fid for fid,_ in rep.expected])]
-        diff=compare(old,frame)
+        compare_frame=frame.loc[frame.season.isin(COHORT)] if generation_schema == "v4_t20_replay_v3_titan_backfill" and role=="dev" else frame
+        diff=compare(old,compare_frame)
+        coverage={}
+        if generation_schema == "v4_t20_replay_v3_titan_backfill":
+            observed=rep.census.loc[rep.census.market_key.eq("corner_asian") & rep.census.price_origin.eq("observed")].groupby("season").match_id.nunique()
+            seasons_to_check=rep.cohort if role=="dev" else (STRESS,)
+            for season in seasons_to_check:
+                n=rep.season_denominator.get(season,0)
+                ratio=float(observed.get(season,0)/n) if n else 0.0;coverage[str(season)]=ratio
+            validate_corner_coverage(coverage,smoke=bool(limit))
         frame.to_parquet(stage/"rows.parquet",index=False)
         rep.census.to_parquet(stage/"all_candidates_before_labels.parquet",index=False)
         # Snapshot provenance is inventoried separately, including fixtures with no eligible quote.
@@ -236,7 +325,10 @@ def run(role,limit=None,*,feature_missing_contract=None,generation_root=None):
                    confirmed_xi_at_cutoff=i in rep.xi) for i,p in ids]).to_parquet(stage/"roster.parquet",index=False)
         pd.DataFrame([(np.int64(i),k,*v) for (i,k),v in rep.stamps.items() if role=="dev" or i in n],
               columns=["match_id","market","latest_provider_at","values_sha256","archive_fetched_at"]).to_parquet(stage/"source_endpoints.parquet",index=False)
-        rec=dict(schema="v4_t20_replay_v2", code_sha256={n:sha(ROOT/n) for n in ("scripts/v4_true_t20_rebuild.py","scripts/v4_t20_quote_source.py","model/features/build_big5_v2.py")},role=role,probe=bool(limit),science_fits=0,
+        schema_name="v4_t20_replay_v3_titan_backfill" if generation_schema=="v4_t20_replay_v3_titan_backfill" else "v4_t20_replay_v2"
+        rec=dict(schema=schema_name, seasons=list(active_cohort) if role=="dev" else [STRESS], corner_asian_coverage_by_season=coverage,
+                 titan_backfill_counts={k:int(v) for k,v in rep.conflicts.items() if "titan_" in k},
+                 code_sha256={n:sha(ROOT/n) for n in ("scripts/v4_true_t20_rebuild.py","scripts/v4_t20_quote_source.py","code/core/unified_quotes.py","model/features/build_big5_v2.py")},role=role,probe=bool(limit),science_fits=0,
                  maturity="frozen schedule reconstruction; no independent historical first_seen for provider ticks",
                  sqlite=str(DB),empty_named_db_bytes=(MAIN/"data/football.db").stat().st_size if (MAIN/"data/football.db").exists() else None,
                  selection="latest eligible provider timestamp; identical duplicates coalesce; conflicting/invalid last timestamp unavailable",
@@ -258,6 +350,9 @@ def run(role,limit=None,*,feature_missing_contract=None,generation_root=None):
 if __name__=="__main__":
     p=argparse.ArgumentParser();p.add_argument("--role",choices=("dev","stress"),required=True);p.add_argument("--smoke",type=int)
     p.add_argument("--feature-missing-contract",choices=["v4.native_missing.v1"]);p.add_argument("--generation-root",type=Path)
+    p.add_argument("--generation-schema",choices=("legacy","v4_t20_replay_v3_titan_backfill"),default="legacy")
+    p.add_argument("--seasons",choices=("4s","7s"))
     a=p.parse_args()
     if a.smoke is not None:need(1<=a.smoke<=30,"smoke is 1..30 fixtures")
-    run(a.role,a.smoke,feature_missing_contract=a.feature_missing_contract,generation_root=a.generation_root)
+    selected_seasons=a.seasons or ("7s" if a.generation_schema=="v4_t20_replay_v3_titan_backfill" and a.role=="dev" else "4s")
+    run(a.role,a.smoke,feature_missing_contract=a.feature_missing_contract,generation_root=a.generation_root,generation_schema=a.generation_schema,seasons=selected_seasons)
