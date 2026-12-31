@@ -1002,8 +1002,13 @@ def build_v2_prematch_rows(
     frozen_f14_bytes: bytes | None = None,
     s_tier_dtype: str = "float32",
     strict_v4_quotes: bool = False,
+    feature_missing_contract=None,
 ) -> pd.DataFrame:
     """基于滚动状态和赛前快照构表；显式 profile 会贯穿所有等效线与派生线计算。"""
+    native_live = feature_missing_contract is not None and track == "live"
+    if feature_missing_contract is not None:
+        from model.features.v4_missing_contract import absence_snapshots, observed_xi_absences, require_generation
+        require_generation(feature_missing_contract)
     if s_tier_dtype not in ("float32", "float64"):
         raise ValueError("s_tier_dtype must be float32 or float64")
     if frozen_f14_bytes is not None and (not include_event_edges or strict_early_1900):
@@ -1185,6 +1190,8 @@ def build_v2_prematch_rows(
         all_schedule_dates = {nm: [d for d, _ in rows] for nm, rows in all_schedule.items()}
 
         # TM 身价与伤停
+        if native_live:
+            native_abs = absence_snapshots(cur)
         tm_abs_by_pid = _load_tm_absences(cur, feature_version, as_of_utc or datetime.now(timezone.utc))
         tm_val_season_map: dict[tuple[str, int], float] = {}
         if tm_abs_by_pid:
@@ -1211,7 +1218,7 @@ def build_v2_prematch_rows(
         ref_df = compute_match_referee_features(combined_spine, db_path=db_path).set_index("fixture_id")
         state_df = build_multi_season_state(combined_spine, db_path=db_path).set_index("fixture_id")
 
-    links_df = align_tm_espn_players(db_path=db_path) if tm_abs_by_pid else pd.DataFrame()
+    links_df = align_tm_espn_players(db_path=db_path) if tm_abs_by_pid or (native_live and native_abs) else pd.DataFrame()
     espn_to_tm = {
         str(r.espn_athlete_id): str(r.tm_player_id)
         for r in links_df.itertuples(index=False)
@@ -1386,7 +1393,9 @@ def build_v2_prematch_rows(
         # 在收集完已知伤停球员 ID 后，与离线共用同一套历史状态与算子计算临场首发特征（保留主客原值）。
         live_sides = compute_live_xi_sides(
             xi_match, team_recent_xi, team_last_gk, team_last_form, player_hist_stats,
-            unavailable_player_ids=missing_eids,
+            unavailable_player_ids=(observed_xi_absences(
+                native_abs, lg, decision_cutoff, k_dt, (team_recent_xi.get((lg, t)) for t in (ht, at)), espn_to_tm,
+            ) if native_live else missing_eids),
             league=lg, home_team=ht, away_team=at,
         )
         live_xi_missing = not bool(live_sides.get("has_live_xi_mask"))
@@ -1629,7 +1638,7 @@ def build_v2_prematch_rows(
                         "box_h": bx_h, "box_a": bx_a,
                     })
                 h_sign, a_sign = side_features["h_sign"], side_features["a_sign"]
-                if strict_early_1900:
+                if strict_early_1900 or native_live:
                     new_coach = coach_projection(new_coach_w5["home"], new_coach_w5["away"], h_sign, a_sign)
                     continuity = coach_projection(cont_w["home"], cont_w["away"], h_sign, a_sign)
                 is_h_tt = kind == "team_total" and m_key.startswith("home_")
@@ -1747,8 +1756,8 @@ def build_v2_prematch_rows(
                     "ref_home_bias_dir": team_dir * ref_hb if kind == "team_total" else dir_sign * ref_hb,
                     "ref_fouls_bayes": dir_sign * ref_fb if has_ref_fouls else np.nan,
                     "card_ref_inter": (dir_sign * (ref_cb - 4.0)) if mcat == "card" and has_ref_cards else (np.nan if mcat == "card" else 0.0),
-                    "new_coach_w5_dir": new_coach if strict_early_1900 else h_sign * new_coach_w5["home"] + a_sign * new_coach_w5["away"],
-                    "continuity_w_dir": (continuity if strict_early_1900 else h_sign * cont_w["home"] + a_sign * cont_w["away"])
+                    "new_coach_w5_dir": new_coach if (strict_early_1900 or native_live) else h_sign * new_coach_w5["home"] + a_sign * new_coach_w5["away"],
+                    "continuity_w_dir": (continuity if (strict_early_1900 or native_live) else h_sign * cont_w["home"] + a_sign * cont_w["away"])
                     if team_prev_core_xi.get((lg, ht)) or team_prev_core_xi.get((lg, at)) else np.nan,
                     "tm_injury_loss_dir": h_sign * tm_inj["home"] + a_sign * tm_inj["away"],
                     "tm_fresh_injury_dir": h_sign * tm_fresh["home"] + a_sign * tm_fresh["away"],

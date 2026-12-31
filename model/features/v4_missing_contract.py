@@ -75,6 +75,46 @@ def supported_coach(records, ko, cutoff, league):
     return strict if strict and inclusive == {strict} else ""
 
 
+def absence_snapshots(cur):
+    """只读完整成功批次，保留同日多抓及成功的零人批次；日期区间不能冒充采集时点。"""
+    tables = {r[0] for r in cur.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    if not {"tm_absences_snapshot", "tm_absences_runs"} <= tables:
+        return {}
+    batches = {}
+    for lg, kind, day, stamp, count, player, until in cur.execute(
+        "SELECT r.league,r.absence_type,r.snapshot_date,r.fetched_at,r.row_count,s.tm_player_id,s.until_date "
+        "FROM tm_absences_runs r LEFT JOIN tm_absences_snapshot s USING(league,absence_type,snapshot_date,fetched_at) "
+        "WHERE r.status='ok' AND r.row_count IS NOT NULL"
+    ):
+        members = batches.setdefault((lg, kind, day, stamp, count), [])
+        if player is not None:
+            members.append((str(player), str(until or "")[:10]))
+    snapshots = {}
+    for (lg, kind, day, stamp, count), members in batches.items():
+        ts = pd.to_datetime(stamp, errors="coerce")
+        if len(members) == count and pd.notna(ts) and ts.tzinfo is not None and day:
+            snapshots.setdefault(lg, {}).setdefault(kind, []).append((ts.tz_convert("UTC"), str(day)[:10], members))
+    for dates in snapshots.values():
+        for runs in dates.values():
+            runs.sort(key=lambda run: run[0], reverse=True)
+    return snapshots
+
+
+def observed_xi_absences(snapshots, league, cutoff, kickoff, previous_xis, player_links):
+    """未知只表示没有可扣证据。绝不拿终场后的伤停档案减少退场人数。"""
+    cutoff = pd.Timestamp(cutoff).tz_convert("UTC")
+    day, match_day = cutoff.date().isoformat(), pd.Timestamp(kickoff).tz_convert("UTC").date().isoformat()
+    excluded = set()
+    for runs in snapshots.get(league, {}).values():
+        # 两个类型独立刷新；同日新成功批次替换旧名单（包括空名单），失败批次不覆盖。
+        for ts, snap_day, members in runs:
+            if ts <= cutoff and snap_day <= day:
+                # 有结束日按有效期；没有结束日只证明采集当天在名单，不能无限延长。
+                excluded.update(p for p, end in members if (match_day <= end if end else ts.date().isoformat() == match_day))
+                break
+    return {p for xi in previous_xis if xi for p in xi[-1] if player_links.get(p) in excluded}
+
+
 def _source_checks(rows, matches, db_path, cutoff, track):
     """Keep signed V3.4/old V4 source untouched; admit its values only if supported at this decision clock."""
     from collections import defaultdict
@@ -123,7 +163,9 @@ def _source_checks(rows, matches, db_path, cutoff, track):
             ids = clubs[(lg, name)]
             records = tenures[next(iter(ids))] if len(ids)==1 else []
             if not supported_coach(records, ko, cutoff, lg):
-                rows.loc[match_rows, ["new_coach_w5_dir","continuity_w_dir"]] = np.nan
+                # 单队盘只依赖本方主帅，另一侧为 UNKNOWN 不能抹掉本方真值。
+                uses_side = ~rows["kind"].eq("team_total") | rows["market_key"].str.startswith(side + "_")
+                rows.loc[match_rows & uses_side, ["new_coach_w5_dir","continuity_w_dir"]] = np.nan
         ok = live._has_confirmed_xi(m) and all(
             len(live._normalize_xi_input(m.get(side+"_xi"),m.get(side+"_gk"))[0]) == 11 for side in ("home","away"))
         if not ok: rows.loc[match_rows,"has_live_xi_mask"] = 0
@@ -136,7 +178,8 @@ def build_online(matches, *, verified_model_metadata, track, **kwargs):
 
     require_generation(verified_model_metadata.get(TAG) if isinstance(verified_model_metadata, dict) else None)
     rows = build_v2_prematch_rows(matches, track=track, feature_version="v3", kappa_profile="poisson",
-                                 strict_early_1900=track == "early", strict_v4_quotes=True, **kwargs)
+                                 strict_early_1900=track == "early", strict_v4_quotes=True,
+                                 feature_missing_contract=NATIVE_NULLS, **kwargs)
     if not rows.empty:
         from model.features.build_big5_v2 import DB
         rows = _source_checks(rows, matches, kwargs.get("db_path", DB), kwargs.get("as_of_utc"), track)

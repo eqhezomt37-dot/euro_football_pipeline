@@ -20,6 +20,8 @@ from threadpoolctl import threadpool_limits
 from products.settlement import settlement_pnl
 from scripts import v4_t20_card_window_and_51f as base
 from scripts import v4_51f_cardsmooth_and_gate_31w as gate
+from scripts import v4_clean_rebuild_6w as clean
+from scripts.v4_rebuild_sale_eligibility import prepare_sale_pool
 
 if _saved_omp is None:
     os.environ.pop("OMP_NUM_THREADS", None)
@@ -220,6 +222,7 @@ def load_role(source, role, ledger, smoke):
     path = Path(source)/role/"rows.parquet"
     rec = json.loads(path.with_name("receipt.json").read_bytes())
     mode = validate_source(rec, role, ledger, smoke)
+    if not smoke:clean.validate_builder(rec,role)
     require(base.sha(path) == rec["files"]["rows.parquet"], "底表 SHA 不符")
     fields = list(dict.fromkeys(base.d.META + base.features() + list(MARKET_X) + ["season_round","mcat","market_key","side_tag","pair_id",
         "source_bookmaker","quote_bookmaker","quote_time","quote_timestamp","quote_timing","bookmaker","side","has_crown_parent",
@@ -248,7 +251,9 @@ def load_role(source, role, ledger, smoke):
     f=base.eligible(f).reset_index(drop=True)
     # 全市场同场配对计算理论先验，再分别切训练头；单市场训练不自行猜另一个盘口。
     f=b4.enrich(b4.contract_quotes(f),"B04_B_5state_init_score")
-    f=base.guard.s.prepare(f)
+    if mode=="legacy_proxy_smoke" and "fixture_uses_close_proxy" not in f:
+        f["fixture_uses_close_proxy"]=pd.NA  # 旧烟测未知，纯真盘护栏不得默认放行。
+    f=prepare_sale_pool(f)
     return f, rec
 
 def valid_window(f, win):
@@ -270,11 +275,14 @@ def split_rows(dev, bound, months, sectors):
 
 
 def identity(arm, weight, normalize, win, rec, ledger, smoke):
-    return dict(arm=arm,crown_weight=weight,normalize_derived=normalize,window=win,ledger=ledger,
+    return dict(version=2,arm=arm,crown_weight=weight,normalize_derived=normalize,window=win,ledger=ledger,
+                priors=clean.prior_recipe(clean.ARMS[0]),heads=[list(x) for x in config_arm(arm)],
                 source=rec["files"]["rows.parquet"],source_schema=rec["schema"],smoke=smoke,
                 seeds=[42] if smoke else list(base.SEEDS),config=base.cd.CFG_SHA,
-                code={Path(p).name:base.d.code_sha(p) for p in (__file__,base.__file__,gate.__file__,b4.__file__,b4.b3.__file__,
-                      base.guard.s.__file__,base.guard.__file__,ROOT/"products/policy.py",ROOT/"products/settlement.py")})
+                code={Path(p).name:base.d.code_sha(p) for p in (__file__,clean.__file__,base.__file__,base.d.__file__,gate.__file__,
+                      b4.__file__,b4.base.__file__,b4.b3.__file__,base.guard.s.__file__,base.guard.__file__,base.guard.deep.__file__,
+                      ROOT/"scripts/v4_rebuild_sale_eligibility.py",ROOT/"verification/live_cutover.py",
+                      ROOT/"products/policy.py",ROOT/"products/settlement.py")})
 
 
 def config_arm(arm):
@@ -292,17 +300,6 @@ def worker(source, ledger, smoke, threads, device):
               device=base.resolve_xgb_device(device),cfg=cfg)
 
 
-def _margin(df):
-    mask=b4.geometry(df)[2]
-    legal=(mask[:,None] & (1<<np.arange(5)))!=0
-    p=df[b4.MP].to_numpy(np.float64,copy=True)
-    bad=~np.isfinite(p).all(1)
-    p[bad]=legal[bad]/legal[bad].sum(1)[:,None]
-    p[~legal]=0.
-    require((p>=0.).all() and (p.sum(1)>0).all(), "理论盘口先验非法")
-    return np.log(np.maximum(p/p.sum(1)[:,None],1e-35)),mask
-
-
 def train_predict(tr, va, arm, weight, normalize, progress, asset_dir):
     import lightgbm as lgb
     import xgboost as xgb
@@ -311,16 +308,19 @@ def train_predict(tr, va, arm, weight, normalize, progress, asset_dir):
     require(len(cols)==51,"冻结 51F 清单不符")
     xx = market_features if arm==ARMS[0] else lambda f:f[cols].astype(np.float64)
     xt,xv=xx(tr),xx(va)
-    m0,mask=_margin(tr); mv,vm=_margin(va)
+    mask=b4.geometry(tr)[2];vm=b4.geometry(va)[2]
     y = np.searchsorted(UNIT,tr.unit.to_numpy())
     require(np.isin(tr.unit,UNIT).all() and ((mask & (1<<y))>0).all(), "训练标签非法")
     w=training_weights(tr,weight,normalize) if arm==ARMS[2] else np.ones(len(tr))
     # 权重为零的行完全移除，避免仍参与直方图切点，且不改验证集/统计权重。
     ok=w>0;require(ok.any(),"权重后无训练样本")
-    xt, y, m0, w = xt.iloc[np.flatnonzero(ok)],y[ok],m0[ok],w[ok]
-    train_l=lgb.Dataset(xt,label=y,weight=w,init_score=m0,free_raw_data=False)
-    train_x=xgb.DMatrix(xt,label=y,weight=w,base_margin=m0,nthread=threads)
-    valid_x=xgb.DMatrix(xv,base_margin=mv,nthread=threads)
+    pos=np.flatnonzero(ok);xt,y,w=xt.iloc[pos],y[ok],w[ok]
+    kept,mask=tr.iloc[pos],mask[ok]
+    hist=clean.history_table(y,mask,w)
+    mv=clean.prior(clean.THEORY,va,vm,hist)
+    train_l=lgb.Dataset(xt,label=y,weight=w,init_score=clean.prior(clean.THEORY,kept,mask,hist),free_raw_data=False)
+    train_x=xgb.DMatrix(xt,label=y,weight=w,base_margin=clean.prior(clean.EMPIRICAL,kept,mask,hist),nthread=threads)
+    valid_x=xgb.DMatrix(xv,base_margin=clean.prior(clean.EMPIRICAL,va,vm,hist),nthread=threads)
     accum=np.zeros((len(va),5)); physical=0
     for family in ("lightgbm","xgboost"):
         par=dict(ST["cfg"]["models"][family]); rounds=par.pop("n_estimators")
@@ -339,7 +339,9 @@ def train_predict(tr, va, arm, weight, normalize, progress, asset_dir):
             progress(("LGBM" if family=="lightgbm" else "XGB")+f"第{i+1}/{len(seeds)}轮完")
     p=accum/physical
     require(np.isfinite(p).all() and np.allclose(p.sum(1),1,rtol=0,atol=1e-12),"推理概率错误")
-    return p, dict(cols=list(xt.columns),fits=physical,train_rows=len(tr),positive_weight_rows=int(ok.sum()),
+    # 经验先验是权重之外必需的推理资产，随分片验签，不能用验证集重新估计。
+    return p, dict(cols=list(xt.columns),priors=clean.prior_recipe(clean.ARMS[0]),hist=hist,
+                   fits=physical,train_rows=len(tr),positive_weight_rows=int(ok.sum()),
                    crown_rows=int(crown(tr).sum()),effective_weight=float(w.sum()),train_seasons=sorted(tr.season.unique()),
                    latest_mature=tr._ready.max().isoformat())
 
@@ -404,7 +406,7 @@ def fit_cell(out, win, spec):
                 pri[mask],proof=train_predict(tr,z.iloc[np.flatnonzero(mask)],arm,w,norm,progress,folder)
                 folds.append(dict(part=part,market=sector,months=months,cutoff=cutoff.isoformat(),**proof))
             meta=list(dict.fromkeys(base.guard.deep._input_fields(z)+KEY+["mcat","season","unit","pnl_w","hit","unbeaten",
-                 "sales_day","quote_bookmaker","has_crown_parent","quote_price_kind","pure_unit","team_played_min"]))
+                 "sales_day","quote_bookmaker","has_crown_parent","quote_price_kind","fixture_uses_close_proxy","referee_valid","pure_unit","team_played_min"]))
             pkt=z[meta].reset_index(drop=True).copy()
             pkt[P]=pri;probs(pkt);pkt["partition"]=part;pkt["window_id"]=win;fs.append(pkt)
         path=stage/"predictions.parquet";pd.concat(fs,ignore_index=True).to_parquet(path,index=False)
@@ -419,11 +421,14 @@ def fit_cell(out, win, spec):
     return rec
 
 
-def replay(packet):
+def replay(packet,scope="all"):
     z=packet.reset_index(drop=True)
     mir=gate.replay_frame(z,probs(z))
     z[P]=mir[P].to_numpy(); z=scores(z)
-    selected=gate.pick_gates(mir,[(.10,.70,.30)])[(.10,.70,.30)]
+    # 镜像后按原包的整场来源独立建真实报价池，不能把代理原生行当成真 tick。
+    if scope=="observed_only":
+        keep=clean.is_true_observed(z);mir=mir.loc[keep];z=z.loc[keep]
+    selected=gate.pick_gates(mir,[(.10,.70,.30)])[(.10,.70,.30)] if len(mir) else []
     return z,z.loc[selected].copy()
 
 
@@ -431,6 +436,7 @@ def results(out, specs, wins, source, ledger, smoke):
     # 交付包含全部分片哈希；非同源样本、烟测、压力和开发绝不叠加。
     rec0=json.loads((source/"dev/receipt.json").read_bytes())
     validate_source(rec0,"dev",ledger,smoke)
+    if not smoke:clean.validate_builder(rec0,"dev")
     diagnostics=[]; all15=[]; observed=[]; pressure=[]; files={}; summary=[]; picked=[]
     for spec in specs:
         refs={sc:{} for sc in ("all","observed_only")};days={sc:[] for sc in refs}
@@ -438,13 +444,14 @@ def results(out, specs, wins, source, ledger, smoke):
             path=out/tag(spec)/win;ident=identity(*spec,win,rec0,ledger,smoke)
             if win=="freeze":
                 rec_s=json.loads((source/"stress/receipt.json").read_bytes())
-                validate_source(rec_s,"stress",ledger,smoke);ident["pressure"]=rec_s["files"]["rows.parquet"]
+                validate_source(rec_s,"stress",ledger,smoke)
+                if not smoke:clean.validate_builder(rec_s,"stress")
+                ident["pressure"]=rec_s["files"]["rows.parquet"]
             signed_cell(path,ident); files[tag(spec)+"/"+win]=base.sha(path/"receipt.json")
             packet=pd.read_parquet(path/"predictions.parquet")
             # 互补双边先投影；真报价与全市场分别运行因果选择，不事后删已选手。
             for sc in refs:
-                sub=packet if sc=="all" else packet[packet.price_origin.eq("observed")]
-                z,s=replay(sub)
+                z,s=replay(packet,sc)
                 ev=z[z.partition.eq("evaluation")]; s=s[s.partition.eq("evaluation")]
                 require(ev.season.eq("2026-27").all() if win=="freeze" else ev.season.ne("2026-27").all(), "开发/压力混用")
                 diag=dict(arm=tag(spec),window=win,pool=sc,ledger=ledger,

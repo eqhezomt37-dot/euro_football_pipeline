@@ -231,6 +231,9 @@ def build_big5_v2_dataset(
     feature_missing_contract=None,
 ) -> pd.DataFrame:
     """构建五大联赛统一零泄露底表；V3 使用独立文件，默认 V2 输出保持不变。"""
+    native_live = t20_replay is not None and getattr(t20_replay, "feature_missing_contract", None) is not None
+    if native_live:
+        from model.features.v4_missing_contract import absence_snapshots, observed_xi_absences
     if feature_missing_contract is not None:
         from model.features.v4_missing_contract import require_generation
         require_generation(feature_missing_contract)
@@ -461,6 +464,8 @@ def build_big5_v2_dataset(
         # 2. fixture_odds.bet365_json
         b365_map: dict[int, dict] = {}
         quote_fids = fids if t20_replay is None else set()
+        if native_live:
+            native_abs = absence_snapshots(cur)
         if t20_replay is not None:
             b365_map = t20_replay.load(conn, target_spine)
         for ids in _id_batches(quote_fids):
@@ -912,7 +917,6 @@ def build_big5_v2_dataset(
         xi_match = espn_lineups.get(eid, {})
         # 临场首发 11 人于赛前 60 分钟官宣，历史赛季优先使用实采快照，未部署实采的历史场次放行 ESPN 历史首发事实。
         forecast_xi = (t20_replay.xi.get(fid) or xi_match) if t20_replay is not None else xi_match
-        native_live = t20_replay is not None and getattr(t20_replay, "feature_missing_contract", None) is not None
         if native_live:
             from model.features.v4_missing_contract import complete_xi, require_generation, supported_coach
             require_generation(t20_replay.feature_missing_contract)
@@ -1036,7 +1040,9 @@ def build_big5_v2_dataset(
             # 临场首发特征保留主/客原值，按市场物理语义分别投影（离线与在线共用同一算子）。
             live_sides = compute_live_xi_sides(
                 forecast_xi, team_recent_xi, team_last_gk, team_last_form, player_hist_stats,
-                unavailable_player_ids=missing_eids,
+                unavailable_player_ids=(observed_xi_absences(
+                    native_abs, lg, effective_as_of, k_utc, (team_recent_xi.get((lg, t)) for t in (ht, at)), espn_to_tm,
+                ) if native_live else missing_eids),
                 league=lg, home_team=ht, away_team=at,
             )
             live_xi_missing = not bool(live_sides.get("has_live_xi_mask"))
@@ -1376,7 +1382,7 @@ def build_big5_v2_dataset(
                         "box_h": bx_h, "box_a": bx_a,
                     })
                 h_sign, a_sign = side_features["h_sign"], side_features["a_sign"]
-                if strict_early_1900:
+                if strict_early_1900 or native_live:
                     new_coach = coach_projection(new_coach_w5["home"], new_coach_w5["away"], h_sign, a_sign)
                     continuity = coach_projection(cont_w["home"], cont_w["away"], h_sign, a_sign)
                 is_h_tt = kind == "team_total" and market_key.startswith("home_")
@@ -1518,8 +1524,8 @@ def build_big5_v2_dataset(
                     "r3_unit_min": r3_min_v,
                     "card_clash_edge": (dir_sign * (ev_h_all + ev_a_all - 4.0) * (ref_cb / 4.0)) if mcat == "card" and has_ref_cards else (np.nan if mcat == "card" else 0.0),
                     "ref_mkt_unit": (sgn * sum(ref_mkt_hist[(ref_norm, mcat, kind)]) / (len(ref_mkt_hist[(ref_norm, mcat, kind)]) + 8.0)) if (ref_norm and ref_mkt_hist.get((ref_norm, mcat, kind))) else 0.0,
-                    "new_coach_w5_dir": new_coach if strict_early_1900 else h_sign * new_coach_w5["home"] + a_sign * new_coach_w5["away"],
-                    "continuity_w_dir": (continuity if strict_early_1900 else h_sign * cont_w["home"] + a_sign * cont_w["away"])
+                    "new_coach_w5_dir": new_coach if (strict_early_1900 or native_live) else h_sign * new_coach_w5["home"] + a_sign * new_coach_w5["away"],
+                    "continuity_w_dir": (continuity if (strict_early_1900 or native_live) else h_sign * cont_w["home"] + a_sign * cont_w["away"])
                     if team_prev_core_xi.get((lg, ht)) or team_prev_core_xi.get((lg, at)) else np.nan,
                     "tm_injury_loss_dir": h_sign * tm_inj["home"] + a_sign * tm_inj["away"],
                     "tm_fresh_injury_dir": h_sign * tm_fresh["home"] + a_sign * tm_fresh["away"],

@@ -67,10 +67,10 @@ def test_water_interventions_do_not_change_execution_price_or_line():
 
 def test_legal_prior_fallback_and_prior_free():
     mask=np.array([17,31],np.int64);f=pd.DataFrame(np.nan,index=[0,1],columns=r.b4.MP)
-    p=np.exp(r.prior(r.ARMS[0],f,mask,{}))
+    p=np.exp(r.prior(r.THEORY,f,mask,{}))
     assert p[0,0]==pytest.approx(.5) and p[0,-1]==pytest.approx(.5)
-    assert r.prior(r.ARMS[4],f,mask,{}) is None
-    h=np.exp(r.prior(r.ARMS[3],f,mask,{"17":[.2,0,0,0,.8]}))
+    assert r.prior("none",f,mask,{}) is None
+    h=np.exp(r.prior(r.EMPIRICAL,f,mask,{"17":[.2,0,0,0,.8]}))
     assert h[0,-1]==pytest.approx(.8) and h[1,1]==pytest.approx(.2)
     with pytest.raises(ValueError):r.legality(np.ones((2,5))*.2,mask)
     assert r.legality(r.bits(mask)/r.bits(mask).sum(1)[:,None],mask).shape==(2,5)

@@ -23,6 +23,7 @@ from threadpoolctl import threadpool_limits
 from scripts import v4_t20_card_window_and_51f as old
 from scripts import v4_51f_cardsmooth_and_gate_31w as gates
 from scripts.v4_true_t20_rebuild import F14_SHA
+from scripts.v4_rebuild_sale_eligibility import prepare_sale_pool
 from products.settlement import settlement_pnl
 if _saved_omp is None:
     os.environ.pop("OMP_NUM_THREADS", None)
@@ -52,7 +53,7 @@ SECTORS = ("goal","corner","card")
 BASEGATE = (.10,.70,.30)
 LIVE = list(old.features())
 META = list(dict.fromkeys(old.d.META + ["market_key","side_tag","pair_id","price_origin","team_played_min",
-        "eligible","window_id","quote_timing","source_bookmaker","quote_bookmaker","quote_time","quote_timestamp",
+        "eligible","referee_valid","window_id","quote_timing","source_bookmaker","quote_bookmaker","quote_time","quote_timestamp",
         "has_crown_parent","quote_price_kind","fixture_uses_close_proxy","has_titan_close_parent",
         "evidence_scope","shift_unit","shift_line","shift_hk","legal_mask","sales_day","opportunity_key",
         "pure_unit","pnl_w","unbeaten","hit","_decision","_ready","partition"]))
@@ -98,17 +99,42 @@ def legality(p,mask):
          and not p[~legal].any() and np.allclose(p.sum(1),1,rtol=0,atol=1e-12),"五态概率不合法")
     return p
 
-def prior(arm,f,mask,hist):
+# 默认两族直接对照冻结双树；P1 的唯一干预是全经验，P2 明确删除各家先验。
+THEORY, EMPIRICAL = (exp for exp,_ in old.d.MEMBERS)
+
+def prior_recipe(arm):
+    need(arm in ARMS,"未知先验实验臂")
+    kinds={family:exp for exp,family in old.d.MEMBERS}
+    if arm in (ARMS[2],ARMS[4]):kinds["catboost"]=THEORY
+    if arm in (ARMS[3],ARMS[4]):
+        return dict.fromkeys(kinds,EMPIRICAL if arm==ARMS[3] else "none")
+    return kinds
+
+def history_table(y,mask,weights=None):
+    # 合法格点 +1 平滑。只吃本折成熟训练标签；减权臂须同时改变经验先验的有效样本数。
+    table={}
+    for m in np.unique(mask):
+        rows=mask==m
+        count=np.bincount(y[rows],weights=None if weights is None else weights[rows],minlength=5)
+        if count.sum()==0:continue
+        freq=np.where(bits([m])[0],count+1.,0.)
+        table[str(m)]=(freq/freq.sum()).tolist()
+    return table
+
+def prior(kind,f,mask,hist):
     legal=bits(mask); uniform=legal/legal.sum(1)[:,None]
-    if arm==ARMS[4]:
-        return None
-    if arm==ARMS[3]:
-        p=np.array([hist.get(str(m),u) for m,u in zip(mask,uniform)])
+    if kind=="none":return None
+    if kind==EMPIRICAL:
+        # 每个格点仅一次查表；未见格点退回本格合法均匀，不看预测行标签。
+        p=uniform.copy()
+        for m in np.unique(mask):
+            if str(m) in hist:p[mask==m]=hist[str(m)]
     else:
+        need(kind==THEORY,"未知先验合同")
         p=f[b4.MP].to_numpy(float,copy=True)
         missing=~np.isfinite(p).all(1)
         p[missing]=uniform[missing]
-    p=np.where(legal,p,0.); need((p.sum(1)>0).all(),"先验无合法概率")
+    p=np.where(legal,p,0.); need(np.isfinite(p).all() and (p>=0.).all() and (p.sum(1)>0).all(),"先验无合法概率")
     return np.log(np.maximum(p/p.sum(1)[:,None],1e-35))
 
 def split_history(f,cut,months,market):
@@ -128,6 +154,19 @@ def flags(f,role):
     if role=="stress": need(f._decision.ge(FREEZE).all(),"冻结边界非法")
     else: need(f.kickoff_utc.lt(FREEZE).all(),"开发季越界")
 
+def validate_builder(rec,role):
+    """正式训练和只评估入口同验当前构表源码；旧代自签数据不能替当前重建代。"""
+    sources=rec.get("code_sha256",{})
+    required={"scripts/v4_true_t20_rebuild.py","scripts/v4_t20_quote_source.py","code/core/unified_quotes.py",
+              "model/features/build_big5_v2.py","model/features/v4_missing_contract.py"}
+    need(rec.get("role")==role and rec.get("schema") in (STRICT,PROXY)
+         and rec.get("clock_provenance_version")==2 and rec.get("wrong_1900_lock_count")==0,
+         "底表角色或时钟合同不匹配")
+    # 只接受仓内相对文件，验证新增构建依赖而非仅验证固定子集。
+    need(required<=sources.keys() and all((ROOT/n).resolve().is_relative_to(ROOT)
+         and (ROOT/n).is_file() and old.text_signed(ROOT/n,h) for n,h in sources.items()),"底表构建源码签名不匹配")
+    if role=="stress":need(rec.get("f14_frozen_sha256")==F14_SHA,"压力冻结F14签名缺失")
+
 def load_role(source,role,smoke):
     import pyarrow.parquet as pq
     folder=Path(source)/role; path=folder/"rows.parquet"
@@ -136,18 +175,13 @@ def load_role(source,role,smoke):
          and rec["feature_missing_contract"]=="v4.native_missing.v1" and rec["features"]==LIVE
          and sha(path)==rec["files"]["rows.parquet"],"底表签名或范围不符")
     if not smoke:
-        need(rec["schema"] in (STRICT,PROXY) and rec.get("clock_provenance_version")==2,
-             "BLOCKED：老 V3 将 Titan 收盘标为 T-20；请先在新目录重建七季+压力表")
+        validate_builder(rec,role)
     schema=pq.ParquetFile(path).schema.names
     cols=[c for c in dict.fromkeys(META+LIVE+list(DORMANT+DYNAMIC)+["market","eff_line","opp_hk_odds","side","bookmaker","_when","feature_missing_contract"]) if c in schema]
     f=pd.read_parquet(path,columns=cols);need(len(f)==rec["rows"],"行数不符")
     flags(f,role)
     if not smoke:
-        sources=("scripts/v4_true_t20_rebuild.py","scripts/v4_t20_quote_source.py","code/core/unified_quotes.py",
-                 "model/features/build_big5_v2.py","model/features/v4_missing_contract.py")
-        need(all(old.text_signed(ROOT/n,rec["code_sha256"][n]) for n in sources),"底表构建源码签名不匹配")
-        if role=="stress":need(rec.get("f14_frozen_sha256")==F14_SHA,"压力冻结F14签名缺失")
-        need(rec.get("wrong_1900_lock_count")==0 and "fixture_uses_close_proxy" in f,"时钟审计缺失")
+        need({"quote_price_kind","fixture_uses_close_proxy"}<=set(f),"时钟审计缺失")
         if rec["schema"]==STRICT:
             need(not f.fixture_uses_close_proxy.any() and f.quote_time.notna().all() and f.quote_time.le(f.decision_at).all(),"严格表混入代理")
         else:
@@ -162,7 +196,7 @@ def load_role(source,role,smoke):
     need(not f.duplicated(KEY).any(),"重复报价强键")
     # 全市场先计算成对报价和同期盘口先验，分市场后不能再补缺失盘。
     f=b4.enrich(b4.contract_quotes(f),"B04_B_5state_init_score")
-    f=old.guard.s.prepare(f)
+    f=prepare_sale_pool(f)
     f["_ready"]=f.label_available_at;f["_decision"]=f.decision_at
     return f,rec
 
@@ -181,13 +215,11 @@ def train_head(tr,cols,arm,seeds,where,smoke,threads,device,announce):
     x=model_x(tr,cols,arm); mask=b4.geometry(tr)[2]
     y=np.searchsorted(U,tr.unit.to_numpy())
     need(np.isin(tr.unit,U).all() and bits(mask)[np.arange(len(y)),y].all(),"训练标签违反格点")
-    unique,idx=np.unique(mask,return_index=True)
-    lookup=b4.causal_hist_freq_prior_fn(y,mask)
-    hist={str(k):r.tolist() for k,r in zip(unique,lookup(tr.iloc[idx],unique))}
-    margin=prior(arm,tr,mask,hist)
+    recipe=prior_recipe(arm)
+    hist=history_table(y,mask) if EMPIRICAL in recipe.values() else {}
     models=[]
-    families=["lightgbm","xgboost"]+(["catboost"] if arm in (ARMS[2],ARMS[4]) else [])
-    for family in families:
+    for family,kind in recipe.items():
+        margin=prior(kind,tr,mask,hist)
         for i,seed in enumerate(seeds):
             if family=="lightgbm":
                 pars=dict(cfg[family]);n=pars.pop("n_estimators");n=2 if smoke else n
@@ -210,14 +242,17 @@ def train_head(tr,cols,arm,seeds,where,smoke,threads,device,announce):
                 model.fit(Pool(x,label=y,baseline=margin));model.save_model(str(where/f"cat-{seed}.cbm"))
             models.append((family,model))
             announce(f"{family}第{i+1}/{len(seeds)}轮完")
-    write(where/"head.json",dict(arm=arm,cols=cols,hist=hist if arm==ARMS[3] else {},seeds=seeds,families=families))
+    write(where/"head.json",dict(arm=arm,cols=cols,hist=hist,seeds=seeds,families=list(recipe),priors=recipe))
     return models,hist
 
 def infer(models,hist,f,arm,cols,threads):
     import xgboost as xgb
-    x=model_x(f,cols,arm);mask=b4.geometry(f)[2];margin=prior(arm,f,mask,hist)
+    x=model_x(f,cols,arm);mask=b4.geometry(f)[2];recipe=prior_recipe(arm)
+    # 同家族训练/推理同一种 margin；重复种子不重复计算格点先验。
+    margins={kind:prior(kind,f,mask,hist) for kind in set(recipe.values())}
     got=[]
     for family,model in models:
+        margin=margins[recipe[family]]
         if family=="xgboost":
             dm=xgb.DMatrix(x,base_margin=margin,nthread=threads,feature_names=cols)
             raw=model.predict(dm,output_margin=True)
@@ -231,12 +266,15 @@ def infer(models,hist,f,arm,cols,threads):
     return legality(np.mean(got,axis=0),mask)
 
 
-def identity(arm,win,out,smoke,warm):
-    rec=STATE["receipt"]
-    return dict(version=1,arm=arm,window=win,smoke=smoke,policy_memory=warm,dev=rec["files"]["rows.parquet"],
-        source_schema=rec["schema"],code=old.d.code_sha(__file__),cfg=old.cd.CFG_SHA,columns=columns(arm,STATE["dev"].columns),
+def identity(arm,win,smoke,warm,rec,available):
+    return dict(version=2,arm=arm,window=win,smoke=smoke,policy_memory=warm,dev=rec["files"]["rows.parquet"],
+        priors=prior_recipe(arm),heads=[[list(markets),months] for markets,months in plan(arm)],
+        source_schema=rec["schema"],code=old.d.code_sha(__file__),cfg=old.cd.CFG_SHA,columns=columns(arm,available),
         seeds=list((42,) if smoke else old.SEEDS),freeze=FREEZE.isoformat(),
-        dependencies={Path(m.__file__).name:old.d.code_sha(m.__file__) for m in (old,b4,b4.b3,old.guard,gates)})
+        dependencies={Path(p).name:old.d.code_sha(p) for p in (old.__file__,old.d.__file__,b4.__file__,
+            b4.base.__file__,b4.b3.__file__,old.guard.__file__,old.guard.s.__file__,old.guard.deep.__file__,
+            gates.__file__,ROOT/"scripts/v4_rebuild_sale_eligibility.py",ROOT/"verification/live_cutover.py",
+            ROOT/"products/policy.py",ROOT/"products/settlement.py")})
 
 def verify_cell(dest,ident):
     rec=json.loads((dest/"receipt.json").read_bytes())
@@ -256,7 +294,7 @@ def target_window(dev,win,stress):
 
 def fit_cell(arm,win,out,smoke,warm):
     t=time.monotonic();out=Path(out);dest=out/arm/win; dest.parent.mkdir(exist_ok=True,parents=True)
-    ident=identity(arm,win,out,smoke,warm)
+    ident=identity(arm,win,smoke,warm,STATE["receipt"],STATE["dev"].columns)
     if win=="freeze":
         if "stress" not in STATE:
             STATE["stress"],STATE["pressure"]=load_role(STATE["source"],"stress",smoke)
@@ -366,12 +404,10 @@ def daycap(picks,weekly):
 
 def is_true_observed(df):
     """纯真盘池严格排除无时间戳收盘代理行，仅保留原生观测 tick。"""
-    mask = df.price_origin.eq("observed")
-    if "fixture_uses_close_proxy" in df:
-        mask = mask & (~df.fixture_uses_close_proxy.fillna(False).astype(bool))
-    if "quote_price_kind" in df:
-        mask = mask & df.quote_price_kind.eq("observed_tick")
-    return mask
+    if not {"fixture_uses_close_proxy","quote_price_kind"}<=set(df):
+        return pd.Series(False,index=df.index)  # 旧烟测没有证据，不声称真盘。
+    return (df.price_origin.eq("observed") & df.fixture_uses_close_proxy.eq(False)
+            & df.quote_price_kind.eq("observed_tick")).fillna(False)
 
 
 def policy_packet(q,variant="base",risk=False):
@@ -390,7 +426,8 @@ def policy_packet(q,variant="base",risk=False):
     else:q["risk_or_ev"]=score
     out={}
     for scope in ("all","observed_only"):
-        sub=f if scope=="all" else f.loc[is_true_observed(f)]
+        # 镜像帧会精简来源字段；用原包按 rowid 确认真假，保持同一波次和候选行。
+        sub=f if scope=="all" else f.loc[is_true_observed(q).reindex(f.index)]
         ids=gates.pick_gates(sub,[BASEGATE])[BASEGATE] if len(sub) else []
         pp=q.loc[ids]; pp=pp[pp.partition.eq("evaluation")].copy()
         pp["pnl_w"]=settlement_pnl(pp.unit,pp.hk_odds)
@@ -436,7 +473,8 @@ def baselines():
     # 复用完整31窗 V1 OOF 的成熟历史，然后只统计共同6窗；不能从31窗汇总倒推。
     p=dev[old.NARROW_PROBS].to_numpy(); f=gates.replay_frame(dev,p); vrows=[]
     for scope in ("all","observed_only"):
-        v=f if scope=="all" else f[is_true_observed(f)]
+        # 封存 V1 没有新代来源列，其已验签的原生池只在独立旧代参照上使用。
+        v=f if scope=="all" else f.loc[dev.price_origin.eq("observed")]
         ids=gates.pick_gates(v,[BASEGATE])[BASEGATE]
         picks=dev.loc[ids];picks=picks[picks.window_id.isin(SIX)]
         subset=dev[dev.window_id.isin(SIX)]
@@ -452,19 +490,22 @@ def evaluation(args,arms,wins):
     out=args.out_root; tables={k:[] for k in ("all15","observed6","forecast","perturbation","frontier","quarter","pressure")}
     cells={}; manifest={}; full=not args.smoke and set(wins)==set(SIX)|{"freeze"}
     ref_status="未加载：分片/冒烟不引用正式六窗成绩"; refs={}
+    import pyarrow.parquet as pq
     source_sig=json.loads((args.source/"dev/receipt.json").read_bytes())
-    if not args.smoke:need(source_sig.get("clock_provenance_version")==2,"需要新建的严格表或有明确标签的代理表")
+    available=pq.ParquetFile(args.source/"dev/rows.parquet").schema.names
+    if not args.smoke:validate_builder(source_sig,"dev")
     for arm in arms:
         by_scope={"all":[],"observed_only":[]};dens={"all":[],"observed_only":[]}
         aggregate=[]
         sec=source_sig["schema"]
         for win in wins:
-            path=out/arm/win;rec=json.loads((path/"receipt.json").read_bytes());ident=rec["identity"]
-            need(ident["arm"]==arm and ident["window"]==win and ident["smoke"]==args.smoke and ident["dev"]==source_sig["files"]["rows.parquet"]
-                 and ident["code"]==old.d.code_sha(__file__) and ident["policy_memory"]==not_cold(args),"分片身份不同")
+            path=out/arm/win;ident=identity(arm,win,args.smoke,not_cold(args),source_sig,available)
             if win=="freeze":
-                msg=json.loads((args.source/"stress/receipt.json").read_bytes());need(ident["pressure"]==msg["files"]["rows.parquet"],"压力表换代")
-            verify_cell(path,ident);cells[f"{arm}/{win}"]=sha(path/"receipt.json")
+                msg=json.loads((args.source/"stress/receipt.json").read_bytes())
+                if not args.smoke:validate_builder(msg,"stress")
+                need(msg["schema"]==source_sig["schema"],"开发与压力来源口径不一")
+                ident["pressure"]=msg["files"]["rows.parquet"]
+            rec=verify_cell(path,ident);cells[f"{arm}/{win}"]=sha(path/"receipt.json")
             q=pd.read_parquet(path/"predictions.parquet"); z=q[q.partition.eq("evaluation")].copy()
             need(len(z)==rec["valid_rows"] and z.match_id.dtype==np.int64,"分片行数或 ID 错误")
             tag="只读压力" if win=="freeze" else "开发验证"
@@ -513,6 +554,7 @@ def evaluation(args,arms,wins):
             if not dens[sc]:continue
             weeks=pd.to_datetime(pd.concat(dens[sc])).dt.to_period("W-SUN").nunique()
             label=arm+(" · 旧源仅烟测" if args.smoke else " · 无时戳收盘代理诊断" if sec==PROXY else " · 供应商T−20七季")
+            if arm==ARMS[0]:label+="〔研究锚：球角48月、牌36月双树；非冻结牌专头复刻〕"
             if not not_cold(args):label+="〔冷启动，不是正式策略对照〕"
             row=old.guard.row15(label,d,max(1,weeks),exposure)
             tables["all15" if sc=="all" else "observed6"].append(row if sc=="all" else dict(zip(old.ev.OBS,[label,len(d),row["不败率"],row["纯 unit"],row["实水 PnL"],row["实际 ROI"]])))
