@@ -3,18 +3,17 @@
 这是 V4 当前进度的唯一入口；架构边界见[架构手册](ARCHITECTURE.md)。上半场工程收敛、M2 五线历史复刻、Research Base v1 冻结、M3 全系列科研（首轮 12 格、Batch 1–4、M3-T/T2、M3-MIC、M3-FINAL-CONVERGENCE/VALIDATION、M3-S）及 **V4 LAST-MILE 在线决策科学终局研究与生产工程闭环**均已完成；当前处于 **M4 生产实机验收前准备阶段（非发布切流）**。
 现役 V3.4、`main`（`6f711fa`）、`active.json` 和生产部署保持冻结；V3.4 历史运行状态查[归档交接](../archive/HANDOFF_v34_legacy.md)。
 
-## 当前最新进展（2026-12-31 · 全新干净真 T-20 七季 v5 底表落地、全栈 P0 排雷闭环与 6 窗重验就绪）
+## 当前最新进展（2026-12-31 · 全新干净真 T-20 七季 `v6` 终版底表签发、10,729 场 ESPN 球员真数补齐与 51F 全面体检）
 
-- **全栈 P0/P1 双路深度排雷与 7 季双账干净底表 `v5` 签发完成（`refactor/v4-clean-architecture @ 087ad37`，158 项回归全绿）**：
-  - **两路独立排雷合并闭环（Dot Ultra 专家团 `1fa9231` + Codex `6.3-Astra` 交叉审计 `ec13c80`/`087ad37`）**：
-    - 修掉 **1 条底表层 P0（动态伤停未来名单泄漏）**：历史 V4 原生缺失构表改为严格按决策时点已成功完整的 `tm_absences_runs/snapshot` 批次扣人，杜绝 2022 场次误用 2026 补采伤停名单（离线 `build_big5_v2.py` + 在线 `v2_prematch.py` + 共享 `v4_missing_contract.py` 同步闭环）。
-    - 修掉 **1 条底表层 P1（单队盘主帅 NaN 跨侧污染）**：单队盘不再因对手主帅未知做 `0 × NaN` 抹掉本方真值（如 `961813975` 主队单队盘 `continuity_w_dir` 10/10 恢复 `±0.7059`）。
-    - 修掉 **5 条研究/评估层 P1**：① `v4_clean_rebuild_6w.py` 与 `v4_rebuild_diagnostics.py` 恢复按模型族的异构先验（`LGBM` 理论先验 `B04_B` + `XGB` 经验先验 `B04_C`），并显式标注 `A0` 为球角 48m / 牌 36m 双树研究锚（非旧冻结牌专头复刻）；② 修复两脚本 `replay_frame` 裁列丢代理标记导致 Titan 收盘代理漏进 `observed_only` 纯真盘池的缺陷；③ 通过 `scripts/v4_rebuild_sale_eligibility.py` 对齐线上 `verification/live_cutover.py:card_gate`，排除缺裁判牌方向进入研究可售池；④ 强制 `validate_builder` + 全依赖代码 SHA 验签，禁止复用旧代底表或模型分片；⑤ 从 `R0_market_only` 剔除依赖球队历史 11v11 基本面的 `water_edge_eff`。
-    - 此前动作 A 审计修复亦已闭环（港水 `>1.30` 误当欧水、无时戳 Titan 收盘分账 `clock_provenance_version=2`、早于 19:00 场次早临差值改原生 `NaN`）；角球潜变量分布探针（`NegBin+Binomial`，`artifacts/v4_corner_latent_probe_v1/report.json`）在 2 窗证伪止损（`NO_GO`，`-22.2pp`）。
-  - **全新干净 7 季双账 `v5` 底表已全量构建并通过 `validate_builder` 独立验签**（`clock_provenance_version=2`、`wrong_1900_lock_count=0`、源码 SHA 全匹配）：
-    - 严格账 `artifacts/v4_true_t20_native_strict7_v5/`：Dev `415,604` 行（SHA `2a272d879e1f`，`proxy_rows=0`）、Stress `28,110` 行（SHA `13610674b9fa`，`proxy_rows=0`）。
-    - 代理账 `artifacts/v4_true_t20_native_proxy7_v5/`：Dev `443,586` 行（SHA `e154e46a7396`，`proxy_rows=89,828`，`426158993` 港水已正常 `>=0.58`）、Stress `28,126` 行（SHA `fc547855b9aa`，`proxy_rows=68`）。
-  - **架构嵌套测绘与 S1/S2/S3 简化蓝图**：已产出完整源码级八站地图与减负顺序（`D:\dot_bus\v4_overnight_p0_and_simplify_20261231\architecture_simplify_map.md`），待 Owner 拍板是否启动 6 窗实验及简化项。
+- **全栈二轮深度排雷、S1+S2 简化与最终干净版 7 季 `v6` 底表签发闭环（`refactor/v4-clean-architecture @ f9b1f1d`，348 passed + 20 subtests）**：
+  - **S1 + S2 安全简化已合入（`580ea8d`）**：9 个 AST 一致的亚洲盘结算叶子收口至 `infrastructure/settlement_leaves.py`（10,836 组穷举零差，保留双边导入与上层合同）；新增唯一纯数据研究配方表 `scripts/v4_recipes.py` 并去除 `old.d.b4` 四层套娃引用，贯通来源审计列。
+  - **二轮深度排雷（`6.3-Astra` 只读深审 + Dot Ultra 专家团修复 `f9b1f1d`）与 2019–2025 ESPN 补抓**：
+    - 补抓 `2019-20..2024-25` 五大联赛 **`10,729 / 10,729` 场（0 失败）** ESPN 完整球员统计进 `source_raw`（全 8 季 `13,211` 场 100% 命中 `foulsCommitted`/`yellowCards`），同时代码将缺失球员纪律统计由假常数 `0.9/0.18` 改为原生 `NaN`；补齐后 `live_xi_foul_dir` 7 季方差齐平（`0.83 vs 0.80`）且牌大盘单侧 `IC` 跃升至 **`+0.0391`（全表前三）**。
+    - 统一关闭 V4 原生训练与线上的首发伤停扣除（消除 2019–2026-11 vs 2026-12 口径分裂，`out!=in` 严格为 0）；踢掉 `F1` 中的补采伤停 `tm_injury_lag1d_dir` 并加训练禁入硬拦截；修复 `B04_B` 半场让球中文 `"全场大小球"` 兜底 Bug、`F09` `0:0` 假进球与 302 场脏黄牌分品类安检、`luck_overperf` 统一进球口径（三市场尺度齐平且全正）、风险排序不改日容量、跨市场竞争增补可售池排名；收严线上 22 人 ESPN 首发/门将身份映射（现有 ESPN 快照 160/162 通过，7 季历史首发保留率 `99.95%` 零损失）；补全 13 个核心特征文件进入构表源码签名；放宽线上 `T-20` 采集容错窗（默认 `V4_LIVE_CAPTURE_EARLY/LATE_SEC=300` 保留真实时点与告警，未触碰冻结生产验签）。
+  - **最终干净版 7 季双账 `v6` 底表已全量构建并通过 4/4 `validate_builder` 独立验签**（13 文件源码 SHA 全匹配、`clock_provenance_version=2`、`wrong_1900_lock_count=0`、`out!=in=0`）：
+    - 严格账 `artifacts/v4_true_t20_native_strict7_v6/`：Dev `415,604` 行（SHA `be3cffc6e015`，`proxy=0`，`foul_sd=0.8332`）、Stress `28,110` 行（SHA `8298564b1afb`，`proxy=0`，`foul_sd=0.7990`）。
+    - 代理账 `artifacts/v4_true_t20_native_proxy7_v6/`：Dev `443,586` 行（SHA `c72103e9c3d5`，`proxy=89,828`）、Stress `28,126` 行（SHA `dc4031c1eaa3`，`proxy=68`）。
+  - **全 51F + 沉睡特征真实信号体检（剥离大小盘 `±1` 方向）**：发现 3 列 100% 重复三胞胎（`live_xi_overlap / unexpected_out / unexpected_in`）、15 列未中心化全正数特征在大小盘上假相关 `0.98–0.996`、2 列 30 倍小样本尖刺（`margin_sharpe / tgt_margin_sharpe`）、4 组高共线家族与 1 列僵尸列（`is_max100` 99.5% 为 0）；同时发现底表现成未入模强信号 `early_to_t20_water_delta`（四类盘口全正、牌 `+0.0326`）与 `ppda/box_touches/field_tilt`。待 Owner 最终确认特征阶梯（`R0 → Core26F → Slim38F → 51F + 去中心化 + 现成金矿`）后上云四路齐发 6 窗实验。
 - **现役生产状态不变（绝不切流）**：`main`（`6f711fa`）、`active.json` 与现役 V3.4 继续稳守生产；原 2026-12-30 上午基于旧重构盘口得出的 `63.09% / +146.11W` 及“一刀切上线推进”结论**正式作废撤销**。
 - **全新干净真 T-20 底表与 28 窗 + `freeze` 正式收齐（`refactor/v4-clean-architecture @ e29c50f`）**：
   - 数据清洗与底表重建闭环：彻底消除 19:00 误锁与缺失填 0（切为 `v4.native_missing.v1`），隔离 Bet365 半场球串线窗 `2024-10-07..2024-10-25`（`5d00639` / `a91ff6f`），签发全新干净真 T-20 底表 `artifacts/v4_true_t20_native_v1/{dev,stress}/rows.parquet`（Dev `252,652` 行 / Stress `28,110` 行）。
@@ -36,7 +35,7 @@
   - **运维小修（2026-12-31 上午）**：ECS 已通过 `_SUPPRESSED_PICKS` 下架 `2026-12-30` 水晶宫 vs 伯恩茅斯（`704090840`）bug 单并热修 `fixture_count` 累计显示（`12-30` 已恢复 `7` 场）；本机与 ECS `2104126602` 事件流已对齐；`scripts/sync_ecs.py` 已过滤赛后修订类表噪音告警邮件（12 测全绿）；已清理 `D:\dot_bus\` 下 8 个 `12-30` 残留 worktree 及双 Kaggle 17 个历史老实验数据集。
 - **待定线索（半成品草稿区，研究透后升级入 [FINDINGS.md](FINDINGS.md)）**：
   - **Owner 已拍板锁定 V4 临场候选新底座与极简常量（2026-12-31，停止选单扫格）**：正式锁定 **`51F · 牌36m`（`alpha=0`，淘汰 `CardSmooth` 收缩）+ 方案 B 极简选单常量 `ev > 0.10 / hk >= 0.70 / 60d q70 / 动态 30% Cap`**（开发 31 窗全池 `ALL 20`：`1,136` 单 / 不败 `59.33%` / `+184.50U` / 回撤 `8.50U` / 连黑 `5 / 3d` / 实水 `+52.05W (+4.58%)`；纯真盘护栏 `1,062` 单 / `59.60%` / `+47.78W (+4.50%)`；完整对比见 `artifacts/v4_51f_cardsmooth_gate_31w_v1/`）。下一步待 Owner 确认直接推进 V4 线上推理与 ECS 实机干跑验收，还是并行扩展其他纯预测线；`main` / `active.json` / 现役 V3.4 生产保持冻结不切流。
-- **诚实分维状态**：干净真 T-20 7 季双账 `v5` 底表（`strict7_v5` + `proxy7_v5`）与全栈 P0/P1 排雷 **`DONE / VERIFIED（158 passed）`**｜角球潜变量分布 `NegBin+Binomial` **`NO_GO / STOPPED`**｜新 6 窗重验与架构简化 S1/S2 **`READY（待 Owner 选预算/拍板）`**｜V1 旧底表 `51F` 31 窗参考基线 **`LOCKED（59.33% / +52.05W）`**｜`main` / `active.json` / 生产模型 **`UNCHANGED（V3.4 稳守生产）`**。
+- **诚实分维状态**：干净真 T-20 7 季双账 `v6` 终版底表（`strict7_v6` + `proxy7_v6`，含 10,729 场 ESPN 补抓与 13 文件签名）、S1+S2 简化与全栈二轮排雷 **`DONE / VERIFIED（348 passed）`**｜51F + 沉睡特征体检 **`DONE`**｜新 6 窗特征阶梯与先验/排序实验 **`READY（待 Owner 确认菜单上云开跑）`**｜V1 旧底表 `51F` 31 窗参考基线 **`LOCKED（59.33% / +52.05W）`**｜`main` / `active.json` / 生产模型 **`UNCHANGED（V3.4 稳守生产）`**。
 
 ## 历史记录（2026-12-30 上午 · 旧重构盘口结论已作废，仅留档溯源）
 
