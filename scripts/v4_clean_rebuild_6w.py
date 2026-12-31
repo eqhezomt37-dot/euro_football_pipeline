@@ -78,9 +78,9 @@ def now():
 def write(path,obj):
     path.write_text(json.dumps(obj,ensure_ascii=False,indent=2,allow_nan=False,default=str),encoding="utf-8")
 
-def parse_subset(text,allowed):
+def parse_subset(text,allowed,label="窗口/臂"):
     names=text.split(",")
-    need(names and len(names)==len(set(names)) and set(names)<=set(allowed), "未知或重复窗口/臂: "+text)
+    need(names and len(names)==len(set(names)) and set(names)<=set(allowed), "未知或重复"+label+": "+text)
     return names
 
 def parse_seeds(text):
@@ -319,10 +319,8 @@ def worker(source,smoke,threads,device):
     need(tree_config.semantic(cfg)==cd.CFG_SHA,"基准树配方偏移")
     STATE["cfg"]=cfg
 
-def train_head(tr,cols,arm,seeds,where,smoke,threads,device,announce,cutoff=None):
+def train_head(tr,cols,arm,seeds,where,smoke,threads,device,announce,cutoff=None,*,only_family=None):
     recipes.check_train_features(cols)
-    import lightgbm as lgb
-    import xgboost as xgb
     cfg=STATE["cfg"]["models"]
     center_means=fit_center_means(tr,arm,cutoff) if "center_by_kind" in V4_REBUILD_6W[arm] else None
     x=model_x(tr,cols,arm,center_means); mask=b4.geometry(tr)[2]
@@ -333,8 +331,10 @@ def train_head(tr,cols,arm,seeds,where,smoke,threads,device,announce,cutoff=None
     hist=train_hist(tr,y,mask,weights,recipe.values(),cutoff)
     models=[]
     for family,kind in recipe.items():
+        if only_family is not None and family!=only_family:continue
         margin=prior(kind,tr,mask,hist)
         if family=="lightgbm":
+            import lightgbm as lgb
             pars=dict(cfg[family]);n=pars.pop("n_estimators");n=2 if smoke else n
             pars.update(num_threads=threads,objective="multiclass",num_class=5,verbosity=-1,force_col_wise=True)
             # 超过抽样上限时旧配方随 seed 生成不同的分箱；此时共享会改变结果。
@@ -347,6 +347,7 @@ def train_head(tr,cols,arm,seeds,where,smoke,threads,device,announce,cutoff=None
                 pars["seed"]=seeds[0]
                 ds=make_dataset().construct()
         elif family=="xgboost":
+            import xgboost as xgb
             dm=xgb.DMatrix(x,label=y,weight=weights,base_margin=margin,nthread=threads,feature_names=cols)
         else:
             from catboost import CatBoostClassifier,Pool
@@ -378,9 +379,10 @@ def train_head(tr,cols,arm,seeds,where,smoke,threads,device,announce,cutoff=None
         train_weight=V4_REBUILD_6W[arm].get("train_weight","row"),effective_weight=float(len(tr) if weights is None else weights.sum()))
     if center_means is not None:
         meta["center_means"]=center_means
-    write(where/"head.json",meta)
+    head_path=where/(f"head_{only_family}.json" if only_family else "head.json")
+    write(head_path,meta)
     if center_means is not None:
-        hist={**hist,"center_means":json.loads((where/"head.json").read_bytes())["center_means"]}
+        hist={**hist,"center_means":json.loads(head_path.read_bytes())["center_means"]}
     return models,hist
 
 def infer(models,hist,f,arm,cols,threads):
@@ -430,7 +432,65 @@ def target_window(dev,win,stress):
     need(len(va)>0,"无验证样本 "+win)
     return min(cut,va._decision.min()),va
 
-def fit_cell(arm,win,out,smoke,warm,seeds=None):
+MODEL_FILE={"lightgbm":"lgb-{}.txt","xgboost":"xgb-{}.ubj","catboost":"cat-{}.cbm"}
+
+
+def family_files(ident,family):
+    names=[f"head_{family}.json",*(MODEL_FILE[family].format(s) for s in ident["seeds"])]
+    parts=("history","evaluation") if ident["policy_memory"] else ("evaluation",)
+    return {f"{part}_{'-'.join(markets)}/{name}" for part in parts
+            for markets,_ in ident["heads"] for name in names}
+
+
+def verify_family(dest,ident,family):
+    path=dest/f"family_{family}.receipt.json"
+    need(path.is_file(),f"缺少 {family} 分族回执: {path}")
+    rec=json.loads(path.read_bytes())
+    files=rec.get("files",{})
+    expected=family_files(ident,family)
+    expected_fits=len(ident["heads"])*len(ident["seeds"])*(2 if ident["policy_memory"] else 1)
+    need(rec.get("identity")==ident and rec.get("family")==family and rec.get("physical_fits")==expected_fits and set(files)==expected and
+         all((dest/k).is_file() and sha(dest/k)==files[k] for k in expected),
+         f"{family} 分族身份、文件清单或 SHA 不匹配")
+    return rec
+
+
+def publish_shard(stage,dest,name,rec):
+    # 平台间只拷贝各自文件；同文件系统暂存，原子发布回执最后一步。
+    dest.mkdir(parents=True,exist_ok=True)
+    for p in sorted(stage.rglob("*")):
+        if p.is_file():
+            target=dest/p.relative_to(stage);target.parent.mkdir(exist_ok=True)
+            p.replace(target)
+    write(stage/name,rec);(stage/name).replace(dest/name)
+
+
+def load_families(folder,ident,threads):
+    import lightgbm as lgb
+    import xgboost as xgb
+    metas=[json.loads((folder/f"head_{f}.json").read_bytes()) for f in ident["priors"]]
+    meta=metas[0]
+    need(all(m==meta for m in metas) and meta["arm"]==ident["arm"] and
+         meta["cols"]==ident["columns"] and meta["seeds"]==ident["seeds"] and
+         meta["families"]==list(ident["priors"]) and meta["priors"]==ident["priors"],
+         "分族训练头元数据不一致")
+    models=[]
+    for family in ident["priors"]:  # 顺序严格与单机 train_head 相同
+        for seed in ident["seeds"]:
+            path=folder/MODEL_FILE[family].format(seed)
+            if family=="lightgbm":model=lgb.Booster(model_file=str(path))
+            elif family=="xgboost":
+                model=xgb.Booster(params={"nthread":threads});model.load_model(path)
+            else:
+                from catboost import CatBoostClassifier
+                model=CatBoostClassifier();model.load_model(str(path))
+            models.append((family,model))
+    hist=meta["hist"].copy()
+    if "center_means" in meta:hist["center_means"]=meta["center_means"]
+    return models,hist,meta
+
+
+def fit_cell(arm,win,out,smoke,warm,seeds=None,family=None,merge=False):
     t=time.monotonic();out=Path(out);dest=out/arm/win; dest.parent.mkdir(exist_ok=True,parents=True)
     ident=identity(arm,win,smoke,warm,STATE["receipt"],STATE["dev"].columns,seeds)
     if win=="freeze":
@@ -438,7 +498,18 @@ def fit_cell(arm,win,out,smoke,warm,seeds=None):
             STATE["stress"],STATE["pressure"]=load_role(STATE["source"],"stress",smoke)
         need(STATE["pressure"]["schema"]==STATE["receipt"]["schema"],"开发与压力来源口径不一")
         ident["pressure"]=source_rows_sha(STATE["pressure"])
-    if dest.exists():return verify_cell(dest,ident)
+    families=ident["priors"]
+    split=family is not None
+    need(not split or (family in families and not merge),"未知或冲突的分族模式")
+    shard_name=f"family_{family}.receipt.json"
+    if split and (dest/shard_name).exists():return verify_family(dest,ident,family)
+    # 即便正式 OOF 已存在，显式合并仍先确认各族完整且与本次口径一致。
+    shards={f:verify_family(dest,ident,f) for f in families} if merge else {}
+    if (dest/"receipt.json").exists() or (dest.exists() and not (merge or split)):
+        need(not split,"已有正式分片，拒绝覆盖模型")
+        rec=verify_cell(dest,ident)
+        need(not merge or rec.get("merge_fits")==0,"不可用已有单机产物覆盖分族合并")
+        return rec
     dev=STATE["dev"];cut,valid=target_window(dev,win,STATE.get("stress"))
     ctx_start=cut-pd.Timedelta(days=61)
     parts=[("evaluation",cut,valid)]
@@ -448,7 +519,7 @@ def fit_cell(arm,win,out,smoke,warm,seeds=None):
         parts.insert(0,("history",ctx_start,ctx))
     cols=ident["columns"]; threads=STATE["threads"];seeds=ident["seeds"]
     proofs=[];out_parts=[];physical=0
-    total=len(parts)*len(plan(arm))*len(seeds)*(3 if arm in (ARMS[2],ARMS[4]) else 2)
+    total=len(parts)*len(plan(arm))*len(seeds)*(1 if split else len(families))
     def progress(label):
         nonlocal physical
         physical+=1; secs=time.monotonic()-t
@@ -459,7 +530,7 @@ def fit_cell(arm,win,out,smoke,warm,seeds=None):
             z=z.copy();z["partition"]=part; z["window_id"]=win
             meta=z[[c for c in META if c in z]].copy()
             shocks={k:z for k in ("base",)}
-            if arm in SHOCK:
+            if arm in SHOCK and not split:
                 # 用同一原始双边、同场、同一模型重推，绝非重排旧分。原报价、实水账保持独立。
                 for k,delta in list(SCEN.items())[1:]:
                     raw,calc=b4.shock(z,"both_opposite",delta,42,return_features=True)
@@ -474,16 +545,33 @@ def fit_cell(arm,win,out,smoke,warm,seeds=None):
                 tr=split_history(dev,bound,months,mk); keep=z.mcat.isin(mk)
                 need(keep.any() and not set(tr.match_id)&set(z.loc[keep,"match_id"]),"同场跨训练/测试或市场为空")
                 key=part+"_"+"-".join(mk); sub=stage/key;sub.mkdir()
-                models,hist=train_head(tr,cols,arm,seeds,sub,smoke,threads,STATE["device"],progress,bound)
-                for k,g in shocks.items():
-                    pred=infer(models,hist,g.loc[keep],arm,cols,threads)
-                    meta.loc[keep,[k+"_"+c for c in P]]=pred
+                if merge:
+                    models,hist,spec=load_families(dest/key,ident,threads)
+                    write(sub/"head.json",spec)
+                else:
+                    models,hist=train_head(tr,cols,arm,seeds,sub,smoke,threads,STATE["device"],progress,bound,
+                                           only_family=family)
+                if not split:
+                    for k,g in shocks.items():
+                        pred=infer(models,hist,g.loc[keep],arm,cols,threads)
+                        meta.loc[keep,[k+"_"+c for c in P]]=pred
                 proofs.append(dict(part=part,markets=mk,months=months,rows=len(tr),cut=bound.isoformat(),
                     earliest=tr._ready.min().isoformat(),latest=tr._ready.max().isoformat(),
                     train_seasons=sorted(tr.season.unique()),eval_rows=int(keep.sum())))
                 del models
-            for k in shocks:legality(meta[[k+"_"+c for c in P]].to_numpy(),meta.legal_mask)
-            out_parts.append(meta)
+            if not split:
+                for k in shocks:legality(meta[[k+"_"+c for c in P]].to_numpy(),meta.legal_mask)
+                out_parts.append(meta)
+                if merge:
+                    meta.to_parquet(stage/("history_oof.parquet" if part=="history" else "oof.parquet"),index=False)
+        if split:
+            files={k:sha(stage/k) for k in sorted(family_files(ident,family))}
+            need(physical==total,"单族训练次数偏离计划")
+            rec=dict(identity=ident,family=family,physical_fits=physical,files=files,
+                     audit_env={"library":version(family),"requested_device":STATE["device"] if family=="xgboost" else "cpu"})
+            publish_shard(stage,dest,shard_name,rec)
+            return rec
+        if merge:physical=sum(r["physical_fits"] for r in shards.values())
         pd.concat(out_parts,ignore_index=True).to_parquet(stage/"predictions.parquet",index=False)
         info=psutil.Process().memory_info()
         rec=dict(identity=ident,physical_fits=physical,folds=proofs,water_sensitive=arm in SHOCK,
@@ -494,7 +582,14 @@ def fit_cell(arm,win,out,smoke,warm,seeds=None):
             audit_env={k:version(k) for k in ("lightgbm","xgboost","numpy","pandas","pyarrow",*(("catboost",) if arm in (ARMS[2],ARMS[4]) else ()))},
             files={p.relative_to(stage).as_posix():sha(p) for p in sorted(stage.rglob("*")) if p.is_file()})
         need(physical==total,"训练物理次数偏离计划")
-        write(stage/"receipt.json",rec);stage.rename(dest)
+        if merge:
+            for f,shard in shards.items():
+                rec["files"].update(shard["files"])
+                name=f"family_{f}.receipt.json";rec["files"][name]=sha(dest/name)
+            rec["merge_fits"]=0
+            publish_shard(stage,dest,"receipt.json",rec)
+        else:
+            write(stage/"receipt.json",rec);stage.rename(dest)
     return rec
 
 def keyset(f):
@@ -798,6 +893,9 @@ def main(argv=None):
     ap.add_argument("--source",type=Path,default=DATA/"v4_true_t20_native_strict7_v4")
     ap.add_argument("--out-root",type=Path,required=True);ap.add_argument("--workers",type=int,default=2)
     ap.add_argument("--threads",type=int,default=6);ap.add_argument("--xgb-device",choices=("auto","cuda","cpu"),default="auto")
+    modes=ap.add_mutually_exclusive_group()
+    modes.add_argument("--families",help="仅训练指定树族（逗号分隔），不生成正式 OOF")
+    modes.add_argument("--merge-families",action="store_true",help="原地验签并用全族权重合并推理；不训练")
     ap.add_argument("--seeds",type=parse_seeds,help="覆盖配方种子列表，例如 42,2024；使用独立输出目录")
     ap.add_argument("--smoke",action="store_true");ap.add_argument("--eval-only",action="store_true")
     ap.add_argument("--policy-grid",action="store_true",help="相同已验签 OOF 重放四个 EV 门槛×五种排序；使用 --eval-only 即零拟合")
@@ -811,12 +909,16 @@ def main(argv=None):
     for protected in (DATA/"v4_true_t20_native_v1",DATA/"v4_t20_card_window_and_51f_v1",args.source,ROOT,MAIN/"model"):
         need(not args.out_root.is_relative_to(protected.resolve()),"输出目录不能覆盖签名资产或仓库源码")
     if args.smoke:need(len(arms)<=2 and len(wins)==1,"短烟测仅允许1窗 / 至多2臂")
-    count=len(wins)*sum(len(plan(a))*len(prior_recipe(a))*len(run_seeds(a,args.smoke,args.seeds)) for a in arms)
-    if not args.eval_only:
+    selected={a:parse_subset(args.families,prior_recipe(a),"家族") if args.families is not None else [None] for a in arms}
+    need(not args.eval_only or (args.families is None and not args.merge_families),"仅评估不与分族训练或合并混用")
+    count=len(wins)*sum(len(plan(a))*(len(selected[a]) if args.families is not None else len(prior_recipe(a)))
+                        *len(run_seeds(a,args.smoke,args.seeds)) for a in arms)
+    if not (args.eval_only or args.merge_families):
         print(f"物理拟合：验证模型 {count} + 前置样本外历史 {count if not_cold(args) else 0}",flush=True)
         need(args.smoke or args.cold_diagnostic or args.accept_history_fits,"额外前置拟合未获预算；如同意请显式 --accept-history-fits")
     if args.eval_only:evaluation(args,arms,wins);return
-    jobs=[(arm,w,str(args.out_root),args.smoke,not_cold(args),args.seeds) for w in wins for arm in arms]
+    jobs=[(arm,w,str(args.out_root),args.smoke,not_cold(args),args.seeds,f,args.merge_families)
+          for w in wins for arm in arms for f in selected[arm]]
     start=time.monotonic();init=(str(args.source),args.smoke,args.threads,args.xgb_device)
     def done(i,rec):
         wall=time.monotonic()-start

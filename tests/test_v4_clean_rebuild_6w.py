@@ -325,3 +325,106 @@ def test_watchdog_percent_help():
     result=subprocess.run([sys.executable,"-B",str(r.ROOT/"scripts/local_task_watchdog.py"),"--help"],
                           capture_output=True)
     assert result.returncode==0 and b"88%" in result.stdout and b"88%%" not in result.stdout
+
+
+def split_fixture_rows():
+    rng=np.random.default_rng(419)
+    start=pd.Timestamp("2023-11-01",tz="UTC")
+    pair=0;records=[]
+    for fid in range(400):
+        # June/July trains both folds; October and November are disjoint forward packets.
+        when=(start+pd.Timedelta(days=(-115+fid%27 if fid<344 else -27+fid%23 if fid<372 else 1+fid%23),
+                                 hours=fid%12))
+        for m in range(1+fid%3):
+            market=r.SECTORS[(fid+m)%3]
+            line=2+rng.integers(4)/4;pair+=1
+            for j,side in enumerate(("over","under")):
+                records.append((np.int64(2**31+fid+1),when,market,str(pair),side,line,j))
+    f=pd.DataFrame(records,columns=["match_id","kickoff_utc","mcat","pair_id","side","line","j"])
+    f=f.assign(market_key=f.mcat+"_total",kind="total",market=f.mcat+"_total",season="2023-24",
+        side_tag=f.side,hk_odds=.72+rng.random(len(f))*.4,is_star=0,is_half=0,eligible=True,
+        referee_valid=True,league="synthetic",price_origin="observed",quote_bookmaker="Bet365",
+        has_crown_parent=False,fixture_uses_close_proxy=False,quote_price_kind="observed_tick",
+        pool_tag="Real_Asian",opportunity_key=f.pair_id+"_"+f.side,
+        decision_at=f.kickoff_utc-pd.Timedelta(minutes=20),label_available_at=f.kickoff_utc+pd.Timedelta(minutes=150))
+    f=f.assign(_decision=f.decision_at,_ready=f.label_available_at,sales_day=f.kickoff_utc.dt.date,
+               legal_mask=r.b4.geometry(f)[2])
+    pb=r.bits(f.legal_mask);ev=r.U[np.argmax(np.where(pb[::2],rng.random((len(f)//2,5)),-1),axis=1)]
+    f["unit"]=np.column_stack([ev,-ev]).ravel()
+    f=f.assign(shift_unit=f.unit,shift_line=f.line+.25,shift_hk=f.hk_odds,pure_unit=f.unit,
+               pnl_w=r.settlement_pnl(f.unit,f.hk_odds),unbeaten=f.unit.ge(0),hit=f.unit.gt(0),y_unb=f.unit.ge(0))
+    for c in r.LIVE:f[c]=rng.normal(size=len(f))
+    f.loc[::7,"tgt_unit_mean"]=np.nan
+    for c in r.b4.MP:f[c]=rng.uniform(.02,.98,len(f))
+    assert all(set(group.unit)==set(r.U) for _,group in f.groupby("mcat"))
+    assert np.ptp(r.fit_weights(f,"match"))>0 and f.tgt_unit_mean.isna().any()
+    assert np.ptp(r.prior(r.THEORY,f,f.legal_mask.to_numpy(),{})[pb])>.1
+    return f
+
+
+@pytest.mark.parametrize("arm",["F_center",r.ARMS[2]])
+def test_family_split_cli_roundtrip(tmp_path_factory,monkeypatch,arm):
+    import shutil
+    tmp_path=tmp_path_factory.mktemp("split")  # CLI forbids outputs under repo, including its custom tmp_path fixture
+    f=split_fixture_rows();w=r.SIX[0];source=tmp_path/"src";(source/"dev").mkdir(parents=True)
+    f.to_parquet(source/"dev/rows.parquet",index=False)
+    rec={"schema":r.STRICT,"files":{"rows.parquet":r.sha(source/"dev/rows.parquet")}}
+    r.write(source/"dev/receipt.json",rec)
+    cfg=r.tree_config.load_config(r.ROOT/"configs/research_base_v1.yaml")
+    monkeypatch.setattr(r,"STATE",dict(dev=f,receipt=rec,cfg=cfg,threads=1,device="cpu"))
+    monkeypatch.setattr(r,"worker",lambda *_:None)  # only replace ingestion: same signed synthetic frame for every run
+    monkeypatch.setitem(r.V4_REBUILD_6W,arm,{**r.V4_REBUILD_6W[arm],"train_weight":"match"})
+    def run(out,*flags):
+        r.main(["--source",str(source),"--out-root",str(out),"--arms",arm,"--windows",w,
+                "--smoke","--workers","1","--threads","1","--xgb-device","cpu","--seeds","42,2024",*flags])
+    def cell(out):return out/arm/w
+    full=tmp_path/"single";merged=tmp_path/"merged";families=list(r.prior_recipe(arm))
+    for invalid in ("lightgbm,lightgbm","", "unsupported"):
+        with pytest.raises(ValueError):run(merged,"--families",invalid)
+    run(full)
+    assert not list(cell(full).glob("family_*")) and not (cell(full)/"oof.parquet").exists()
+    for fam in reversed(families):  # deliberately transfer in another order
+        host=tmp_path/fam;run(host,"--families",fam)
+        with monkeypatch.context() as m:
+            m.setattr(r,"train_head",lambda *a,**k:pytest.fail("signed shard retrained"))
+            run(host,"--families",fam)
+        assert not list(cell(host).rglob("head.json")) and not (cell(host)/"receipt.json").exists()
+        assert {p.name for p in cell(host).glob("family_*.receipt.json")}=={f"family_{fam}.receipt.json"}
+        shard=json.loads((cell(host)/f"family_{fam}.receipt.json").read_bytes())
+        assert set(shard["files"])==r.family_files(shard["identity"],fam)
+        shutil.copytree(cell(host),cell(merged),dirs_exist_ok=True)
+        if fam!=families[0]:
+            with pytest.raises(ValueError,match="缺少"):run(merged,"--merge-families")
+            assert not (cell(merged)/"receipt.json").exists()
+    monkeypatch.setattr(r,"train_head",lambda *a,**k:pytest.fail("merge retrained"))
+    receipt=cell(merged)/"family_lightgbm.receipt.json";orig=receipt.read_bytes()
+    altered=json.loads(orig);altered["identity"]["seeds"]=[11];r.write(receipt,altered)
+    with pytest.raises(ValueError,match="不匹配"):run(merged,"--merge-families")
+    receipt.write_bytes(orig)
+    model=next(cell(merged).rglob("lgb-42.txt"));raw=model.read_bytes();model.write_bytes(raw+b"!")
+    with pytest.raises(ValueError,match="不匹配"):run(merged,"--merge-families")
+    model.write_bytes(raw)
+    # A valid shard digest still cannot waive cross-family frozen metadata agreement.
+    meta=next(cell(merged).rglob("head_lightgbm.json"));raw=meta.read_bytes()
+    r.write(meta,{**json.loads(raw),"effective_weight":-1})
+    altered=json.loads(orig);altered["files"][meta.relative_to(cell(merged)).as_posix()]=r.sha(meta);r.write(receipt,altered)
+    with pytest.raises(ValueError,match="元数据不一致"):run(merged,"--merge-families")
+    meta.write_bytes(raw);receipt.write_bytes(orig)
+    assert not (cell(merged)/"receipt.json").exists()
+    run(merged,"--merge-families"); run(merged,"--merge-families")
+    expected=pd.read_parquet(cell(full)/"predictions.parquet")
+    actual=pd.read_parquet(cell(merged)/"predictions.parquet")
+    pd.testing.assert_frame_equal(expected,actual,rtol=0,atol=1e-12)
+    for part,name in (("evaluation","oof"),("history","history_oof")):
+        want=expected.loc[expected.partition.eq(part)].reset_index(drop=True)
+        got=pd.read_parquet(cell(merged)/(name+".parquet"))
+        pd.testing.assert_frame_equal(want,got,rtol=0,atol=1e-12)
+        cols=["base_"+c for c in r.P];delta=np.abs(want[cols].to_numpy()-got[cols].to_numpy()).max()
+        assert len(got)>0 and got[cols].nunique().max()>1 and delta<=1e-12
+        print("split",arm,part,"rows",len(got),"max_abs",delta)
+    ident=r.identity(arm,w,True,True,rec,f.columns,[42,2024])
+    merged_rec=r.verify_cell(cell(merged),ident)
+    assert merged_rec["physical_fits"]==r.verify_cell(cell(full),ident)["physical_fits"] and merged_rec["merge_fits"]==0
+    print("merged",arm,"seconds",merged_rec["seconds"],"all original fits",merged_rec["physical_fits"])
+    run(merged,"--eval-only","--policy-grid")
+    assert (merged/"evaluation_grid/receipt.json").is_file()
