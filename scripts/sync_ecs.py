@@ -297,8 +297,11 @@ def pull(args, root, runtime, transport):
             publish_feed(feed, root / "output/studio_feed", tmp / "previous")
             os.replace(package, runtime / "cloud_sync_latest.tar.gz")
             atomic_json(state, {"through_utc": now.isoformat(), "days": days})
-        if conflicts and not args.dry_run:
-            notify("pull 同键冲突（未覆盖）", str(conflicts))
+        # 赛后上游偶尔修订的客观事件表保留本机版、仅记日志；仅核心交易与快照表同键冲突发邮件告警。
+        silent_tables = {"fixtures", "fixture_events", "fixture_odds"}
+        alert_conflicts = {table: n for table, n in conflicts.items() if table not in silent_tables}
+        if alert_conflicts and not args.dry_run:
+            notify("pull 同键冲突（未覆盖）", str(alert_conflicts))
         return 0
 
 

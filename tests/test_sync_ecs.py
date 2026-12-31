@@ -85,7 +85,8 @@ def test_pull_executes_same_exporter_without_remote_install(tmp_path, monkeypatc
     conn.close()
     assert (local / "output/studio_feed/latest_picks.json").read_text() == '{"day":"today"}'
     assert (local / "data/runtime/cloud_delta_sync_state.json").exists()
-    assert any("同键冲突" in title for title, _ in no_network_alert)
+    # fixtures / fixture_odds 属于赛后可修订表，保留本机原值但不发噪音告警邮件。
+    assert not no_network_alert
     assert sync.main(cli("pull"), root=local) == 0
     with sqlite3.connect(dest) as conn:
         assert conn.execute("SELECT count(*) FROM fixture_events").fetchone()[0] == 1
@@ -208,3 +209,26 @@ def test_lock_is_exclusive(tmp_path):
                 pytest.fail("second lock acquired")
     with sync.sync_lock(p):
         pass
+
+
+def test_pull_conflict_alert_filters_postmatch_tables(tmp_path, monkeypatch, no_network_alert):
+    """赛后修订类表冲突仅记日志不发邮件，核心生产表冲突照常发告警。"""
+    (tmp_path / "data/runtime").mkdir(parents=True)
+
+    def _run_with(counts):
+        no_network_alert.clear()
+        class DummyTransport:
+            def ssh(self, cmd, *, input, stdout):
+                stdout.write(b"ok")
+        monkeypatch.setattr(sync, "Transport", lambda *a: DummyTransport())
+        monkeypatch.setattr(sync, "stage_bundle", lambda pkg, dst: (tmp_path / "in.db", tmp_path / "feed"))
+        monkeypatch.setattr(sync, "publish_feed", lambda *a, **k: None)
+        monkeypatch.setattr(sync.delta, "merge_delta", lambda ns: counts)
+        assert sync.main(cli("pull"), root=tmp_path) == 0
+
+    _run_with({"fixture_events": (0, 50, 0, 1), "fixtures": (0, 50, 0, 1), "v2_decisions": (0, 10, 0, 0)})
+    assert len(no_network_alert) == 0
+
+    _run_with({"fixture_events": (0, 50, 0, 1), "v2_decisions": (0, 10, 0, 2)})
+    assert len(no_network_alert) == 1
+    assert "v2_decisions" in no_network_alert[0][1] and "fixture_events" not in no_network_alert[0][1]
