@@ -33,8 +33,9 @@ UNIT = np.array([-1., -.5, 0., .5, 1.])
 KEY = ["match_id", "market_key", "side_tag", "line", "price_origin"]
 MARKETS = ("goal", "corner", "card")
 ARMS = ("R0_market_only", "M1a_split3_48m", "W_crown_weight")
+# 仅保留纯盘口报价、几何与合法动态报价列；water_edge_eff 依赖球队历史 11v11 基本面，严禁混入 R0。
 MARKET_X = ("line", "eff_line", "hk_odds", "opp_hk_odds", "is_half", "is_star",
-            "is_int_line", "is_quarter_line", "water_edge_eff", "mkt_water_skew",
+            "is_int_line", "is_quarter_line", "mkt_water_skew",
             "imp_1x2_h_prob", "imp_1x2_d_prob", "imp_1x2_gap", "open_bm_spread",
             "open_line_shift_abs", "quote_age_min", "early_to_t20_line_delta",
             "early_to_t20_water_delta")

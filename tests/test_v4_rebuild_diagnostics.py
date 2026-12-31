@@ -87,11 +87,13 @@ def test_market_only_has_no_team_or_ref_or_postmatch_features():
     f=frame(2)
     for c in d.MARKET_X:
         if c not in f:f[c]=.1
-    f=f.assign(kind="hcap",ref_cards_bayes=999.,has_live_xi_mask=1)
+    f=f.assign(kind="hcap",ref_cards_bayes=999.,has_live_xi_mask=1,water_edge_eff=0.42)
     x=d.market_features(f)
     assert {"line","hk_odds","mcat_corner","early_to_t20_line_delta"}<=set(x)
-    assert not {"unit","match_id","ref_cards_bayes","has_live_xi_mask"} & set(x)
-    pd.testing.assert_frame_equal(x,d.market_features(f.assign(unit=999.,ref_cards_bayes=-999.)))
+    assert not {"unit","match_id","ref_cards_bayes","has_live_xi_mask","water_edge_eff"} & set(x)
+    pd.testing.assert_frame_equal(
+        x, d.market_features(f.assign(unit=999.,ref_cards_bayes=-999.,water_edge_eff=-9.9))
+    )
 
 
 @pytest.mark.parametrize("arm",d.ARMS)
