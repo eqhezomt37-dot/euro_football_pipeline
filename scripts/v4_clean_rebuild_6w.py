@@ -76,16 +76,69 @@ def plan(arm):
 def columns(arm,available):
     spec=V4_REBUILD_6W[arm]
     cols=list(spec["features"])
-    need(len(cols)==len(set(cols)) and set(cols)<=set(available),"注册特征缺列或重复")
+    raw=set(cols)
+    if spec.get("one_hot"):
+        raw=set(recipes.MARKET_X)|{c for c,_ in recipes.ONE_HOT}
+    if "center_by_kind" in spec:
+        raw=(raw-{"is_over"})|{"kind","side_tag"}
+    need(len(cols)==len(set(cols)) and raw<=set(available),"注册特征缺列或重复")
     if "dynamic" in spec:
         need(set(spec["dynamic"])<=set(available),"缺少三项动态特征")
         cols+= [c for c in spec["optional"]+spec["dynamic"] if c in available and c not in cols]
     recipes.check_train_features(cols)
     return cols
 
-def model_x(f,cols,arm):
+def kind_sides(f):
+    total=f.kind.isin(("total","team_total"))
+    hcap=f.kind.isin(("hcap",))
+    need(((total & f.side_tag.isin(("over","under"))) |
+          (hcap & f.side_tag.isin(("home","away")))).all(),"盘口类型/方向非法")
+    return total.to_numpy(dtype=bool)
+
+def fit_center_means(tr,arm,cutoff):
+    # Same fold as the model; never estimate means on the prediction batch.
+    need(cutoff is not None and len(tr)>0 and tr.season.ne("2026-27").all()
+         and tr._decision.lt(cutoff).all() and tr._ready.le(cutoff).all(),"中心化训练折未成熟或包含压力季")
+    kind_sides(tr)
+    result={}
+    for kind,cols in V4_REBUILD_6W[arm]["center_by_kind"].items():
+        positive="home" if kind=="hcap" else "over"
+        bucket=tr.loc[tr.kind.eq(kind)&tr.side_tag.eq(positive),cols]
+        means=bucket.mean(skipna=True)
+        need(not np.isinf(means.to_numpy(dtype=np.float64)).any(),"中心化训练均值无穷")
+        result[kind]=means.fillna(0.).astype("float64").to_dict()
+    return result
+
+def model_x(f,cols,arm,center_means=None):
     recipes.check_train_features(cols)
-    x=f[cols].to_numpy(dtype=np.float64,copy=True)
+    spec=V4_REBUILD_6W[arm]
+    if spec.get("one_hot"):
+        kind_sides(f)
+        values={}
+        for c,levels in recipes.ONE_HOT:
+            need(f[c].isin(levels).all(),"未知类别 "+c)
+            values.update({c+"_"+v:f[c].eq(v).to_numpy(dtype=np.float64) for v in levels})
+        x=np.column_stack([values[c] if c in values else f[c].to_numpy(dtype=np.float64) for c in cols])
+    elif "center_by_kind" in spec:
+        total=kind_sides(f)
+        sign=np.where(f.side_tag.isin(("over","home")),1.,-1.)
+        over=np.where(total,sign,0.)
+        x=np.column_stack([over if c=="is_over" else f[c].to_numpy(dtype=np.float64) for c in cols])
+        group=spec["center_by_kind"]
+        need(isinstance(center_means,dict) and set(center_means)==set(group),"缺少冻结分桶均值")
+        for kind,center_cols in group.items():
+            means=center_means[kind]
+            need(isinstance(means,dict) and set(means)==set(center_cols)
+                 and np.isfinite(list(means.values())).all(),"冻结分桶均值不合法")
+            rows=f.kind.eq(kind).to_numpy()
+            for c in center_cols:
+                j=cols.index(c)
+                x[rows,j]-=sign[rows]*means[c]
+    else:
+        x=f[cols].to_numpy(dtype=np.float64,copy=True)
+    if "margin_sharpe_clip" in spec:
+        j=cols.index("margin_sharpe")
+        x[:,j]=np.clip(x[:,j],*spec["margin_sharpe_clip"])
     if arm==ARMS[5]:
         width=V4_REBUILD_6W[arm]["bin_width"]
         for c in V4_REBUILD_6W[arm]["bin_columns"]:
@@ -211,7 +264,7 @@ def load_role(source,role,smoke):
     if not smoke:
         validate_builder(rec,role)
     schema=pq.ParquetFile(path).schema.names
-    cols=[c for c in dict.fromkeys(META+LIVE+list(DORMANT+DYNAMIC)+["market","eff_line","opp_hk_odds","side","bookmaker","_when","feature_missing_contract"]) if c in schema]
+    cols=[c for c in dict.fromkeys(META+LIVE+list(DORMANT+DYNAMIC)+list(recipes.MARKET_X)+["season_round","market","eff_line","opp_hk_odds","side","bookmaker","_when","feature_missing_contract"]) if c in schema]
     f=pd.read_parquet(path,columns=cols);need(len(f)==rec["rows"],"行数不符")
     flags(f,role)
     if not smoke:
@@ -247,7 +300,8 @@ def train_head(tr,cols,arm,seeds,where,smoke,threads,device,announce,cutoff=None
     import lightgbm as lgb
     import xgboost as xgb
     cfg=STATE["cfg"]["models"]
-    x=model_x(tr,cols,arm); mask=b4.geometry(tr)[2]
+    center_means=fit_center_means(tr,arm,cutoff) if "center_by_kind" in V4_REBUILD_6W[arm] else None
+    x=model_x(tr,cols,arm,center_means); mask=b4.geometry(tr)[2]
     y=np.searchsorted(U,tr.unit.to_numpy())
     need(np.isin(tr.unit,U).all() and bits(mask)[np.arange(len(y)),y].all(),"训练标签违反格点")
     recipe=prior_recipe(arm)
@@ -278,13 +332,18 @@ def train_head(tr,cols,arm,seeds,where,smoke,threads,device,announce,cutoff=None
                 model.fit(Pool(x,label=y,weight=weights,baseline=margin));model.save_model(str(where/f"cat-{seed}.cbm"))
             models.append((family,model))
             announce(f"{family}第{i+1}/{len(seeds)}轮完")
-    write(where/"head.json",dict(arm=arm,cols=cols,hist=hist,seeds=seeds,families=list(recipe),priors=recipe,
-        train_weight=V4_REBUILD_6W[arm].get("train_weight","row"),effective_weight=float(len(tr) if weights is None else weights.sum())))
+    meta=dict(arm=arm,cols=cols,hist=hist,seeds=seeds,families=list(recipe),priors=recipe,
+        train_weight=V4_REBUILD_6W[arm].get("train_weight","row"),effective_weight=float(len(tr) if weights is None else weights.sum()))
+    if center_means is not None:
+        meta["center_means"]=center_means
+    write(where/"head.json",meta)
+    if center_means is not None:
+        hist={**hist,"center_means":json.loads((where/"head.json").read_bytes())["center_means"]}
     return models,hist
 
 def infer(models,hist,f,arm,cols,threads):
     import xgboost as xgb
-    x=model_x(f,cols,arm);mask=b4.geometry(f)[2];recipe=prior_recipe(arm)
+    x=model_x(f,cols,arm,hist.get("center_means"));mask=b4.geometry(f)[2];recipe=prior_recipe(arm)
     # 同家族训练/推理同一种 margin；重复种子不重复计算格点先验。
     margins={kind:prior(kind,f,mask,hist) for kind in set(recipe.values())}
     got=[]
@@ -578,7 +637,7 @@ def evaluation(args,arms,wins):
     with_grid=getattr(args,"policy_grid",False)
     grid_start=time.monotonic();n_grid=len(arms)*len(wins)
     if with_grid:
-        tables.update(grid_all15=[],grid_observed15=[])
+        tables.update(grid_all15=[],grid_observed15=[],grid_observed6=[])
         grid_progress("启动",0,n_grid,grid_start)
     cells={}; manifest={}; full=not args.smoke and set(wins)==set(SIX)|{"freeze"}
     ref_status="未加载：分片/冒烟不引用正式六窗成绩"; refs={}
@@ -660,6 +719,8 @@ def evaluation(args,arms,wins):
             rows=grid_rows(grid,arm+" · "+sec+(" · 仅烟测" if args.smoke else "")+
                            ("" if not_cold(args) else " · 冷启动诊断"),weeks,"freeze" in wins)
             tables["grid_all15"].extend(rows["all"]);tables["grid_observed15"].extend(rows["observed_only"])
+            tables["grid_observed6"].extend(dict(zip(report.OBS,[row[k] for k in (
+                "方案 / 版本","注数","不败率","纯 unit","实水 PnL","实际 ROI")])) for row in rows["observed_only"])
     if full:
         v34,v1,refs=baselines()
         tables["all15"].extend([v34[0],v1[0]]);tables["observed6"].extend([v34[1],v1[1]])
@@ -677,7 +738,7 @@ def evaluation(args,arms,wins):
     with TemporaryDirectory(dir=out,prefix=".eval-") as tmp:
         stage=Path(tmp)/"sealed";stage.mkdir();result={}
         for name,rows in tables.items():
-            f=pd.DataFrame(rows,columns=stress_cards.NEW if name in ("all15","grid_all15","grid_observed15") else report.OBS if name=="observed6" else None)
+            f=pd.DataFrame(rows,columns=stress_cards.NEW if name in ("all15","grid_all15","grid_observed15") else report.OBS if name in ("observed6","grid_observed6") else None)
             result[name]=jsonrows(f);f.to_csv(stage/(name+".csv"),index=False,encoding="utf-8-sig")
         write(stage/"report.json",dict(**facts,tables=result))
         (stage/"report.md").write_text("# 六窗独立验证\n\n"+ref_status+"。压力季只读。\n\n"+

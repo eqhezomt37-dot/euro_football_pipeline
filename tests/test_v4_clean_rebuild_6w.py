@@ -114,3 +114,113 @@ def test_true_observed_excludes_close_proxy():
         quote_price_kind=["observed_tick", "titan_close_backfill", "titan_close_backfill", "model_derived"],
     ))
     assert r.is_true_observed(df).tolist() == [True, False, False, False]
+
+
+def test_feature_ladder_contracts():
+    rc=r.recipes
+    raw=set(rc.FEATURES_51)|set(rc.MARKET_X)|set(rc.PLUS_READY)|{"kind","mcat","side_tag"}
+    wanted={
+        "R0_market_only": rc.R0_FEATURES,
+        "Core26F": [c for c in rc.FEATURES_51 if c in (
+            "margin_mean","margin_sharpe","line_adv","tgt_unit_mean","mkt_water_skew",
+            "imp_1x2_h_prob","imp_1x2_d_prob","xm_hcap_cor_dir","xm_cor_to_goal","xm_half_cor_ratio",
+            "sos_edge_all","luck_overperf","rank_diff_dir","games_14d_dir","ref_cards_bayes",
+            "ref_home_bias_dir","card_ref_inter","ref_mkt_unit","new_coach_w5_dir","live_xi_overlap_dir",
+            "live_xi_foul_dir","live_xi_cards_dir","live_xi_mins_share_dir","state_adj_event_edge",
+            "state_adj_corner_shift","ad_event_edge")],
+        "Slim38F": [c for c in rc.FEATURES_51 if c not in (
+            "live_unexpected_out_dir","live_unexpected_in_dir","is_max100","water_edge_eff",
+            "imp_1x2_gap","fifa_callups_dir","fifa_starters_dir","fifa_mins_dir","pts_gap_dir",
+            "relegation_pressure_dir","tgt_margin_sharpe","games_7d_dir")],
+    }
+    wanted["F_center"]=wanted["Slim38F"]+["is_over"]
+    wanted["F_plus_ready"]=wanted["Slim38F"]+[
+        "early_to_t20_water_delta","ppda_edge","box_touches_edge","field_tilt_edge",
+        "is_half","is_star","is_int_line","season_round"]
+    for (arm,cols),n in zip(wanted.items(),(27,26,39,40,47)):
+        assert r.columns(arm,raw)==cols and len(cols)==n
+        assert arm not in r.ARMS and r.plan(arm)==r.plan(r.ARMS[0])
+        assert r.prior_recipe(arm)==rc.DUAL and rc.EXTRA_REBUILD[arm]["seeds"]==rc.SEEDS
+        assert "water_edge_eff" not in cols
+    with pytest.raises(ValueError):
+        r.columns("F_plus_ready", raw-{"season_round"})
+    for c in ("tm_injury_test","tm_fresh_injury_test","tm_susp_test"):
+        with pytest.raises(ValueError):
+            r.model_x(None,[c],"F_plus_ready")
+
+
+@pytest.mark.parametrize("arm",("Core26F","Slim38F","F_plus_ready"))
+def test_ladder_margin_clip_without_input_mutation(arm):
+    cols=r.recipes.EXTRA_REBUILD[arm]["features"]
+    f=pd.DataFrame({c:[-5.,np.nan,4.] for c in cols})
+    old=f.copy(deep=True)
+    x=r.model_x(f,cols,arm)
+    np.testing.assert_equal(x[:,cols.index("margin_sharpe")],[-3.,np.nan,3.])
+    assert x.shape==(3,len(cols))
+    pd.testing.assert_frame_equal(f,old)
+
+
+def test_market_one_hot_is_fixed_and_fails_closed():
+    rc=r.recipes
+    f=pd.DataFrame({c:[1.,2.,3.] for c in rc.MARKET_X})
+    f["kind"]=["hcap","total","team_total"]
+    f["side_tag"]=["away","over","under"]
+    f["mcat"]=["goal","corner","card"]
+    old=f.copy(deep=True)
+    x=r.model_x(f,rc.R0_FEATURES,"R0_market_only")
+    assert x.shape==(3,27)
+    np.testing.assert_equal(x[:,:17],f[list(rc.MARKET_X)].to_numpy())
+    np.testing.assert_equal(x[:,17:],[[1,0,0,1,0,0,0,1,0,0],
+        [0,1,0,0,1,0,0,0,1,0],[0,0,1,0,0,1,0,0,0,1]])
+    pd.testing.assert_frame_equal(f,old)
+    for col,val in (("kind","unknown"),("kind",pd.NA),("side_tag","home"),("side_tag",None),("mcat","unknown")):
+        bad=f.copy()
+        bad.loc[1,col]=val
+        with pytest.raises(ValueError):
+            r.model_x(bad,rc.R0_FEATURES,"R0_market_only")
+
+
+def test_center_mature_frozen_kind_buckets_and_mirror(tmp_path):
+    rc=r.recipes
+    cols=rc.SLIM_FEATURES+["is_over"]
+    cut=pd.Timestamp("2025-03-01",tz="UTC")
+    meta=dict(kind=["total"]*4+["team_total"]*4+["hcap"]*2,
+        side_tag=["over","under"]*4+["home","away"],season="2024-25",
+        _ready=cut-pd.Timedelta(days=1),_decision=cut-pd.Timedelta(days=2))
+    tr=pd.DataFrame({c:[4.,-4.,8.,-8.,2.,-2.,4.,-4.,10.,-10.] for c in rc.SLIM_FEATURES}).assign(**meta)
+    tr["continuity_w_dir"]=np.nan
+    orig=tr.copy(deep=True)
+    means=r.fit_center_means(tr,"F_center",cut)
+    assert set(means)=={"total","team_total","hcap"}
+    assert set(means["total"])==set(rc.CENTER_15) and len(means["total"])==15
+    assert set(means["hcap"])==set(rc.CENTER_HCAP_MATCH_7) and len(means["hcap"])==7
+    assert means["total"]["xg_edge_all"]==6 and means["team_total"]["xg_edge_all"]==3
+    assert means["total"]["continuity_w_dir"]==0.
+    p=tmp_path/"head.json"
+    r.write(p,{"center_means":means})
+    frozen=json.loads(p.read_bytes())["center_means"]
+    x=r.model_x(tr,cols,"F_center",frozen)
+    np.testing.assert_equal(x[:,cols.index("is_over")],[1.,-1.]*4+[0.,0.])
+    np.testing.assert_equal(x[:,cols.index("margin_sharpe")],[3.,-3.,3.,-3.,2.,-2.,3.,-3.,3.,-3.])
+    for c in rc.CENTER_15:
+        j=cols.index(c)
+        np.testing.assert_equal(x[0:8:2,j],-x[1:8:2,j])
+        if c not in rc.CENTER_HCAP_MATCH_7:
+            np.testing.assert_equal(x[-2:,j],tr[c].to_numpy()[-2:])
+        else:
+            np.testing.assert_equal(x[-2:,j],[0.,0.])
+    np.testing.assert_equal(x[:,cols.index("xg_edge_all")],[-2.,2.,2.,-2.,-1.,1.,1.,-1.,10.,-10.])
+    pd.testing.assert_frame_equal(tr,orig)
+    va=tr.copy(deep=True)
+    va["xg_edge_all"]+=100
+    y=r.model_x(va,cols,"F_center",frozen)
+    np.testing.assert_equal(y[:,cols.index("xg_edge_all")],x[:,cols.index("xg_edge_all")]+100)
+    assert r.fit_center_means(tr,"F_center",cut)==frozen
+    for bad in (tr.assign(_ready=cut+pd.Timedelta(seconds=1)),tr.assign(season="2026-27"),tr.assign(_decision=cut)):
+        with pytest.raises(ValueError):
+            r.fit_center_means(bad,"F_center",cut)
+    for bad in (tr.assign(kind="other"),tr.assign(kind=pd.NA),tr.assign(side_tag="away")):
+        with pytest.raises(ValueError):
+            r.model_x(bad,cols,"F_center",frozen)
+    with pytest.raises(ValueError):
+        r.model_x(tr,cols,"F_center")

@@ -85,7 +85,46 @@ BUCKET_PRIOR = "B04_C_mcat_half_mask_shrunk"
 PRIOR_STRENGTH = 12.   # 等价 12 个父桶样本，预先固定，不根据验证/压力季调节。
 EV_FLOORS = (.06, .08, .10, .12)
 GRID_RANKINGS = ("ev", "p_nb", .1, .25, .5)
+# Historical arm label Slim38F is retained; the registered contract has 39 columns.
+SLIM_DROP = (
+    "live_unexpected_out_dir", "live_unexpected_in_dir", "is_max100", "water_edge_eff",
+    "imp_1x2_gap", "fifa_callups_dir", "fifa_starters_dir", "fifa_mins_dir",
+    "pts_gap_dir", "relegation_pressure_dir", "tgt_margin_sharpe", "games_7d_dir",
+)
+SLIM_FEATURES = [c for c in FEATURES_51 if c not in SLIM_DROP]
+CORE_KEEP = (
+    "margin_mean", "margin_sharpe", "line_adv", "tgt_unit_mean", "mkt_water_skew",
+    "imp_1x2_h_prob", "imp_1x2_d_prob", "xm_hcap_cor_dir", "xm_cor_to_goal",
+    "xm_half_cor_ratio", "sos_edge_all", "luck_overperf", "rank_diff_dir",
+    "games_14d_dir", "ref_cards_bayes", "ref_home_bias_dir", "card_ref_inter",
+    "ref_mkt_unit", "new_coach_w5_dir", "live_xi_overlap_dir", "live_xi_foul_dir",
+    "live_xi_cards_dir", "live_xi_mins_share_dir", "state_adj_event_edge",
+    "state_adj_corner_shift", "ad_event_edge",
+)
+CORE_FEATURES = [c for c in FEATURES_51 if c in CORE_KEEP]
+CENTER_15 = (
+    "imp_1x2_h_prob", "imp_1x2_d_prob", "xm_cor_to_goal", "xm_half_cor_ratio",
+    "xg_edge_all", "rest_days_dir", "games_14d_dir", "ref_cards_bayes",
+    "ref_cards_r5", "ref_fouls_bayes", "continuity_w_dir", "live_xi_overlap_dir",
+    "live_xi_foul_dir", "live_xi_cards_dir", "live_xi_mins_share_dir",
+)
+CENTER_HCAP_MATCH_7 = (
+    "imp_1x2_h_prob", "imp_1x2_d_prob", "xm_cor_to_goal", "xm_half_cor_ratio",
+    "ref_cards_bayes", "ref_cards_r5", "ref_fouls_bayes",
+)
+PLUS_READY = (
+    "early_to_t20_water_delta", "ppda_edge", "box_touches_edge", "field_tilt_edge",
+    "is_half", "is_star", "is_int_line", "season_round",
+)
 EXTRA_REBUILD = {
+    "R0_market_only": dict(ANCHOR, name="R0_market_only", features=R0_FEATURES, one_hot=True),
+    "Core26F": dict(ANCHOR, name="Core26F", features=CORE_FEATURES, margin_sharpe_clip=[-3., 3.]),
+    "Slim38F": dict(ANCHOR, name="Slim38F", features=SLIM_FEATURES, margin_sharpe_clip=[-3., 3.]),
+    "F_center": dict(ANCHOR, name="F_center", features=SLIM_FEATURES+["is_over"],
+        margin_sharpe_clip=[-3., 3.], center_by_kind={
+            "total": list(CENTER_15), "team_total": list(CENTER_15), "hcap": list(CENTER_HCAP_MATCH_7)}),
+    "F_plus_ready": dict(ANCHOR, name="F_plus_ready", features=SLIM_FEATURES+list(PLUS_READY),
+        margin_sharpe_clip=[-3., 3.]),
     "X49_no_xi_discipline": dict(ANCHOR, name="X49_no_xi_discipline",
         features=[c for c in FEATURES_51 if c not in ("live_xi_foul_dir","live_xi_cards_dir")]),
     "X50_no_xi_out": dict(ANCHOR, name="X50_no_xi_out",
