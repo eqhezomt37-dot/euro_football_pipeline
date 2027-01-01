@@ -3,7 +3,23 @@
 这是 V4 当前进度的唯一入口；架构边界见[架构手册](ARCHITECTURE.md)。上半场工程收敛、M2 五线历史复刻、Research Base v1 冻结、M3 全系列科研（首轮 12 格、Batch 1–4、M3-T/T2、M3-MIC、M3-FINAL-CONVERGENCE/VALIDATION、M3-S）及 **V4 LAST-MILE 在线决策科学终局研究与生产工程闭环**均已完成；当前处于 **M4 生产实机验收前准备阶段（非发布切流）**。
 现役 V3.4、`main`（`6f711fa`）、`active.json` 和生产部署保持冻结；V3.4 历史运行状态查[归档交接](../archive/HANDOFF_v34_legacy.md)。
 
-## 当前最新进展（2026-12-31 · `strict7_v6` 第一波全 9 臂 2 种子 6 窗收官、Dot 满编专家团 P1 审计与异构拆族基础设施合入）
+## 当前最新进展（2027-01-01 · Stage 0 验收合入与全绿推送、仓外全自动 `v7` 流水线运行中、ECS 告警派查中）
+
+- **Stage 0 工程修复与 31 窗底座全绿合入（`refactor/v4-clean-architecture @ 819b442`，已推送远端，主仓全量无缓存 FAST `2,441 passed / 0 failed`）**：
+  - 独立验收并快进合入 Dot Max 提交 `3a28545`（12 文件，`+565/-124`），并补齐 3 处精准修补（`scripts/v4_clean_rebuild_6w.py:selected_window` 兼容单窗缺 `window_id`、`tests/test_p2_prematch_speed_e0.py` 对齐 `status` 列与 45 天回看左边界、`tests/test_architecture_health.py` 动态对齐 `len(DOCS)`）。
+  - **已落地的核心工程闭环**：① 仅在 `v4.native_missing.v1` 下将 `season_round` 统一为成熟已赛轮次 `team_played_min + 1`（`1..38`，越界拒收，V3.4 `native_live=False` 零影响）；② `prediction/feature_transforms.py` 统一线上/线下裁剪、分箱、归零与按盘种冻结均值变换，`verification/live_cutover.py` 新增可选 LF 归一 `NUMERIC_CORE` 的 `code_sha256` 数值核心验签（老 54F 包无字段零影响）；③ 修复 **P1-1**（`products/policy.py:_reconcile_maturity` 仅在历史账归并 `NaT -> KO+150m` 合法成熟升级，拒绝一切分数/赛时/报价/冲突时间戳）与 **P1-2**（`W-SUN` 跨月跨年周限额先扣历史再截月）；④ 打通 `--windows all31,freeze --continuous-oof`（28 非空开发月连续时轴 OOF + 压力季隔离）；⑤ `scripts/v4_recipes.py` 新增显式 4 臂（`Slim38F_dyn3`、`M1a_split3_48m`、`Slim38F_D1_bin05`、`Slim38F_D2_zero_water`）并扩展 `±0.03` 水位抖动体检。
+- **仓外零 AI 额度独立流水线正在自动推进（桌面黑框 `V4_OVERNIGHT_RUNNER`，产物目录 `D:\v4_local_runs\overnight_20270101\`）**：
+  - 由 `D:\v4_local_runs\overnight_20270101\v4_overnight_runner.py` 脱离 AGY 进程树独立执行（`state.json` 已标记 `stage0=DONE`，实时日志 `runner.log`，阶段汇报自动追加至 `MORNING_REPORT.md`，已提前修复 `_stage2_post_audit` 适配 `base_hk`/`base_p_*` 列名）。
+  - **自动串联 4 个阶段**：① **Stage 0.5（运行中）**：串行重建 `artifacts/v4_true_t20_native_strict7_v7/{dev,stress}` 与 `proxy7_v7/{dev,stress}`，4/4 `validate_builder` + `season_round == team_played_min + 1` + `wrong_1900_lock_count == 0` 验签，瘦身打包并同步 Kaggle 主力号 `xiao1129695` 私有集；② **Stage 1**：`strict7_v7` 上 9 臂 × 6 窗 + `freeze` × 2 种子补课波（双 Colab T4 专跑 XGBoost + Kaggle 5×4C CPU 专跑 LightGBM/CatBoost + 本地 2×4 自动补漏），按透明硬规则从新臂中选出 Top 1 与 `A0`、`Slim38F` 共同晋级；③ **Stage 2**：`strict7_v7` 上全 31 窗（28 活跃月）+ `freeze` × 5 种子正赛（`--continuous-oof`）+ 0 拟合 `EV+0.25·p_NB`、早/冬/春拆表、五态结算与 `(0.10, 0.20]` 角球影子审计；④ **Stage 3**：`proxy7_v7` 皇冠权重降权诊断（`1/0.5/0.25/0`），结束 `finally` 强制执行双 Colab `stop-all`。
+- **ECS 告警只读排障进行中（`Dot → GPT-6.2 Astra Max`，任务 `D:\dot_bus\ecs_alert_diag_20270101\`）**：已于 `11:46` 签收开工，严格只读排查深圳 2C2G ECS 的 `systemd` / `journalctl` / `flock`、`run_status_*.json`、磁盘内存 OOM、SQLite 完整性及魔搭接口；待 `002_dot.ready` 落盘后由 AGY 验收并向 Owner 汇报根因与最小修复方案（严禁擅自写盘或重启）。
+- **未完事项与后续待办清单（接手必看）**：
+  - **P0（立即收菜）**：读取 `D:\dot_bus\ecs_alert_diag_20270101\002_dot.md`，核验 ECS 告警根因、业务影响与最小修复方案，待 Owner 拍板后处置。
+  - **P1（核心实验验收与 V4 新 Baseline 定案）**：核查 `D:\v4_local_runs\overnight_20270101\{state.json,MORNING_REPORT.md,runner.log}` 与双 Colab `status all` 无残留；抽验 `strict7_v7` / `proxy7_v7` 4/4 验签及 Stage 1–3 全套结果（若有异常或漏格则局部续跑补齐）；按完整 15 列 `ALL 20` + 6 列 `observed_only` + `26-27` 只读（禁选型）+「底表 + 窗数 + 种子数」标签汇总，用权威 `_LiveReplay` 选单复核冠军臂早/冬/春与五态明细，请 Owner 拍板封定修好的 V4 新 Baseline，并同步刷新 `HANDOFF.md`、`FINDINGS.md` 及转发画图 AI。
+  - **P2（第二波本地特征与可选消融，待 Baseline 立住后）**：在定案后的 31 窗新 Baseline 上以独立 sidecar（不破 `v7` 构表签名）评估本地新矿特征（`ct_prevxi_collision8`、传中成功率、进球-射正差、近场总球波动率、`euro_race_per_game` 等）及必要时的单列留一精简；若重测比赛等权（**P1-3**）须先均值归 1 并冻结先验。
+  - **P3（M4 上线切流前准备，待 Owner 授权）**：为最终定案臂签发全新独立冻结包（显式写入 `feature_missing_contract`、`feature_transforms`、`center_means`、LF 归一 `code_sha256`），补齐 ECS 端 FIFA 自动同步脚本并完成隔离私库与 2C2G 干跑压测；未获明确批准前严禁触碰 `main`、`active.json` 与现役 V3.4 生产。
+- **诚实分维状态**：Stage 0 P1 修复与 31 窗引擎合入 **`DONE / VERIFIED（819b442，2,441 passed）`**｜Stage 0.5–3 仓外独立流水线 **`RUNNING（Stage 0.5 建 strict7_v7/dev 中）`**｜ECS 告警只读排查 **`RUNNING（Dot Max 已签收）`**｜V4 新 Baseline 封板 / 第二波特征 / M4 冻结包与 2C2G 干跑 **`PENDING`**｜`main` / `active.json` / 现役 V3.4 生产 **`UNCHANGED（冻结不切流）`**。
+
+## 历史进展（2026-12-31 · `strict7_v6` 第一波全 9 臂 2 种子 6 窗收官、Dot 满编专家团 P1 审计与异构拆族基础设施合入）
 
 - **第一波全 9 臂 6 窗 + `freeze` 2 种子快筛收官（`strict7_v6 · 共同 6 窗 + 26-27 只读 · 2 种子快筛 [42, 2024]`，63/63 格 SHA-256 验签通过，产物 `D:\v4_local_runs\v6_6w_fast2s_merged\evaluation_grid\`）**：
   - **`Slim38F`（39F 保守瘦身）双账断层第一**：默认 `EV>0.10 · 纯单位期望` 下，全池 `ALL 20` 达 `235` 单 / 不败 **`68.51%`**（去走 `66.21%`）/ **`+71.5U`**（三季 `+26 / +31.5 / +14`）/ 回撤 **`4.0U`** / 实水 **`+43.34W (+18.44% ROI)`** / 连黑 `4/2d`（对比 `A0` 51F `65.96% / +64.0U / +35.71W`）；独立纯真盘 `observed_only` 达 `220` 单 / **`68.18%`** / **`+65.0U`** / **`+38.95W (+17.70% ROI)`**；`26-27` 只读 `140` 单 / `57.14%` / `+11U / -2.33W`（严禁选型）。
