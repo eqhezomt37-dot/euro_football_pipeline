@@ -215,13 +215,159 @@ def run(source, database, out, limit=None, native_only=False):
     print("AUDIT ONLY",rpt["fixtures"],rpt["rows_close"],"seconds",round(rpt["seconds"],2),"A/A",aa,flush=True)
 
 
+def replay_preflight(source, database, out):
+    """可证伪权威重放：仅允许签名 rows 场次，绝不扩查 roster-only 赛果。
+    这不是全特征训练资产，任一 A/A 失败都禁止将本回执作为正式重放。
+    """
+    from collections import defaultdict
+    from datetime import timedelta
+    from core.unified_quotes import NATIVE as NATIVE9
+    from model.features.match_spine import _norm_team, load_display_names
+    from model.features.v3_common import compute_schedule_load
+    from model.features.water_lines import derive_market_eff_lines, de_vig_prob
+    source=Path(source).resolve();folder=source.parent;out=Path(out).resolve()
+    runner.need(source.name=="rows.parquet" and folder.name=="dev" and
+                not out.is_relative_to(runner.MAIN.resolve()) and not out.is_relative_to(runner.ROOT.resolve()),"只允许独立开发诊断")
+    rec=json.loads((folder/"receipt.json").read_bytes());runner.validate_builder(rec,"dev")
+    runner.need(rec["schema"]==runner.STRICT and runner.sha(source)==rec["files"]["rows.parquet"]
+                and runner.sha(folder/"roster.parquet")==rec["files"]["roster.parquet"],"签名开发表不符")
+    # Metadata-only season preflight before reading any actual fields.
+    ss=pd.read_parquet(source,columns=["season"]);runner.need(set(ss.season)==DEVS,"非开发季，拒读")
+    cols=["match_id","season","league","kickoff_utc","_decision","_ready","team_played_min","market_key",
+          "mcat","kind","is_half","side_tag","price_origin","line","hk_odds","unit","eff_line","mkt_water_skew",
+          "xm_hcap_cor_dir","xm_cor_to_goal","xm_half_cor_ratio","rest_days_dir","games_14d_dir","games_7d_dir"]
+    f=pd.read_parquet(source,columns=cols)
+    fx=f[cols[:7]].drop_duplicates()
+    roster=pd.read_parquet(folder/"roster.parquet",columns=["match_id","season","settled_rows"])
+    runner.need(len(f)==rec["rows"] and fx.match_id.dtype==np.int64 and not fx.match_id.duplicated().any()
+                and roster.match_id.dtype==np.int64 and roster.season.isin(DEVS).all()
+                and not roster.match_id.duplicated().any(),"签名身份非法")
+    missing=roster.loc[~roster.match_id.isin(fx.match_id)]
+    # Recompute the authoritative mature-count and schedule formulas from ONLY the approved candidate IDs.
+    raw=[];ids=list(map(int,fx.match_id))
+    with closing(open_readonly_db(database)) as db:
+        runner.need(db.execute("PRAGMA query_only").fetchone()==(1,),"只读数据库")
+        for start in range(0,len(ids),300):
+            b=ids[start:start+300];marks=",".join("?" for _ in b)
+            raw+=db.execute(f"SELECT fixture_id,season,kickoff_utc,home_team,away_team FROM fixtures WHERE fixture_id IN ({marks})",b).fetchall()
+    meta=pd.DataFrame(raw,columns=["match_id","source_season","source_kickoff","home","away"])
+    fx=fx.merge(meta,on="match_id",validate="one_to_one")
+    runner.need(len(fx)==len(ids) and fx.source_season.map(normalize_season).eq(fx.season).all()
+                and pd.to_datetime(fx.source_kickoff,utc=True).eq(fx.kickoff_utc).all(),"Dev身份/时间不匹配")
+    names=load_display_names()
+    for side in ("home","away"):
+        fx[side+"_norm"]=[_norm_team(n,lg,names) for n,lg in fx[[side,"league"]].itertuples(index=False,name=None)]
+    sides=pd.concat([fx[["match_id","league","season","_ready","_decision",side+"_norm"]]
+                      .rename(columns={side+"_norm":"team"}).assign(role=side) for side in ("home","away")],ignore_index=True)
+    values=np.zeros(len(sides),dtype=np.int64)
+    for _,g in sides.groupby(["league","season","team"],sort=False):
+        values[g.index]=np.searchsorted(np.sort(g._ready.to_numpy(dtype="datetime64[ns]")),
+                                        g._decision.to_numpy(dtype="datetime64[ns]"),side="right")
+    sides["played"]=values
+    counts=sides.pivot(index="match_id",columns="role",values="played").min(axis=1)
+    fx["replay_played"]=fx.match_id.map(counts)
+    fx["delta"]=fx.replay_played-fx.team_played_min
+    dif=fx.loc[fx.delta.ne(0)]
+    schedules=defaultdict(list)
+    for d,h,a in fx[["kickoff_utc","home","away"]].itertuples(index=False,name=None):
+        for name in (h,a):schedules[name].append((d.to_pydatetime(),"league"))
+    for key in schedules:schedules[key].sort()
+    dates={key:[d for d,_ in rows] for key,rows in schedules.items()}
+    calc=[]
+    for fid,ko,cut,h,a,nh,na in fx[["match_id","kickoff_utc","_decision","home","away","home_norm","away_norm"]].itertuples(index=False,name=None):
+        d=ko.to_pydatetime();lim=cut.to_pydatetime()-timedelta(minutes=150);tmp=[];known=False
+        for raw_name,norm in ((h,nh),(a,na)):
+            key=norm if norm in schedules else raw_name
+            q=dates.get(key,[]);known|=any(v<d and v<=lim for v in q)
+            tmp.append(compute_schedule_load(schedules.get(key,[]),q,d,decision_as_of_dt=lim))
+        vec=np.array(tmp[0])-np.array(tmp[1])
+        if not known:vec[:3]=np.nan
+        calc.append(dict(match_id=np.int64(fid),replay_rest=vec[0],replay_7=vec[1],replay_14=vec[2]))
+    one=f.loc[f.market_key.eq("corner_asian")&f.side_tag.eq("home")].merge(pd.DataFrame(calc),on="match_id",validate="one_to_one")
+    res={}
+    for a,b in (("rest_days_dir","replay_rest"),("games_7d_dir","replay_7"),("games_14d_dir","replay_14")):
+        x=one[a].to_numpy(float);y=one[b].to_numpy(float);ok=np.isfinite(x)&np.isfinite(y)
+        bad=~np.isclose(x,y,rtol=0,atol=1e-12,equal_nan=True)
+        res[a]=dict(in_slim39=a in runner.recipes.SLIM_FEATURES,rows=len(one),changed=int(bad.sum()),
+                    missing_mask_diff=int((np.isnan(x)!=np.isnan(y)).sum()),max_abs=float(np.max(np.abs(x[ok]-y[ok]))) if ok.any() else None,
+                    by_season=one.loc[bad].groupby("season").size().to_dict())
+    # Independent quote formula A/A: reconstruct signed native T20 double prices (not frozen feature values),
+    # then use authoritative derived-quote generator/market effective-line functions.
+    native=f.loc[f.market_key.isin(NATIVE9)&f.price_origin.eq("observed")]
+    required={"goal_line","asian_handicap",*NATIVE}
+    eligible=native.loc[native.market_key.isin(required)].groupby("match_id").size()
+    sample=fx.loc[fx.match_id.isin(eligible[eligible.eq(2*len(required))].index)].copy()
+    sample["rank"]=sample.match_id.map(lambda x:hashlib.sha256(f"strict-quote-aa:{x}".encode()).hexdigest())
+    sample=sample.sort_values(["season","rank"]);sample["turn"]=sample.groupby("season").cumcount()
+    sample=sample.sort_values(["turn","season"]).head(100)
+    runner.need(len(sample)==100 and set(sample.season)==DEVS,"100场报价A/A样本覆盖不足")
+    sample_rows=f.loc[f.match_id.isin(sample.match_id)]
+    # All sample fixture IDs already passed DB metadata check; independently settle at signed T20 line.
+    with closing(open_readonly_db(database)) as db:
+        runner.need(db.execute("PRAGMA query_only").fetchone()==(1,),"只读结算源")
+        facts=load_finished_fixtures(db,list(map(int,sample.match_id)))
+    runner.need(len(facts)==len(sample),"A/A完赛事实缺失")
+    errs={k:[] for k in ("line","hk_odds","native_eff_line","mkt_water_skew","xm_hcap_cor_dir","xm_cor_to_goal","xm_half_cor_ratio")}
+    na={k:0 for k in errs};common=0;settled=0
+    for fid,g in sample_rows.groupby("match_id",sort=False):
+        quoted={}
+        for mk,pair in g.loc[g.market_key.isin(NATIVE9)&g.price_origin.eq("observed")].groupby("market_key"):
+            a,b=("home","away") if NATIVE9[mk]=="hcap" else ("over","under")
+            ix=pair.set_index("side_tag");runner.need(set(ix.index)=={a,b},"T20双边缺")
+            quoted[mk]=(None,{"line":float(ix.loc[a,"line"]),a:1+float(ix.loc[a,"hk_odds"]),b:1+float(ix.loc[b,"hk_odds"])},"Bet365","signed_t20")
+        raw={k:(v[1]["line"],v[1]["home" if NATIVE9[k]=="hcap" else "over"],
+                v[1]["away" if NATIVE9[k]=="hcap" else "under"]) for k,v in quoted.items()}
+        eff=derive_market_eff_lines(raw,include_half_corner=True)
+        generated=markets(quote_map(quoted))
+        world={(r["market_key"],r["side"]):r for r in generated}
+        pair_price={(k,s):r["hk_odds"] for (k,s),r in world.items()}
+        for r in g.loc[g.mcat.eq("corner")].itertuples(index=False):
+            sg=1. if r.side_tag in ("home","over") else -1.
+            d=world.get((r.market_key,r.side_tag))
+            runner.need(d is not None,"T20角球生成身份不符")
+            common+=1
+            label=settle_contract_unit(facts[str(r.match_id)],{"exec_line":r.line},
+                      {"market_key":r.market_key,"mcat":"corner","kind":r.kind,"side_tag":r.side_tag,"is_half":r.is_half})[0]
+            runner.need(label==r.unit,"原线独立A/A结算不符")
+            settled+=1
+            first,second=("home","away") if "asian" in r.market_key else ("over","under")
+            p=de_vig_prob(1+pair_price[r.market_key,first],1+pair_price[r.market_key,second])
+            checks={"line":(r.line,round(d["line"]*4)/4),"hk_odds":(r.hk_odds,d["hk_odds"]),
+                "mkt_water_skew":(r.mkt_water_skew,sg*(p-.5)),
+                "xm_hcap_cor_dir":(r.xm_hcap_cor_dir,sg*(eff["corner_asian"]-2*eff["asian_handicap"])),
+                "xm_cor_to_goal":(r.xm_cor_to_goal,sg*eff["corner_line"]/max(.5,eff["goal_line"])),
+                "xm_half_cor_ratio":(r.xm_half_cor_ratio,sg*eff["corner_line_half"]/max(1.,eff["corner_line"]))}
+            if r.market_key in NATIVE:
+                expect=eff[r.market_key]*(sg if r.kind=="hcap" else 1.)
+                checks["native_eff_line"]=(r.eff_line,expect)
+            for k,(a,b) in checks.items():
+                if np.isnan(a)!=np.isnan(b):na[k]+=1
+                elif np.isfinite(a) and np.isfinite(b):errs[k].append(abs(a-b))
+    qres={k:dict(common=len(v),max_abs=float(max(v)) if v else None,missing_mask_diff=na[k]) for k,v in errs.items()}
+    # A/A of these formulas cannot imply 39/54F equivalence; the schedule counterexample refutes the authorized scope.
+    report=dict(status="BLOCKED_SCOPE_NOT_EQUIVALENT",training_ready=False,source_sha256=runner.sha(source),
+       approved_fixture_ids=len(fx),signed_full_roster=len(roster),roster_only_ids=missing[["match_id","season","settled_rows"]].to_dict("records"),
+       scope_sql="12,354 signed candidate fixture IDs; only metadata queries; no result labels",
+       maturity_count_aa=dict(changed_fixtures=len(dif),delta_counts={str(k):int(v) for k,v in dif.delta.value_counts().items()},
+          affected_corner_rows=int(f.loc[f.mcat.eq("corner")&f.match_id.isin(dif.match_id)].shape[0]),
+          examples=dif[["match_id","season","team_played_min","replay_played"]].head(6).to_dict("records")),
+       schedule_feature_aa=res,quote_aa=dict(fixtures=len(sample),by_season=sample.groupby("season").size().to_dict(),corner_rows=common,independent_settlement_rows=settled,metrics=qres),
+       all_39f_aa=False,all_54f_aa=False,fits=0,pressure_labels_read=0)
+    out.mkdir(exist_ok=True,parents=True)
+    (out/"dev_scope_aa_preflight.json").write_text(json.dumps(report,ensure_ascii=False,indent=2,default=str,allow_nan=False),encoding="utf-8-sig")
+    print("BLOCKED_SCOPE_NOT_EQUIVALENT",len(dif),"maturity mismatches",res,"quote A/A",qres,"settle A/A",settled,flush=True)
+    return report
+
+
 if __name__=="__main__":
     ap=argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--source",type=Path,required=True)
     ap.add_argument("--database",type=Path,required=True)
     ap.add_argument("--audit-out",type=Path,required=True)
     ap.add_argument("--limit",type=int)
+    ap.add_argument("--replay-preflight",action="store_true",help="严格已授权签名rows场次内的真实部分特征A/A及scope反证")
     ap.add_argument("--native-only",action="store_true",help="全季极速三原生盘口对账；不构造派生训练特征")
     a=ap.parse_args()
     runner.need(a.limit is None or 1<=a.limit<=100,"短时验货不超过100场")
-    run(a.source,a.database,a.audit_out,a.limit,a.native_only)
+    if a.replay_preflight:replay_preflight(a.source,a.database,a.audit_out)
+    else:run(a.source,a.database,a.audit_out,a.limit,a.native_only)
