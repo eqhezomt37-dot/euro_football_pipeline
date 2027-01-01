@@ -359,6 +359,95 @@ def replay_preflight(source, database, out):
     return report
 
 
+def pitch_scope_map(db, meta):
+    """Only map signed Dev fixture identities; never return goals/stats payloads."""
+    from datetime import timedelta
+    from model.features.match_spine import (_norm_team, _parse_date, _build_fixture_index,
+                                           _match_fixture, load_display_names, LEAGUE_BY_ID)
+    names=load_display_names()
+    groups={}
+    for fid,lid,season,ko,home,away in meta:
+        ss=normalize_season(season);lg=LEAGUE_BY_ID[lid]
+        runner.need(ss in DEVS,"not Dev fixture")
+        groups.setdefault((ss,lg),[]).append(dict(fixture_id=int(fid),league=lg,_date=_parse_date(ko),
+                    norm_home=_norm_team(home,lg,names),norm_away=_norm_team(away,lg,names)))
+    found={};reverse={};coverage=Counter()
+    for (ss,lg),records in sorted(groups.items()):
+        idx=_build_fixture_index(records)
+        days=sorted({str(r["_date"]+timedelta(days=d)) for r in records for d in (-1,0,1)})
+        # PitchAPI stores full-year pairs (e.g. 2021/2022), unlike many other providers.
+        start=int(ss[:4]);native=f"{start}/{start+1}"
+        def match(day,h,hid,a,aid):
+            return _match_fixture(idx,lg,_parse_date(day),
+                   _norm_team(h,lg,names,source="PitchAPI",source_id=hid),
+                   _norm_team(a,lg,names,source="PitchAPI",source_id=aid))
+        db.create_function("authorized_fixture",5,match)
+        q="""WITH m AS (
+            SELECT match_id,json_extract(payload,'$.id') AS pid,
+              authorized_fixture(coalesce(json_extract(payload,'$.time_utc'),json_extract(payload,'$.date')),
+                json_extract(payload,'$.home_team.name'),json_extract(payload,'$.home_team.id'),
+                json_extract(payload,'$.away_team.name'),json_extract(payload,'$.away_team.id')) AS fid
+            FROM context_raw WHERE source='PitchAPI' AND competition=? AND season=? AND kind='fixture'
+              AND json_valid(payload)
+              AND date(coalesce(json_extract(payload,'$.time_utc'),json_extract(payload,'$.date')))
+                    IN (SELECT value FROM json_each(?))
+            ) SELECT fid,match_id,coalesce(pid,match_id) FROM m WHERE fid IS NOT NULL"""
+        for fid,mid,pid in db.execute(q,(lg,native,json.dumps(days))):
+            pid=str(pid)
+            # A split identity or ambiguous mapping must be investigated, not widened.
+            runner.need(str(mid)==pid and found.get(fid,pid)==pid and reverse.get(pid,fid)==fid,
+                        "ambiguous Pitch identity")
+            if fid not in found:coverage[ss]+=1
+            found[int(fid)]=pid;reverse[pid]=int(fid)
+    return sorted(found.items()),{ss:coverage[ss] for ss in sorted(DEVS)}
+
+
+def refresh_external_scope(source,database,scope_path,scope_sha,out):
+    """Re-seal the existing 007 allowlist with only proven Pitch/TM identities."""
+    out=Path(out).resolve();scope_path=Path(scope_path)
+    runner.need(not out.is_relative_to(runner.MAIN.resolve()) and not out.is_relative_to(runner.ROOT.resolve()),
+                "独立输出目录")
+    runner.need(runner.sha(scope_path)==scope_sha,"scope signature mismatch")
+    import copy
+    scope=json.loads(scope_path.read_text(encoding="utf-8-sig"));gate=ScopedSQL(source,database,scope)
+    with closing(open_readonly_db(database)) as db:
+        runner.need(db.execute("PRAGMA query_only").fetchone()==(1,),"read only")
+        meta=db.execute("""SELECT fixture_id,league_id,season,kickoff_utc,home_team,away_team FROM fixtures
+            WHERE fixture_id IN (SELECT value FROM json_each(?))
+            ORDER BY fixture_id""",(gate.j(gate.roster),)).fetchall()
+        runner.need({int(r[0]) for r in meta}==gate.roster and len(meta)==len(gate.roster),"roster drift")
+        expected={int(r["match_id"]): (normalize_season(r["season"]),pd.Timestamp(r["kickoff"])) for r in scope["fixture_meta"]}
+        runner.need(all(expected[int(fid)]==(normalize_season(ss),pd.Timestamp(ko))
+                        for fid,_,ss,ko,_,_ in meta),"signed fixture time/season drift")
+        mappings,coverage=pitch_scope_map(db,meta)
+        # The 33 reproduced coach mismatches all involve this same signed Dev team.
+        clubs=db.execute("""SELECT tm_club_id,club_name FROM tm_clubs
+            WHERE tm_club_id=? AND club_name=?""",("65","SpVgg Greuther Fürth")).fetchall()
+        runner.need(len(clubs)==1 and str(clubs[0][0])=="65" and
+                    any("Greuther Furth" in (h,a) for _,_,_,_,h,a in meta),"coach identity changed")
+    old=copy.deepcopy(scope)
+    native={f"{s[:4]}/{int(s[:4])+1}" for s in DEVS}
+    scope["season_strings"]=sorted(set(scope["season_strings"])|native)
+    pitch_map={tuple(r) for r in scope["mappings"].get("pitch",[])}|set(mappings)
+    runner.need(len({i for i,_ in pitch_map})==len({e for _,e in pitch_map})==len(pitch_map),
+                "ambiguous merged Pitch mapping")
+    scope["mappings"]["pitch"]=[list(x) for x in sorted(pitch_map)]
+    scope["pitch_ids"]=sorted(set(scope["pitch_ids"])|{pid for _,pid in mappings})
+    scope["tm_club_ids"]=sorted(set(scope["tm_club_ids"])|{"65"})
+    # Source and roster identity constraints are never rewritten.
+    scope["external_scope_refresh"]={"parent_scope_sha256":scope_sha,
+        "pitch_fixtures_by_season":coverage,"new_pitch_ids":len(set(scope["pitch_ids"])-set(old["pitch_ids"])),
+        "new_tm_club_ids":sorted(set(scope["tm_club_ids"])-set(old["tm_club_ids"])),
+        "evidence":"Dev-only date/league/home-away mapping; identity metadata, no outcomes"}
+    out.mkdir(parents=True,exist_ok=True)
+    dest=out/"scope_allow_007d.json"
+    runner.need(not dest.exists(),"refuse overwrite scope")
+    tmp=dest.with_suffix(".tmp");tmp.write_text(json.dumps(scope,ensure_ascii=False,indent=2),encoding="utf-8-sig")
+    tmp.replace(dest)
+    print(json.dumps({"path":str(dest),"sha256":runner.sha(dest),**scope["external_scope_refresh"]},ensure_ascii=False),flush=True)
+    return dest
+
+
 class ScopedSQL:
     """Read-only SQL gateway for the existing canonical operators. Every data table is scoped in SQL;
     unknown tables/statement forms fail closed. No SQLite copies, TEMP writes, or raw-cursor escape.
@@ -680,6 +769,42 @@ def close_asset(source,database,out,scope_path,scope_sha,limit=None):
     return proof
 
 
+def aa_feature_stats(x):
+    stats={}
+    for c in runner.LIVE:
+        a=x[c+"_old"].to_numpy(float);b=x[c+"_new"].to_numpy(float)
+        nans=int((np.isnan(a)!=np.isnan(b)).sum());ok=np.isfinite(a)&np.isfinite(b)
+        stats[c]=dict(common=int(ok.sum()),max_abs=float(np.abs(a[ok]-b[ok]).max()) if ok.any() else None,
+                      nan_diff=nans,exact=bool(not np.isinf(a).any() and not np.isinf(b).any()
+                                            and np.array_equal(a,b,equal_nan=True)))
+    return stats
+
+
+def stratified_aa(x,metadata):
+    """Same authoritative full-history replay, not seven amputated histories.
+    Sample across each season and include available positive source sentinels.
+    Selection uses identity/time and missingness, never outcome or numerical edge."""
+    meta=pd.DataFrame(metadata);meta["ss"]=meta.season.map(normalize_season)
+    bad=x.loc[x._merge.ne("both"),"match_id"]
+    out={}
+    for ss,g in meta.groupby("ss"):
+        pool=g.loc[g.match_id.isin(x.match_id)].sort_values(["kickoff","match_id"])
+        n=min(40,len(pool))
+        if not n:continue
+        ids=set(pool.iloc[np.linspace(0,len(pool)-1,n,dtype=int)].match_id)
+        for c in runner.LIVE:
+            avail=x.loc[x[c+"_old"].notna() & x.match_id.isin(pool.match_id),"match_id"]
+            if not avail.isin(ids).any() and len(avail):
+                ids.add(pool.loc[pool.match_id.isin(avail),"match_id"].iloc[0])
+        sample=x.loc[x.match_id.isin(ids)&x._merge.eq("both")]
+        stats=aa_feature_stats(sample)
+        contracts=(not bad.isin(ids).any() and sample.unit_old.eq(sample.unit_new).all() and
+                   np.array_equal(sample.hk_odds_old.to_numpy(),sample.hk_odds_new.to_numpy(),equal_nan=False))
+        out[ss]={"fixtures":len(ids),"rows":len(sample),"exact":bool(contracts and all(v["exact"] for v in stats.values())),
+                 "fixture_ids":[int(i) for i in sorted(ids)],"features":stats}
+    return out
+
+
 def scoped_aa(source,database,out,scope_path,scope_sha,limit=None):
     source=Path(source);out=Path(out).resolve();scope_path=Path(scope_path)
     runner.need(runner.sha(scope_path)==scope_sha,"scope manifest SHA不符")
@@ -696,18 +821,17 @@ def scoped_aa(source,database,out,scope_path,scope_sha,limit=None):
     join=["match_id","market_key","side_tag","price_origin","line"]
     x=strict.merge(frame[join+["hk_odds","unit",*runner.LIVE]],on=join,how="outer",indicator=True,suffixes=("_old","_new"),validate="one_to_one")
     both=x._merge.eq("both")
-    stats={}
-    for c in runner.LIVE:
-        a=x.loc[both,c+"_old"].to_numpy(float);b=x.loc[both,c+"_new"].to_numpy(float)
-        nans=int((np.isnan(a)!=np.isnan(b)).sum());ok=np.isfinite(a)&np.isfinite(b)
-        stats[c]=dict(common=int(ok.sum()),max_abs=float(np.abs(a[ok]-b[ok]).max()) if ok.any() else None,
-                      nan_diff=nans,exact=bool(np.allclose(a,b,rtol=0,atol=1e-12,equal_nan=True)))
+    stats=aa_feature_stats(x.loc[both])
     mismatch=x.loc[both & (x.new_coach_w5_dir_old.isna()!=x.new_coach_w5_dir_new.isna()),["match_id","market_key","side_tag","new_coach_w5_dir_old","new_coach_w5_dir_new"]]
     mismatch.to_csv(out/"coach_mismatch_identity.csv",index=False)
-    contract_same=len(strict)==len(frame)==len(x) and both.all() and x.loc[both,"unit_old"].eq(x.loc[both,"unit_new"]).all() and np.allclose(x.loc[both,"hk_odds_old"],x.loc[both,"hk_odds_new"],atol=1e-12,rtol=0)
+    contract_same=len(strict)==len(frame)==len(x) and both.all() and x.loc[both,"unit_old"].eq(x.loc[both,"unit_new"]).all() and np.array_equal(x.loc[both,"hk_odds_old"].to_numpy(),x.loc[both,"hk_odds_new"].to_numpy(),equal_nan=False)
     exact=contract_same and all(v["exact"] for v in stats.values())
+    strata={} if limit is not None else stratified_aa(x,scope["fixture_meta"])
+    if limit is None:
+        runner.need(set(strata)==DEVS and all(v["fixtures"]>=40 for v in strata.values()),"missing season strata")
+        exact=exact and all(v["exact"] for v in strata.values())
     proof=dict(status="AA_PASS" if exact else "AA_FAIL",training_ready=False,smoke=limit is not None,rows_expected=len(strict),rows_replay=len(frame),common=int(both.sum()),
-        scope_fixture_count=len(gate.roster),smoke_target_count=limit,features=stats,all_54f_aa=bool(exact),all_39f_aa=bool(exact and all(stats[c]["exact"] for c in runner.recipes.SLIM_FEATURES)),
+        scope_fixture_count=len(gate.roster),smoke_target_count=limit,features=stats,stratified_aa=strata,all_54f_aa=bool(exact),all_39f_aa=bool(exact and all(stats[c]["exact"] for c in runner.recipes.SLIM_FEATURES)),
         contracts_same=bool(contract_same),label_same=bool(x.loc[both,"unit_old"].eq(x.loc[both,"unit_new"]).all()),source_sha256=scope["strict_sha256"],scope_sha256=scope_sha,
         fits=0,pressure_labels_read=0,scoped_query_counts=dict(gate.calls),seconds=time.monotonic()-t)
     (out/"scoped_aa_receipt.json").write_text(json.dumps(proof,ensure_ascii=False,indent=2,allow_nan=False),encoding="utf-8-sig")
@@ -726,12 +850,14 @@ if __name__=="__main__":
     ap.add_argument("--build-close",action="store_true",help="通过同范围真实A/A后构建Close实验资产；Smoke不能签正式资产")
     ap.add_argument("--scope-manifest",type=Path)
     ap.add_argument("--scope-sha")
+    ap.add_argument("--refresh-external-scope",action="store_true",help="重新封签 Dev-only 外部源身份")
     ap.add_argument("--replay-preflight",action="store_true",help="严格已授权签名rows场次内的真实部分特征A/A及scope反证")
     ap.add_argument("--native-only",action="store_true",help="全季极速三原生盘口对账；不构造派生训练特征")
     a=ap.parse_args()
     runner.need(a.limit is None or 1<=a.limit<=100,"短时验货不超过100场")
-    if a.build_close or a.aa_check:runner.need(a.scope_manifest is not None and a.scope_sha is not None,"scope signature required")
-    if a.build_close:close_asset(a.source,a.database,a.audit_out,a.scope_manifest,a.scope_sha,a.limit)
+    if a.build_close or a.aa_check or a.refresh_external_scope:runner.need(a.scope_manifest is not None and a.scope_sha is not None,"scope signature required")
+    if a.refresh_external_scope:refresh_external_scope(a.source,a.database,a.scope_manifest,a.scope_sha,a.audit_out)
+    elif a.build_close:close_asset(a.source,a.database,a.audit_out,a.scope_manifest,a.scope_sha,a.limit)
     elif a.aa_check:scoped_aa(a.source,a.database,a.audit_out,a.scope_manifest,a.scope_sha,a.limit)
     elif a.replay_preflight:replay_preflight(a.source,a.database,a.audit_out)
     else:run(a.source,a.database,a.audit_out,a.limit,a.native_only)

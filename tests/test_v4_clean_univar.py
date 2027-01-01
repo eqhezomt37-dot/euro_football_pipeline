@@ -333,3 +333,50 @@ def test_scoped_sql_fails_closed_and_projected_schedule():
         assert "score" not in sql
     for q in ("DELETE FROM fixtures","SELECT score FROM main.fixtures","SELECT * FROM shadow_labels"):
         with pytest.raises(ValueError):g.rewrite(q)
+
+
+def test_pitch_scope_accepts_full_year_pair_and_rejects_unrelated_identity():
+    import sqlite3
+    from scripts.v4_build_corner_close_train import pitch_scope_map
+    from model.features.match_spine import LEAGUE_BY_ID
+    lg="法甲";lid=next(k for k,v in LEAGUE_BY_ID.items() if v==lg)
+    meta=[(6000000001,lid,"21/22","2021-08-13T19:00:00Z","Lorient","Monaco")]
+    payload=lambda pid,h="Lorient",a="Monaco":json.dumps(dict(id=pid,date="2021-08-13",
+                                                           home_team={"name":h},away_team={"name":a}))
+    with sqlite3.connect(":memory:") as db:
+        db.execute("CREATE TABLE context_raw(source,competition,season,match_id,kind,payload)")
+        db.executemany("INSERT INTO context_raw VALUES ('PitchAPI',?,?,?,?,?)", [
+            (lg,"2021/2022","p1","fixture",payload("p1")),
+            (lg,"2021/2022","other","fixture",payload("other",a="PSG")),
+            (lg,"2026/2027","pressure","fixture",payload("pressure")),
+        ])
+        ids,coverage=pitch_scope_map(db,meta)
+        assert ids==[(6000000001,"p1")] and coverage["2021-22"]==1 and coverage["2019-20"]==0
+        db.execute("INSERT INTO context_raw VALUES ('PitchAPI',?,?,?,?,?)",
+                   (lg,"2021/2022","duplicate","fixture",payload("duplicate")))
+        with pytest.raises(ValueError,match="ambiguous Pitch"):
+            pitch_scope_map(db,meta)
+
+
+def test_aa_rejects_sub_tolerance_drift_and_strata_preserve_missingness():
+    from scripts.v4_build_corner_close_train import aa_feature_stats,stratified_aa
+    ss=sorted(r.DEV_SEASONS)
+    meta=[];rows=[]
+    for i,season in enumerate(ss):
+        for j in range(43):
+            fid=6_000_000_000+i*100+j
+            meta.append(dict(match_id=fid,season=season,kickoff=f"{season[:4]}-08-{j//2+1:02d}"))
+            # Only final five seasons have sources and positive sentinels at index 1
+            vals={c:(.5 if i>=2 and j==1 else np.nan) for c in r.LIVE}
+            rows.append({"match_id":fid,"_merge":"both","unit_old":1.,"unit_new":1.,"hk_odds_old":.8,"hk_odds_new":.8,
+                         **{c+"_old":v for c,v in vals.items()},**{c+"_new":v for c,v in vals.items()}})
+    x=pd.DataFrame(rows)
+    strata=stratified_aa(x,meta)
+    assert set(strata)==set(ss) and all(v["fixtures"]>=40 and v["exact"] for v in strata.values())
+    assert strata[ss[0]]["features"]["xg_edge_all"]["common"]==0
+    assert all(strata[s]["features"]["xg_edge_all"]["common"]==1 for s in ss[2:])
+    ix=x.xg_edge_all_old.notna()
+    x.loc[ix,"xg_edge_all_new"]=.5+1e-13
+    assert not aa_feature_stats(x)["xg_edge_all"]["exact"]
+    x.loc[ix,"xg_edge_all_new"]=np.nan
+    assert aa_feature_stats(x)["xg_edge_all"]["nan_diff"]==5
