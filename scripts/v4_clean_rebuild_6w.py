@@ -25,7 +25,7 @@ from scripts import v4_51f_cardsmooth_and_gate_31w as gates
 from scripts import v4_true_t20_rebuild as builder
 from scripts.v4_true_t20_rebuild import F14_SHA
 from scripts.v4_rebuild_sale_eligibility import prepare_sale_pool
-from prediction.feature_transforms import matrix, kind_sides
+from prediction.feature_transforms import matrix, kind_sides, valid_card_refs
 from products.settlement import settlement_pnl
 from scripts import kaggle_m3_batch4_runner as b4, kaggle_m3_batch3_runner as b3
 from scripts import kaggle_m3_six_cell_map as tree_config
@@ -46,7 +46,7 @@ P, U = list(_FIVE_P), np.array([-1., -.5, 0., .5, 1.])
 ARMS = tuple(V4_REBUILD_6W)  # 历史默认八臂；新增消融必须显式 opt-in。
 V4_REBUILD_6W = {**V4_REBUILD_6W, **recipes.EXTRA_REBUILD}
 SHOCK = {ARMS[i] for i in (0, 1, 2, 5, 6)} | {
-    "Slim38F", "Slim38F_dyn3", "Slim38F_D1_bin05", "Slim38F_D2_zero_water", "M1a_split3_48m",
+    *recipes.SLIM39_ARMS, "Slim38F", "Slim38F_dyn3", "Slim38F_D1_bin05", "Slim38F_D2_zero_water", "M1a_split3_48m",
 }
 SIX = tuple(old.SIX)
 FREEZE = old.END
@@ -54,6 +54,7 @@ STRICT, PROXY = "v4_t20_replay_v3_strict7", "v4_t20_replay_v3_titan_backfill"
 ROOT = Path(__file__).resolve().parents[1]
 MAIN = Path(os.environ.get("V4_RESEARCH_ROOT", "D:/euro_football_pipeline"))
 DATA = MAIN/"artifacts"
+DEV_SEASONS = frozenset(("2019-20", "2020-21", "2021-22", *old.COHORT))
 STATE = {}
 SCEN = {"base":0.,"plus":.03,"minus":-.03}
 SECTORS = recipes.MARKETS
@@ -132,8 +133,10 @@ def columns(arm,available):
     raw=set(cols)
     if spec.get("one_hot"):
         raw=set(recipes.MARKET_X)|{c for c,_ in recipes.ONE_HOT}
-    if "center_by_kind" in spec:
+    if "is_over" in cols:
         raw=(raw-{"is_over"})|{"kind","side_tag"}
+    if spec.get("ref_relative"):
+        raw |= {"mcat","league","kind","side_tag","referee_valid","ref_cards_bayes"}
     need(len(cols)==len(set(cols)) and raw<=set(available),"注册特征缺列或重复")
     if "dynamic" in spec:
         need(set(spec["dynamic"])<=set(available),"缺少三项动态特征")
@@ -155,10 +158,10 @@ def fit_center_means(tr,arm,cutoff):
         result[kind]=means.fillna(0.).astype("float64").to_dict()
     return result
 
-def model_x(f,cols,arm,center_means=None):
+def model_x(f,cols,arm,center_means=None,ref_means=None):
     recipes.check_train_features(cols)
     spec=V4_REBUILD_6W[arm]
-    return matrix(f, cols, spec, center_means, recipes.ONE_HOT if spec.get("one_hot") else None)
+    return matrix(f, cols, spec, center_means, recipes.ONE_HOT if spec.get("one_hot") else None, ref_means)
 
 
 def reprice_dynamic_water(original, changed):
@@ -214,17 +217,63 @@ def train_hist(tr,y,mask,weights,priors,cutoff=None):
     hist["by_market_half"]=children
     return hist
 
-def fit_weights(tr,mode):
+def fit_weights(tr,mode,cutoff=None):
     # 两臂每折/训练头内每场均只有一份；W2 先按本场出现的市场平分，再在各市场内按行平分。
     if mode is None:return None
-    need(mode in ("match","match_market") and tr.match_id.dtype==np.int64 and tr.match_id.notna().all(),
+    need(mode in ("match","match_market","match_norm","time_decay") and len(tr)>0
+         and tr.match_id.dtype==np.int64 and tr.match_id.notna().all(),
          "未知训练权重模式或比赛ID非法")
-    keys=["match_id"] if mode=="match" else ["match_id","mcat"]
+    if mode=="time_decay":
+        mk=set(tr.mcat)
+        need(cutoff is not None and (mk=={"card"} or mk and mk<={"goal","corner"})
+             and tr._decision.lt(cutoff).all() and tr._ready.le(cutoff).all(),"衰减头或训练时钟非法")
+        age=(cutoff-tr._decision).dt.total_seconds().to_numpy()/86400/(365.2425/12.)
+        raw=np.exp2(-age/(18. if mk=={"card"} else 24.))
+        return raw/raw.mean()
+    keys=["match_id","mcat"] if mode=="match_market" else ["match_id"]
     need(tr[keys].notna().all().all(),"权重分组缺失")
     count=tr.groupby(keys,sort=False,observed=True).match_id.transform("size")
     if mode=="match_market":
         count=count*tr.groupby("match_id",sort=False).mcat.transform("nunique")
-    return 1./count.to_numpy(np.float64)
+    raw=1./count.to_numpy(np.float64)
+    return raw/raw.mean() if mode=="match_norm" else raw
+
+def fold_hist(tr,y,mask,weights,arm,cutoff):
+    # Historical W1/W2 also weight their priors. New arms only weight tree gradients.
+    if V4_REBUILD_6W[arm].get("train_weight") in ("match_norm","time_decay"):
+        return train_hist(tr,y,mask,weights=None,priors=prior_recipe(arm).values(),cutoff=cutoff)
+    return train_hist(tr,y,mask,weights,prior_recipe(arm).values(),cutoff)
+
+def ref_fold_means(tr,counts,cutoff):
+    if not tr.mcat.eq("card").any():
+        return None  # structural zero, no statistics used by ball/corner models
+    need(counts is not None and cutoff is not None,"牌头需要签名的开发季实发有效牌 sidecar")
+    valid=tr.loc[tr.mcat.eq("card")&valid_card_refs(tr.referee_valid)&tr._ready.le(cutoff)&tr._decision.lt(cutoff),
+                 ["match_id","league","season","kickoff_utc"]].drop_duplicates()
+    need(not valid.match_id.duplicated().any() and valid.match_id.dtype==np.int64,"同场身份冲突")
+    need(valid.season.isin(DEV_SEASONS).all(),"训练裁判均值须仅含开发季")
+    eligible=counts.loc[counts.actual_ready_at.le(cutoff)]
+    v=valid.merge(eligible,on=["match_id","league","season","kickoff_utc"],validate="1:1")
+    need(len(v)==int(valid.match_id.isin(eligible.match_id).sum()),"sidecar 同场身份或开球时钟不符")
+    need(len(v)>0,"训练截止前没有真实、成熟、已匹配的有效牌数")
+    return dict(league=v.groupby("league",observed=True).effective_cards.mean().astype(float).to_dict(),
+                **{"global":float(v.effective_cards.mean())},matched=len(v),eligible_fixtures=len(valid))
+
+def load_ref_counts(path,expected):
+    cols=["match_id","league","season","kickoff_utc","actual_ready_at","effective_cards"]
+    path=Path(path)
+    need(bool(expected) and len(expected)==64 and sha(path)==expected,"开发季真实有效牌 sidecar SHA 不符")
+    seasons=pd.read_parquet(path,columns=["season"])
+    need(len(seasons)>0 and seasons.season.isin(DEV_SEASONS).all(),"拒绝非开发季实际标签")
+    f=pd.read_parquet(path,columns=cols)
+    need(f.match_id.dtype==np.int64 and f.match_id.gt(0).all() and not f.match_id.duplicated().any()
+         and f[cols].notna().all().all(),"sidecar 必须逐场唯一且无缺失")
+    for c in ("kickoff_utc","actual_ready_at"):
+        need(isinstance(f[c].dtype,pd.DatetimeTZDtype),"sidecar 时钟须带时区")
+        f[c]=f[c].dt.tz_convert("UTC")
+    need(f.actual_ready_at.ge(f.kickoff_utc+pd.Timedelta(minutes=150)).all()
+         and np.isfinite(f.effective_cards).all() and f.effective_cards.ge(0).all(),"sidecar 成熟时钟或有效牌数非法")
+    return f
 
 def prior(kind,f,mask,hist):
     legal=bits(mask); uniform=legal/legal.sum(1)[:,None]
@@ -256,7 +305,7 @@ def split_history(f,cut,months,market):
 def flags(f,role):
     need(f.match_id.dtype==np.dtype("int64") and f.match_id.gt(0).all(),"ID 非正 int64")
     need(f.season.eq("2026-27").all() if role=="stress" else
-         set(f.season)=={"2019-20","2020-21","2021-22",*old.COHORT},"季别混用/七季不完整")
+         set(f.season)==DEV_SEASONS,"季别混用/七季不完整")
     need((f._decision==f.decision_at).all() and (f._ready==f.label_available_at).all()
          and f.decision_at.eq(f.kickoff_utc-pd.Timedelta(minutes=20)).all()
          and f.label_available_at.ge(f.kickoff_utc+pd.Timedelta(minutes=150)).all(),"时钟/成熟合同变更")
@@ -308,9 +357,12 @@ def load_role(source,role,smoke):
     f["_ready"]=f.label_available_at;f["_decision"]=f.decision_at
     return f,rec
 
-def worker(source,smoke,threads,device):
+def worker(source,smoke,threads,device,ref_path=None,ref_sha=None):
     global STATE
     STATE=dict(source=source,smoke=smoke,threads=threads,device=old.resolve_xgb_device(device))
+    if ref_path is not None:
+        STATE["ref_counts"]=load_ref_counts(ref_path,ref_sha)
+        STATE["ref_sha"]=ref_sha
     STATE["dev"],STATE["receipt"]=load_role(source,"dev",smoke)
     cfg=tree_config.load_config(ROOT/"configs/research_base_v1.yaml")
     need(tree_config.semantic(cfg)==cd.CFG_SHA,"基准树配方偏移")
@@ -320,12 +372,14 @@ def train_head(tr,cols,arm,seeds,where,smoke,threads,device,announce,cutoff=None
     recipes.check_train_features(cols)
     cfg=STATE["cfg"]["models"]
     center_means=fit_center_means(tr,arm,cutoff) if "center_by_kind" in V4_REBUILD_6W[arm] else None
-    x=model_x(tr,cols,arm,center_means); mask=b4.geometry(tr)[2]
+    ref_means=ref_fold_means(tr,STATE.get("ref_counts"),cutoff) if V4_REBUILD_6W[arm].get("ref_relative") else None
+    x=model_x(tr,cols,arm,center_means,ref_means); mask=b4.geometry(tr)[2]
     y=np.searchsorted(U,tr.unit.to_numpy())
     need(np.isin(tr.unit,U).all() and bits(mask)[np.arange(len(y)),y].all(),"训练标签违反格点")
     recipe=prior_recipe(arm)
-    weights=fit_weights(tr,V4_REBUILD_6W[arm].get("train_weight"))
-    hist=train_hist(tr,y,mask,weights,recipe.values(),cutoff)
+    weights=fit_weights(tr,V4_REBUILD_6W[arm].get("train_weight"),cutoff)
+    hist=fold_hist(tr,y,mask,weights,arm,cutoff)
+    if ref_means is not None:hist["ref_league_means"]=ref_means
     models=[]
     for family,kind in recipe.items():
         if only_family is not None and family!=only_family:continue
@@ -384,7 +438,7 @@ def train_head(tr,cols,arm,seeds,where,smoke,threads,device,announce,cutoff=None
 
 def infer(models,hist,f,arm,cols,threads):
     import xgboost as xgb
-    x=model_x(f,cols,arm,hist.get("center_means"));mask=b4.geometry(f)[2];recipe=prior_recipe(arm)
+    x=model_x(f,cols,arm,hist.get("center_means"),hist.get("ref_league_means"));mask=b4.geometry(f)[2];recipe=prior_recipe(arm)
     # 同家族训练/推理同一种 margin；重复种子不重复计算格点先验。
     margins={kind:prior(kind,f,mask,hist) for kind in set(recipe.values())}
     got=[]
@@ -403,8 +457,12 @@ def infer(models,hist,f,arm,cols,threads):
     return legality(np.mean(got,axis=0),mask)
 
 
-def identity(arm,win,smoke,warm,rec,available,seeds=None):
-    return dict(version=2,arm=arm,window=win,smoke=smoke,policy_memory=warm,dev=source_rows_sha(rec),
+def identity(arm,win,smoke,warm,rec,available,seeds=None,ref_sha=None):
+    extras={}
+    if V4_REBUILD_6W[arm].get("ref_relative"):
+        need(isinstance(ref_sha,str) and len(ref_sha)==64,"裁判相对均值臂需要固定来源 SHA")
+        extras["actual_card_counts_sha256"]=ref_sha
+    return dict(**extras,version=2,arm=arm,window=win,smoke=smoke,policy_memory=warm,dev=source_rows_sha(rec),
         recipe=V4_REBUILD_6W[arm],priors=prior_recipe(arm),heads=[[list(markets),months] for markets,months in plan(arm)],
         source_schema=rec["schema"],code=dual.code_sha(__file__),cfg=cd.CFG_SHA,columns=columns(arm,available),
         seeds=run_seeds(arm,smoke,seeds),freeze=FREEZE.isoformat(),
@@ -489,7 +547,7 @@ def load_families(folder,ident,threads):
 
 def fit_cell(arm,win,out,smoke,warm,seeds=None,family=None,merge=False):
     t=time.monotonic();out=Path(out);dest=out/arm/win; dest.parent.mkdir(exist_ok=True,parents=True)
-    ident=identity(arm,win,smoke,warm,STATE["receipt"],STATE["dev"].columns,seeds)
+    ident=identity(arm,win,smoke,warm,STATE["receipt"],STATE["dev"].columns,seeds,STATE.get("ref_sha"))
     if win=="freeze":
         if "stress" not in STATE:
             STATE["stress"],STATE["pressure"]=load_role(STATE["source"],"stress",smoke)
@@ -866,7 +924,7 @@ def evaluation(args,arms,wins):
         sec=source_sig["schema"]
         def packets():
             for win in wins:
-                path=out/arm/win;ident=identity(arm,win,args.smoke,not_cold(args),source_sig,available,getattr(args,"seeds",None))
+                path=out/arm/win;ident=identity(arm,win,args.smoke,not_cold(args),source_sig,available,getattr(args,"seeds",None),getattr(args,"ref_card_sha256",None))
                 if win=="freeze":
                     msg=pressure_sig or json.loads((args.source/"stress/receipt.json").read_bytes())
                     if not args.smoke and pressure_sig is None:validate_builder(msg,"stress")
@@ -990,6 +1048,8 @@ def main(argv=None):
     ap=argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--arms",default=",".join(ARMS));ap.add_argument("--windows",default=",".join([*SIX,"freeze"]))
     ap.add_argument("--source",type=Path,default=DATA/"v4_true_t20_native_strict7_v4")
+    ap.add_argument("--ref-card-counts",type=Path,help="训练专用每场成熟实发有效牌 Parquet，仅 RefRelative")
+    ap.add_argument("--ref-card-sha256",help="独立预先登记的 sidecar SHA-256")
     ap.add_argument("--out-root",type=Path,required=True);ap.add_argument("--workers",type=int,default=2)
     ap.add_argument("--threads",type=int,default=6);ap.add_argument("--xgb-device",choices=("auto","cuda","cpu"),default="auto")
     modes=ap.add_mutually_exclusive_group()
@@ -1004,6 +1064,10 @@ def main(argv=None):
     ap.add_argument("--accept-history-fits",action="store_true",
                     help="确认独立前置样本外评分另需与正式模型相同数量的拟合；不读未来、不静默使用预算")
     args=ap.parse_args(argv);arms=parse_subset(args.arms,V4_REBUILD_6W);wins=parse_windows(args.windows,args.source)
+    require_ref=any(V4_REBUILD_6W[a].get("ref_relative") for a in arms)
+    need(require_ref==(args.ref_card_sha256 is not None) and
+         (args.ref_card_counts is not None)==(require_ref and not args.eval_only),
+         "RefRelative 需明确提供签名训练 sidecar；仅验签复评只需 SHA；其他实验臂无需额外输入")
     need(args.workers>=1 and args.threads>=1,"线程数非法")
     need(not args.policy_grid or args.eval_only,"--policy-grid 仅允许 --eval-only，以免意外开启正式训练")
     args.source=args.source.resolve();args.out_root=args.out_root.resolve()
@@ -1024,6 +1088,7 @@ def main(argv=None):
     jobs=[(arm,w,str(args.out_root),args.smoke,not_cold(args),args.seeds,f,args.merge_families)
           for w in wins for arm in arms for f in selected[arm]]
     start=time.monotonic();init=(str(args.source),args.smoke,args.threads,args.xgb_device)
+    if require_ref:init+= (args.ref_card_counts,args.ref_card_sha256)
     def done(i,rec):
         wall=time.monotonic()-start
         print(f"[{now()}] [{i}/{len(jobs)}] {rec['identity']['window']} · {rec['identity']['arm']} 完成 | {wall:.0f}s | 预计剩余 {wall*(len(jobs)-i)/i:.0f}s",flush=True)

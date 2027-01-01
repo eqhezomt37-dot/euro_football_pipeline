@@ -10,7 +10,34 @@ def kind_sides(frame):
     return total.to_numpy(dtype=bool)
 
 
-def matrix(frame, cols, spec=None, means=None, one_hot=None):
+def valid_card_refs(series):
+    """Same provenance dialect as the live card gate; do not coerce missing values."""
+    if not series.isin(("0", "1")).all():
+        raise ValueError("missing referee eligibility provenance")
+    return series.eq("1")
+
+
+def relative_ref_inter(frame, frozen):
+    """ref_cards_bayes already carries the side sign. Non-card rows are structural zero."""
+    card = frame.mcat.eq("card").to_numpy()
+    out = np.zeros(len(frame), dtype=np.float64)
+    if not card.any():
+        return out
+    if not isinstance(frozen, dict) or not isinstance(frozen.get("league"), dict):
+        raise ValueError("missing frozen referee league mean")
+    means = frozen["league"]
+    if not np.isfinite([frozen["global"], *means.values()]).all():
+        raise ValueError("nonfinite frozen referee league mean")
+    sub = frame.loc[card]
+    kind_sides(sub)
+    sign = np.where(sub.side_tag.isin(("home", "over")), 1., -1.)
+    league = sub.league.map(means).fillna(frozen["global"]).to_numpy(dtype=np.float64)
+    raw = sub.ref_cards_bayes.to_numpy(dtype=np.float64)
+    out[card] = np.where(valid_card_refs(sub.referee_valid).to_numpy(dtype=bool), raw-sign*league, np.nan)
+    return out
+
+
+def matrix(frame, cols, spec=None, means=None, one_hot=None, ref_means=None):
     """Transform in training order. No means, imputers or labels are inferred from prediction rows."""
     spec = {} if spec is None else spec
     if not isinstance(spec, dict):
@@ -23,10 +50,14 @@ def matrix(frame, cols, spec=None, means=None, one_hot=None):
                 raise ValueError("未知类别 " + column)
             generated.update({column + "_" + v: frame[column].eq(v).to_numpy(dtype=np.float64) for v in levels})
     groups = spec.get("center_by_kind")
-    if groups is not None:
+    if spec.get("ref_relative"):
+        frozen = ref_means if ref_means is not None else spec.get("ref_league_means")
+        generated["card_ref_inter"] = relative_ref_inter(frame, frozen)
+    if "is_over" in cols or groups is not None:
         total = kind_sides(frame)
         sign = np.where(frame.side_tag.isin(("home", "over")), 1., -1.)
         generated["is_over"] = np.where(total, sign, 0.)
+    if groups is not None:
         if not isinstance(groups, dict) or not isinstance(means, dict) or set(means) != set(groups):
             raise ValueError("缺少冻结分桶均值")
     if generated:

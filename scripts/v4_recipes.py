@@ -140,6 +140,19 @@ EXTRA_REBUILD = {
     "W1_match": dict(ANCHOR, name="W1_match", train_weight="match"),
     "W2_match_market": dict(ANCHOR, name="W2_match_market", train_weight="match_market", weight_unit="one per match, equal shares per available market"),
 }
+# Preserve every historical name/config verbatim. Explicit new arms never enter default runs.
+SLIM39 = dict(EXTRA_REBUILD["Slim38F"], name="Slim39F")
+SLIM39_ARMS = {
+    "Slim39F": SLIM39,
+    "Slim39F_WmatchNorm": dict(SLIM39, name="Slim39F_WmatchNorm", train_weight="match_norm"),
+    "Slim39F_TimeDecay": dict(SLIM39, name="Slim39F_TimeDecay", train_weight="time_decay"),
+    "Slim39F_RefRelative": dict(SLIM39, name="Slim39F_RefRelative", ref_relative=True),
+    "Slim39F_is_over": dict(SLIM39, name="Slim39F_is_over", features=SLIM_FEATURES+["is_over"]),
+    "Slim39F_center": dict(EXTRA_REBUILD["F_center"], name="Slim39F_center"),
+    "Slim39F_D1_bin05": dict(EXTRA_REBUILD["Slim38F_D1_bin05"], name="Slim39F_D1_bin05"),
+    "Slim39F_D2_zero_water": dict(EXTRA_REBUILD["Slim38F_D2_zero_water"], name="Slim39F_D2_zero_water"),
+}
+EXTRA_REBUILD.update(SLIM39_ARMS)
 DIAGNOSTIC = dict(COMMON, heads=SPLIT_48)
 V4_DIAGNOSTICS = {
     "R0_market_only": dict(DIAGNOSTIC, name="R0_market_only", market_x=list(MARKET_X), features=R0_FEATURES),
