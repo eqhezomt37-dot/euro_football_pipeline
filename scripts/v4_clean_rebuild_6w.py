@@ -6,6 +6,7 @@ from functools import lru_cache
 import hashlib
 from importlib.metadata import version
 import json
+import math
 import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -520,14 +521,28 @@ def publish_shard(stage,dest,name,rec):
     write(stage/name,rec);(stage/name).replace(dest/name)
 
 
+def _same_head_metadata(a, b):
+    # JSON discrete types/structure are exact; only computed float scalars may round across hosts.
+    if type(a) is not type(b):
+        return False
+    if isinstance(a, dict):
+        return a.keys() == b.keys() and all(_same_head_metadata(v, b[k]) for k, v in a.items())
+    if isinstance(a, list):
+        return len(a) == len(b) and all(_same_head_metadata(x, y) for x, y in zip(a, b))
+    if isinstance(a, float):
+        return math.isclose(a, b, rel_tol=1e-12, abs_tol=1e-12)
+    return a == b
+
+
 def load_families(folder,ident,threads):
     import lightgbm as lgb
     import xgboost as xgb
     metas=[json.loads((folder/f"head_{f}.json").read_bytes()) for f in ident["priors"]]
     meta=metas[0]
-    need(all(m==meta for m in metas) and meta["arm"]==ident["arm"] and
-         meta["cols"]==ident["columns"] and meta["seeds"]==ident["seeds"] and
-         meta["families"]==list(ident["priors"]) and meta["priors"]==ident["priors"],
+    expected = {"arm": ident["arm"], "cols": ident["columns"], "seeds": ident["seeds"],
+                "families": list(ident["priors"]), "priors": ident["priors"]}
+    need(all(_same_head_metadata(m, meta) for m in metas) and
+         all(k in meta and _same_head_metadata(meta[k], v) for k, v in expected.items()),
          "分族训练头元数据不一致")
     models=[]
     for family in ident["priors"]:  # 顺序严格与单机 train_head 相同

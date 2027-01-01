@@ -87,3 +87,22 @@ def test_ref_actual_asof_signed_and_structural_zero(tmp_path):
     oldsha=r.sha(p); pd.concat([counts,counts.iloc[:1]]).to_parquet(p,index=False)
     assert r.sha(p)!=oldsha
     with pytest.raises(ValueError):r.load_ref_counts(p,r.sha(p))
+
+
+def test_split_head_metadata_accepts_only_float_roundoff(tmp_path):
+    # Empty seed list exercises the real metadata gate without fitting or loading trees.
+    priors = {"lightgbm": "theory", "xgboost": "empirical"}
+    ident = {"arm": "A", "columns": ["x"], "seeds": [], "priors": priors}
+    meta = {"arm": "A", "cols": ["x"], "seeds": [], "families": list(priors), "priors": priors,
+            "hist": {"n": 1, "state": [0, 1]}, "center_means": {"x": [0.25, 0.0]}}
+    def save(fam, value):
+        (tmp_path / f"head_{fam}.json").write_text(json.dumps(value), encoding="utf-8")
+    save("lightgbm", meta)
+    save("xgboost", {**meta, "center_means": {"x": [0.25 + 1e-14, 1e-14]}})
+    assert r.load_families(tmp_path, ident, 1)[1]["center_means"] == meta["center_means"]
+    for change in ({"center_means": {"x": [0.26, 0.0]}}, {"center_means": {"x": [0.25]}},
+                   {"hist": {"n": True, "state": [0, 1]}}, {"hist": {"n": 1.0, "state": [0, 1]}},
+                   {"hist": {"n": 1, "state": [1, 0]}}, {"arm": "B"}, {"extra": 0}):
+        save("xgboost", {**meta, **change})
+        with pytest.raises(ValueError, match="元数据不一致"):
+            r.load_families(tmp_path, ident, 1)
