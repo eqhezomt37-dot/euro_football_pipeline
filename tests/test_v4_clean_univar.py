@@ -219,3 +219,94 @@ def test_extra_derived_parent_and_clock_contract():
     wrong_parent=proxy.copy()
     wrong_parent.loc[wrong_parent.market_key.eq("corner_asian_half"),"provider_parents"]=json.dumps({"corner_asian":None,"corner_line":"2027-01-01T00:00:00Z"})
     with pytest.raises(ValueError,match="父报价"):r.extract_extra_keys(strict,wrong_parent)
+
+def close_case():
+    rows=[]
+    for fid,kick in ((6000000101,"2023-10-10"),(6000000102,"2023-11-01 01:00"),(6000000103,"2023-12-10")):
+        for key in (*r.recipes.CORNER_CLOSE_ALL,"goal_line","card_line"):
+            ah="asian" in key; half=key.endswith(("half","h1"))
+            rr=p2_rows(fid,kick,"2023-24","corner_asian" if ah else "goal_line")
+            for item in rr:
+                item.update(market_key=key,mcat="goal" if key=="goal_line" else "card" if key=="card_line" else "corner",
+                            kind="hcap" if ah else "team_total" if key.startswith(("home_","away_")) else "total",
+                            is_half=int(half),is_star=int(key in r.recipes.CORNER_CLOSE_AH and key!="corner_asian"),
+                            quote_time=item["_decision"],quote_timing="provider_last_tick_reconstruction",price_origin="observed",
+                            quote_bookmaker="Bet365",source_bookmaker="Bet365",has_titan_close_parent=False,
+                            fixture_uses_close_proxy=False,quote_price_kind="observed_tick")
+            rows+=rr
+    strict=pd.DataFrame(rows);strict["legal_mask"]=r.b4.geometry(strict)[2]
+    # Parent sources supplement raw verification; train and validation share identical columns after loading.
+    strict["parent_sources"]="{}"
+    close=strict.loc[strict.mcat.eq("corner")].copy()
+    def parents(k):
+        keys=([k] if k in r.CLOSE_NATIVE else list(r.CLOSE_NATIVE) if k=="corner_asian_half" or k.endswith("_h1")
+              else ["corner_asian","corner_line"])
+        return json.dumps({k:"Bet365_closing" for k in keys})
+    close["parent_sources"]=close.market_key.map(parents)
+    native=close.market_key.isin(r.CLOSE_NATIVE)
+    close["source_bookmaker"]=np.where(native,"Bet365_closing","model_derived")
+    close["quote_bookmaker"]=close.source_bookmaker
+    close["price_origin"]=np.where(native,"observed","model_derived")
+    close["quote_timing"]="untimed_close_training_only";close["quote_time"]=close.quote_time.where(False if close.empty else close.quote_time.isna())
+    close["fixture_uses_close_proxy"]=True
+    close["hk_odds"]=close.hk_odds+0.1
+    close["unit"]=-close.unit
+    close["y_unb"]=(close.unit>=0).astype(strict.y_unb.dtype)
+    return strict,close
+
+
+def test_close_six_vs_eight_train_only():
+    strict,close=close_case();r.check_corner_close_rows(close,strict)
+    cut,z=r.target_window(strict,"2023-24_2023-11",None);z0=z.copy(deep=True)
+    tr=r.split_history(strict,cut,48,("goal","corner","card"));tr0=tr.copy(deep=True)
+    for arm,n in (("Slim39F_CornerAH_AllClose",6),("Slim39F_AllCorner_AllClose",8)):
+        spec=r.V4_REBUILD_6W[arm];assert len(spec["features"])==39 and len(spec["corner_close_markets"])==n
+        assert {k:v for k,v in spec.items() if k not in ("name","corner_close_markets")}=={k:v for k,v in r.V4_REBUILD_6W["Slim39F"].items() if k!="name"}
+        out=r.replace_corner_train(tr,close,z,cut,48,("goal","corner","card"),arm)
+        change=out.market_key.isin(spec["corner_close_markets"])
+        assert int(change.sum())==2*n and out.loc[change,"quote_time"].isna().all()
+        assert out.loc[change,"match_id"].eq(np.int64(6000000101)).all()
+        pd.testing.assert_frame_equal(out.loc[~change].reset_index(drop=True),tr.loc[~tr.market_key.isin(spec["corner_close_markets"])].reset_index(drop=True),check_exact=True)
+        pd.testing.assert_frame_equal(z,z0);pd.testing.assert_frame_equal(tr,tr0)
+        assert not set(out.match_id)&set(z.match_id)
+    bad=close.copy();bad.loc[bad.index[0],"has_crown_parent"]=True
+    with pytest.raises(ValueError,match="皇冠"):r.check_corner_close_rows(bad,strict)
+    bad=close.assign(season="2026-27")
+    with pytest.raises(ValueError,match="压力"):r.check_corner_close_rows(bad,strict)
+    bad=close.assign(match_id=close.match_id+100)
+    with pytest.raises(ValueError,match="身份|场次|时钟"):r.check_corner_close_rows(bad,strict)
+    bad=close.copy();bad.loc[bad.index[0],"quote_time"]=bad._decision.iat[0]
+    with pytest.raises(ValueError,match="时钟"):r.check_corner_close_rows(bad,strict)
+    with pytest.raises(ValueError,match="重复"):r.check_corner_close_rows(pd.concat([close,close.iloc[:1]]),strict)
+    bad=close.copy();ix=bad.index[bad.market_key.eq("away_corner_ft")][0]
+    bad.loc[ix,"parent_sources"]=json.dumps({"corner_asian":"Titan_Crown","corner_line":"Bet365_closing"})
+    with pytest.raises(ValueError,match="皇冠"):r.check_corner_close_rows(bad,strict)
+
+
+def test_close_identity_and_audit_input_fail_closed(tmp_path):
+    rec={"schema":r.STRICT,"rows":1,"files":{"rows.parquet":"a"*64}}
+    a="Slim39F_CornerAH_AllClose"
+    ids=lambda arm,sha:r.identity(arm,r.SIX[0],False,True,rec,r.LIVE,close_sha=sha)
+    assert ids(a,"b"*64)["corner_close_dev_sha256"]=="b"*64 and ids(a,"b"*64)!=ids(a,"c"*64)
+    assert ids("Slim39F",None)==ids("Slim39F","b"*64)
+    with pytest.raises(ValueError,match="SHA"):ids(a,None)
+    audit=tmp_path/"close_contract_audit.parquet"
+    with pytest.raises(ValueError,match="报价审计"):r.corner_close_receipt(audit,rec)
+    p=tmp_path/"corner_close_dev.parquet";p.write_bytes(b"not a feature table")
+    (tmp_path/"receipt.json").write_text(json.dumps({"status":"AUDIT_ONLY","training_ready":False}),encoding="utf-8")
+    with pytest.raises(ValueError,match="BLOCKED"):r.corner_close_receipt(p,rec)
+
+
+def test_closing_source_units_sign_and_new_line_settlement():
+    from scripts.v4_build_corner_close_train import close_values,rows_at
+    assert close_values("corner_asian",1.5,.9,.8,True)=={"line":-1.5,"home":1.9,"away":1.8}
+    assert close_values("corner_line",9.5,.9,.8,True)=={"line":9.5,"over":1.9,"under":1.8}
+    assert close_values("corner_line",9.5,1.,2.) is None
+    # Loader uses authoritative actual corner facts, not previous row label.
+    fact={"主队全场角球":5,"客队全场角球":4}
+    ko=pd.Timestamp("2023-10-10T12:00:00Z");cut=ko-pd.Timedelta(minutes=20);ready=ko+pd.Timedelta(minutes=150)
+    make=lambda ln:{"corner_line":(None,{"line":ln,"over":1.9,"under":1.9},"Bet365_closing","untimed_close")}
+    a=rows_at(np.int64(6000000001),make(8.5),ko,cut,ready,fact,True)
+    b=rows_at(np.int64(6000000001),make(9.5),ko,cut,ready,fact,True)
+    assert [x["unit"] for x in a]==[1.,-1.] and [x["unit"] for x in b]==[-1.,1.]
+    assert all(x["quote_time"] is None and not x["has_crown_parent"] for x in b)

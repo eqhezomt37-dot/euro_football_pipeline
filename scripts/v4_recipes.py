@@ -158,6 +158,12 @@ SLIM39_ARMS.update({
     "Slim39F_Titan365_w1": dict(SLIM39, name="Slim39F_Titan365_w1", extra_train_weight=1.0),
     "Slim39F_Titan365_w05": dict(SLIM39, name="Slim39F_Titan365_w05", extra_train_weight=0.5),
 })
+CORNER_CLOSE_AH = ("corner_asian","corner_asian_half","home_corner_ft","away_corner_ft","home_corner_h1","away_corner_h1")
+CORNER_CLOSE_ALL = (*CORNER_CLOSE_AH,"corner_line","corner_line_half")
+SLIM39_ARMS.update({
+    "Slim39F_CornerAH_AllClose": dict(SLIM39,name="Slim39F_CornerAH_AllClose",corner_close_markets=list(CORNER_CLOSE_AH)),
+    "Slim39F_AllCorner_AllClose": dict(SLIM39,name="Slim39F_AllCorner_AllClose",corner_close_markets=list(CORNER_CLOSE_ALL)),
+})
 EXTRA_REBUILD.update(SLIM39_ARMS)
 DIAGNOSTIC = dict(COMMON, heads=SPLIT_48)
 V4_DIAGNOSTICS = {
