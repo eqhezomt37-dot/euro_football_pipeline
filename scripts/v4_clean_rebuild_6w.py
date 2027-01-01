@@ -829,7 +829,10 @@ def selected_window(picks, win, weekly=None):
     # Charge previous picks from this sales week first, even if their evaluation month/year differs.
     if weekly is not None:
         picks=daycap(picks,weekly)
-    return picks.loc[picks.partition.eq("evaluation") & picks.window_id.eq(win)]
+    mask=picks.partition.eq("evaluation")
+    if "window_id" in picks:
+        mask&=picks.window_id.eq(win)
+    return picks.loc[mask]
 
 
 def evaluation(args,arms,wins):

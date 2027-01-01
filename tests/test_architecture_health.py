@@ -48,7 +48,7 @@ def test_real_repository_json(tmp_path):
 
 
 def test_virtual_repo_and_strict_failure(tmp_path):
-    from test_architecture_fitness import _fixture
+    from test_architecture_fitness import DOCS, _fixture
     _fixture(tmp_path)
     (tmp_path / "tests").mkdir()
     (tmp_path / "tests/test_one.py").write_text("def test_one():\n    assert True\n", encoding="utf-8")
@@ -59,7 +59,7 @@ def test_virtual_repo_and_strict_failure(tmp_path):
     assert proc.returncode == 0, proc.stderr.decode()
     report = json.loads(proc.stdout)
     assert report["test_files"] == 1 and report["test_tree_loc"] == 2
-    assert report["python_loc"]["core"] == 4 and report["markdown_files"] == 7
+    assert report["python_loc"]["core"] == 4 and report["markdown_files"] == len(DOCS)
     assert report["static_local_fanout"][0] == {"path": "prediction/engine.py", "modules": 1}
     # B 类新增入口：趋势模式仍可读数，strict 必须带身份失败。
     (tmp_path / "scripts/eval_m3_unregistered.py").write_text("# invalid debt\n", encoding="utf-8")

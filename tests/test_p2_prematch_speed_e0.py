@@ -120,10 +120,11 @@ def test_daily_sales_day_public_alias_is_callable() -> None:
 def test_schedule_window_and_load_boundaries(tmp_path: Path) -> None:
     db = tmp_path / "schedule.sqlite"
     with sqlite3.connect(db) as conn:
-        conn.execute("CREATE TABLE fixtures (league_id INTEGER, kickoff_utc TEXT, home_team TEXT, away_team TEXT)")
-        for day, league_id in ((-40, 1), (-10, 1), (-5, 1), (0, 1), (3, 999), (15, 1)):
+        conn.execute("CREATE TABLE fixtures (league_id INTEGER, kickoff_utc TEXT, home_team TEXT, away_team TEXT, status TEXT)")
+        # 回看窗口为 45 天、前瞻窗口为 10 天，-50 与 +15 均落在窗外。
+        for day, league_id in ((-50, 1), (-10, 1), (-5, 1), (0, 1), (3, 999), (15, 1)):
             kickoff = datetime(2025, 1, 20, 12, tzinfo=timezone.utc) + pd.Timedelta(days=day)
-            conn.execute("INSERT INTO fixtures VALUES (?, ?, 'Team', 'Opponent')",
+            conn.execute("INSERT INTO fixtures VALUES (?, ?, 'Team', 'Opponent', 'finished')",
                          (league_id, kickoff.isoformat()))
     target = datetime(2025, 1, 20, 12, tzinfo=timezone.utc)
     with open_readonly_db(db) as conn:
