@@ -22,6 +22,30 @@ for p in (str(ROOT), str(ROOT / "code")):
         sys.path.insert(0, p)
 
 
+_ALERT_ENV = ("ALERT_SMTP_USER", "ALERT_SMTP_PASS", "ALERT_EMAIL_TO")
+
+
+def _no_smtp_connect(*args, **kwargs):
+    raise RuntimeError("pytest blocked real SMTP connection")
+
+
+def pytest_configure(config):
+    # Install before collection. SMTP_SSL inherits SMTP.connect, including class aliases.
+    import smtplib
+
+    guard = pytest.MonkeyPatch()
+    config.add_cleanup(guard.undo)
+    guard.setattr(smtplib.SMTP, "connect", _no_smtp_connect)
+    for key in _ALERT_ENV:
+        guard.setenv(key, "")  # dotenv uses setdefault; absent keys would be refilled.
+
+
+@pytest.fixture(autouse=True)
+def _empty_alert_credentials(monkeypatch):
+    for key in _ALERT_ENV:
+        monkeypatch.setenv(key, "")
+
+
 def pytest_xdist_auto_num_workers(config) -> int:
     """自适应 xdist worker 数：默认取 CPU 核心数一半并封顶 6，支持环境变量覆盖；`-n 0` 会跳过本钩子走严格串行。"""
     del config

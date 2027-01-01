@@ -254,6 +254,26 @@ def test_sqlite_online_backup_integrity_and_expired_cleanup(tmp_path):
     assert result.exists()
 
 
+@pytest.mark.parametrize("factory", ["SMTP", "SMTP_SSL"])
+def test_pytest_blocks_real_smtp_before_socket(factory, monkeypatch):
+    import smtplib
+    import socket
+
+    monkeypatch.setattr(socket, "create_connection", lambda *a, **kw: pytest.fail("socket reached"))
+    with pytest.raises(RuntimeError, match="pytest blocked real SMTP"):
+        getattr(smtplib, factory)("smtp.example.invalid", 465, local_hostname="localhost")
+
+
+def test_alert_defaults_stay_disabled_after_env_load(tmp_path, monkeypatch):
+    monkeypatch.setattr(scheduler, "ROOT", tmp_path)
+    (tmp_path / ".env").write_text(
+        "ALERT_SMTP_USER=bot@example.invalid\nALERT_SMTP_PASS=dummy\nALERT_EMAIL_TO=qa@example.invalid\n"
+    )
+    scheduler.load_env()
+    monkeypatch.setattr(scheduler.smtplib, "SMTP_SSL", lambda *a, **kw: pytest.fail("SMTP reached"))
+    assert not scheduler.send_alert_email("test", "test")
+
+
 def test_alert_email_sent_on_first_failure_and_skips_when_unconfigured(tmp_path, monkeypatch):
     sent = []
 
@@ -293,16 +313,16 @@ def test_alert_email_sent_on_first_failure_and_skips_when_unconfigured(tmp_path,
         pass
     assert sent == []
 
-    monkeypatch.setenv("ALERT_SMTP_USER", "1262653451@qq.com")
+    monkeypatch.setenv("ALERT_SMTP_USER", "alerts@example.invalid")
     monkeypatch.setenv("ALERT_SMTP_PASS", "dummy_auth_code")
-    monkeypatch.setenv("ALERT_EMAIL_TO", "1262653451@qq.com")
+    monkeypatch.setenv("ALERT_EMAIL_TO", "alerts@example.invalid")
     paths2 = (tmp_path / "db.sqlite3", tmp_path / "backups", tmp_path / "state2.json", tmp_path / "s2.lock")
     try:
         scheduler.run_job(job, date(2026, 12, 6), *paths2, now=datetime(2026, 12, 6, 19, tzinfo=scheduler.BJT))
     except scheduler.subprocess.CalledProcessError:
         pass
     assert len(sent) == 2
-    assert sent[0] == ("login", "smtp.qq.com", 465, "1262653451@qq.com", "dummy_auth_code")
+    assert sent[0] == ("login", "smtp.qq.com", 465, "alerts@example.invalid", "dummy_auth_code")
     assert "early:2026-12-06" in sent[1][1] and "1/2" in sent[1][1]
     assert "PermissionError: /tmp/snapshot.csv" in sent[1][3]
 
@@ -313,8 +333,9 @@ def test_alert_email_failure_does_not_mask_job_exception(tmp_path, monkeypatch):
 
     monkeypatch.setattr(scheduler.smtplib, "SMTP_SSL", broken_smtp, raising=False)
     monkeypatch.setattr(scheduler.subprocess, "run", lambda *args, **kwargs: (_ for _ in ()).throw(RuntimeError("real_error")))
-    monkeypatch.setenv("ALERT_SMTP_USER", "1262653451@qq.com")
+    monkeypatch.setenv("ALERT_SMTP_USER", "alerts@example.invalid")
     monkeypatch.setenv("ALERT_SMTP_PASS", "dummy_auth_code")
+    monkeypatch.setenv("ALERT_EMAIL_TO", "alerts@example.invalid")
 
     job = {"job_key": "early:2026-12-06", "kind": "early"}
     state_path = tmp_path / "state.json"
