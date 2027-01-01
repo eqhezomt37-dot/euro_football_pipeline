@@ -92,6 +92,9 @@ def test_markdown_local_links_resolve():
         *(ROOT / 'docs' / 'archive' / 'decisions').glob('*.md'),
         ROOT / 'docs' / 'nextgen' / 'HANDOFF.md',
         ROOT / 'docs' / 'nextgen' / 'ARCHITECTURE.md',
+        ROOT / 'docs' / 'nextgen' / 'FINDINGS.md',
+        ROOT / 'docs' / 'nextgen' / 'archive' / '20261230_handoff_history.md',
+        ROOT / 'docs' / 'nextgen' / 'archive' / '20261222_29_m3_findings_history.md',
         *(ROOT / 'docs').glob('*.md'),
         *((ROOT / 'docs' / 'generated').glob('*.md') if (ROOT / 'docs' / 'generated').exists() else ()),
         *((ROOT / 'docs' / 'archive').glob('*.md') if (ROOT / 'docs' / 'archive').exists() else ()),
@@ -109,9 +112,15 @@ def test_markdown_local_links_resolve():
                 continue
             resolved = (md_file.parent / rel_path).resolve()
             # 归档文件移动后仍允许其原先指向 docs/ 同级文件的链接按旧基准解析。
-            archive_fallback = (ROOT / 'docs' / rel_path).resolve() if 'archive' in md_file.parts else None
+            # 新归档必须按其真实文件位置解析；只对早期 docs/archive/ 旧档保留兼容。
+            archive_fallback = (ROOT / 'docs' / rel_path).resolve() if 'archive' in md_file.parts and 'nextgen' not in md_file.parts else None
             if not resolved.exists() and not (archive_fallback and archive_fallback.exists()):
                 broken.append(f'{md_file.relative_to(ROOT)} -> {raw_target}')
+            elif resolved.name == '20261222_29_m3_findings_history.md' and '#' in target:
+                # 当前发现的精确历史段指针采用显式 HTML 锚点，不能只验证文件存在。
+                anchor = target.split('#', 1)[1]
+                if f'<a id="{anchor}"></a>' not in resolved.read_text(encoding='utf-8'):
+                    broken.append(f'{md_file.relative_to(ROOT)} -> {raw_target}')
     assert not broken, f'存在失效的本地文档链接：{broken}'
 
 

@@ -1,6 +1,6 @@
 # 下一代工程交接：V4 临场纯预测精进与多线路线图
 
-这是 V4 当前进度的唯一入口；架构边界见[架构手册](ARCHITECTURE.md)，核心科学结论见[研究发现](FINDINGS.md)，2026-12-30 及以前的历史里程碑完整归档于[历史交接归档](archive/20261230_handoff_history.md)。
+这是 V4 当前进度与未完任务的唯一入口；架构边界见[架构手册](ARCHITECTURE.md)，核心科学结论见[研究发现](FINDINGS.md)，截至 2027-01-01 上午的旧版交接完整归档于[历史交接归档](archive/20261230_handoff_history.md)。
 
 现役 V3.4、`main`（`6f711fa`）、`active.json` 和生产部署保持**严格冻结（严禁触碰）**；V3.4 历史运行状态查[归档交接](../archive/HANDOFF_v34_legacy.md)。
 
@@ -16,6 +16,8 @@
   - 代理账（仅限纯 365 补训，0 皇冠）：`artifacts/v4_true_t20_native_proxy7_v7/{dev,stress}`（Kaggle 私有集 `xiao1129695/v4-strict7-v7-slim`、`xiao1129695/v4-proxy7-v7-raw`、`xiao1129695/v4-code-p2w1`）
 
 ## 二、2027-01-01 已完结核心战果（暂不封板 V4 Baseline）
+
+本节只作本轮交接快照；历史科学结论的适用条件、否决证据和长期裁决以 [FINDINGS](FINDINGS.md) 为准，正式数值以对应机器回执为准。
 
 ### 1. Wave B 正赛收官：`strict7_v7 · 31 窗 (28 活跃月) + 26-27 只读 · 5 种子 [42, 2024, 7, 100, 2025]`
 
@@ -49,7 +51,7 @@
 - **Stage 3（皇冠降权 `1→0`）已结案**：皇冠降权到 0 时纯 U `+13U`、回撤腰斩，**永不让皇冠终盘进训练**。
 - **外部角球补数与工具已收口**：摸清 5Dollar/The Odds API/BetsAPI/Sportmonks 均无合适 25-26 让角历史，已定不发商业询价邮件；`watch_and_harvest.py` 外层进度/ETA 误抓内层 `[3/10]` Bug 已修并 `16/16` 验过；Wave B 大发现与新版 `Slim39F` 端到端架构图均已推给画图 AI。
 
-## 三、正在后台跑的 2 条主线（支持原子断点续跑）
+## 三、正在后台跑的主线与工程专项（支持原子断点续跑）
 
 启动总控脚本：`D:\v4_local_runs\titan365_31w_5s\run_titan365_31w.py`（日志 `pipeline.log`，6 路统一由新版 `watch_and_harvest.py` 托管）：
 
@@ -60,9 +62,9 @@
 2. **路线 ②：全 7 季纯 365 角球收盘替代全量 A/A + 正式造表（已实测定位 11 列外源 scope 缺口，待 Dot Max 补齐）**：
    - 22:32 实测全 7 季 415,604 行 T-20 重放（320.6s）：键/标签/合同 100% 一致、43/54 列误差严格 `0.0`；但 `scoped_aa_receipt.json` 检出 `xg_edge_all`、`luck_overperf`、`ref_*`（7 列）及教练 2 列因 `scope_allow_007c.json` 未覆盖 PitchAPI/外源映射而掉 `NaN`（硬门禁自动拦下未产出假表）。
    - **接手推进**：将 `D:\v4_local_runs\corner_close_stress\scoped_aa_receipt.json` 交给 Dot Max（`v4_corner_close_stress_20270101` worktree）补全 Dev-only 外源映射后重跑全量 A/A 过闸，再跑 2 臂（`Slim39F_CornerAH_AllClose` 6 盘 / `Slim39F_AllCorner_AllClose` 8 盘）× 6 窗 × 2 种子（`192 fits`，命令见 `008_dot.md §三`），直接量化「角球训练集换 365 收盘替代 T-20」的真实影响。
-3. **工程瘦身与防翻车专项：`/radical-audit` 阶段 1 只读审计（Dot Ultra 专家团运行中）**：
-   - 产物目标：`D:\dot_bus\radical_audit_slim_20270101\002_dot.md`（已派发并签收）；
-   - **接手推进**：直接读取 `002_dot.md` 呈给 Owner 拍板阶段 2，重点落地：① 文档瘦身（含 `FINDINGS.md` 72 KB 归档）与职责分层清晰化；② `cloud-compute-harvest` 防 Colab 翻车硬护栏（强制 `<80 MB` 小分片 + 上云前成对 `receipt.json` 预检 + 禁本地/云端连坐停机 + 跨 7 季分层烟测）。
+3. **工程瘦身与防翻车专项：`/radical-audit` 阶段 2 已获批实施 Top 1 + Top 3**：
+   - 阶段 1 证据：`D:\dot_bus\radical_audit_slim_20270101\002_dot.md`；授权范围：同目录 `003_agy.md`，Top 2 跨季分层烟测未批准。
+   - **接手验收**：读取阶段 2 交卷 `004_dot.md`；Top 3 归档与链接修复走独立文档分支，Top 1 云端资产/输出验真与失败域隔离单独验收，不改变进行中的训练或生产状态。
 
 ## 四、后续完整待办路线图（含 4 会话查漏全部遗漏项，按序推进不丢单）
 
@@ -95,4 +97,4 @@
 
 ### M2 回执哪里看数字
 
-2026-12-30 及之前的完整历史进展、M2 五线复刻回执、Research Base v1（冻结配置 `configs/research_base_v1.yaml`；合同门禁见 `tests/test_decision_invariants.py` 与 `tests/test_v4_m2_baseline_lock.py`；健康检查 `python -B -m football_cli doctor`；`2026-27` 严禁训练与选型、仅用于只读压测）、M3 全系列科研、Early 合同终局与生产实证审计均完整保留于 [20261230_handoff_history.md](archive/20261230_handoff_history.md)。
+截至 2027-01-01 上午的旧交接历史、M2 五线复刻回执、Research Base v1（冻结配置 `configs/research_base_v1.yaml`；合同门禁见 `tests/test_decision_invariants.py` 与 `tests/test_v4_m2_baseline_lock.py`；健康检查 `python -B -m football_cli doctor`；`2026-27` 严禁训练与选型、仅用于只读压测）、M3 全系列科研、Early 合同终局与生产实证审计均完整保留于 [20261230_handoff_history.md](archive/20261230_handoff_history.md)。
