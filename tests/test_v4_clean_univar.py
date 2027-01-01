@@ -310,3 +310,26 @@ def test_closing_source_units_sign_and_new_line_settlement():
     b=rows_at(np.int64(6000000001),make(9.5),ko,cut,ready,fact,True)
     assert [x["unit"] for x in a]==[1.,-1.] and [x["unit"] for x in b]==[-1.,1.]
     assert all(x["quote_time"] is None and not x["has_crown_parent"] for x in b)
+
+def test_scoped_sql_fails_closed_and_projected_schedule():
+    import sqlite3
+    from collections import Counter
+    from scripts.v4_build_corner_close_train import ScopedSQL
+    g=ScopedSQL.__new__(ScopedSQL)
+    g.roster={6000000001};g.history={6000000001};g.team=["A"]
+    g.calls=Counter();g.scope={"schedule_limit":"2026-06-01T00:00:00Z"}
+    # In-memory synthetic database only: scope must exclude pressure result
+    # while permitting named club schedule metadata without a result column.
+    with sqlite3.connect(":memory:") as c:
+        c.execute("CREATE TABLE fixtures(fixture_id INTEGER,league_id INTEGER,kickoff_utc TEXT,home_team TEXT,away_team TEXT,status TEXT,score TEXT)")
+        c.executemany("INSERT INTO fixtures VALUES (?,?,?,?,?,?,?)",[
+            (6000000001,1,"2025-05-01T10:00:00Z","A","B","finished","3-1"),
+            (6000000002,2,"2025-05-03T10:00:00Z","A","C","finished","4-0"),
+            (6000000003,1,"2026-09-01T10:00:00Z","A","B","finished","8-0")])
+        sql,args=g.rewrite("SELECT fixture_id,score FROM fixtures")
+        assert c.execute(sql,args).fetchall()==[(6000000001,"3-1")]
+        sql,args=g.rewrite("SELECT league_id,kickoff_utc,home_team,away_team FROM fixtures WHERE status='finished'")
+        assert len(c.execute(sql,args).fetchall())==2
+        assert "score" not in sql
+    for q in ("DELETE FROM fixtures","SELECT score FROM main.fixtures","SELECT * FROM shadow_labels"):
+        with pytest.raises(ValueError):g.rewrite(q)

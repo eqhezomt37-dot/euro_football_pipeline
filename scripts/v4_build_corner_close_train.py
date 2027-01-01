@@ -1,7 +1,7 @@
 """Dev-only Bet365 corner Close quote/settlement audit.
 
-A contract audit is NOT a training feature table. Full training replay needs a
-Dev-scoped authoritative history builder; do not publish rows with stale tgt_*/F14.
+A contract audit is NOT a training feature table. The separate scoped replay
+path must pass complete authoritative T20 feature A/A before signing Close training.
 """
 from __future__ import annotations
 
@@ -359,15 +359,379 @@ def replay_preflight(source, database, out):
     return report
 
 
+class ScopedSQL:
+    """Read-only SQL gateway for the existing canonical operators. Every data table is scoped in SQL;
+    unknown tables/statement forms fail closed. No SQLite copies, TEMP writes, or raw-cursor escape.
+    """
+    def __init__(self, source, database, scope, limit=None):
+        self.database=Path(database).resolve()
+        self.scope=scope
+        self.calls=Counter()
+        src=Path(source).resolve()
+        signed=json.loads((src.parent/"receipt.json").read_bytes())
+        runner.validate_builder(signed,"dev")
+        runner.need(scope.get("schema")=="v4_dev_scoped_replay_v1" and scope["strict_sha256"]==runner.sha(src)==signed["files"]["rows.parquet"]
+            and scope["roster_sha256"]==runner.sha(src.parent/"roster.parquet")==signed["files"]["roster.parquet"],"scope签名不符")
+        roster=pd.read_parquet(src.parent/"roster.parquet",columns=["match_id","season"])
+        runner.need(roster.match_id.dtype==np.int64 and set(roster.season)==DEVS and set(scope["roster_ids"])==set(roster.match_id)
+            and set(scope["history_ids"])<=set(scope["roster_ids"]),"非法历史scope")
+        meta=pd.DataFrame(scope["fixture_meta"]);meta["kickoff"]=pd.to_datetime(meta.kickoff,utc=True)
+        runner.need(not meta.match_id.duplicated().any() and set(meta.match_id)==set(scope["roster_ids"])
+            and meta.season.map(normalize_season).isin(DEVS).all(),"scope元数据非法")
+        self.roster=set(map(int,scope["roster_ids"]));self.history=set(map(int,scope["history_ids"]))
+        self.espn=set(scope["espn_ids"]);self.fd=set(scope["fd_ids"]);self.pitch=set(scope["pitch_ids"])
+        if limit:
+            # Chronological prefix is the only valid short smoke: all preceding same-season history is included.
+            # Target first eligible 100, retaining ALL chronological dependencies.
+            base=pd.read_parquet(src,columns=["match_id","kickoff_utc","team_played_min"]).drop_duplicates()
+            runner.need(not base.match_id.duplicated().any(),"ambiguous round")
+            target=base.loc[base.team_played_min.ge(4)].sort_values(["kickoff_utc","match_id"]).head(limit)
+            runner.need(len(target)==limit,"no eligible smoke fixtures")
+            self.smoke_ids=set(map(int,target.match_id))
+            last=target.kickoff_utc.max()
+            chosen=meta.loc[meta.kickoff.le(last)].copy()
+            runner.need(len(chosen)<=600,"short smoke history too large")
+            horizon=last-pd.Timedelta(minutes=20)
+            self.roster=set(map(int,chosen.match_id));self.history=set(meta.loc[meta.match_id.isin(self.roster)&
+                  meta.kickoff.le(horizon-pd.Timedelta(minutes=150)),"match_id"])
+            self.espn={str(e) for i,e in scope["mappings"]["espn"] if int(i) in self.roster}
+            self.fd={str(e) for i,e in scope["mappings"]["fd"] if int(i) in self.roster}
+            self.pitch={str(e) for i,e in scope.get("mappings",{}).get("pitch",[]) if int(i) in self.roster}
+        self.team=scope["team_names"]
+        self.seasons=scope["season_strings"]
+        # All source result paths are limited by signed Dev IDs; raw season forms are included for source tables.
+        self.players=scope["tm_player_ids"];self.athletes=scope["athlete_ids"];self.clubs=scope["tm_club_ids"]
+
+    @staticmethod
+    def j(values):
+        return json.dumps(sorted(values),ensure_ascii=True)
+
+    def rewrite(self, sql, params=()):
+        import re
+        normal=" ".join(sql.split());upper=normal.upper()
+        if upper.startswith("PRAGMA TABLE_INFO(") or upper=="PRAGMA QUERY_ONLY":return sql,tuple(params)
+        runner.need(upper.startswith(("SELECT ","WITH ")) and not re.search(r"(?i)\bmain\s*\.",sql)
+            and ";" not in normal.rstrip(";"),"scope拒绝非只读/限定名SQL")
+        # Canonical statements are known simple SELECTs; explicitly preserve existing CTE names.
+        own=set(re.findall(r"(?i)(?:WITH|,)\s*([a-z_][a-z0-9_]*)\s+AS\s*\(",sql))
+        tables=list(dict.fromkeys(x.lower() for x in re.findall(r"(?i)\b(?:FROM|JOIN)\s+([a-z_][a-z0-9_]*)",sql)))
+        skip={"sqlite_master","sqlite_schema","json_each","json_tree",*[x.lower() for x in own]}
+        d=self.scope;args=[];ctes=[];J="(SELECT value FROM json_each(?))"
+        def make(table,where,vals,projection="rowid AS rowid,*"):
+            args.extend(vals);ctes.append(f"{table} AS (SELECT {projection} FROM main.{table} WHERE {where})")
+            self.calls[table]+=1
+        for tbl in tables:
+            if tbl in skip:continue
+            if tbl=="fixtures":
+                if re.match(r"SELECT LEAGUE_ID\s*,\s*KICKOFF_UTC\s*,\s*HOME_TEAM\s*,\s*AWAY_TEAM FROM FIXTURES\b",upper):
+                    # The ONLY expanded game inventory is metadata-only schedule. No label column exists in its CTE.
+                    make(tbl,f"(home_team IN {J} OR away_team IN {J}) AND julianday(kickoff_utc)<=julianday(?)",
+                        (self.j(self.team),self.j(self.team),d["schedule_limit"]),"league_id,kickoff_utc,home_team,away_team,status")
+                else:
+                    ids=self.history if "FROM FIXTURES WHERE STATUS IN" in upper and "ORDER BY KICKOFF_UTC ASC" in upper else self.roster
+                    make(tbl,f"fixture_id IN {J}",(self.j(ids),))
+            elif tbl in ("fixture_events","fixture_odds","fixture_revisions","web_odds_5d"):
+                make(tbl,f"fixture_id IN {J}",(self.j(self.roster),))
+            elif tbl=="fixture_odds_multi":
+                make(tbl,f"fixture_id IN {J} AND lower(bookmaker) IN ('bet365','pinnacle')",(self.j(self.roster),))
+            elif tbl=="fixture_odds_history":
+                make(tbl,f"fixture_id IN {J} AND lower(bookmaker)='bet365'",(self.j(self.roster),))
+            elif tbl=="titan_corner_odds":
+                make(tbl,f"fivedollar_id IN {J} AND bookmaker LIKE '36%'",(self.j(map(str,self.roster)),))
+            elif tbl=="match_links":
+                make(tbl,f"api_id IN {J} AND season IN {J}",(self.j(map(str,self.roster)),self.j(self.seasons)))
+            elif tbl=="fd_matches":
+                make(tbl,f"match_id IN {J} AND season IN {J}",(self.j(self.fd),self.j(self.seasons)))
+            elif tbl=="source_raw":
+                make(tbl,f"((source='5Dollar' AND source_id IN {J}) OR (source='ESPN' AND source_id IN {J})) AND season IN {J}",
+                     (self.j(map(str,self.roster)),self.j(self.espn),self.j(self.seasons)))
+            elif tbl=="context_raw":
+                make(tbl,f"((source='ESPN' AND match_id IN {J}) OR (source='PitchAPI' AND match_id IN {J})) AND season IN {J}",
+                     (self.j(self.espn),self.j(self.pitch),self.j(self.seasons)))
+            elif tbl=="pitch_raw":
+                make(tbl,f"pitch_id IN {J}",(self.j(self.pitch),))
+            elif tbl=="lineup_snapshots":
+                make(tbl,f"source='ESPN' AND fixture_id IN {J} AND julianday(collected_at)<=julianday(kickoff_utc,'-20 minutes') AND julianday(kickoff_utc)<=julianday(?)",
+                      (self.j(self.espn),d["schedule_limit"]))
+            elif tbl=="player_links":
+                make(tbl,f"espn_athlete_id IN {J} AND tm_player_id IN {J}",(self.j(self.athletes),self.j(self.players)))
+            elif tbl=="tm_clubs":
+                make(tbl,f"tm_club_id IN {J}",(self.j(self.clubs),))
+            elif tbl=="tm_coach_tenures":
+                make(tbl,f"tm_club_id IN {J} AND date(start_date)<=date(?)",(self.j(self.clubs),d["latest_dev_decision"]))
+            elif tbl=="tm_player_roster":
+                make(tbl,f"tm_player_id IN {J} AND season IN {J}",(self.j(self.players),self.j(self.seasons)))
+            elif tbl=="tm_player_absences_history":
+                make(tbl,f"tm_player_id IN {J} AND date(from_date)<=date(?)",(self.j(self.players),d["latest_dev_decision"]))
+            elif tbl=="tm_absences_snapshot":
+                make(tbl,f"tm_player_id IN {J} AND date(snapshot_date)<=date(?)",(self.j(self.players),d["latest_dev_decision"]))
+            elif tbl=="tm_player_history_sync":
+                make(tbl,f"tm_player_id IN {J}",(self.j(self.players),))
+            else:raise ValueError("BLOCKED: unknown canonical table "+tbl)
+        if not ctes:return sql,tuple(params)
+        prefix="WITH "+", ".join(ctes)
+        rest=re.sub(r"(?i)^\s*WITH\s+","",sql,count=1) if upper.startswith("WITH ") else sql
+        return prefix+(", " if upper.startswith("WITH ") else " ")+rest,tuple(args)+tuple(params)
+
+    def connect(self,db_path,timeout=15):
+        runner.need(Path(db_path).resolve()==self.database,"scope禁止其他DB")
+        raw=open_readonly_db(db_path,timeout=timeout)
+        runner.need(raw.execute("PRAGMA query_only").fetchone()==(1,),"只读SQLite")
+        return ScopedConnection(raw,self)
+
+
+class ScopedCursor:
+    def __init__(self,raw,gate):self._raw=raw;self._gate=gate
+    def execute(self,sql,params=()):
+        q,p=self._gate.rewrite(sql,params)
+        self._raw.execute(q,p);return self
+    @property
+    def description(self):return self._raw.description
+    def fetchall(self):return self._raw.fetchall()
+    def fetchone(self):return self._raw.fetchone()
+    def fetchmany(self,size=None):return self._raw.fetchmany() if size is None else self._raw.fetchmany(size)
+    def __iter__(self):return iter(self._raw)
+    def close(self):self._raw.close()
+
+
+class ScopedConnection:
+    def __init__(self,raw,gate):self._raw=raw;self._gate=gate
+    def cursor(self):return ScopedCursor(self._raw.cursor(),self._gate)
+    def execute(self,sql,params=()):return self.cursor().execute(sql,params)
+    def close(self):self._raw.close()
+    def __enter__(self):return self
+    def __exit__(self,*args):self.close()
+    @property
+    def row_factory(self):return self._raw.row_factory
+    @row_factory.setter
+    def row_factory(self,value):self._raw.row_factory=value
+
+
+class CloseReplay(runner.builder.Replay):
+    """Same canonical temporal builder, with explicitly untimed training corner prices.
+
+    No fabricated cutoff timestamp. F09/F14 and target-history formulas are
+    called from their original operators. Non-corner columns are NOT emitted:
+    the training runner retains every non-target row from the signed strict table.
+    """
+    def __init__(self):
+        super().__init__("dev",None,feature_missing_contract="v4.native_missing.v1",
+                         generation_schema=runner.builder.STRICT7,seasons="7s")
+        self.close_counts=Counter()
+
+    def load(self,db,spine):
+        raw=super().load(db,spine)
+        self.priced=[r for r in self.priced if r["market_key"] not in ALL_CORNER]
+        chosen=spine[["fixture_id","season","league","kickoff_utc"]].rename(columns={"fixture_id":"match_id"}).copy()
+        chosen["season"]=chosen.season.map(normalize_season)
+        chosen["kickoff_utc"]=pd.to_datetime(chosen.kickoff_utc,utc=True)
+        for start in range(0,len(chosen),300):
+            sub=chosen.iloc[start:start+300]
+            ids=list(map(int,sub.match_id));marks=",".join("?" for _ in ids)
+            quotes=read_close_sources(db,sub,ids,marks,self.close_counts)
+            for fid,ss in sub[["match_id","season"]].itertuples(index=False,name=None):
+                fid=int(fid);q=quotes[fid]
+                existing=raw.setdefault(fid,{})
+                for k in NATIVE:existing.pop(k,None)
+                existing.update(quote_map(q))
+                for r in markets(quote_map(q)):
+                    k=r["market_key"];ps=parents(k,q)
+                    if k not in ALL_CORNER:continue
+                    if k not in ("corner_asian","corner_asian_half") and r["line"]<=0:continue
+                    runner.need(bool(ps) and all(x in q for x in ps),"Close derived missing parents")
+                    n=k in NATIVE;book=q[k][2] if n else "model_derived"
+                    self.priced.append(dict(match_id=fid,market_key=k,side_tag=r["side"],line=r["line"],
+                        hk_odds=r["hk_odds"],price_origin=r["price_origin"],quote_time=None,
+                        provider_parents=json.dumps({x:None for x in ps},sort_keys=True),
+                        parent_values_sha256=stable({x:stable(q[x][1]) for x in ps}),
+                        parent_sources=json.dumps({x:q[x][2] for x in ps},sort_keys=True),
+                        market_first_seen_utc="UNKNOWN",has_titan_close_parent=False,has_crown_parent=False,
+                        quote_bookmaker=book,quote_price_kind="untimed_close_training" if n else "model_derived",
+                        quote_age_min=np.nan,early_to_t20_line_delta=np.nan,early_to_t20_water_delta=np.nan,
+                        season=ss,capture_price_match=False,independent_capture_at=None,
+                        confirmed_xi_at_cutoff=fid in self.xi))
+        return raw
+
+    def finalize(self,f,db):
+        # Canonical finalization seam. Clock gate differs ONLY for explicit
+        # untimed experimental Close corner legs; all strict legs still gate.
+        b=runner.builder
+        prices=pd.DataFrame(self.priced)
+        runner.need(not f.empty and not prices.empty,"empty Close replay")
+        f["match_id"]=f.match_id.astype(np.int64)
+        prices["match_id"]=prices.match_id.astype(np.int64)
+        f=f[f.market_key.isin(b.EXPECTED)].copy()
+        prices["line"]=np.round(prices.line.to_numpy(float)*4)/4
+        runner.need(not f.duplicated(b.ID).any() and not prices.duplicated(b.ID).any(),"ambiguous Close contract")
+        j=f.merge(prices,on=b.KEY+["season"],how="left",validate="one_to_one",indicator=True,suffixes=("","_source"))
+        runner.need(j._merge.eq("both").all() and np.allclose(j.hk_odds,j.hk_odds_source,atol=1e-6,rtol=0),"Close independent quote mismatch")
+        j=j.drop(columns=["_merge","hk_odds_source"])
+        j["quote_bookmaker"]=j.pop("quote_bookmaker_source")
+        j["match_id"]=j.match_id.astype(np.int64)
+        j["quote_time"]=b.dt(j.quote_time);j["kickoff_utc"]=b.dt(j.kickoff_utc)
+        j["label_available_at"]=b.dt(j.label_available_at);j["decision_at"]=j.kickoff_utc-pd.Timedelta(minutes=20)
+        for c in ("decision_as_of_utc","live_cutoff_utc","_decision","_when"):j[c]=j.decision_at
+        j["_ready"]=j.label_available_at
+        corner=j.market_key.isin(ALL_CORNER)
+        runner.need(j._ready.ge(j.kickoff_utc+pd.Timedelta(minutes=150)).all() and
+                    j.loc[corner,"quote_time"].isna().all() and j.loc[~corner,"quote_time"].le(j.loc[~corner,"decision_at"]).all(),
+                    "Close/strict/maturity clock violation")
+        runner.need(j.has_crown_parent.eq(False).all(),"forbidden Crown")
+        pairs=j.groupby(["match_id","market_key"],sort=False)
+        runner.need(pairs.size().eq(2).all(),"unpaired prices")
+        j["opp_hk_odds"]=pairs.hk_odds.transform("sum")-j.hk_odds
+        j["quote_timing"]=np.where(corner,"untimed_close_training_only",b.MODE);j["side"]=j.side_tag
+        j["bookmaker"]=j.quote_bookmaker
+        j["source_bookmaker"]=j.bookmaker;j["quote_timestamp"]=j.quote_time;j["snapshot_id"]=None
+        raw=j.copy();raw["eff_line"]=raw["_s_tier_eff_line_raw"].fillna(raw.eff_line)
+        clocks=dict(zip(j.match_id,j.decision_at))
+        edges=b.compute_event_edge_features(raw,db_path=db,as_of_utc=clocks,frozen_f14_bytes=None,
+                     s_tier_dtype="float64",strict_event_stream=True)
+        for c in b.EVENT_EDGE_COLUMNS:j[c]=edges[c].to_numpy(np.float64)
+        j["open_bm_spread"]=np.nan;j["open_line_shift_abs"]=np.nan
+        from model.features.v4_missing_contract import require_generation,finish_rows
+        require_generation(self.feature_missing_contract)
+        j=finish_rows(j,"live",require_discipline_masks=True)
+        runner.need(not np.isinf(j[runner.LIVE].to_numpy(dtype=float)).any(),"bad Close features")
+        with closing(b.b.open_readonly_db(db)) as con:
+            ids=j.match_id.unique().tolist();actual={}
+            for i in range(0,len(ids),350):actual.update(load_finished_fixtures(con,ids[i:i+350]))
+        labels=np.array([settle_contract_unit(actual[str(r.match_id)],{"exec_line":r.line},
+                   {"market_key":r.market_key,"mcat":r.mcat,"kind":r.kind,"side_tag":r.side_tag,"is_half":r.is_half})[0]
+                        for r in j.itertuples()],dtype=float)
+        valid=np.isfinite(labels)
+        j=j.loc[valid].reset_index(drop=True);labels=labels[valid]
+        runner.need(len(j)>0 and np.array_equal(j.unit.to_numpy(),labels),"independent new-line unit mismatch")
+        mask=runner.b4.geometry(j)[2]
+        runner.need(((mask&(1<<np.searchsorted(U,labels)))!=0).all(),"illegal settled state")
+        j["legal_mask"]=mask
+        corner=j.market_key.isin(ALL_CORNER)
+        j["evidence_scope"]=np.where(corner,"untimed_close_training_only",b.MODE)
+        j["fixture_uses_close_proxy"]=corner
+        self.census=prices
+        self.omitted_settlements=int(len(prices)-len(j))
+        return j.loc[corner].drop(columns=["_s_tier_eff_line_raw"]).sort_values(["kickoff_utc",*b.ID],kind="stable").reset_index(drop=True)
+
+
+def canonical_replay(source,database,out,gate,rep):
+    from contextlib import ExitStack
+    from tempfile import TemporaryDirectory
+    from unittest.mock import patch
+    import core.common as common
+    from model.features import build_big5_v2,match_spine,multi_season_state,v2_loaders,context_align,v32_new_features
+    # Canonical entry aliases only; no copied SQLite or modified core.
+    with TemporaryDirectory(prefix=".scoped-replay-",dir=out) as temp,ExitStack() as stack:
+        for mod in (common,match_spine,multi_season_state,v2_loaders,context_align,build_big5_v2,v32_new_features):
+            stack.enter_context(patch.object(mod,"open_readonly_db",gate.connect))
+        stage=Path(temp)
+        return build_big5_v2.build_big5_v2_dataset(db_path=Path(database),out_path=stage/"unused.parquet",
+            checkpoint_dir=stage,feature_version="v3",water_kappas="poisson",t20_replay=rep)
+
+
+def close_asset(source,database,out,scope_path,scope_sha,limit=None):
+    # Re-run A/A on EXACT same scope immediately before Close replay; a short
+    # smoke can NEVER sign a production-size research training receipt.
+    out=Path(out).resolve();source=Path(source).resolve()
+    runner.need(not out.is_relative_to(runner.MAIN.resolve()) and not out.is_relative_to(runner.ROOT.resolve()),"invalid output")
+    runner.need(not (out/"corner_close_dev.parquet").exists() and not (out/"receipt.json").exists(),"refuse overwrite")
+    aa=scoped_aa(source,database,out,scope_path,scope_sha,limit)
+    runner.need(aa["all_54f_aa"] and aa["all_39f_aa"],"A/A did not pass")
+    scope=json.loads(Path(scope_path).read_text(encoding="utf-8-sig"))
+    gate=ScopedSQL(source,database,scope,limit)
+    rep=CloseReplay()
+    f=canonical_replay(source,database,out,gate,rep)
+    strict=pd.read_parquet(source,columns=[*runner.EXTRA_KEY,"season","kickoff_utc","_decision","_ready"],
+                           filters=[("match_id","in",list(gate.roster))])
+    f=f.loc[f.match_id.isin(strict.match_id)].reset_index(drop=True)
+    if limit is not None:f=f.loc[f.match_id.isin(gate.smoke_ids)].reset_index(drop=True)
+    runner.check_corner_close_rows(f,strict)
+    rec=json.loads((source.parent/"receipt.json").read_bytes())
+    # A sample schema check uses the exact same selected strict fixtures, not a 416k row second preparation.
+    if limit is not None:
+        raw_strict=pd.read_parquet(source,columns=[c for c in runner.LOAD_ROLE_COLS if c in f],
+                                  filters=[("match_id","in",list(gate.smoke_ids))])
+        strict_loaded=runner.prepare_training_rows(raw_strict)
+    else:
+        strict_loaded,rec=runner.load_role(source.parent.parent,"dev",False)
+    prep=runner.prepare_training_rows(f[[c for c in runner.LOAD_ROLE_COLS if c in f]])
+    if set(prep)!=set(strict_loaded) or not prep[strict_loaded.columns].dtypes.equals(strict_loaded.dtypes):
+        print("SCHEMA missing",sorted(set(strict_loaded)-set(prep)),"extra",sorted(set(prep)-set(strict_loaded)),
+              "dtypes",[(c,str(prep[c].dtype),str(strict_loaded[c].dtype)) for c in set(prep)&set(strict_loaded) if prep[c].dtype!=strict_loaded[c].dtype],flush=True)
+    runner.need(len(prep)>0 and len(strict_loaded)>0 and set(prep)==set(strict_loaded) and prep[strict_loaded.columns].dtypes.equals(strict_loaded.dtypes),
+                "Close recipe schema differs from strict")
+    if limit is None:runner.need(aa["rows_expected"]==rec["rows"],"full source census mismatch")
+    proof=dict(schema="v4_corner_close_training_features_v1",training_ready=limit is None,role="dev",
+        strict_dev_sha256=scope["strict_sha256"],feature_missing_contract=runner.recipes.COMMON["missing"],features=runner.LIVE,
+        quote_clock="untimed_close_training_only",history_pass="dev_scoped_canonical_replay",
+        t20_feature_aa=dict(rows=aa["rows_expected"],all_features_exact=aa["all_54f_aa"],
+            all_contracts_exact=aa["contracts_same"],source_sha256=scope["strict_sha256"]),
+        settlement_verified_rows=len(f),rows=len(f),fits=0,pressure_labels_read=0,scope_sha256=scope_sha,
+        scope={"roster_ids":len(gate.roster),"history_ids":len(gate.history),"smoke_target_fixtures":limit},prepared_rows=len(prep),close_counts=dict(rep.close_counts),
+        scoped_query_counts=dict(gate.calls),smoke=limit is not None)
+    path=out/("corner_close_smoke.parquet" if limit is not None else "corner_close_dev.parquet")
+    # Explicitly exclude any rows absent from original signed strict fixture census.
+    temp=path.with_suffix(".tmp.parquet");f.to_parquet(temp,index=False);temp.replace(path)
+    proof["files"]={path.name:runner.sha(path)}
+    receipt=out/("close_smoke_receipt.json" if limit is not None else "receipt.json")
+    rp=receipt.with_suffix(".tmp");rp.write_text(json.dumps(proof,ensure_ascii=False,indent=2,allow_nan=False),encoding="utf-8")
+    rp.replace(receipt)
+    if limit is None:runner.corner_close_receipt(path,rec)
+    print("[Close] "+str(len(f))+" rows; training_ready="+str(proof["training_ready"]),flush=True)
+    return proof
+
+
+def scoped_aa(source,database,out,scope_path,scope_sha,limit=None):
+    source=Path(source);out=Path(out).resolve();scope_path=Path(scope_path)
+    runner.need(runner.sha(scope_path)==scope_sha,"scope manifest SHA不符")
+    scope=json.loads(scope_path.read_text(encoding="utf-8-sig"))
+    gate=ScopedSQL(source,database,scope,limit)
+    runner.need(not out.is_relative_to(runner.MAIN.resolve()) and not out.is_relative_to(runner.ROOT.resolve()),"独立输出目录")
+    out.mkdir(parents=True,exist_ok=True)
+    t=time.monotonic()
+    rep=runner.builder.Replay("dev",None,feature_missing_contract="v4.native_missing.v1",generation_schema=runner.builder.STRICT7,seasons="7s")
+    frame=canonical_replay(source,database,out,gate,rep)
+    strict=pd.read_parquet(source,columns=["match_id","market_key","side_tag","price_origin","line","hk_odds","unit",*runner.LIVE],
+        filters=[("match_id","in",list(gate.roster))])
+    # The historical corner-only experiment may never publish on a mismatched A/A.
+    join=["match_id","market_key","side_tag","price_origin","line"]
+    x=strict.merge(frame[join+["hk_odds","unit",*runner.LIVE]],on=join,how="outer",indicator=True,suffixes=("_old","_new"),validate="one_to_one")
+    both=x._merge.eq("both")
+    stats={}
+    for c in runner.LIVE:
+        a=x.loc[both,c+"_old"].to_numpy(float);b=x.loc[both,c+"_new"].to_numpy(float)
+        nans=int((np.isnan(a)!=np.isnan(b)).sum());ok=np.isfinite(a)&np.isfinite(b)
+        stats[c]=dict(common=int(ok.sum()),max_abs=float(np.abs(a[ok]-b[ok]).max()) if ok.any() else None,
+                      nan_diff=nans,exact=bool(np.allclose(a,b,rtol=0,atol=1e-12,equal_nan=True)))
+    mismatch=x.loc[both & (x.new_coach_w5_dir_old.isna()!=x.new_coach_w5_dir_new.isna()),["match_id","market_key","side_tag","new_coach_w5_dir_old","new_coach_w5_dir_new"]]
+    mismatch.to_csv(out/"coach_mismatch_identity.csv",index=False)
+    contract_same=len(strict)==len(frame)==len(x) and both.all() and x.loc[both,"unit_old"].eq(x.loc[both,"unit_new"]).all() and np.allclose(x.loc[both,"hk_odds_old"],x.loc[both,"hk_odds_new"],atol=1e-12,rtol=0)
+    exact=contract_same and all(v["exact"] for v in stats.values())
+    proof=dict(status="AA_PASS" if exact else "AA_FAIL",training_ready=False,smoke=limit is not None,rows_expected=len(strict),rows_replay=len(frame),common=int(both.sum()),
+        scope_fixture_count=len(gate.roster),smoke_target_count=limit,features=stats,all_54f_aa=bool(exact),all_39f_aa=bool(exact and all(stats[c]["exact"] for c in runner.recipes.SLIM_FEATURES)),
+        contracts_same=bool(contract_same),label_same=bool(x.loc[both,"unit_old"].eq(x.loc[both,"unit_new"]).all()),source_sha256=scope["strict_sha256"],scope_sha256=scope_sha,
+        fits=0,pressure_labels_read=0,scoped_query_counts=dict(gate.calls),seconds=time.monotonic()-t)
+    (out/"scoped_aa_receipt.json").write_text(json.dumps(proof,ensure_ascii=False,indent=2,allow_nan=False),encoding="utf-8-sig")
+    print("SCOPED AA",proof["status"],proof["rows_expected"],proof["rows_replay"],"seconds",round(proof["seconds"],2),flush=True)
+    runner.need(exact,"BLOCKED: 原权威全特征A/A不等价")
+    return proof
+
+
 if __name__=="__main__":
     ap=argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--source",type=Path,required=True)
     ap.add_argument("--database",type=Path,required=True)
     ap.add_argument("--audit-out",type=Path,required=True)
     ap.add_argument("--limit",type=int)
+    ap.add_argument("--aa-check",action="store_true",help="独立只读权威全特征A/A（先验签精确scope）")
+    ap.add_argument("--build-close",action="store_true",help="通过同范围真实A/A后构建Close实验资产；Smoke不能签正式资产")
+    ap.add_argument("--scope-manifest",type=Path)
+    ap.add_argument("--scope-sha")
     ap.add_argument("--replay-preflight",action="store_true",help="严格已授权签名rows场次内的真实部分特征A/A及scope反证")
     ap.add_argument("--native-only",action="store_true",help="全季极速三原生盘口对账；不构造派生训练特征")
     a=ap.parse_args()
     runner.need(a.limit is None or 1<=a.limit<=100,"短时验货不超过100场")
-    if a.replay_preflight:replay_preflight(a.source,a.database,a.audit_out)
+    if a.build_close or a.aa_check:runner.need(a.scope_manifest is not None and a.scope_sha is not None,"scope signature required")
+    if a.build_close:close_asset(a.source,a.database,a.audit_out,a.scope_manifest,a.scope_sha,a.limit)
+    elif a.aa_check:scoped_aa(a.source,a.database,a.audit_out,a.scope_manifest,a.scope_sha,a.limit)
+    elif a.replay_preflight:replay_preflight(a.source,a.database,a.audit_out)
     else:run(a.source,a.database,a.audit_out,a.limit,a.native_only)
