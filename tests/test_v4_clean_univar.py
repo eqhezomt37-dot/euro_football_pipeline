@@ -106,3 +106,116 @@ def test_split_head_metadata_accepts_only_float_roundoff(tmp_path):
         save("xgboost", {**meta, **change})
         with pytest.raises(ValueError, match="元数据不一致"):
             r.load_families(tmp_path, ident, 1)
+
+def test_p2_single_variable_recipes_and_identity():
+    def spec(a):return {k:v for k,v in r.V4_REBUILD_6W[a].items() if k!="name"}
+    base=spec("Slim39F"); assert len(base["features"])==39
+    config=dict(files={"rows.parquet":"a"*64},schema=r.STRICT)
+    def ident(arm,extra=None):
+        return r.identity(arm,r.SIX[0],False,True,config,r.LIVE+list(r.DYNAMIC),[42,2024],extra_sha=extra)
+    for suffix,col in (("WaterDelta","early_to_t20_water_delta"),("LineDelta","early_to_t20_line_delta")):
+        a="Slim39F_"+suffix; c=spec(a)
+        assert c==dict(base,features=base["features"]+[col])
+        assert len(ident(a)["columns"])==40 and "extra_train_dev_sha256" not in ident(a,"b"*64)
+    for suffix,w in (("w1",1.),("w05",.5)):
+        a="Slim39F_Titan365_"+suffix; assert spec(a)==dict(base,extra_train_weight=w)
+        key=ident(a,"b"*64);assert key["extra_train_weight"]==w and len(key["columns"])==39
+        assert key["extra_train_dev_sha256"]=="b"*64 and key!=ident(a,"c"*64)
+        with pytest.raises(ValueError,match="SHA"):ident(a)
+    assert ident("Slim39F")==ident("Slim39F","b"*64)
+    assert not set(r.ARMS)&{"Slim39F_WaterDelta","Slim39F_LineDelta","Slim39F_Titan365_w1","Slim39F_Titan365_w05"}
+
+
+def p2_rows(fi,kick,season,market="goal_line",crown=False):
+    kickoff=pd.Timestamp(kick,tz="UTC");cut=kickoff-pd.Timedelta(minutes=20);ready=kickoff+pd.Timedelta(minutes=150)
+    ah=market=="corner_asian"
+    sides=["home","away"] if ah else ["over","under"]
+    return [dict(match_id=np.int64(fi),season=season,market_key=market,side=side,side_tag=side,
+                 kind="hcap" if ah else "total",mcat="corner" if ah else "goal",line=0. if ah else 2.5,
+                 hk_odds=.9,unit=y,y_unb=int(y>=0),kickoff_utc=kickoff,_decision=cut,decision_at=cut,_ready=ready,
+                 label_available_at=ready,price_origin="observed",
+                 quote_price_kind="titan_close_backfill" if ah else "observed_tick",
+                 quote_bookmaker=("Titan_Crown" if crown else "Titan_365") if ah else "Bet365",
+                 source_bookmaker=("Titan_Crown" if crown else "Titan_365") if ah else "Bet365",
+                 quote_time=pd.NaT if ah else cut,has_crown_parent=crown,has_titan_close_parent=ah,
+                 fixture_uses_close_proxy=ah,provider_parents=json.dumps({"corner_asian":None} if ah else {"goal_line":cut.isoformat()}))
+            for side,y in zip(sides,(-1.,1.))]
+
+
+def test_365_source_crown_antijoin_validation_and_weights():
+    rows=[]
+    for y in range(2019,2026):
+        rows+=p2_rows(3000000000+y,f"{y}-10-15",f"{y}-{str(y+1)[-2:]}")
+    # Same fixture IDs, different market keys; one future within/beyond the validation window.
+    fixtures=[(4000000001,"2023-10-30","2023-24"),(4000000002,"2023-11-01 01:00","2023-24"),
+              (4000000003,"2023-12-01","2023-24"),(4000000004,"2023-10-28","2023-24")]
+    for i,k,season in fixtures:rows+=p2_rows(i,k,season)
+    strict=pd.DataFrame(rows); assert strict.match_id.dtype==np.int64
+    proxy=pd.concat([strict,pd.DataFrame([r0 for i,k,season in fixtures for r0 in p2_rows(i,k,season,"corner_asian",i==4000000004)])],ignore_index=True)
+    extra_keys,proof=r.extract_extra_keys(strict,proxy)
+    assert proof["excluded_crown_rows"]==2 and proof["added_rows"]==6
+    extra=proxy.loc[pd.MultiIndex.from_frame(proxy[r.EXTRA_KEY]).isin(pd.MultiIndex.from_frame(extra_keys))].copy()
+    assert not extra.has_crown_parent.any() and not extra.duplicated(r.EXTRA_KEY).any()
+    # Raw proxy may contain an explicit, quarantined Crown; it must never reach append.
+    with pytest.raises(ValueError,match="皇冠"):r.check_extra_rows(proxy.loc[proxy.has_crown_parent])
+    broken=proxy.copy();broken.loc[broken.has_crown_parent,"has_crown_parent"]=False
+    with pytest.raises(ValueError,match="来源|皇冠"):r.extract_extra_keys(strict,broken)
+    with pytest.raises(ValueError,match="重复"):r.extract_extra_keys(strict,pd.concat([proxy,proxy.iloc[:1]]))
+    bad=proxy.copy();bad.loc[bad.quote_bookmaker.eq("Titan_365"),"quote_bookmaker"]="Unknown"
+    with pytest.raises(ValueError,match="来源"):r.extract_extra_keys(strict,bad)
+    bad=extra.copy();bad.loc[bad.index[0],"_ready"]=bad["_decision"].iat[0]
+    with pytest.raises(ValueError,match="时钟"):r.check_extra_rows(bad)
+    bad=extra.copy();bad.loc[bad.index[0],"season"]="2026-27"
+    with pytest.raises(ValueError,match="压力"):r.check_extra_rows(bad)
+    cut,valid=r.target_window(strict,"2023-24_2023-11",None);v0=valid.copy(deep=True)
+    base=r.split_history(strict,cut,48,("goal","corner"))
+    key0=strict[r.EXTRA_KEY].copy()
+    for suffix,w in (("w1",1.),("w05",.5)):
+        arm="Slim39F_Titan365_"+suffix
+        tr=r.append_extra_train(base,extra,valid,cut,48,("goal","corner"),arm)
+        ext=tr.loc[tr._extra_training]
+        assert len(ext)==2 and ext.match_id.tolist()==[4000000001]*2 and ext._ready.le(cut).all()
+        assert not tr.duplicated(r.EXTRA_KEY).any() and not set(tr.match_id)&set(valid.match_id)
+        y=np.searchsorted(r.U,tr.unit.to_numpy());mask=np.full(len(tr),31,dtype=np.int64)
+        weights,h=r.head_weights_hist(tr,y,mask,arm,cut)
+        np.testing.assert_array_equal(weights,np.r_[np.ones(len(base)),w,w])
+        assert h==r.fold_hist(base,y[:len(base)],mask[:len(base)],None,"Slim39F",cut)
+        assert "_extra_training" not in valid and "_extra_training" not in base
+        pd.testing.assert_frame_equal(valid,v0)
+        pd.testing.assert_frame_equal(key0,strict[r.EXTRA_KEY])
+    # An existing strict business identity may never be inserted a second time, even with a different line.
+    strict_with=base.copy()
+    strict_with=pd.concat([strict_with,extra.loc[extra.match_id.eq(4000000001)].assign(line=1.)],ignore_index=True)
+    with pytest.raises(ValueError,match="重复"):r.append_extra_train(strict_with,extra,valid,cut,48,("goal","corner"),"Slim39F_Titan365_w1")
+
+
+def test_old_arm_extra_path_is_ignored(tmp_path,monkeypatch):
+    def no_load(*a,**k):pytest.fail("old arm unexpectedly loads/signs extra source")
+    monkeypatch.setattr(r,"extra_source_receipt",no_load)
+    # The repository's pytest tmp_path lives under ROOT; isolate mocked path guard
+    # lookup, without modifying the production guard.
+    monkeypatch.setattr(r,"ROOT",tmp_path/"repo")
+    def fake_eval(args,arms,wins):
+        assert args.train_extra_dev is None and getattr(args,"extra_sha",None) is None
+    monkeypatch.setattr(r,"evaluation",fake_eval)
+    r.main(["--arms","Slim39F","--windows",r.SIX[0],"--out-root",str(tmp_path),
+            "--eval-only","--train-extra-dev",str(tmp_path/"missing.parquet")])
+
+
+def assert_none(x):
+    assert x is None
+
+def test_extra_derived_parent_and_clock_contract():
+    rows=[r0 for y in range(2019,2026) for r0 in p2_rows(5000000000+y,f"{y}-10-15",f"{y}-{str(y+1)[-2:]}")]
+    strict=pd.DataFrame(rows)
+    native=pd.DataFrame(p2_rows(5000002023,"2023-10-15","2023-24","corner_asian"))
+    d=native.assign(market_key="corner_asian_half",price_origin="model_derived",
+                    quote_bookmaker="model_derived",source_bookmaker="model_derived",quote_price_kind="model_derived")
+    proxy=pd.concat([strict,native,d],ignore_index=True)
+    keys,report=r.extract_extra_keys(strict,proxy)
+    assert report["native_rows"]==2 and report["derived_rows"]==2 and len(keys)==4
+    no_parent=proxy.loc[proxy.market_key.ne("corner_asian")]
+    with pytest.raises(ValueError,match="父盘"):r.extract_extra_keys(strict,no_parent)
+    wrong_parent=proxy.copy()
+    wrong_parent.loc[wrong_parent.market_key.eq("corner_asian_half"),"provider_parents"]=json.dumps({"corner_asian":None,"corner_line":"2027-01-01T00:00:00Z"})
+    with pytest.raises(ValueError,match="父报价"):r.extract_extra_keys(strict,wrong_parent)

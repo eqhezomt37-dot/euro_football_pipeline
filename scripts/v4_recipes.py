@@ -152,6 +152,12 @@ SLIM39_ARMS = {
     "Slim39F_D1_bin05": dict(EXTRA_REBUILD["Slim38F_D1_bin05"], name="Slim39F_D1_bin05"),
     "Slim39F_D2_zero_water": dict(EXTRA_REBUILD["Slim38F_D2_zero_water"], name="Slim39F_D2_zero_water"),
 }
+SLIM39_ARMS.update({
+    "Slim39F_WaterDelta": dict(SLIM39, name="Slim39F_WaterDelta", features=SLIM_FEATURES+["early_to_t20_water_delta"]),
+    "Slim39F_LineDelta": dict(SLIM39, name="Slim39F_LineDelta", features=SLIM_FEATURES+["early_to_t20_line_delta"]),
+    "Slim39F_Titan365_w1": dict(SLIM39, name="Slim39F_Titan365_w1", extra_train_weight=1.0),
+    "Slim39F_Titan365_w05": dict(SLIM39, name="Slim39F_Titan365_w05", extra_train_weight=0.5),
+})
 EXTRA_REBUILD.update(SLIM39_ARMS)
 DIAGNOSTIC = dict(COMMON, heads=SPLIT_48)
 V4_DIAGNOSTICS = {
