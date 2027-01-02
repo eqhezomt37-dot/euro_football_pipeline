@@ -33,6 +33,7 @@ from scripts import v4_live_dual_devonly as dual, v4_cards_decomp as cd
 from scripts import v4_push65_guard as guard, v4_cards_stress_2627 as stress_cards
 from scripts import v4_live_policy_deepdive as deep, v4_live_policy_tighten as policy
 from scripts import v4_true_t20_eval as report, v4_recipes as recipes
+from scripts import v4_phase2b_sidecar as phase2b
 from products.policy import _FIVE_P, _LiveReplay, _fast_pick
 from scripts.v4_recipes import V4_REBUILD_6W, WATER, DYNAMIC, DORMANT, THEORY, EMPIRICAL, KEY, BASEGATE
 if _saved_omp is None:
@@ -324,7 +325,7 @@ def validate_builder(rec,role):
          and (ROOT/n).is_file() and old.text_signed(ROOT/n,h) for n,h in sources.items()),"底表构建源码签名不匹配")
     if role=="stress":need(rec.get("f14_frozen_sha256")==F14_SHA,"压力冻结F14签名缺失")
 
-def load_role(source,role,smoke):
+def load_role(source,role,smoke,sidecar=None):
     import pyarrow.parquet as pq
     folder=Path(source)/role; path=folder/"rows.parquet"
     rec=json.loads((folder/"receipt.json").read_bytes())
@@ -337,6 +338,9 @@ def load_role(source,role,smoke):
     cols=[c for c in LOAD_ROLE_COLS if c in schema]
     f=pd.read_parquet(path,columns=cols);need(len(f)==rec["rows"],"行数不符")
     flags(f,role)
+    if sidecar is not None:
+        f, sig = phase2b.attach(f,sidecar,role,rec["files"]["rows.parquet"])
+        rec["phase2b_sha256"] = sig
     if not smoke:
         need({"quote_price_kind","fixture_uses_close_proxy"}<=set(f),"时钟审计缺失")
         if rec["schema"]==STRICT:
@@ -357,13 +361,13 @@ def load_role(source,role,smoke):
     f["_ready"]=f.label_available_at;f["_decision"]=f.decision_at
     return f,rec
 
-def worker(source,smoke,threads,device,ref_path=None,ref_sha=None):
+def worker(source,smoke,threads,device,ref_path=None,ref_sha=None,sidecar=None):
     global STATE
-    STATE=dict(source=source,smoke=smoke,threads=threads,device=old.resolve_xgb_device(device))
+    STATE=dict(source=source,smoke=smoke,threads=threads,device=old.resolve_xgb_device(device),sidecar=sidecar)
     if ref_path is not None:
         STATE["ref_counts"]=load_ref_counts(ref_path,ref_sha)
         STATE["ref_sha"]=ref_sha
-    STATE["dev"],STATE["receipt"]=load_role(source,"dev",smoke)
+    STATE["dev"],STATE["receipt"]=load_role(source,"dev",smoke,sidecar)
     cfg=tree_config.load_config(ROOT/"configs/research_base_v1.yaml")
     need(tree_config.semantic(cfg)==cd.CFG_SHA,"基准树配方偏移")
     STATE["cfg"]=cfg
@@ -459,6 +463,10 @@ def infer(models,hist,f,arm,cols,threads):
 
 def identity(arm,win,smoke,warm,rec,available,seeds=None,ref_sha=None):
     extras={}
+    if set(recipes.PHASE2B_ADDS) & set(V4_REBUILD_6W[arm]["features"]):
+        need(bool(rec.get("phase2b_sha256")),"缺少开发季签名旁表")
+        extras["phase2b_sha256"]=rec["phase2b_sha256"]
+        extras["phase2b_code_sha256"]=phase2b.sha(phase2b.__file__)
     if V4_REBUILD_6W[arm].get("ref_relative"):
         need(isinstance(ref_sha,str) and len(ref_sha)==64,"裁判相对均值臂需要固定来源 SHA")
         extras["actual_card_counts_sha256"]=ref_sha
@@ -550,9 +558,11 @@ def fit_cell(arm,win,out,smoke,warm,seeds=None,family=None,merge=False):
     ident=identity(arm,win,smoke,warm,STATE["receipt"],STATE["dev"].columns,seeds,STATE.get("ref_sha"))
     if win=="freeze":
         if "stress" not in STATE:
-            STATE["stress"],STATE["pressure"]=load_role(STATE["source"],"stress",smoke)
+            STATE["stress"],STATE["pressure"]=load_role(STATE["source"],"stress",smoke,STATE.get("sidecar"))
         need(STATE["pressure"]["schema"]==STATE["receipt"]["schema"],"开发与压力来源口径不一")
         ident["pressure"]=source_rows_sha(STATE["pressure"])
+        if "phase2b_sha256" in ident:
+            ident["pressure_phase2b_sha256"]=STATE["pressure"]["phase2b_sha256"]
     families=ident["priors"]
     split=family is not None
     need(not split or (family in families and not merge),"未知或冲突的分族模式")
@@ -908,6 +918,9 @@ def evaluation(args,arms,wins):
     import pyarrow.parquet as pq
     source_sig=json.loads((args.source/"dev/receipt.json").read_bytes())
     available=pq.ParquetFile(args.source/"dev/rows.parquet").schema.names
+    if args.phase2b_sidecar:
+        source_sig["phase2b_sha256"]=phase2b.receipt(args.phase2b_sidecar,"dev",source_sig["files"]["rows.parquet"])["parquet_sha256"]
+        available+=list(recipes.PHASE2B_ADDS)
     if not args.smoke:
         validate_builder(source_sig,"dev")
         if continuous:
@@ -930,6 +943,8 @@ def evaluation(args,arms,wins):
                     if not args.smoke and pressure_sig is None:validate_builder(msg,"stress")
                     need(msg["schema"]==source_sig["schema"],"开发与压力来源口径不一")
                     ident["pressure"]=source_rows_sha(msg)
+                    if "phase2b_sha256" in ident:
+                        ident["pressure_phase2b_sha256"]=phase2b.receipt(args.phase2b_sidecar,"stress",msg["files"]["rows.parquet"])["parquet_sha256"]
                 rec=verify_cell(path,ident);cells[f"{arm}/{win}"]=sha(path/"receipt.json")
                 q=pd.read_parquet(path/"predictions.parquet"); z=q[q.partition.eq("evaluation")].copy()
                 need(len(z)==rec["valid_rows"] and z.match_id.dtype==np.int64,"分片行数或 ID 错误")
@@ -1050,6 +1065,7 @@ def main(argv=None):
     ap.add_argument("--source",type=Path,default=DATA/"v4_true_t20_native_strict7_v4")
     ap.add_argument("--ref-card-counts",type=Path,help="训练专用每场成熟实发有效牌 Parquet，仅 RefRelative")
     ap.add_argument("--ref-card-sha256",help="独立预先登记的 sidecar SHA-256")
+    ap.add_argument("--phase2b-sidecar",type=Path,help="独立签名的新特征旁表根目录")
     ap.add_argument("--out-root",type=Path,required=True);ap.add_argument("--workers",type=int,default=2)
     ap.add_argument("--threads",type=int,default=6);ap.add_argument("--xgb-device",choices=("auto","cuda","cpu"),default="auto")
     modes=ap.add_mutually_exclusive_group()
@@ -1065,6 +1081,8 @@ def main(argv=None):
                     help="确认独立前置样本外评分另需与正式模型相同数量的拟合；不读未来、不静默使用预算")
     args=ap.parse_args(argv);arms=parse_subset(args.arms,V4_REBUILD_6W);wins=parse_windows(args.windows,args.source)
     require_ref=any(V4_REBUILD_6W[a].get("ref_relative") for a in arms)
+    require_phase2b=any(set(recipes.PHASE2B_ADDS)&set(V4_REBUILD_6W[a]["features"]) for a in arms)
+    need(require_phase2b==(args.phase2b_sidecar is not None),"新增列臂须显式指定签名旁表")
     need(require_ref==(args.ref_card_sha256 is not None) and
          (args.ref_card_counts is not None)==(require_ref and not args.eval_only),
          "RefRelative 需明确提供签名训练 sidecar；仅验签复评只需 SHA；其他实验臂无需额外输入")
@@ -1088,7 +1106,7 @@ def main(argv=None):
     jobs=[(arm,w,str(args.out_root),args.smoke,not_cold(args),args.seeds,f,args.merge_families)
           for w in wins for arm in arms for f in selected[arm]]
     start=time.monotonic();init=(str(args.source),args.smoke,args.threads,args.xgb_device)
-    if require_ref:init+= (args.ref_card_counts,args.ref_card_sha256)
+    init+= (args.ref_card_counts,args.ref_card_sha256,args.phase2b_sidecar)
     def done(i,rec):
         wall=time.monotonic()-start
         print(f"[{now()}] [{i}/{len(jobs)}] {rec['identity']['window']} · {rec['identity']['arm']} 完成 | {wall:.0f}s | 预计剩余 {wall*(len(jobs)-i)/i:.0f}s",flush=True)

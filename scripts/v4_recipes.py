@@ -152,6 +152,15 @@ SLIM39_ARMS = {
     "Slim39F_D1_bin05": dict(EXTRA_REBUILD["Slim38F_D1_bin05"], name="Slim39F_D1_bin05"),
     "Slim39F_D2_zero_water": dict(EXTRA_REBUILD["Slim38F_D2_zero_water"], name="Slim39F_D2_zero_water"),
 }
+# Phase 2B 每臂只改学习器一列；掩码仅作供数审计，禁止同时加进模型。
+PHASE2B_ADDS = ("ct_prevxi_collision8", "cross_accuracy8", "finishgap_sot8")
+PHASE2B_ARMS = {
+    **{"Slim39F_add_" + col: dict(SLIM39, name="Slim39F_add_" + col,
+        features=SLIM_FEATURES + [col]) for col in PHASE2B_ADDS},
+    "Slim39F_no_ev11_rate": dict(SLIM39, name="Slim39F_no_ev11_rate",
+        features=[c for c in SLIM_FEATURES if c != "ev11_rate_edge"]),
+}
+SLIM39_ARMS.update(PHASE2B_ARMS)
 EXTRA_REBUILD.update(SLIM39_ARMS)
 DIAGNOSTIC = dict(COMMON, heads=SPLIT_48)
 V4_DIAGNOSTICS = {
