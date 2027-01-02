@@ -33,6 +33,12 @@ L0–L9 表示业务职责，不是十轮实验；历史验证等级、变量编
 - **Research Base**：[research_base](../../bases/research_base.py)从版本化配置展开研究对照；换预测器不自动更换产品策略。
 - [生产 A/A 核验](../../verification/production_aa_verifier.py)与两者不同：逐级比较有来源的生产快照和重放记录。
 
+## 身份与六维配置卡
+
+系统版本管理工程合同和功能里程碑，配置卡管理每次实验变量；版本改名不等于生产切流。六维字段为 system_version、feature_recipe（有序列、变换与缺失合同）、training_quote（市场、时点及来源）、model_recipe（目标、先验、模型、窗长和种子）、training_environment（实际版本、设备与线程，按分片记录）、decision_recipe（分数、资格与排序）。
+scripts/v4_recipes.py::build_config_card 将六维规范化为 UTF-8 JSON（键排序、紧凑分隔、拒绝非有限浮点），以完整 SHA256 为 config_id，短码仅展示；调用者提供完整合同，未知环境不伪造。产品 ID、底表及窗口签名、运行 ID、Git SHA、发布状态作为独立来源元数据。
+旧路径、注册键、权重、回执和签名只读兼容；Slim38F 历史名解析为 Slim39F 前验证完整有序特征及除名称外配方等价，其他别名不猜测。不改变既有签包哈希，不修改 active.json。
+
 ## 运行、资产与发布
 
 - [执行器](../../infrastructure/executor.py)维护逐窗运行状态；[manifest](../../infrastructure/manifest.py)绑定逐窗身份；[replay](../../infrastructure/replay.py)处理回放。

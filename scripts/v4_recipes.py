@@ -182,3 +182,36 @@ V4_DIAGNOSTICS = {
     "M1a_split3_48m": dict(DIAGNOSTIC, name="M1a_split3_48m"),
     "W_crown_weight": dict(DIAGNOSTIC, name="W_crown_weight", weights=[1., .5, .25, 0.]),
 }
+
+
+# Presentation-only helpers; existing registries and artifacts remain unchanged.
+def resolve_recipe_alias(name: str) -> str:
+    """Resolve only proven aliases; never guess from the spelling of an arm."""
+    if name not in ("Slim38F", "Slim39F"):
+        return name
+    old, new = EXTRA_REBUILD["Slim38F"], SLIM39_ARMS["Slim39F"]
+    old_cols, new_cols = tuple(old["features"]), tuple(new["features"])
+    if (len(old_cols) != 39 or old_cols != new_cols
+            or {k: v for k, v in old.items() if k != "name"}
+            != {k: v for k, v in new.items() if k != "name"}):
+        raise ValueError("Slim38F/Slim39F recipe equivalence no longer holds")
+    return "Slim39F"
+
+
+def build_config_card(*, system_version, feature_recipe, training_quote,
+                      model_recipe, training_environment, decision_recipe):
+    """Return an independent JSON-compatible card; full hash binds six dimensions."""
+    import hashlib
+    import json
+
+    if isinstance(feature_recipe, str):
+        feature_recipe = resolve_recipe_alias(feature_recipe)
+    card = dict(system_version=system_version, feature_recipe=feature_recipe,
+                training_quote=training_quote, model_recipe=model_recipe,
+                training_environment=training_environment,
+                decision_recipe=decision_recipe)
+    canonical = json.dumps(card, sort_keys=True, separators=(",", ":"),
+                           ensure_ascii=False, allow_nan=False)
+    result = json.loads(canonical)
+    result["config_id"] = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+    return result
