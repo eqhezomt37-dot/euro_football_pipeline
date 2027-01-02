@@ -20,7 +20,7 @@ def code_pin():
              "verification/live_cutover.py","release/m4_slim39.py","prediction/feature_transforms.py",
              "products/policy.py","products/settlement.py","model/features/v2_loaders.py",
              "infrastructure/settlement_leaves.py","prediction/frozen_live_heads.py","verification/v4_inference_bundle.py",
-             "model/features/v3_common.py","code/app/check_freshness.py","code/ingest/stage_fifa_csv.py")
+             "model/features/v3_common.py","model/features/v2_prematch.py","code/app/check_freshness.py","code/ingest/stage_fifa_csv.py")
     h={name:sha256((root/name).read_bytes().replace(b"\r\n",b"\n")).hexdigest() for name in members}
     return sha256(json.dumps(h,sort_keys=True,separators=(",",":")).encode()).hexdigest()
 

@@ -131,3 +131,11 @@ def test_caps_follow_parent_not_just_leaf(tmp_path):
     with pytest.raises(ValueError,match="envelope"):limits(cg,leaf,8,16*2**30)
     (cg/"memory.max").write_text(str(2**31));(cg/"cpu.max").write_text("max 100000")
     with pytest.raises(ValueError,match="envelope"):limits(cg,leaf,8,16*2**30)
+
+
+def test_preexisting_other_season_cannot_turn_active_window_into_zero(tmp_path):
+    def add_old_calendar(calendar,roster,export):
+        calendar.append({"赛季":"2025-26","开始日期":"2025-09-01","结束日期":"2025-09-11"})
+    f=features(tmp_path,add_old_calendar)
+    with pytest.raises(ValueError,match="season disagrees with kickoff"):
+        f.longhauls("2025-26",KO,H,A)

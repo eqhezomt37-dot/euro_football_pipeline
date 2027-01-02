@@ -11,6 +11,7 @@ from tempfile import TemporaryDirectory
 from app.check_freshness import FIFA_CALENDAR, check_fifa_freshness
 from ingest.stage_fifa_csv import stage_fifa_csv
 from model.features.v2_loaders import fifa_window_features, fifa_window_row
+from model.features.v2_prematch import _infer_season_norm
 from model.features.v3_common import build_market_side_features
 
 
@@ -100,6 +101,8 @@ class FifaSupply:
         ko=utc(kickoff)
         if not (self.cutoff<ko and self.valid[0] <= ko.date() <= self.valid[1]):
             raise ValueError("fixture outside cutoff/calendar coverage")
+        if season != _infer_season_norm(ko):
+            raise ValueError("fixture season disagrees with kickoff")
         season_windows = {w:end for w,end in self.windows.items() if w[0]==season}
         if not season_windows:
             raise ValueError("season calendar unavailable")
