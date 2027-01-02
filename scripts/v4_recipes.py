@@ -164,6 +164,17 @@ SLIM39_ARMS.update({
     "Slim39F_CornerAH_AllClose": dict(SLIM39,name="Slim39F_CornerAH_AllClose",corner_close_markets=list(CORNER_CLOSE_AH)),
     "Slim39F_AllCorner_AllClose": dict(SLIM39,name="Slim39F_AllCorner_AllClose",corner_close_markets=list(CORNER_CLOSE_ALL)),
 })
+# Phase 2B 每臂只改学习器一列；掩码仅作供数审计，禁止同时加进模型。
+PHASE2B_ADDS = ("ct_prevxi_collision8", "cross_accuracy8", "finishgap_sot8")
+PHASE2B_ARMS = {
+    **{"Slim39F_add_" + col: dict(SLIM39, name="Slim39F_add_" + col,
+        features=SLIM_FEATURES + [col]) for col in PHASE2B_ADDS},
+    "Slim39F_no_ev11_rate": dict(SLIM39, name="Slim39F_no_ev11_rate",
+        features=[c for c in SLIM_FEATURES if c != "ev11_rate_edge"]),
+}
+if set(SLIM39_ARMS) & set(PHASE2B_ARMS):
+    raise ValueError("重复注册 Phase 2B 实验臂")
+SLIM39_ARMS.update(PHASE2B_ARMS)
 EXTRA_REBUILD.update(SLIM39_ARMS)
 DIAGNOSTIC = dict(COMMON, heads=SPLIT_48)
 V4_DIAGNOSTICS = {

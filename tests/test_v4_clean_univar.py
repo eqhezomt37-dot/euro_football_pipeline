@@ -189,17 +189,12 @@ def test_365_source_crown_antijoin_validation_and_weights():
     with pytest.raises(ValueError,match="重复"):r.append_extra_train(strict_with,extra,valid,cut,48,("goal","corner"),"Slim39F_Titan365_w1")
 
 
-def test_old_arm_extra_path_is_ignored(tmp_path,monkeypatch):
+def test_old_arm_extra_path_is_rejected(tmp_path,monkeypatch):
     def no_load(*a,**k):pytest.fail("old arm unexpectedly loads/signs extra source")
     monkeypatch.setattr(r,"extra_source_receipt",no_load)
-    # The repository's pytest tmp_path lives under ROOT; isolate mocked path guard
-    # lookup, without modifying the production guard.
-    monkeypatch.setattr(r,"ROOT",tmp_path/"repo")
-    def fake_eval(args,arms,wins):
-        assert args.train_extra_dev is None and getattr(args,"extra_sha",None) is None
-    monkeypatch.setattr(r,"evaluation",fake_eval)
-    r.main(["--arms","Slim39F","--windows",r.SIX[0],"--out-root",str(tmp_path),
-            "--eval-only","--train-extra-dev",str(tmp_path/"missing.parquet")])
+    with pytest.raises(ValueError,match="必须匹配"):
+        r.main(["--arms","Slim39F","--windows",r.SIX[0],"--out-root",str(tmp_path),
+                "--eval-only","--train-extra-dev",str(tmp_path/"missing.parquet")])
 
 
 def assert_none(x):
@@ -380,3 +375,87 @@ def test_aa_rejects_sub_tolerance_drift_and_strata_preserve_missingness():
     assert not aa_feature_stats(x)["xg_edge_all"]["exact"]
     x.loc[ix,"xg_edge_all_new"]=np.nan
     assert aa_feature_stats(x)["xg_edge_all"]["nan_diff"]==5
+
+
+def test_integrated_identity_no_optional_field_drift():
+    # Identity records live source hashes, so edited code must not masquerade as a prior commit.
+    # Same provenance and recipe must serialize identically regardless of inactive optional inputs.
+    rec={"schema":r.STRICT,"files":{"rows.parquet":"a"*64}}
+    args=("Slim39F",r.SIX[0],False,True,rec,r.LIVE,[42,2024])
+    canonical=lambda x:json.dumps(x,sort_keys=True,separators=(",",":")).encode()
+    base=r.identity(*args)
+    supplied=r.identity(*args,ref_sha="b"*64,extra_sha="c"*64,close_sha="d"*64)
+    rec["phase2b_sha256"]="e"*64
+    assert canonical(base)==canonical(supplied)==canonical(r.identity(*args))
+    assert set(base)=={"version","arm","window","smoke","policy_memory","dev","recipe","priors","heads",
+                      "source_schema","code","cfg","columns","seeds","freeze","dependencies"}
+    assert base["code"]==r.dual.code_sha(r.__file__)
+    assert base["dependencies"]["v4_recipes.py"]==r.dual.code_sha(r.recipes.__file__)
+    assert base["recipe"]==r.recipes.SLIM39 and len(base["columns"])==39
+    assert not set(r.ARMS)&set(r.recipes.PHASE2B_ARMS)
+
+
+@pytest.mark.parametrize("arm,flag,route",[
+    ("Slim39F_Titan365_w1","--train-extra-dev","extra"),
+    ("Slim39F_AllCorner_AllClose","--train-corner-close-dev","close"),
+    ("Slim39F_add_cross_accuracy8","--phase2b-sidecar","sidecar"),
+])
+def test_integrated_three_route_explicit_binding(tmp_path,monkeypatch,arm,flag,route):
+    import inspect
+    src=tmp_path/"source"; (src/"dev").mkdir(parents=True); (src/"stress").mkdir()
+    for role in ("dev","stress"):
+        (src/role/"receipt.json").write_text(json.dumps(
+            {"role":role,"schema":r.STRICT,"files":{"rows.parquet":"a"*64}}))
+    asset=tmp_path/"assets"/"path"
+    # Simulate signed inputs only at boundary; individual source signatures tested on real fixture files.
+    marker={"extra":"b"*64,"close":"c"*64,"sidecar":"d"*64}
+    seen=[]
+    def hit(which,value):
+        seen.append(which)
+        return value
+    monkeypatch.setattr(r,"extra_source_receipt",lambda *_:hit("extra",{"files":{"rows.parquet":marker["extra"]}}))
+    monkeypatch.setattr(r,"corner_close_receipt",lambda *_:hit("close",{"files":{"corner_close_dev.parquet":marker["close"]}}))
+    monkeypatch.setattr(r.phase2b,"receipt",lambda _asset,role,_sha:hit("sidecar",{"parquet_sha256":marker["sidecar"] if role=="dev" else "e"*64}))
+    monkeypatch.setattr(r,"ROOT",tmp_path/"repo")
+    expected=inspect.signature(r.worker)
+    bound=[]
+    monkeypatch.setattr(r,"worker",lambda *a:bound.append(expected.bind(*a).arguments))
+    monkeypatch.setattr(r,"fit_cell",lambda a,w,*_:{"identity":{"arm":a,"window":w}})
+    cmd=["--arms",arm,"--windows",r.SIX[0]+",freeze","--source",str(src),
+         "--out-root",str(tmp_path/"output"),"--workers","1","--continuous-oof"]
+    # Extra protected path uses parent.parent; choose sibling folder so output remains separate.
+    r.main(cmd+[flag,str(asset/"dev"/"rows.parquet" if route=="extra" else asset)])
+    assert len(bound)==1 and seen==([route,route] if route=="sidecar" else [route])
+    kw=bound[0]
+    for k,sha_key in (("extra_path","expected_extra_sha"),("close_path","expected_close_sha"),("sidecar","expected_sidecar_sha")):
+        if k=={"extra":"extra_path","close":"close_path","sidecar":"sidecar"}[route]:
+            assert kw[k] is not None and kw[sha_key]==marker[route]
+        else:
+            assert kw[k] is None and kw[sha_key] is None
+    assert kw["expected_pressure_sidecar_sha"]==("e"*64 if route=="sidecar" else None)
+    with pytest.raises(ValueError,match="必须匹配"):r.main(cmd)
+    wrong=cmd.copy();wrong[1]="Slim39F"
+    with pytest.raises(ValueError,match="必须匹配"):r.main(wrong+[flag,str(asset)])
+    invalid=cmd.copy();invalid[1]=arm+","+("Slim39F_Titan365_w1" if route!="extra" else "Slim39F_AllCorner_AllClose")
+    with pytest.raises(ValueError,match="互斥"):r.main(invalid+[flag,str(asset)])
+    broken=cmd+[flag,str(asset)]
+    # Fail in source validation, not after worker startup.
+    if route=="extra":
+        monkeypatch.setattr(r,"extra_source_receipt",lambda *_:(_ for _ in ()).throw(ValueError("坏签名")))
+    elif route=="close":
+        monkeypatch.setattr(r,"corner_close_receipt",lambda *_:(_ for _ in ()).throw(ValueError("坏签名")))
+    else:
+        monkeypatch.setattr(r.phase2b,"receipt",lambda *_:(_ for _ in ()).throw(ValueError("坏签名")))
+    with pytest.raises(ValueError,match="坏签名"):r.main(broken)
+    assert len(bound)==1
+
+
+def test_integrated_phase2b_sha_fail_closed():
+    rec={"schema":r.STRICT,"files":{"rows.parquet":"a"*64}}
+    arm="Slim39F_add_cross_accuracy8"
+    args=(arm,r.SIX[0],False,True,rec,r.LIVE+list(r.recipes.PHASE2B_ADDS))
+    for bad in (None,"","x"*64,"a"*63):
+        rec["phase2b_sha256"]=bad
+        with pytest.raises(ValueError,match="SHA"):r.identity(*args)
+    rec["phase2b_sha256"]="b"*64;rec["schema"]=r.PROXY
+    with pytest.raises(ValueError,match="SHA"):r.identity(*args)
