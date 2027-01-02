@@ -69,8 +69,8 @@ def independent_proof(f,at):
                     "value":None if pd.isna(r[k]) else r[k]} for k in cols} for r in f.to_dict("records")}
 
 
-@pytest.mark.parametrize("early",[False,True])
-def test_raw_sql_to_atomic_packet_to_selection_and_csv(tmp_path,monkeypatch,early):
+@pytest.mark.parametrize("early,delay",[(False,0),(False,38),(False,300),(False,301),(True,0)])
+def test_raw_sql_to_atomic_packet_to_selection_and_csv(tmp_path,monkeypatch,early,delay):
     at="2026-11-05T10:58:00+00:00" if early else AT
     ko="2026-11-05T13:00:00+00:00" if early else KO
     scheduled="2026-11-05T10:55:00+00:00" if early else at
@@ -91,7 +91,9 @@ def test_raw_sql_to_atomic_packet_to_selection_and_csv(tmp_path,monkeypatch,earl
     src=tmp_path/"independent"; folder=src/str(pd.Timestamp(at).value);folder.mkdir(parents=True)
     dst=tmp_path/"packet"
     matches=[dict(fixture_id=str(fid),match_id=str(fid),league="PL",home="A",away="B",
-                  kickoff_utc=ko,snapshot_id=fid,odds_collected_at=at,odds_json=odds) for fid in ids]
+                  kickoff_utc=ko,snapshot_id=fid,
+                  odds_collected_at=at if fid==ID else (pd.Timestamp(at)+pd.Timedelta(seconds=1)).isoformat(),
+                  odds_json=odds) for fid in ids]
     def put(n,content):
         (folder/n).write_bytes(json.dumps(content).encode())
     put("matches.json",matches);put("proof.json",independent_proof(f,at))
@@ -110,12 +112,41 @@ def test_raw_sql_to_atomic_packet_to_selection_and_csv(tmp_path,monkeypatch,earl
     base="V4_"+lane.upper()
     for key,val in {"CLOUD_SCHEDULED_AT_UTC":scheduled,base+"_CAPTURE_ROOT":str(src),base+"_INPUT_ROOT":str(dst),
                     base+"_CHECKPOINT":"fixture",base+"_WAVE_FIXTURES":json.dumps(ids),base+"_ASSETS_ROOT":"fixture"}.items():monkeypatch.setenv(key,val)
+    monkeypatch.setenv("V4_M06_ARCHIVE_ROOT",str(tmp_path/"archive"))
+    monkeypatch.setenv("V4_LIVE_CAPTURE_LATE_SEC","300")
+    executed=(pd.Timestamp(at)+pd.Timedelta(seconds=delay)).isoformat()
     out=tmp_path/"staged.csv"
-    picks=adapter.run(rid,date(2026,11,5),out,at,db_path=db)
+    if delay==301:
+        with pytest.raises(ValueError,match="execution window"):
+            adapter.run(rid,date(2026,11,5),out,executed,db_path=db)
+        assert not dst.exists() and not out.exists()
+        return
+    picks=adapter.run(rid,date(2026,11,5),out,executed,db_path=db)
     assert len(picks)==1 and picks.iloc[0].match_id==ID and picks.iloc[0].mcat=="goal"
     actual=json.loads(out.with_suffix(".cutover.json").read_bytes())
     assert actual["fixture_status"]=={str(ID):"available",str(ID+1):"unavailable"}
     assert actual["source_issues"] and (dst/str(pd.Timestamp(at).value)/"packet.ready").is_file()
+    assert actual["decision_at"]==at and actual["executed_at"]==executed
+    if not early:
+        assert actual["clock_mode"]=="strict_t20" and actual["execution_delay_sec"]==delay
+        assert actual["execution_mode"]==("late_frozen_input" if delay else "on_time")
+    handoff=json.loads(out.with_suffix(".m06.json").read_bytes())
+    assert handoff["data_asof"]==handoff["execution_as_of"]==executed
+    assert handoff["decision_cutoff"]==at and handoff["clock_mode"]==actual["clock_mode"]
+    if not early:
+        assert handoff["execution_delay_sec"]==delay and handoff["execution_mode"]==actual["execution_mode"]
+        # 已冻结缓存包的再次读取不能改成迟到报价，也不能绕过实跑时间窗。
+        cached=adapter.run(rid,date(2026,11,5),out,executed,db_path=db)
+        pd.testing.assert_frame_equal(picks,cached)
+        with pytest.raises(ValueError,match="execution window"):
+            adapter.run(rid,date(2026,11,5),tmp_path/"expired.csv",
+                        (pd.Timestamp(at)+pd.Timedelta(seconds=301)).isoformat(),db_path=db)
+        assert not (tmp_path/"expired.csv").exists()
+        monkeypatch.setenv("V4_LIVE_CAPTURE_LATE_SEC","37")
+        with pytest.raises(ValueError,match="execution window"):
+            adapter.run(rid,date(2026,11,5),tmp_path/"too_late.csv",
+                        (pd.Timestamp(at)+pd.Timedelta(seconds=38)).isoformat(),db_path=db)
+        assert not (tmp_path/"too_late.csv").exists()
     assert pd.read_csv(out.with_name("staged_scores.csv")).card_ref_blocked.astype(str).eq("1").sum()==2
     # Unknown history cannot be replaced with empty table, even if all previous model artifacts are known.
     (folder/"maturity_receipt.json").write_text("{}")

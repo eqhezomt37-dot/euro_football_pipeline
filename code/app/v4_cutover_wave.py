@@ -120,9 +120,12 @@ def run(release, target_day, output, as_of, *, db_path):
             raise ValueError("Early frozen input must be from this 18:55-19:00 batch")
         at=executed  # as_of is the immutable presnap freeze, not wall-clock publication
     else:
+        from app.v4_raw_wave import live_capture_window
         at=scheduled
-        if not at<=executed<at+pd.Timedelta(minutes=20):
-            raise ValueError("outside current pre-kickoff wave")
+        _, late=live_capture_window()
+        # 允许已冻结的 T-20 输入在同一容错窗内迟执行，绝不延后数据截点。
+        if not at<=executed<=at+late:
+            raise ValueError("outside current pre-kickoff wave execution window")
     stamp=at.isoformat()
     if (at-pd.Timedelta(hours=4)).date() != target_day:
         raise ValueError("wave/sales day mismatch")
@@ -169,9 +172,13 @@ def run(release, target_day, output, as_of, *, db_path):
     if scored.empty:
         scored=pd.DataFrame(columns=["match_id","kickoff_utc","market_key","side_tag","line"])
     scored.to_csv(path.with_name(path.stem+"_scores.csv"),index=False,encoding="utf-8-sig")
+    clock_mode="early_batch" if early else "strict_t20"
+    execution_timing={} if early else dict(
+        execution_delay_sec=(executed-scheduled).total_seconds(),
+        execution_mode="on_time" if executed==scheduled else "late_frozen_input")
     path.with_suffix(".cutover.json").write_text(json.dumps(
         {"release":release,"input_snapshot":sha,"scheduled_at":scheduled.isoformat(),"decision_at":stamp,"executed_at":executed.isoformat(),
-         "clock_mode":"early_batch" if early else "strict_t20",
+         "clock_mode":clock_mode,**execution_timing,
          "capture_timing":doc["capture_timing"],
          "picks":len(picks),"candidates":len(scored),"receipts":meta,"fixture_status":doc["fixtures"],
          "capture_sha256":doc.get("capture_sha256"),"source_issues":doc.get("issues",{})},default=str),encoding="utf-8")
@@ -180,7 +187,9 @@ def run(release, target_day, output, as_of, *, db_path):
         try:
             ctx = {"run_id":"big5_"+lane+":cutover:"+sha,"input_snapshot":sha,"slot":lane,"day":str(target_day),
                    "scheduled_at":scheduled.isoformat(),"executed_at":pd.Timestamp.now(tz="UTC").isoformat(),"data_asof":executed.isoformat(),
-                   "decision_cutoff":at.isoformat(),"expected_picks":public,"recipe_id":release,
+                   # data_asof 是刷新请求的绑定键；decision_cutoff 才是冻结的数据截止时点。
+                   "decision_cutoff":at.isoformat(),"execution_as_of":executed.isoformat(),
+                   "clock_mode":clock_mode,**execution_timing,"expected_picks":public,"recipe_id":release,
                    "scheduled_job":os.getenv(base+"_WAVE_JOB_KEY", "UNKNOWN")}
             path.with_suffix(".m06.json").write_text(json.dumps(ctx,ensure_ascii=False),encoding="utf-8")
         except (OSError,ValueError,TypeError) as exc:
