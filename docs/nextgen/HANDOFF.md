@@ -22,6 +22,14 @@ A_EB_X 仅刚过 8 单/周，缩量 27.7%；固定同量证据未证更强，开
 
 验收入口：`release/v41_shadow_bundle.py`、`release/v41_shadow_runner.py`、`tests/test_v41_shadow_bundle.py`；本地 `D:/dot_bus/v41_shadow_bundle_20270102/outputs/`（manifest SHA256 `28057965c808c23585946b3918aa2e15ec1ecac0ac1e0ba936230fa95d2d1ad0`，`parity_receipt.json`）。原开发完整 15/6、分季与周块配对 CI 在 `D:/dot_bus/v4_sameenv_v41_combo_0fit_20270102/outputs/`。AGY 独立验收、真实 Linux 2C2G 与影子在线完整前序状态实测后，再作独立预注册确认；本轮不改 V4.0 锚或生产配置。
 
+## V4.2 系统性减法深审与下轮主线（2027-01-02）
+
+Codex 6.3 Astra Medium 只读深审（`D:/dot_bus/codex_systemic_simplify_20270102/report.md`，核查 7 季 12,362 场主库与 28 活动窗）：
+- **收盘口径边界**：角球改 `close`（含 Titan 补源）全套齐净增 **+626 场**（9,952→10,578），保留训练专用；罚牌改 `close` 7 季仅增 **5 场**（24-25/25-26 新增 0 场，但最后 20min 96.2% 盘口不动）；进球改 `close` 仅增 13 场却改写 57.2% 共同盘（全场让球换线 10.7%），坚决留 `T-20`。
+- **决策层与架构减法**：`CROSS` 仅换 2 对单可删默认分支；`A_R25` 因牌缺单种子 SD 暂退默认路径；双头（球角 48m + 牌 36m）中牌头前 21 窗与 48m 完全同场，仅最后 7 窗（25-11 至 26-05）不同。
+- **Owner 已拍板下轮主线（新会话直接承接）**：① **V4.2 零训练瘦身**：决策层默认收束为 `A_EB` 单影子 vs `A_BASE` 对照，并拿现存 580 份球角单种子缓存做「单树族（LGBM vs XGB）+ 2 种子 vs 5 种子」零成本消融；② **角/牌统一 `close`（球留 `T-20`）+ 牌头 48m vs 36m 窗长验证**（5 路 Kaggle 纯 CPU 同镜像，仅补跑变窗并顺手建档 CPU 牌头固定基线）；③ 同步推进 V4.0/V4.1 影子在线观测与 Linux 2C2G 隔离验证。
+
+
 
 ## 一、比较尺与 31 窗结果
 
