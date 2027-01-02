@@ -91,7 +91,7 @@ b=bb[0].parent
 for name,h in BUNDLE_FILES.items():
     p=b/name;need(sha(p)==h,"bundle signature "+name)
     need((b/("sha256_"+h+".txt")).read_text().strip()==h,"missing archive sign")
-root=Path("/kaggle/temp")/(RUN_ID+"-"+SHARD);root.mkdir()
+root=Path("/kaggle/temp")/(RUN_ID+"-"+SHARD);root.mkdir(parents=True,exist_ok=True)
 repo=root/"repo";extract(b/BUNDLE_NAME,repo)
 pl=root/"plan";extract(b/"cardplan.zbin",pl)
 ds=list(i.rglob("v4_strict7_v7_slim.zip"))
