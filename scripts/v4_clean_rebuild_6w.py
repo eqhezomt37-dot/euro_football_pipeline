@@ -6,6 +6,7 @@ from functools import lru_cache
 import hashlib
 from importlib.metadata import version
 import json
+import math
 import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -349,26 +350,291 @@ def load_role(source,role,smoke):
         months=matches.kickoff_utc.dt.strftime("%Y-%m")
         take=matches.groupby(months,sort=False).head(4).match_id
         f=f.loc[f.match_id.isin(take)].copy()
+    return prepare_training_rows(f),rec
+
+
+def prepare_training_rows(f):
     f=old.eligible(f).reset_index(drop=True)
     need(not f.duplicated(KEY).any(),"重复报价强键")
     # 全市场先计算成对报价和同期盘口先验，分市场后不能再补缺失盘。
     f=b4.enrich(b4.contract_quotes(f),recipes.THEORY)
     f=prepare_sale_pool(f)
     f["_ready"]=f.label_available_at;f["_decision"]=f.decision_at
-    return f,rec
+    return f
 
-def worker(source,smoke,threads,device,ref_path=None,ref_sha=None):
+
+EXTRA_KEY = ["match_id", "market_key", "side"]
+EXTRA_MARKETS = {"corner_asian_half", "away_corner_ft", "away_corner_h1", "home_corner_ft", "home_corner_h1"}
+EXTRA_PROVENANCE = ["season", "kickoff_utc", "_ready", "_decision", "decision_at", "label_available_at", "side_tag",
+    "price_origin", "quote_price_kind", "quote_bookmaker", "source_bookmaker", "quote_time", "has_crown_parent",
+    "has_titan_close_parent", "fixture_uses_close_proxy", "provider_parents"]
+
+
+def check_extra_key(f):
+    need(set(EXTRA_KEY)<=set(f) and f.match_id.dtype==np.int64 and f.match_id.gt(0).all()
+         and not f[EXTRA_KEY].isna().any().any() and not f.duplicated(EXTRA_KEY).any(), "额外训练源键非法或重复")
+
+
+def check_extra_rows(f):
+    # 这里只接受净新增的纯 365 临盘及其可追溯派生；整份 proxy 原表尚包含另行隔离的皇冠行。
+    check_extra_key(f)
+    for c in ("has_crown_parent","has_titan_close_parent","fixture_uses_close_proxy"):
+        need(f[c].dtype==bool and f[c].notna().all(),"额外训练缺显式来源掩码")
+    need(f[["season","kickoff_utc","_decision","_ready","decision_at","label_available_at","side_tag",
+            "price_origin","quote_price_kind","quote_bookmaker","source_bookmaker"]].notna().all().all(),"额外训练缺来源/时钟")
+    need(f.has_crown_parent.eq(False).all() and not f.quote_bookmaker.eq("Titan_Crown").any()
+         and not f.source_bookmaker.eq("Titan_Crown").any(), "额外训练池出现皇冠")
+    native=f.market_key.eq("corner_asian")
+    need((native | f.market_key.isin(EXTRA_MARKETS)).all() and f.has_titan_close_parent.eq(True).all()
+         and f.fixture_uses_close_proxy.eq(True).all() and f.quote_time.isna().all()
+         and f.quote_bookmaker.eq(f.source_bookmaker).all()
+         and (f.loc[native,"price_origin"].eq("observed") & f.loc[native,"quote_bookmaker"].eq("Titan_365")
+              & f.loc[native,"quote_price_kind"].eq("titan_close_backfill")).all()
+         and (f.loc[~native,"price_origin"].eq("model_derived") & f.loc[~native,"quote_bookmaker"].eq("model_derived")
+              & f.loc[~native,"quote_price_kind"].eq("model_derived")).all(), "额外训练池来源/市场或时间标识非法")
+    need(set(f.season)<=DEV_SEASONS and f.kickoff_utc.lt(FREEZE).all()
+         and f._ready.eq(f.label_available_at).all() and f._decision.eq(f.decision_at).all()
+         and f._ready.ge(f.kickoff_utc+pd.Timedelta(minutes=150)).all()
+         and f._decision.eq(f.kickoff_utc-pd.Timedelta(minutes=20)).all()
+         and f.side.eq(f.side_tag).all(), "额外训练池包含压力、时钟或方向错误")
+    need(f.loc[native].groupby("match_id").side.agg(lambda x:set(x)=={"home","away"}).all()
+         and set(f.loc[native,"match_id"])==set(f.match_id), "派生补行缺少本场纯365双边让角父盘")
+
+
+def extract_extra_keys(strict,proxy):
+    # 全源身份唯一，禁止悄悄去重；原表皇冠先显式隔离，最终新增池再以硬门禁断言。
+    check_extra_key(strict);check_extra_key(proxy)
+    for c in ("has_crown_parent","has_titan_close_parent","fixture_uses_close_proxy"):
+        need(proxy[c].dtype==bool and proxy[c].notna().all(),"额外训练源缺显式来源掩码")
+    need(proxy.quote_bookmaker.isin(("Bet365","Titan_365","Titan_Crown","model_derived")).all()
+         and proxy.source_bookmaker.eq(proxy.quote_bookmaker).all()
+         and not (proxy.quote_bookmaker.eq("Titan_Crown") & ~proxy.has_crown_parent).any()
+         and not (proxy.quote_bookmaker.eq("Titan_365") & proxy.has_crown_parent).any(), "额外训练原表来源未知或皇冠标识矛盾")
+    flags(proxy,"dev")
+    base=pd.MultiIndex.from_frame(strict[EXTRA_KEY])
+    added=proxy.loc[~pd.MultiIndex.from_frame(proxy[EXTRA_KEY]).isin(base)]
+    crown=added.has_crown_parent
+    clean=added.loc[~crown].copy()
+    check_extra_rows(clean)
+    native=clean.market_key.eq("corner_asian")
+    # 父盘 null 表明代理时钟未知；其他父报价仍必须早于同场截止。
+    for r in clean[["market_key","provider_parents","_decision"]].itertuples(index=False,name=None):
+        market,parents,cut=r
+        p=json.loads(parents)
+        need(isinstance(p,dict) and "corner_asian" in p and p["corner_asian"] is None
+             and all(k in ("corner_asian","corner_line","corner_line_half") for k in p)
+             and all(k=="corner_asian" or (v is not None and pd.Timestamp(v).tzinfo is not None and pd.Timestamp(v)<=cut)
+                     for k,v in p.items()), "补行父报价缺 on-clock 证据")
+        expected={"corner_asian"} if market in ("corner_asian","corner_asian_half") else {"corner_asian","corner_line"}
+        if market=="corner_asian_half":
+            # 半场让角允许仅从全场让角反解，也允许附加同刻总盘。
+            optional={"corner_line","corner_line_half"}
+            need(expected<=p.keys() and p.keys()<=expected|optional and
+                 ("corner_line_half" not in p or "corner_line" in p),"半场让角父盘身份不符")
+        else:
+            if market.endswith("_h1"):expected.add("corner_line_half")
+            need(set(p)==expected,"补行父盘身份不符")
+    need(not proxy.loc[proxy.match_id.isin(clean.match_id),"has_crown_parent"].any(),"补行同场混有皇冠父盘")
+    proof=dict(source_rows=len(proxy),strict_rows=len(strict),existing_rows=len(proxy)-len(added),
+        excluded_crown_rows=int(crown.sum()),excluded_crown_fixtures=int(added.loc[crown,"match_id"].nunique()),
+        added_rows=len(clean),added_fixtures=int(clean.match_id.nunique()),
+        native_rows=int(native.sum()),derived_rows=int((~native).sum()),
+        by_season={k:dict(rows=len(g),fixtures=int(g.match_id.nunique())) for k,g in clean.groupby("season")})
+    return clean[EXTRA_KEY],proof
+
+
+def extra_source_receipt(path):
+    path=Path(path).resolve()
+    need(path.name=="rows.parquet" and path.parent.name=="dev","额外训练路径只能是开发季签名 rows.parquet")
+    rec=json.loads((path.parent/"receipt.json").read_bytes())
+    validate_builder(rec,"dev")
+    need(rec["schema"]==PROXY and not rec["probe"] and rec["science_fits"]==0 and rec["market_count"]==20
+         and rec["feature_missing_contract"]==recipes.COMMON["missing"] and rec["features"]==LIVE
+         and sha(path)==rec["files"]["rows.parquet"],"额外训练源签名/范围不符")
+    return rec
+
+
+def load_extra_train(source,path,dev,rec,smoke=False):
+    need(rec["schema"]==STRICT,"额外训练必须配严格 T20 主底表")
+    extra_rec=extra_source_receipt(path)
+    clocks=["match_id","season","kickoff_utc","_decision","_ready"]
+    strict=pd.read_parquet(Path(source)/"dev/rows.parquet",columns=EXTRA_KEY+clocks[1:])
+    proxy=pd.read_parquet(path,columns=EXTRA_KEY+EXTRA_PROVENANCE)
+    need(len(proxy)==extra_rec["rows"],"额外训练源行数不符")
+    sc=strict[clocks].drop_duplicates();pc=proxy[clocks].drop_duplicates()
+    common=pc[pc.match_id.isin(sc.match_id)]
+    need(not sc.match_id.duplicated().any() and not pc.match_id.duplicated().any()
+         and pd.MultiIndex.from_frame(common).isin(pd.MultiIndex.from_frame(sc)).all(),"补行与主表同场时钟身份不符")
+    keys,proof=extract_extra_keys(strict,proxy)
+    # 完全缺少 strict 报价的比赛可被签名 proxy 单独佐证；仍必须通过来源/成熟门禁。
+    proof["proxy_only_fixtures"]=int((~pc.match_id.isin(sc.match_id)).sum())
+    proof["added_proxy_only_fixtures"]=int(keys.loc[~keys.match_id.isin(sc.match_id),"match_id"].nunique())
+    # 635 场原始新增证据在资格过滤之前；按原训练入口过滤，不强凑原始场数。
+    fixtures=list(map(int,keys.match_id.unique()))
+    if smoke:fixtures=list(set(fixtures)&set(map(int,dev.match_id.unique())))
+    import pyarrow.parquet as pq
+    cols=[c for c in LOAD_ROLE_COLS if c in pq.ParquetFile(path).schema.names]
+    del strict,proxy
+    if fixtures:
+        # 同场完整盘口先构造双边报价及理论先验，再截取新增行；不能以派生行反补严格表。
+        full=pd.read_parquet(path,columns=cols,filters=[("match_id","in",fixtures)])
+        need(not full.has_crown_parent.any() and full.season.isin(DEV_SEASONS).all(),"合格补行物料含皇冠/压力")
+        full=prepare_training_rows(full)
+        extra=full.loc[pd.MultiIndex.from_frame(full[EXTRA_KEY]).isin(pd.MultiIndex.from_frame(keys))].copy()
+    else:
+        extra=dev.iloc[:0].copy()
+    check_extra_rows(extra)
+    need(not pd.MultiIndex.from_frame(extra[EXTRA_KEY]).isin(pd.MultiIndex.from_frame(dev[EXTRA_KEY])).any(),"额外训练与严格表重键")
+    proof.update(eligible_rows=len(extra),eligible_fixtures=int(extra.match_id.nunique()),
+                 eligible_by_season={k:dict(rows=len(g),fixtures=int(g.match_id.nunique())) for k,g in extra.groupby("season")})
+    print("只追加训练："+json.dumps(proof,ensure_ascii=False),flush=True)
+    return extra,proof,sha(path)
+
+
+def append_extra_train(tr,extra,z,cut,months,markets,arm):
+    # 同训练合同、同成熟边界；保留原验证对象。额外源尚未成熟/本折验证的整场绝不进入。
+    check_extra_rows(extra)
+    weight=V4_REBUILD_6W[arm]["extra_train_weight"]
+    need(weight in (1.,.5) and "_extra_training" not in tr and "_extra_training" not in z,"额外训练权重/验证标记非法")
+    ext=extra.loc[extra._ready.le(cut)&extra._decision.lt(cut)
+                  &extra._ready.ge(cut-pd.DateOffset(months=months))&extra.mcat.isin(markets)
+                  &~extra.match_id.isin(z.match_id)]
+    need(ext.season.isin(DEV_SEASONS).all() and ext.kickoff_utc.lt(FREEZE).all()
+         and not pd.MultiIndex.from_frame(ext[EXTRA_KEY]).isin(pd.MultiIndex.from_frame(tr[EXTRA_KEY])).any(),
+         "额外训练折混入压力或重复身份")
+    base=tr.assign(_extra_training=False)
+    return pd.concat([base,ext.assign(_extra_training=True)],ignore_index=True) if len(ext) else base
+
+
+def head_weights_hist(tr,y,mask,arm,cutoff):
+    spec=V4_REBUILD_6W[arm]
+    if spec.get("extra_train_weight",0)>0:
+        # 单变量 = 额外临盘样本进入树梯度；经验先验只使用同折原 strict 样本，不随补行/权重改。
+        need("_extra_training" in tr and tr._extra_training.dtype==bool,"额外训练缺显式来源标记")
+        strict=~tr._extra_training.to_numpy()
+        need(strict.any() and spec.get("train_weight") is None,"补行不能叠加其他权重")
+        weights=np.where(strict,1.,spec["extra_train_weight"]) if not strict.all() else None
+        return weights,fold_hist(tr.loc[strict],y[strict],mask[strict],None,arm,cutoff)
+    weights=fit_weights(tr,spec.get("train_weight"),cutoff)
+    return weights,fold_hist(tr,y,mask,weights,arm,cutoff)
+
+
+# Only an independently verified feature replay can feed the experiment.
+# The new quote/settlement audit deliberately cannot satisfy this contract.
+CLOSE_NATIVE = ("corner_asian","corner_line","corner_line_half")
+
+
+def corner_close_receipt(path,source_receipt):
+    path=Path(path).resolve()
+    need(path.name=="corner_close_dev.parquet","Close仅接受正式签名的研究训练特征表，不接受报价审计")
+    need(path.is_file() and (path.parent/"receipt.json").is_file(),"BLOCKED: 尚无完整Close特征资产及验收回执")
+    rec=json.loads((path.parent/"receipt.json").read_bytes())
+    aa=rec.get("t20_feature_aa",{})
+    need(source_receipt["schema"]==STRICT and rec.get("schema")=="v4_corner_close_training_features_v1"
+         and rec.get("training_ready") is True and rec.get("role")=="dev"
+         and rec.get("strict_dev_sha256")==source_rows_sha(source_receipt)
+         and rec.get("feature_missing_contract")==recipes.COMMON["missing"] and rec.get("features")==LIVE
+         and rec.get("quote_clock")=="untimed_close_training_only"
+         and rec.get("history_pass")=="dev_scoped_canonical_replay"
+         and aa.get("rows")==source_receipt["rows"] and aa.get("all_features_exact") is True
+         and aa.get("all_contracts_exact") is True and aa.get("source_sha256")==source_rows_sha(source_receipt)
+         and rec.get("settlement_verified_rows")==rec.get("rows") and rec.get("rows",0)>0
+         and rec.get("fits")==0 and rec.get("pressure_labels_read")==0
+         and rec.get("files",{}).get(path.name)==sha(path),
+         "BLOCKED: Close未完成仅开发季的权威全特征重放/A/A/新盘口结算；禁止把报价审计输入训练")
+    return rec
+
+
+def check_corner_close_rows(close,strict):
+    check_extra_key(close);check_extra_key(strict)
+    need(close.has_crown_parent.dtype==bool and not close.has_crown_parent.any()
+         and close.mcat.eq("corner").all() and close.market_key.isin(recipes.CORNER_CLOSE_ALL).all()
+         and close.quote_time.isna().all() and close.quote_timing.eq("untimed_close_training_only").all()
+         and close.fixture_uses_close_proxy.eq(True).all() and close.side.eq(close.side_tag).all()
+         and close.season.isin(DEV_SEASONS).all() and close.kickoff_utc.lt(FREEZE).all()
+         and close._decision.eq(close.decision_at).all() and close._decision.eq(close.kickoff_utc-pd.Timedelta(minutes=20)).all()
+         and close._ready.eq(close.label_available_at).all() and close._ready.ge(close.kickoff_utc+pd.Timedelta(minutes=150)).all(),
+         "Close训练源含皇冠、压力、非角球或非法时钟")
+    n=close.market_key.isin(CLOSE_NATIVE)
+    need(close.source_bookmaker.eq(close.quote_bookmaker).all()
+         and close.loc[n,"source_bookmaker"].isin(("Bet365_closing","Titan_365_closing")).all()
+         and close.loc[n,"price_origin"].eq("observed").all()
+         and close.loc[~n,"source_bookmaker"].eq("model_derived").all()
+         and close.loc[~n,"price_origin"].eq("model_derived").all()
+         and close.groupby(["match_id","market_key"]).size().eq(2).all()
+         and close.groupby(["match_id","market_key"]).unit.sum().eq(0).all(),"Close来源或双边结果非法")
+    root={(i,k):book for i,k,book in close.loc[n,["match_id","market_key","source_bookmaker"]].itertuples(index=False,name=None)}
+    from scripts.v4_t20_quote_source import parents as quote_parents
+    for fid,k,src in close[["match_id","market_key","parent_sources"]].itertuples(index=False,name=None):
+        p=json.loads(src)
+        expected=set(quote_parents(k,{q:None for q in CLOSE_NATIVE if (fid,q) in root}))
+        need(isinstance(p,dict) and set(p)==expected and bool(p) and
+             all(root.get((fid,q))==book and book in ("Bet365_closing","Titan_365_closing") for q,book in p.items()),
+             "Close派生含未知/皇冠或缺失实际父盘")
+    keys=["match_id","season","kickoff_utc","_decision","_ready"]
+    sc=strict[keys].drop_duplicates();cc=close[keys].drop_duplicates()
+    need(not sc.match_id.duplicated().any() and not cc.match_id.duplicated().any()
+         and pd.MultiIndex.from_frame(cc).isin(pd.MultiIndex.from_frame(sc)).all(),"Close训练源场次/成熟时钟不匹配")
+    mask=b4.geometry(close)[2];y=np.searchsorted(U,close.unit.to_numpy())
+    need(np.isin(close.unit,U).all() and ((mask&(1<<y))!=0).all() and np.array_equal(mask,close.legal_mask),
+         "Close新盘口五态标签非法")
+
+
+def replace_corner_train(tr,close,z,cut,months,markets,arm):
+    scope=set(V4_REBUILD_6W[arm]["corner_close_markets"])
+    need(scope in (set(recipes.CORNER_CLOSE_AH),set(recipes.CORNER_CLOSE_ALL)),"无效替换范围")
+    # 先选同一成熟折，然后替换：不保留旧角球目标键，不改变 validation 或非替换行。
+    if "corner" not in markets:return tr
+    remain=tr.loc[~tr.market_key.isin(scope)].copy()
+    ext=close.loc[close.market_key.isin(scope)&close._ready.le(cut)&close._decision.lt(cut)
+                  &close._ready.ge(cut-pd.DateOffset(months=months))&~close.match_id.isin(z.match_id)]
+    need(len(ext)>0 and ext.kickoff_utc.lt(FREEZE).all() and ext.season.isin(DEV_SEASONS).all()
+         and ext.has_crown_parent.eq(False).all(),"无合法成熟Close替换折")
+    need(set(ext)==set(tr) and ext[tr.columns].dtypes.equals(tr.dtypes),"Close训练源缺列或dtype漂移")
+    out=pd.concat([remain,ext[tr.columns]],ignore_index=True)
+    check_extra_key(out)
+    need(out.loc[~out.market_key.isin(scope)].reset_index(drop=True).equals(remain.reset_index(drop=True)),
+         "Close替换改变了冻结非目标行")
+    return out
+
+
+def load_corner_close(path,dev,source_receipt,smoke):
+    rec=corner_close_receipt(path,source_receipt)
+    import pyarrow.parquet as pq
+    schema=pq.ParquetFile(path).schema.names
+    cols=[c for c in LOAD_ROLE_COLS if c in schema]
+    ss=pd.read_parquet(path,columns=["season"])
+    need(len(ss)==rec["rows"] and ss.season.isin(DEV_SEASONS).all(),"Close资产包含非开发季，拒读标签")
+    f=pd.read_parquet(path,columns=[*cols,"parent_sources"])
+    need(len(f)==rec["rows"] and set(LIVE)<=set(f),"Close全特征表不完整")
+    # Actual full source strict clock identity, then the original row-eligibility/feature recipe.
+    strict=pd.read_parquet(Path(STATE["source"])/"dev/rows.parquet",
+        columns=[*EXTRA_KEY,"season","kickoff_utc","_decision","_ready"])
+    check_corner_close_rows(f,strict)
+    f=prepare_training_rows(f.drop(columns="parent_sources"))
+    if smoke:f=f.loc[f.match_id.isin(dev.match_id)].copy()
+    need(set(f)==set(dev) and f[dev.columns].dtypes.equals(dev.dtypes),"Close准备后与原训练列契约不一致")
+    return f,sha(path)
+
+
+def worker(source,smoke,threads,device,ref_path=None,ref_sha=None,extra_path=None,expected_extra_sha=None,close_path=None,expected_close_sha=None):
     global STATE
     STATE=dict(source=source,smoke=smoke,threads=threads,device=old.resolve_xgb_device(device))
     if ref_path is not None:
         STATE["ref_counts"]=load_ref_counts(ref_path,ref_sha)
         STATE["ref_sha"]=ref_sha
     STATE["dev"],STATE["receipt"]=load_role(source,"dev",smoke)
+    if extra_path is not None:
+        STATE["extra"],STATE["extra_proof"],STATE["extra_sha"]=load_extra_train(source,extra_path,STATE["dev"],STATE["receipt"],smoke)
+        need(STATE["extra_sha"]==expected_extra_sha,"额外训练源在父/子进程间变更")
+    if close_path is not None:
+        STATE["close"],STATE["close_sha"]=load_corner_close(close_path,STATE["dev"],STATE["receipt"],smoke)
+        need(STATE["close_sha"]==expected_close_sha,"Close源在父/子进程间变更")
     cfg=tree_config.load_config(ROOT/"configs/research_base_v1.yaml")
     need(tree_config.semantic(cfg)==cd.CFG_SHA,"基准树配方偏移")
     STATE["cfg"]=cfg
 
-def train_head(tr,cols,arm,seeds,where,smoke,threads,device,announce,cutoff=None,*,only_family=None):
+def train_head(tr,cols,arm,seeds,where,smoke,threads,device,announce,cutoff=None,*,only_family=None,strict_prior=None):
     recipes.check_train_features(cols)
     cfg=STATE["cfg"]["models"]
     center_means=fit_center_means(tr,arm,cutoff) if "center_by_kind" in V4_REBUILD_6W[arm] else None
@@ -377,8 +643,14 @@ def train_head(tr,cols,arm,seeds,where,smoke,threads,device,announce,cutoff=None
     y=np.searchsorted(U,tr.unit.to_numpy())
     need(np.isin(tr.unit,U).all() and bits(mask)[np.arange(len(y)),y].all(),"训练标签违反格点")
     recipe=prior_recipe(arm)
-    weights=fit_weights(tr,V4_REBUILD_6W[arm].get("train_weight"),cutoff)
-    hist=fold_hist(tr,y,mask,weights,arm,cutoff)
+    if V4_REBUILD_6W[arm].get("corner_close_markets"):
+        # Keep the empirical prior on strict-only matured rows, isolating Close tree training.
+        weights=None
+        need(strict_prior is not None,"Close实验必须提供原严格经验先验折")
+        py=np.searchsorted(U,strict_prior.unit.to_numpy())
+        pm=b4.geometry(strict_prior)[2]
+        hist=fold_hist(strict_prior,py,pm,None,arm,cutoff)
+    else:weights,hist=head_weights_hist(tr,y,mask,arm,cutoff)
     if ref_means is not None:hist["ref_league_means"]=ref_means
     models=[]
     for family,kind in recipe.items():
@@ -457,8 +729,16 @@ def infer(models,hist,f,arm,cols,threads):
     return legality(np.mean(got,axis=0),mask)
 
 
-def identity(arm,win,smoke,warm,rec,available,seeds=None,ref_sha=None):
+def identity(arm,win,smoke,warm,rec,available,seeds=None,ref_sha=None,extra_sha=None,close_sha=None):
     extras={}
+    if V4_REBUILD_6W[arm].get("corner_close_markets"):
+        need(rec["schema"]==STRICT and isinstance(close_sha,str) and len(close_sha)==64
+             and all(c in "0123456789abcdef" for c in close_sha),"Close训练需要严格主表和全特征源SHA")
+        extras["corner_close_dev_sha256"]=close_sha
+    if V4_REBUILD_6W[arm].get("extra_train_weight",0)>0:
+        need(rec["schema"]==STRICT and isinstance(extra_sha,str) and len(extra_sha)==64
+             and all(c in "0123456789abcdef" for c in extra_sha),"额外训练需要严格主表和有效源 SHA")
+        extras.update(extra_train_dev_sha256=extra_sha,extra_train_weight=V4_REBUILD_6W[arm]["extra_train_weight"])
     if V4_REBUILD_6W[arm].get("ref_relative"):
         need(isinstance(ref_sha,str) and len(ref_sha)==64,"裁判相对均值臂需要固定来源 SHA")
         extras["actual_card_counts_sha256"]=ref_sha
@@ -520,14 +800,28 @@ def publish_shard(stage,dest,name,rec):
     write(stage/name,rec);(stage/name).replace(dest/name)
 
 
+def _same_head_metadata(a, b):
+    # JSON discrete types/structure are exact; only computed float scalars may round across hosts.
+    if type(a) is not type(b):
+        return False
+    if isinstance(a, dict):
+        return a.keys() == b.keys() and all(_same_head_metadata(v, b[k]) for k, v in a.items())
+    if isinstance(a, list):
+        return len(a) == len(b) and all(_same_head_metadata(x, y) for x, y in zip(a, b))
+    if isinstance(a, float):
+        return math.isclose(a, b, rel_tol=1e-12, abs_tol=1e-12)
+    return a == b
+
+
 def load_families(folder,ident,threads):
     import lightgbm as lgb
     import xgboost as xgb
     metas=[json.loads((folder/f"head_{f}.json").read_bytes()) for f in ident["priors"]]
     meta=metas[0]
-    need(all(m==meta for m in metas) and meta["arm"]==ident["arm"] and
-         meta["cols"]==ident["columns"] and meta["seeds"]==ident["seeds"] and
-         meta["families"]==list(ident["priors"]) and meta["priors"]==ident["priors"],
+    expected = {"arm": ident["arm"], "cols": ident["columns"], "seeds": ident["seeds"],
+                "families": list(ident["priors"]), "priors": ident["priors"]}
+    need(all(_same_head_metadata(m, meta) for m in metas) and
+         all(k in meta and _same_head_metadata(meta[k], v) for k, v in expected.items()),
          "分族训练头元数据不一致")
     models=[]
     for family in ident["priors"]:  # 顺序严格与单机 train_head 相同
@@ -547,7 +841,7 @@ def load_families(folder,ident,threads):
 
 def fit_cell(arm,win,out,smoke,warm,seeds=None,family=None,merge=False):
     t=time.monotonic();out=Path(out);dest=out/arm/win; dest.parent.mkdir(exist_ok=True,parents=True)
-    ident=identity(arm,win,smoke,warm,STATE["receipt"],STATE["dev"].columns,seeds,STATE.get("ref_sha"))
+    ident=identity(arm,win,smoke,warm,STATE["receipt"],STATE["dev"].columns,seeds,STATE.get("ref_sha"),STATE.get("extra_sha"),STATE.get("close_sha"))
     if win=="freeze":
         if "stress" not in STATE:
             STATE["stress"],STATE["pressure"]=load_role(STATE["source"],"stress",smoke)
@@ -602,6 +896,19 @@ def fit_cell(arm,win,out,smoke,warm,seeds=None,family=None,merge=False):
                 for c in P:meta[k+"_"+c]=np.nan
             for mk,months in plan(arm):
                 tr=split_history(dev,bound,months,mk); keep=z.mcat.isin(mk)
+                extra_fold={}
+                strict_prior=None
+                if "corner_close_dev_sha256" in ident:
+                    strict_prior=tr
+                    tr=replace_corner_train(tr,STATE["close"],z,bound,months,mk,arm)
+                    selected=ident["recipe"]["corner_close_markets"]
+                    extra_fold=dict(strict_replaced_rows=int(strict_prior.market_key.isin(selected).sum()),
+                                    close_training_rows=int(tr.market_key.isin(selected).sum()))
+                if "extra_train_weight" in ident:
+                    tr=append_extra_train(tr,STATE["extra"],z,bound,months,mk,arm)
+                    e=tr.loc[tr._extra_training]
+                    extra_fold=dict(extra_rows=len(e),extra_fixtures=int(e.match_id.nunique()),
+                                    extra_effective_weight=len(e)*ident["extra_train_weight"])
                 need(keep.any() and not set(tr.match_id)&set(z.loc[keep,"match_id"]),"同场跨训练/测试或市场为空")
                 key=part+"_"+"-".join(mk); sub=stage/key;sub.mkdir()
                 if merge:
@@ -609,12 +916,12 @@ def fit_cell(arm,win,out,smoke,warm,seeds=None,family=None,merge=False):
                     write(sub/"head.json",spec)
                 else:
                     models,hist=train_head(tr,cols,arm,seeds,sub,smoke,threads,STATE["device"],progress,bound,
-                                           only_family=family)
+                                            only_family=family,**({"strict_prior":strict_prior} if strict_prior is not None else {}))
                 if not split:
                     for k,g in shocks.items():
                         pred=infer(models,hist,g.loc[keep],arm,cols,threads)
                         meta.loc[keep,[k+"_"+c for c in P]]=pred
-                proofs.append(dict(part=part,markets=mk,months=months,rows=len(tr),cut=bound.isoformat(),
+                proofs.append(dict(**extra_fold,part=part,markets=mk,months=months,rows=len(tr),cut=bound.isoformat(),
                     earliest=tr._ready.min().isoformat(),latest=tr._ready.max().isoformat(),
                     train_seasons=sorted(tr.season.unique()),eval_rows=int(keep.sum())))
                 del models
@@ -628,6 +935,7 @@ def fit_cell(arm,win,out,smoke,warm,seeds=None,family=None,merge=False):
             need(physical==total,"单族训练次数偏离计划")
             rec=dict(identity=ident,family=family,physical_fits=physical,files=files,
                      audit_env={"library":version(family),"requested_device":STATE["device"] if family=="xgboost" else "cpu"})
+            if "extra_train_weight" in ident:rec.update(extra_source=STATE["extra_proof"],folds=proofs)
             publish_shard(stage,dest,shard_name,rec)
             return rec
         if merge:physical=sum(r["physical_fits"] for r in shards.values())
@@ -641,6 +949,7 @@ def fit_cell(arm,win,out,smoke,warm,seeds=None,family=None,merge=False):
             peak_rss_mib=round(getattr(info,"peak_wset",info.rss)/2**20),
             audit_env={k:version(k) for k in ("lightgbm","xgboost","numpy","pandas","pyarrow",*(("catboost",) if arm in (ARMS[2],ARMS[4]) else ()))},
             files={p.relative_to(stage).as_posix():sha(p) for p in sorted(stage.rglob("*")) if p.is_file()})
+        if "extra_train_weight" in ident:rec["extra_source"]=STATE["extra_proof"]
         need(physical==total,"训练物理次数偏离计划")
         if merge:
             for f,shard in shards.items():
@@ -924,7 +1233,7 @@ def evaluation(args,arms,wins):
         sec=source_sig["schema"]
         def packets():
             for win in wins:
-                path=out/arm/win;ident=identity(arm,win,args.smoke,not_cold(args),source_sig,available,getattr(args,"seeds",None),getattr(args,"ref_card_sha256",None))
+                path=out/arm/win;ident=identity(arm,win,args.smoke,not_cold(args),source_sig,available,getattr(args,"seeds",None),getattr(args,"ref_card_sha256",None),getattr(args,"extra_sha",None),getattr(args,"close_sha",None))
                 if win=="freeze":
                     msg=pressure_sig or json.loads((args.source/"stress/receipt.json").read_bytes())
                     if not args.smoke and pressure_sig is None:validate_builder(msg,"stress")
@@ -1048,6 +1357,8 @@ def main(argv=None):
     ap=argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--arms",default=",".join(ARMS));ap.add_argument("--windows",default=",".join([*SIX,"freeze"]))
     ap.add_argument("--source",type=Path,default=DATA/"v4_true_t20_native_strict7_v4")
+    ap.add_argument("--train-corner-close-dev",type=Path,help="仅全特征权威Close重放完成后供两训练替换臂使用")
+    ap.add_argument("--train-extra-dev",type=Path,help="仅补行实验臂消费固定签名 proxy Dev，不参与验证")
     ap.add_argument("--ref-card-counts",type=Path,help="训练专用每场成熟实发有效牌 Parquet，仅 RefRelative")
     ap.add_argument("--ref-card-sha256",help="独立预先登记的 sidecar SHA-256")
     ap.add_argument("--out-root",type=Path,required=True);ap.add_argument("--workers",type=int,default=2)
@@ -1065,13 +1376,27 @@ def main(argv=None):
                     help="确认独立前置样本外评分另需与正式模型相同数量的拟合；不读未来、不静默使用预算")
     args=ap.parse_args(argv);arms=parse_subset(args.arms,V4_REBUILD_6W);wins=parse_windows(args.windows,args.source)
     require_ref=any(V4_REBUILD_6W[a].get("ref_relative") for a in arms)
+    require_extra=any(V4_REBUILD_6W[a].get("extra_train_weight",0)>0 for a in arms)
+    require_close=any(V4_REBUILD_6W[a].get("corner_close_markets") for a in arms)
+    if require_close:
+        need(args.train_corner_close_dev is not None,"Close实验需完整重放资产 --train-corner-close-dev")
+        base=json.loads((args.source/"dev/receipt.json").read_bytes())
+        args.close_sha=corner_close_receipt(args.train_corner_close_dev,base)["files"]["corner_close_dev.parquet"]
+    else:args.train_corner_close_dev=None
+    if require_extra:
+        need(args.train_extra_dev is not None,"补行臂必须提供 --train-extra-dev")
+        args.extra_sha=extra_source_receipt(args.train_extra_dev)["files"]["rows.parquet"]
+    else:
+        args.train_extra_dev=None  # 旧臂无附加路径/签名/数据依赖。
     need(require_ref==(args.ref_card_sha256 is not None) and
          (args.ref_card_counts is not None)==(require_ref and not args.eval_only),
          "RefRelative 需明确提供签名训练 sidecar；仅验签复评只需 SHA；其他实验臂无需额外输入")
     need(args.workers>=1 and args.threads>=1,"线程数非法")
     need(not args.policy_grid or args.eval_only,"--policy-grid 仅允许 --eval-only，以免意外开启正式训练")
     args.source=args.source.resolve();args.out_root=args.out_root.resolve()
-    for protected in (DATA/"v4_true_t20_native_v1",DATA/"v4_t20_card_window_and_51f_v1",args.source,ROOT,MAIN/"model"):
+    extra_protected=(args.train_extra_dev.resolve().parent.parent,) if require_extra else ()
+    if require_close:extra_protected+=(args.train_corner_close_dev.resolve().parent,)
+    for protected in (DATA/"v4_true_t20_native_v1",DATA/"v4_t20_card_window_and_51f_v1",args.source,ROOT,MAIN/"model",*extra_protected):
         need(not args.out_root.is_relative_to(protected.resolve()),"输出目录不能覆盖签名资产或仓库源码")
     if not wins:
         print("所选月份均已核实为0合格行，0拟合、无分片",flush=True)
@@ -1088,7 +1413,9 @@ def main(argv=None):
     jobs=[(arm,w,str(args.out_root),args.smoke,not_cold(args),args.seeds,f,args.merge_families)
           for w in wins for arm in arms for f in selected[arm]]
     start=time.monotonic();init=(str(args.source),args.smoke,args.threads,args.xgb_device)
-    if require_ref:init+= (args.ref_card_counts,args.ref_card_sha256)
+    if require_ref or require_extra or require_close:init+= (args.ref_card_counts,args.ref_card_sha256)
+    if require_extra or require_close:init+=(args.train_extra_dev,getattr(args,"extra_sha",None))
+    if require_close:init+=(args.train_corner_close_dev,args.close_sha)
     def done(i,rec):
         wall=time.monotonic()-start
         print(f"[{now()}] [{i}/{len(jobs)}] {rec['identity']['window']} · {rec['identity']['arm']} 完成 | {wall:.0f}s | 预计剩余 {wall*(len(jobs)-i)/i:.0f}s",flush=True)
