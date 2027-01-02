@@ -123,18 +123,18 @@ def ci_pair(a0,a1,weeks,draw):
             for i,(k,v) in enumerate(zip(["n","unbeaten_pp","U","W","ROI_pp","win_expush_pp"],point))]
 
 
-def evaluate(cells,gc,plan,out,wins,seeds,smoke):
+def evaluate(cells,gc,plan,out,wins,seeds,smoke,*,packet_loader=paired_packet,arms=c.ARMS):
     chk(not out.exists(),"fresh score output")
-    out.mkdir(parents=True);data={a:{"dev":[],"stress":[]} for a in c.ARMS};proof=[];bm=[]
+    out.mkdir(parents=True);data={a:{"dev":[],"stress":[]} for a in arms};proof=[];bm=[]
     shadow_env={}
     for w in wins:
-        arr,p=paired_packet(cells,gc,plan,w,seeds,smoke);proof.append(p)
+        arr,p=packet_loader(cells,gc,plan,w,seeds,smoke);proof.append(p)
         for f,e in p["env"].items():
             # Same installed numerical stack on every Kaggle shard; host is the only intentionally different value.
             comparable={k:v for k,v in e.items() if k!="host"}
             if f in shadow_env:chk(shadow_env[f]==comparable,"cross-shard environment drift")
             else:shadow_env[f]=comparable
-        for arm,z in zip(c.ARMS,arr):
+        for arm,z in zip(arms,arr):
             phase="stress" if w=="freeze" else "dev"
             f=raw_frame(z); mask=z.mcat.eq("card")
             for pool in ["all","observed_only"]:
@@ -162,9 +162,9 @@ def evaluate(cells,gc,plan,out,wins,seeds,smoke):
     for scope in ("all","observed_only"):
         wk=calendars["dev",scope]; draws=np.random.default_rng(42).integers(0,len(wk),(5000,len(wk)))
         for policy in ["A_BASE","A_EB"]:
-            x,y=[picked[arm,"dev",scope,policy] for arm in c.ARMS]
+            x,y=[picked[arm,"dev",scope,policy] for arm in arms]
             ci+= [dict(pool=scope,policy=policy,**m) for m in ci_pair(x,y,wk,draws)]
-            for arm,z in zip(c.ARMS,(x,y)):
+            for arm,z in zip(arms,(x,y)):
                 st=r.policy.stats(picked[arm,"stress",scope,policy]) if (arm,"stress",scope,policy) in picked else None
                 expose=f"{st['n']}单 · {100*st['unb']:.2f}% · {st['pure']:+g}U / {st['w']:+.2f}W" if st and st["n"] else "未跑压力"
                 row=r.guard.row15(arm+" / "+policy,z,len(wk),expose)

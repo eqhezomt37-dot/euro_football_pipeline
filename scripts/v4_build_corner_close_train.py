@@ -603,6 +603,11 @@ class CloseReplay(runner.builder.Replay):
     called from their original operators. Non-corner columns are NOT emitted:
     the training runner retains every non-target row from the signed strict table.
     """
+    close_markets=ALL_CORNER
+    native_markets=NATIVE
+    read_sources=staticmethod(read_close_sources)
+    persist_parent_values=False
+
     def __init__(self):
         super().__init__("dev",None,feature_missing_contract="v4.native_missing.v1",
                          generation_schema=runner.builder.STRICT7,seasons="7s")
@@ -610,25 +615,25 @@ class CloseReplay(runner.builder.Replay):
 
     def load(self,db,spine):
         raw=super().load(db,spine)
-        self.priced=[r for r in self.priced if r["market_key"] not in ALL_CORNER]
+        self.priced=[r for r in self.priced if r["market_key"] not in self.close_markets]
         chosen=spine[["fixture_id","season","league","kickoff_utc"]].rename(columns={"fixture_id":"match_id"}).copy()
         chosen["season"]=chosen.season.map(normalize_season)
         chosen["kickoff_utc"]=pd.to_datetime(chosen.kickoff_utc,utc=True)
         for start in range(0,len(chosen),300):
             sub=chosen.iloc[start:start+300]
             ids=list(map(int,sub.match_id));marks=",".join("?" for _ in ids)
-            quotes=read_close_sources(db,sub,ids,marks,self.close_counts)
+            quotes=self.read_sources(db,sub,ids,marks,self.close_counts)
             for fid,ss in sub[["match_id","season"]].itertuples(index=False,name=None):
                 fid=int(fid);q=quotes[fid]
                 existing=raw.setdefault(fid,{})
-                for k in NATIVE:existing.pop(k,None)
+                for k in self.native_markets:existing.pop(k,None)
                 existing.update(quote_map(q))
                 for r in markets(quote_map(q)):
                     k=r["market_key"];ps=parents(k,q)
-                    if k not in ALL_CORNER:continue
-                    if k not in ("corner_asian","corner_asian_half") and r["line"]<=0:continue
+                    if k not in self.close_markets:continue
+                    if k not in ("corner_asian","corner_asian_half","card_asian") and r["line"]<=0:continue
                     runner.need(bool(ps) and all(x in q for x in ps),"Close derived missing parents")
-                    n=k in NATIVE;book=q[k][2] if n else "model_derived"
+                    n=k in self.native_markets;book=q[k][2] if n else "model_derived"
                     self.priced.append(dict(match_id=fid,market_key=k,side_tag=r["side"],line=r["line"],
                         hk_odds=r["hk_odds"],price_origin=r["price_origin"],quote_time=None,
                         provider_parents=json.dumps({x:None for x in ps},sort_keys=True),
@@ -639,6 +644,8 @@ class CloseReplay(runner.builder.Replay):
                         quote_age_min=np.nan,early_to_t20_line_delta=np.nan,early_to_t20_water_delta=np.nan,
                         season=ss,capture_price_match=False,independent_capture_at=None,
                         confirmed_xi_at_cutoff=fid in self.xi))
+                    if self.persist_parent_values:
+                        self.priced[-1]["parent_values_json"]=json.dumps({x:q[x][1] for x in ps},sort_keys=True)
         return raw
 
     def finalize(self,f,db):
@@ -661,7 +668,7 @@ class CloseReplay(runner.builder.Replay):
         j["label_available_at"]=b.dt(j.label_available_at);j["decision_at"]=j.kickoff_utc-pd.Timedelta(minutes=20)
         for c in ("decision_as_of_utc","live_cutoff_utc","_decision","_when"):j[c]=j.decision_at
         j["_ready"]=j.label_available_at
-        corner=j.market_key.isin(ALL_CORNER)
+        corner=j.market_key.isin(self.close_markets)
         runner.need(j._ready.ge(j.kickoff_utc+pd.Timedelta(minutes=150)).all() and
                     j.loc[corner,"quote_time"].isna().all() and j.loc[~corner,"quote_time"].le(j.loc[~corner,"decision_at"]).all(),
                     "Close/strict/maturity clock violation")
@@ -694,7 +701,7 @@ class CloseReplay(runner.builder.Replay):
         mask=runner.b4.geometry(j)[2]
         runner.need(((mask&(1<<np.searchsorted(U,labels)))!=0).all(),"illegal settled state")
         j["legal_mask"]=mask
-        corner=j.market_key.isin(ALL_CORNER)
+        corner=j.market_key.isin(self.close_markets)
         j["evidence_scope"]=np.where(corner,"untimed_close_training_only",b.MODE)
         j["fixture_uses_close_proxy"]=corner
         self.census=prices
