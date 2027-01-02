@@ -7,6 +7,7 @@ from functools import lru_cache
 import hashlib
 import json
 import os
+import re
 from pathlib import Path
 import sys
 import time
@@ -68,6 +69,24 @@ def facts(summary, event):
         tid=(team.get("team") or {}).get("id")
         if tid and team.get("homeAway") in out:
             ids.setdefault(team["homeAway"],str(tid))
+    # 2019–2025旧摘要裁掉了 event.competitors 和 boxscore.team。
+    # 历史挖掘已验的赔率条目仅用于明确主客球队ID，绝不读取水价或作特征。
+    for side in out:
+        if side in ids:
+            continue
+        ids_from_odds = set()
+        for odds in summary.get("odds") or []:
+            if not isinstance(odds, dict):
+                continue
+            team = (odds.get(side+"TeamOdds") or {}).get("team") or {}
+            ref = re.search(r"/teams/(\d+)(?:[/?#]|$)", str(team.get("$ref") or ""))
+            tid = team.get("id") or (ref.group(1) if ref else None)
+            if tid:
+                ids_from_odds.add(str(tid))
+        if len(ids_from_odds)==1:
+            ids[side]=next(iter(ids_from_odds))
+    if set(ids)!={"home","away"} or ids["home"]==ids["away"]:
+        ids = {}
     rosters = summary.get("rosters") or []
     seen = {}
     for r in rosters:
@@ -114,12 +133,30 @@ def targets(path, role, smoke):
     return x, receipt["files"]["rows.parquet"]
 
 
+def canonical_history(fixtures, aliases):
+    """只按已确证的match_links主ID/别名移除同钟同双队重复；未知冲突仍报错。"""
+    indexed = fixtures.set_index("match_id",verify_integrity=True)
+    removed = []
+    for mid in indexed.index.intersection(list(aliases)):
+        canon = aliases[mid]
+        require(canon in indexed.index and canon not in aliases, "重复别名缺主ID或存在链式映射")
+        require(all(indexed.at[mid,k]==indexed.at[canon,k] for k in ("ko","lid","home","away")),
+                "已登记别名的球队或时钟不符")
+        removed.append({"alias":int(mid),"canonical":int(canon)})
+    kept=fixtures[~fixtures.match_id.isin(aliases)].copy()
+    require(kept[["home","away"]].notna().all().all(),"球队键缺失")
+    slots=pd.concat([kept[["ko","match_id",side]].rename(columns={side:"team"})
+                    for side in ("home","away")],ignore_index=True)
+    require(not slots.duplicated(["team","ko"]).any(),"未登记的同钟球队重复")
+    return kept,removed
+
+
 def load_history(db, query, role, smoke):
     """fixtures 唯一日/联赛/双队映射；压力季只读取已成熟比赛，不读取查询场的结果。"""
     sys.path.insert(0, str(ROOT / "code"))
     from core.common import open_readonly_db
     from core.team_lookup import load_display_names
-    from model.features.match_spine import LEAGUE_BY_ID, _norm_team, _split_espn_name
+    from model.features.match_spine import LEAGUE_BY_ID, _norm_team, _split_espn_name, _parse_duplicate_api_ids
     try:
         from orjson import loads
     except ImportError:
@@ -157,6 +194,7 @@ def load_history(db, query, role, smoke):
                     for s in ("home","away")], ignore_index=True)
     qq["team"] = qq.team.astype("int64")
     history = []
+    alias_audit=[]
     started = time.monotonic()
     for idx, year in enumerate(years, 1):
         season = f"{year%100:02d}/{(year+1)%100:02d}"
@@ -171,12 +209,32 @@ def load_history(db, query, role, smoke):
         fixtures["ko"] = pd.to_datetime(fixtures.ko, utc=True)
         fixtures = fixtures[fixtures.ko.le(cut)].copy()
         fixtures["league"] = fixtures.lid.map(LEAGUE_BY_ID)
+        # 与 match_spine.py 的主ID规则一致，缩限当季联赛，禁止任意挑一条同场重复。
+        aliases, links = {}, {}
+        for canon,espn,dup in c.execute(
+                f"SELECT api_id,espn_id,duplicate_api_ids FROM match_links WHERE season=? AND league IN ({lgslots})",
+                (SEASONS[year-2019],*leagues)):
+            if not str(canon).isdigit():
+                continue
+            canon=int(canon)
+            if espn:
+                links[canon]=str(espn)
+            for alias in _parse_duplicate_api_ids(dup):
+                require(alias.isdigit() and int(alias)!=canon,"非法比赛别名")
+                key=int(alias)
+                require(key not in aliases or aliases[key]==canon,"同一别名存在不同主ID")
+                aliases[key]=canon
+        fixtures, removed=canonical_history(fixtures,aliases)
+        alias_audit.extend(dict(season=season,**x) for x in removed)
+        require(not q.match_id.isin(aliases).any(),"底表竟含已登记重复比赛别名")
         bykey, candidates, context_dates = defaultdict(set), defaultdict(set), {}
         for r in fixtures.itertuples():
             key = (r.league, r.ko.date(), norm(r.hn,r.league), norm(r.an,r.league))
             bykey[key].add(r.match_id)
             if pd.notna(r.espn_id) and r.espn_id != "":
                 candidates[str(r.espn_id)].add(r.match_id)
+            if r.match_id in links:
+                candidates[links[r.match_id]].add(r.match_id)
         # 仅取事件映射所需日期与标题，不读取压力季的其他 context 内容。
         for lg,eid,date,name in c.execute(
                 f"""SELECT competition,match_id,json_extract(payload,'$.date'),json_extract(payload,'$.name')
@@ -245,7 +303,7 @@ def load_history(db, query, role, smoke):
             and not h.duplicated(["team","ko"]).any(),"历史球队身份缺失或同场重复")
     h["team"]=h.team.astype("int64");h["match_id"]=h.match_id.astype("int64")
     h["sot"]=h.sot.where(h.g.notna())
-    return h,qq
+    return h,qq,alias_audit
 
 
 def merge_roll(history, query, cols, minimum, keys):
@@ -333,7 +391,7 @@ def attach(frame,root,role,base_sha):
 def build(source,db,dest,role,smoke):
     start=time.monotonic()
     x,base_sha=targets(source,role,smoke)
-    h,q=load_history(db,x,role,smoke)
+    h,q,alias_audit=load_history(db,x,role,smoke)
     y=row_values(x,fixture_values(h,q,role=="stress"))
     validate_rows(x,y)
     folder=dest/role
@@ -341,7 +399,19 @@ def build(source,db,dest,role,smoke):
     require(not (folder/"receipt.json").exists(),"不得覆盖已签名旁表")
     p=folder/"sidecar.parquet";tmp=folder/"sidecar.parquet.tmp"
     y.to_parquet(tmp,index=False);os.replace(tmp,p)
+    season_coverage={}
+    for season,z in y.groupby("season"):
+        all_matches=int(z.match_id.nunique())
+        src=x.loc[x.season.eq(season)]
+        season_coverage[season]={"fixture_total":all_matches,"rows_total":len(z)}
+        for col,mask,market in zip(FEATURES,MASKS,("card","corner","goal")):
+            defined=src.mcat.eq(market)&src.side_tag.isin(("over","under"))
+            season_coverage[season][col]={
+                "covered_fixtures":int(z.loc[z[mask],"match_id"].nunique()),
+                "defined_fixtures":int(src.loc[defined,"match_id"].nunique()),
+                "covered_rows":int(z[mask].sum()),"defined_rows":int(defined.sum())}
     rec=dict(schema="v4_phase2b_features_v1",role=role,probe=smoke,source_rows_sha256=base_sha,
+             season_coverage=season_coverage,explicit_alias_exclusions=alias_audit,
              parquet_sha256=sha(p),code_sha256=sha(__file__),rows=len(y),matches=int(y.match_id.nunique()),
              facts_sha256=hashlib.sha256(pd.util.hash_pandas_object(h,index=False).values.tobytes()).hexdigest(),
              covered={k:int(y[k].sum()) for k in MASKS},fixture_covered={col:int(y.loc[y[col].notna(),"match_id"].nunique()) for col in FEATURES},

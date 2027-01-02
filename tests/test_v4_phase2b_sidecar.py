@@ -139,3 +139,46 @@ def test_runner_signature_bound_to_new_column_only():
     assert ids[0]["phase2b_sha256"]!="c"*64 and ids[0]!=ids[1]
     assert ids[0]["columns"]==r.SLIM_FEATURES+["cross_accuracy8"]
     assert "phase2b_sha256" not in runner.identity("Slim39F_no_ev11_rate",runner.SIX[0],False,True,rec,available)
+
+def test_historical_compact_rosters_derive_side_from_explicit_team_refs():
+    # 2019–24 实包同结构：event仅ID、boxscore仅homeAway，阵容仅team.id。
+    def player(i):
+        return {"starter":True,"athlete":{"id":str(i)},
+                "stats":[{"name":"foulsCommitted","value":0 if i%11==0 else 1},
+                         {"name":"foulsSuffered","value":2}]}
+    teams=[{"homeAway":si,"statistics":[{"name":"totalCrosses","displayValue":"5"},
+                                     {"name":"accurateCrosses","displayValue":"0"}]}
+           for si in ("home","away")]
+    # 逆序排列阵容，禁止用位置猜主客。
+    roster=[{"team":{"id":tid},"roster":[player(i) for i in range(start,start+11)]}
+            for tid,start in (("362",100),("371",0))]
+    odds={"homeTeamOdds":{"team":{"$ref":"https://example.invalid/teams/371?lang=en"}},
+          "awayTeamOdds":{"team":{"$ref":"https://example.invalid/teams/362?lang=en"}}}
+    source={"boxscore":{"teams":teams},"rosters":roster,"odds":[odds]}
+    out=s.facts(source,{"id":"old"})
+    assert out["home"]["foul"]==10 and out["away"]["foul"]==10
+    assert out["home"]["draw"]==22 and out["away"]["draw"]==22
+    roster[1]["roster"][0]["stats"]=[{"name":"foulsCommitted","value":0}]
+    out=s.facts(source,{"id":"old"})
+    assert out["home"]["foul"]==10 and np.isnan(out["home"]["draw"])
+    source["odds"].append({"homeTeamOdds":{"team":{"id":"conflicting"}}})
+    out=s.facts(source,{"id":"old"})
+    assert all(np.isnan(v["foul"]) and np.isnan(v["draw"]) for v in out.values())
+    assert out["home"]["accur"]==0
+
+
+def test_only_signed_alias_is_excluded_before_roll():
+    ko=pd.Timestamp("2026-08-17T19:00Z")
+    rows=pd.DataFrame([dict(match_id=2716010485,ko=ko,lid=4212821298,home=2308376387,away=2684475408),
+                       dict(match_id=3308019339,ko=ko,lid=4212821298,home=2308376387,away=2684475408)])
+    # 真实碰撞的两条ID都大于Windows int32，明确主ID保留。
+    assert rows.match_id.dtype==np.int64
+    keep,proof=s.canonical_history(rows,{2716010485:3308019339})
+    assert keep.match_id.tolist()==[3308019339] and proof==[{"alias":2716010485,"canonical":3308019339}]
+    with pytest.raises(ValueError,match="未登记"):
+        s.canonical_history(rows,{})
+    with pytest.raises(ValueError,match="缺主ID"):
+        s.canonical_history(rows.iloc[:1],{2716010485:3308019339})
+    changed=rows.copy();changed.loc[0,"away"]=999
+    with pytest.raises(ValueError,match="球队或时钟"):
+        s.canonical_history(changed,{2716010485:3308019339})
