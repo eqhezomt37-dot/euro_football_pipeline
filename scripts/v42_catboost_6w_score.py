@@ -1,5 +1,6 @@
 """Read signed single-family probabilities once; combine equally over seeds and families, score with no fits."""
-import argparse
+import argparse, time
+from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import numpy as np
@@ -70,29 +71,44 @@ def replay(parts,scene="base",hist=None,fixed=None):
 
 def title(rail):return "S4" if rail=="A_EB" else rail
 
+def _eval_arm(task):
+    name,parts=task
+    base,frames,h,fr,cc=replay(parts)
+    coeff=[c.assign(arm=name) for c in cc]
+    proper=[];curve=[];weeks={};jit=[]
+    for phase,(q,f) in frames.items():
+        proper.extend(diag.probability(q,f,name,phase));curve.extend(diag.curvature_rows(parts[phase],f,name,phase))
+        for pool in ("all","observed_only"):
+            ss=q if pool=="all" else q[q.true_observed]
+            weeks[phase,pool]=pd.PeriodIndex(pd.to_datetime(ss.sales_day).dt.to_period("W-SUN").unique()).sort_values()
+    for sc,dh in t.SCEN.items():
+        if sc=="base":continue
+        ps,*_=replay(parts,sc,h,fr)
+        for k,pp in ps.items():
+            zz=base[k];ix=pd.MultiIndex.from_frame(zz[a.K]);iy=pd.MultiIndex.from_frame(pp[a.K]);lost=int((~ix.isin(iy)).sum())
+            jit.append(dict(arm=name,phase=k[0],pool=k[1],rail=title(k[2]),scene=sc,delta_hk=dh,base_n=len(ix),
+                shock_n=len(iy),lost=lost,added=int((~iy.isin(ix)).sum()),replacement_pct=100*lost/len(ix) if len(ix) else np.nan))
+    return name,base,proper,curve,weeks,jit,coeff
+
 def score(root,plan,out,ws,seeds,smoke):
     a.need(not out.exists(),"score target must be fresh")
     cache={};env={};proof=[]
     for w in ws:
         q,mm,pp=cell(root/t.TAG/w,plan,w,seeds,smoke,env);cache[w]=(q,mm);proof.append(pp)
     proper=[];jit=[];curve=[];picks={};weeks={};all15=[];obs6=[];ci=[];orders=[];coeff=[]
-    for name in t.ARMS:
-        parts=assemble(cache,name)
-        base,frames,h,fr,cc=replay(parts);coeff.extend(c.assign(arm=name) for c in cc)
+    tasks=[(name,assemble(cache,name)) for name in t.ARMS]
+    if smoke or len(tasks)==1:
+        results=[_eval_arm(x) for x in tasks]
+    else:
+        with ProcessPoolExecutor(max_workers=min(5,len(tasks))) as ex:
+            results=[]
+            for i,res in enumerate(ex.map(_eval_arm,tasks),1):
+                print(f"[{time.strftime('%H:%M:%S')}] [{i}/{len(tasks)}] scored arm {res[0]}",flush=True)
+                results.append(res)
+    for name,base,pr,cu,wk_map,jj,cc in results:
+        coeff.extend(cc);proper.extend(pr);curve.extend(cu);jit.extend(jj)
         for k,v in base.items():picks[name,*k]=v
-        for phase,(q,f) in frames.items():
-            proper.extend(diag.probability(q,f,name,phase));curve.extend(diag.curvature_rows(parts[phase],f,name,phase))
-            for pool in ("all","observed_only"):
-                ss=q if pool=="all" else q[q.true_observed]
-                wk=pd.PeriodIndex(pd.to_datetime(ss.sales_day).dt.to_period("W-SUN").unique()).sort_values()
-                a.need(weeks.setdefault((phase,pool),wk).equals(wk),"different replay calendar")
-        for sc,dh in t.SCEN.items():
-            if sc=="base":continue
-            ps,*_=replay(parts,sc,h,fr)
-            for k,pp in ps.items():
-                zz=base[k];ix=pd.MultiIndex.from_frame(zz[a.K]);iy=pd.MultiIndex.from_frame(pp[a.K]);lost=int((~ix.isin(iy)).sum())
-                jit.append(dict(arm=name,phase=k[0],pool=k[1],rail=title(k[2]),scene=sc,delta_hk=dh,base_n=len(ix),
-                    shock_n=len(iy),lost=lost,added=int((~iy.isin(ix)).sum()),replacement_pct=100*lost/len(ix) if len(ix) else np.nan))
+        for k,wk in wk_map.items():a.need(weeks.setdefault(k,wk).equals(wk),"different replay calendar")
     for pool in ("all","observed_only"):
         wk=weeks["dev",pool];draw=np.random.default_rng(42).integers(0,len(wk),(5000,len(wk)))
         for rail in rails.RAILS:
