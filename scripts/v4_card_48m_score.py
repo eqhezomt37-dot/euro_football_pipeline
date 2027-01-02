@@ -234,7 +234,7 @@ def coefficients(z,cut,month):
                 coeff[m,s,target]=h
                 r.append(dict(window_id=month,cutoff=cap.isoformat(),scope='group',mcat=m,source=s,target=target,n_fixtures=n0,n_rows=len(b),weight=w,intercept=h[0],slope=h[1],local_intercept=h0[0],local_slope=h0[1],estimated=estimated,last_ready_ns=int(b.ready_ns.max()) if len(b) else -1,last_fixture_ns=int(ns(b.kickoff_utc).max()) if len(b) else -1))
     return coeff,r
-def apply(q,f,z,part):
+def apply(q,f,z,part,*,month_cutoff=None):
     q['pnb']=f[P[2:]].sum(axis=1).to_numpy();q['y_nb']=q.unit.ge(0).astype(np.int8)
     # Only calibrated inside the predeclared predictive positive tail. Outside keep raw EV <= 0.10. Never make
     # an extrapolated negative/opposite raw score an eligible award. A calibration score is not a new five-state output.
@@ -249,6 +249,9 @@ def apply(q,f,z,part):
         else:
             # Fixed conservative month boundary minus known T-20; no use of current month outcomes.
             cut=pd.Timestamp(win[-7:]+'-01',tz='UTC')-pd.Timedelta(minutes=20)
+        if month_cutoff is not None:
+            chk(win!='freeze','monthly scorer cannot use frozen stress')
+            cut=month_cutoff(win[-7:])
         chk((x.decision_at>=cut).all(),'calibration cutoff after decision')
         coeff,r=coefficients(z,cut,win);rows+=r
         q.loc[x.index,'fit_cutoff']=cut.isoformat()

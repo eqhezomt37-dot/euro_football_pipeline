@@ -126,7 +126,14 @@ def run(source,plan,w,out,smoke=False):
         fold=fold,missing_receipt=SIDECAR_SHA,plan_sha=PLAN_SHA,seeds=seeds,rounds=rounds,smoke=smoke,
         physical_fits=6*len(seeds),columns=cols,scenarios=SCEN,priors=dict.fromkeys(FAMILIES,r.THEORY),
         trainer_code=r.dual.code_sha(__file__),recipe_sha=r.tree_config.semantic(r.STATE["cfg"]),val_sha=gc.digest_rows(z,a.K))
-    dst=out/TAG/w
+    return train_prepared(z,train,out,proof,TAG)
+
+
+def train_prepared(z,train,out,proof,tag):
+    """Run the unchanged native fit kernel against an independently sealed fold."""
+    w,seeds,rounds,cols=(proof[k] for k in ("window","seeds","rounds","columns"))
+    t0=clock()
+    dst=out/tag/w
     if dst.exists():
         rec=verify(dst,proof)
         for detail in rec["audit"]:
