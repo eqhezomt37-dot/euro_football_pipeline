@@ -56,6 +56,36 @@ def test_no_reconsideration_and_empty():
         v.decide(pd.DataFrame(),c,pd.DataFrame(),[],contract(),later)
 
 
+
+def test_same_day_published_prefix_when_history_matures():
+    # 穿透正式 cutover 决策入口，不能用私有历史合并函数的单测替代。
+    at=pd.Timestamp(AT)
+    bundle=contract()
+    prefix=candidates(3).assign(label_available_at=pd.NaT)
+    empty=pd.DataFrame()
+    first,_=v.decide(prefix,empty,empty,[],bundle,at)
+    issued=[[int(r.match_id),r.opportunity_key] for r in first.itertuples()]
+    assert len(issued)==2
+    mature_at=at+pd.Timedelta(minutes=170)
+    # 保留原始日内前缀，历史同键仅补成熟时间；重复比赛候选仍不能重发。
+    mature=prefix.assign(label_available_at=mature_at)
+    for late,history,n,q in (
+        (at+pd.Timedelta(hours=1),empty,0,None),
+        (mature_at+pd.Timedelta(seconds=1),mature,3,.5),
+    ):
+        current=candidates(12).assign(decision_at=late,kickoff_utc=late+pd.Timedelta(minutes=20))
+        picks,meta=v.decide(current,prefix,history,issued,bundle,late)
+        prior,last=meta["waves"]
+        assert prior["history_n"]==0 and prior["selected_keys"]==[tuple(k) for k in issued]
+        assert last["history_n"]==n and last["q_threshold"]==q
+        assert last["cap"]==4 and last["remaining_before"]==2 and len(picks)==2
+        assert set(picks.match_id).isdisjoint({k[0] for k in issued})
+        assert picks.match_id.is_unique and prefix.label_available_at.isna().all()
+    corrupt=mature.copy()
+    corrupt.loc[0,"ev_unit"]+=.001
+    with pytest.raises(ValueError,match="conflicting opportunity history"):
+        v.decide(current,prefix,corrupt,issued,bundle,late)
+
 def test_missing_quote_and_wrong_history():
     f=candidates()
     thin=f.copy();thin.hk_odds=.699
